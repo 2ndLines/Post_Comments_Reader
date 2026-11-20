@@ -23,6 +23,20 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
 
+  ShareExtensionCore:
+    type: framework
+    platform: iOS
+    sources:
+      - path: ShareExtension/Core
+    dependencies:
+      - target: SharedKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.ShareExtensionCore
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+
   IngestKit:
     type: framework
     platform: iOS
@@ -30,6 +44,7 @@ targets:
       - path: IngestKit
     dependencies:
       - target: SharedKit
+      - target: ShareExtensionCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.IngestKit
@@ -41,8 +56,11 @@ targets:
     platform: iOS
     sources:
       - path: ShareExtension
+        excludes:
+          - "Core/**"
     dependencies:
       - target: SharedKit
+      - target: ShareExtensionCore
     info:
       path: ShareExtension/Info.plist
       properties:
@@ -64,6 +82,7 @@ targets:
       - path: App/AppShell
     dependencies:
       - target: SharedKit
+      - target: ShareExtensionCore
       - target: IngestKit
       - target: PostCommentsShareExtension
     settings:
@@ -95,6 +114,7 @@ targets:
       - path: Tests/IngestKitTests
     dependencies:
       - target: SharedKit
+      - target: ShareExtensionCore
       - target: IngestKit
     settings:
       base:
@@ -119,6 +139,7 @@ schemes:
     build:
       targets:
         SharedKit: all
+        ShareExtensionCore: all
         IngestKit: all
         PostCommentsShareExtension: all
         PostCommentsReader: all
