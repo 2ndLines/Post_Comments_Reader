@@ -303,12 +303,12 @@ sequenceDiagram
 
 ---
 
-### B3：生产云基础设施与外部商业接口真实适配层【生产环境部署阶段待接入】
+### B3：生产云基础设施与商业接口多厂商智能路由层
 
-| 二级模块 | 三级子功能（接口契约已预留） | 当前状态 | 接入验收标准 | 预留抽象端口 / 计划部署落点 |
+| 二级模块 | 三级子功能（接口契约与实现落点） | 当前状态 | 接入验收标准 | 预留抽象端口 / 代码与测试落点 |
 | :--- | :--- | :--- | :--- | :--- |
-| **B3.1 商业大模型与合规机审适配器** | 境内合规备案供应商适配器与海外企业级 ZDR 商业专线适配器 | `待开发` | 境内严格绑备案供应商并串联独立出声前机审 API；海外启用零日志留存（ZDR）通道；严格遵守无自由 Prompt 强类型输出。 | **预留端口**：[ports.py](file:///Users/shi/workspace/Post_Comments_Reader/backend-orchestrator/src/orchestrator/ports.py)<br>**计划位置**：`backend-orchestrator/src/orchestrator/adapters/` |
-| **B3.2 主备神经 TTS 与水印慢轨适配器** | 真实双路流式 TTS HTTP/WS 客户端与后台 FFmpeg `-16 LUFS` 归档工作节点 | `待开发` | 实测满足主路超 $T_{\text{tts\_timeout}}$ 于 $\le 50\text{ ms}$ 切至备路；归档编码满足 `-16 LUFS` / $\le -1.0\text{ dBTP}$ 与国内频域深度合成数字水印。 | **预留端口**：[ports/index.ts](file:///Users/shi/workspace/Post_Comments_Reader/backend-bff/src/ports/index.ts)<br>**计划位置**：`backend-bff/src/adapters/cloud/` |
+| **B3.1 商业大模型与合规机审适配器** | 多协议云 LLM 适配器与异构安全分槽智能路由器（含境内合规主备及海外 ZDR 专线接入协议） | `协议适配与路由已完结（真实 API Key 于控制台注入）` | 严守同区强隔离，禁止跨区调用；同区多模型启用时优先为 `verifier` 分派异构模型独立核验，无密钥时平滑退回离线确定性实现；物理遵循 `SameLangLlmSelectionItem` 结构化无正文契约。 | **端口与路由**：[ports.py](file:///Users/shi/workspace/Post_Comments_Reader/backend-orchestrator/src/orchestrator/ports.py)、[cloud_adapters.py](file:///Users/shi/workspace/Post_Comments_Reader/backend-orchestrator/src/orchestrator/cloud_adapters.py)<br>**单测与控制台**：[test_cloud_router.py](file:///Users/shi/workspace/Post_Comments_Reader/backend-orchestrator/tests/test_cloud_router.py)、`make workbench` |
+| **B3.2 主备神经 TTS 与多厂商智能路由适配器** | 跨平台 Fetch HTTP 神经语音合成客户端与区域分层路由器（含多厂商协议与宿主机 FREE 原生声源注入通道） | `协议适配与路由已完结（慢轨数字水印工作节点待接）` | 严守同区强隔离与全帖音色一致性；与 `HedgedTtsGateway` 串联后主路失败或超 $T_{\text{tts\_timeout}}$ 可无感切换至同区备路；`FREE` 档可在台架试听通道注入宿主机声源。 | **端口与路由**：[ports/index.ts](file:///Users/shi/workspace/Post_Comments_Reader/backend-bff/src/ports/index.ts)、[multi-vendor-tts.ts](file:///Users/shi/workspace/Post_Comments_Reader/backend-bff/src/adapters/cloud/multi-vendor-tts.ts)<br>**单测与控制台**：[multi-vendor-router.test.ts](file:///Users/shi/workspace/Post_Comments_Reader/backend-bff/tests/multi-vendor-router.test.ts)、`make workbench` |
 | **B3.3 分布式 Redis 账本与对象存储桶** | Redis Cluster 原子 FUP/配额与 Nonce 适配器、区域双域 R2/OSS 桶适配器 | `待开发` | 支持多实例横向扩展防并发重放与配额超卖；`PRIVATE` 桶强制配置物理生命周期自动销毁规则（$\le T_{\text{priv\_ttl}}$）与加密隔离权限策略。 | **预留端口**：[ports/index.ts](file:///Users/shi/workspace/Post_Comments_Reader/backend-bff/src/ports/index.ts)、[wrangler.jsonc](file:///Users/shi/workspace/Post_Comments_Reader/backend-bff/wrangler.jsonc) |
 | **B3.4 生产级密码验签与双向传输通道** | Apple App Attest 真机核验、JWT/JWKS 账户令牌签发与内部双向 mTLS 通道 | `待开发` | 替换本地演示 HMAC/Attest 校验器；`BFF` 与 `AI Orchestrator` 间启用强制双向 TLS（mTLS）证书认证。 | **预留端口**：[ports/index.ts](file:///Users/shi/workspace/Post_Comments_Reader/backend-bff/src/ports/index.ts) |
 
@@ -318,6 +318,7 @@ sequenceDiagram
 
 | 验证粒度 | 执行命令 | 覆盖模块范围与实时判准 |
 | :--- | :--- | :--- |
+| **本地全景监控与后端测试台架** | `make workbench` | 启动仅监听 `127.0.0.1` 的工程Web控制面板（含项目进度与依赖看板、多厂商 API Key 脱敏与智能路由、macOS 原生 `say`/`Translation` 调试试听、全链路功能台、接口故障注入与黄金用例中心）。 |
 | **全局模块盘点与红线快检** | `make status-inventory` | 扫描前后端源码与测试落盘状态，执行跨端架构与内容红线静态扫描，终端直观打印全景完成矩阵（秒级返回）。 |
 | **静态规则与红线全扫** | `make lint` | 全仓库契约结构校验、架构红线扫描（禁 OCR / 禁扩展 `WebKit`/`SQLite` / 禁 UID 泄漏 / 禁禁用文案）、`SwiftLint --strict`、`swift-format --strict`、`Biome`、`tsc --noEmit`、`Ruff`、`Mypy --strict`。 |
 | **移动端分角色隔离单测** | `make test-ios` | 自动触发 `XcodeGen` 生成工程并在对应模拟器编译运行 `SharedKitTests`、`IngestKitTests` 与 `AudioEngineTests`。 |

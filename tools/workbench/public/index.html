@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Post&amp;Comments Reader · 研发监控与后端测试台架</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="nav-rail" aria-label="主导航">
+        <div class="brand-header">
+          <div class="brand-mark">PCR</div>
+          <div>
+            <div class="brand-title">Post&amp;Comments</div>
+            <div class="brand-subtitle">工程看板与测试台架</div>
+          </div>
+        </div>
+
+        <nav class="nav-list">
+          <button class="nav-item active" data-tab="overview" id="nav-overview">
+            <span>项目全景与依赖</span>
+            <span class="nav-badge" id="badge-modules">--</span>
+          </button>
+          <button class="nav-item" data-tab="providers" id="nav-providers">
+            <span>云模型与原生路由</span>
+            <span class="nav-badge" id="badge-providers">--</span>
+          </button>
+          <button class="nav-item" data-tab="functional" id="nav-functional">
+            <span>后端功能测试台</span>
+            <span class="nav-badge">E2E</span>
+          </button>
+          <button class="nav-item" data-tab="interface" id="nav-interface">
+            <span>接口协议与故障注入</span>
+            <span class="nav-badge">HMAC</span>
+          </button>
+          <button class="nav-item" data-tab="cases" id="nav-cases">
+            <span>黄金用例与门禁</span>
+            <span class="nav-badge" id="badge-cases">--</span>
+          </button>
+        </nav>
+
+        <div class="rail-footer">
+          <div class="kv-line"><span>绑定地址</span><span class="mono">127.0.0.1</span></div>
+          <div class="kv-line"><span>macOS 语音</span><span id="host-say-status" class="mono">检查中</span></div>
+          <div class="kv-line"><span>FFmpeg 响度</span><span id="host-ffmpeg-status" class="mono">检查中</span></div>
+          <div class="kv-line"><span>系统翻译包</span><span id="host-tr-status" class="mono">检查中</span></div>
+        </div>
+      </aside>
+
+      <main class="workspace">
+        <header class="topbar">
+          <div>
+            <h1 id="page-title">项目全景与依赖监控</h1>
+            <p id="page-desc" class="subtitle">实时扫描代码仓与文档契约状态，可核验前后端依赖与架构红线。</p>
+          </div>
+          <div class="topbar-actions">
+            <span id="redline-pill" class="pill pill-neutral">红线扫描中</span>
+            <button id="btn-refresh-global" class="btn btn-secondary">刷新状态</button>
+          </div>
+        </header>
+
+        <!-- TAB 1: OVERVIEW -->
+        <section id="tab-overview" class="tab-panel active">
+          <div class="kpi-strip" id="overview-kpis"></div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>系统模块开发进度矩阵</h2>
+              <div class="segmented" id="module-filter">
+                <button class="seg-btn active" data-side="all">全部模块</button>
+                <button class="seg-btn" data-side="frontend">前端 (iOS)</button>
+                <button class="seg-btn" data-side="backend">后端服务</button>
+                <button class="seg-btn" data-side="cross">台架与门禁</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>编号</th>
+                    <th>归属端</th>
+                    <th>模块名称</th>
+                    <th>交付状态</th>
+                    <th>关键文件落地</th>
+                  </tr>
+                </thead>
+                <tbody id="modules-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>跨端与内部模块依赖拓扑</h2>
+            </div>
+            <div class="dep-columns" id="dependency-grid"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>近期代码提交记录与红线输出</h2>
+            </div>
+            <div class="two-col">
+              <div>
+                <h3 class="subhead">Git 最近提交</h3>
+                <ul id="commits-list" class="simple-list"></ul>
+              </div>
+              <div>
+                <h3 class="subhead">红线静检报告</h3>
+                <pre id="redline-log" class="code-box"></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: PROVIDERS & MACOS NATIVE -->
+        <section id="tab-providers" class="tab-panel">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>macOS 宿主机免费原生引擎（Workbench 试听通道）</h2>
+                <p class="muted">用于在无云端付费密钥时，直接在 FREE 档调试真实多音色播报与本机翻译效果。</p>
+              </div>
+              <button id="btn-audition-macos" class="btn btn-primary">试听宿主机多音色 (-16 LUFS)</button>
+            </div>
+            <div class="two-col">
+              <div>
+                <div class="form-row">
+                  <label>试听语音音色
+                    <select id="audition-voice-select"></select>
+                  </label>
+                  <label>试听文本
+                    <input id="audition-text" type="text" value="这是本地宿主机多音色播报测试，已完成响度均衡校准。" />
+                  </label>
+                </div>
+                <div id="audition-player-wrap" class="audition-box muted">点击右侧“试听宿主机多音色”生成真实 WAV 音频。</div>
+              </div>
+              <div>
+                <h3 class="subhead">macOS Translation 语言包与角色默认音色表</h3>
+                <div id="macos-caps-detail" class="code-box"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>智能路由模拟器（区域强隔离 + FREE / PLUS / PRO 分层）</h2>
+                <p class="muted">严格禁止 CN-Region 与 Global-Region 跨区借用模型或 TTS 密钥；异构 LLM 优先独立复核。</p>
+              </div>
+              <div class="inline-controls">
+                <select id="sim-region">
+                  <option value="CN-Region">CN-Region（国内区）</option>
+                  <option value="Global-Region">Global-Region（海外区）</option>
+                </select>
+                <select id="sim-tier">
+                  <option value="FREE">FREE 档</option>
+                  <option value="PLUS">PLUS 档</option>
+                  <option value="PRO">PRO 档</option>
+                </select>
+                <select id="sim-lang">
+                  <option value="zh-CN">zh-CN</option>
+                  <option value="en-US">en-US</option>
+                  <option value="ja-JP">ja-JP</option>
+                </select>
+                <button id="btn-simulate-route" class="btn btn-secondary">预演路由选择</button>
+              </div>
+            </div>
+            <div id="route-sim-output" class="two-col"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>云厂商 API Key 配置（保存至本机 .workbench.secrets.json · 0600 脱敏）</h2>
+                <p class="muted">界面与接口只展示密钥末四位，已保存的密钥留空再保存时不会丢失。</p>
+              </div>
+              <button id="btn-save-providers" class="btn btn-primary">保存云厂商配置</button>
+            </div>
+            <h3 class="subhead">大模型厂商配置（selector / translator / verifier / moderator）</h3>
+            <div id="llm-vendors-grid" class="vendor-grid"></div>
+            <h3 class="subhead" style="margin-top:18px;">神经网络 TTS 厂商配置（主备竞速切换 + 角色音色槽映射）</h3>
+            <div id="tts-vendors-grid" class="vendor-grid"></div>
+          </div>
+        </section>
+
+        <!-- TAB 3: FUNCTIONAL BENCH -->
+        <section id="tab-functional" class="tab-panel">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>全链路功能测试台架（闭集参数 · 真链路调度）</h2>
+                <p class="muted">通过封闭枚举控制导播策略，完整串联 Python 编排/重排/Gate C 与 BFF SSE/防撞音着色/声学切片。</p>
+              </div>
+              <div class="inline-controls">
+                <select id="func-preset-select"></select>
+                <button id="btn-load-preset" class="btn btn-secondary">载入预置场景</button>
+                <button id="btn-run-functional" class="btn btn-primary">执行全链路并生成音频</button>
+              </div>
+            </div>
+
+            <div class="config-grid">
+              <label>部署区域
+                <select id="fn-region">
+                  <option value="CN-Region">CN-Region（国内区）</option>
+                  <option value="Global-Region">Global-Region（海外区）</option>
+                </select>
+              </label>
+              <label>订阅档位
+                <select id="fn-tier">
+                  <option value="FREE">FREE（优先宿主机原生体验）</option>
+                  <option value="PLUS">PLUS（云端标准链路）</option>
+                  <option value="PRO">PRO（云端主备竞速链路）</option>
+                </select>
+              </label>
+              <label>目标播报语言
+                <select id="fn-target-lang">
+                  <option value="zh-CN">zh-CN（简体中文）</option>
+                  <option value="en-US">en-US（美式英语）</option>
+                  <option value="ja-JP">ja-JP（日语）</option>
+                  <option value="de-DE">de-DE（德语）</option>
+                </select>
+              </label>
+              <label>导播模式 (DirectorMode)
+                <select id="fn-director-mode">
+                  <option value="ROUNDTABLE">ROUNDTABLE（圆桌对谈）</option>
+                  <option value="SOLO_RADIO">SOLO_RADIO（单人电台）</option>
+                  <option value="FIRESIDE">FIRESIDE（围炉深聊）</option>
+                  <option value="RAPID_FIRE">RAPID_FIRE（高密快节奏）</option>
+                  <option value="CROWDSOURCED_LIST">CROWDSOURCED_LIST（清单精选）</option>
+                </select>
+              </label>
+              <label>信息密度 (DensityTier)
+                <select id="fn-density">
+                  <option value="BRIEF">BRIEF（精简摘要）</option>
+                  <option value="STANDARD" selected>STANDARD（标准完整）</option>
+                  <option value="DEEP">DEEP（深度挖掘）</option>
+                </select>
+              </label>
+              <label>缓存域 (CacheDomain)
+                <select id="fn-cache-domain">
+                  <option value="PUBLIC">PUBLIC（公有共享缓存）</option>
+                  <option value="PRIVATE">PRIVATE（私密 HKDF 隔离）</option>
+                </select>
+              </label>
+              <label>覆盖策略 (PerPostOverride)
+                <select id="fn-override">
+                  <option value="AUTO">AUTO（智能豁免）</option>
+                  <option value="TRANSLATED_ONLY">TRANSLATED_ONLY（强制译制）</option>
+                  <option value="ORIGINAL_AUDIO">ORIGINAL_AUDIO（尽量原声）</option>
+                </select>
+              </label>
+              <label>TTS 合成引擎
+                <select id="fn-tts-engine">
+                  <option value="auto">智能路由（FREE 选 macOS / 付费选云端）</option>
+                  <option value="macos">强制 macOS 原生多音色 (say + FFmpeg)</option>
+                  <option value="deterministic">确定性快速测试桩（不生成人声）</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="toggle-strip">
+              <label class="checkbox-label"><input id="fn-op-must-read" type="checkbox" checked /> 题主必读加权 (op_must_read)</label>
+              <label class="checkbox-label"><input id="fn-pitfall-boost" type="checkbox" checked /> 避坑/反驳加权 (pitfall_boost)</label>
+              <label class="checkbox-label"><input id="fn-filter-low" type="checkbox" checked /> 过滤低信息水评 (filter_low_info)</label>
+              <label class="checkbox-label"><input id="fn-macos-translate" type="checkbox" checked /> FREE 档同时探测 macOS Translation 直译</label>
+            </div>
+
+            <div class="units-editor-head">
+              <h3 class="subhead">输入单元列表（服务端自动按 unit_id||author_id||clean_text 计算 Canonical SHA-256）</h3>
+              <button id="btn-add-unit" class="btn btn-secondary">新增评论单元</button>
+            </div>
+            <div id="units-editor" class="units-list"></div>
+          </div>
+
+          <div class="panel" id="functional-result-panel" style="display:none;">
+            <div class="panel-head">
+              <div>
+                <h2>全链路执行结果与有声节目试听</h2>
+                <p id="func-exec-summary" class="muted"></p>
+              </div>
+              <div class="inline-controls">
+                <button id="btn-play-all" class="btn btn-primary">按真实停顿顺序联播全部切片</button>
+                <button id="btn-stop-all" class="btn btn-secondary">停止联播</button>
+              </div>
+            </div>
+
+            <div class="kpi-strip" id="func-kpis"></div>
+
+            <div class="two-col" style="margin-bottom:14px;">
+              <div>
+                <h3 class="subhead">路由决策与语种判别 (Router Audit)</h3>
+                <pre id="func-routing-audit" class="code-box"></pre>
+              </div>
+              <div>
+                <h3 class="subhead">宿主机 macOS Translation 检测对比</h3>
+                <pre id="func-translation-audit" class="code-box"></pre>
+              </div>
+            </div>
+
+            <h3 class="subhead">分句声学输出与音色着色时间线</h3>
+            <div id="func-timeline" class="timeline-list"></div>
+
+            <h3 class="subhead" style="margin-top:16px;">PriorityScore 与 MMR 去重打分明细</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Unit ID</th>
+                    <th>Score</th>
+                    <th>U (赞同)</th>
+                    <th>D (信息熵)</th>
+                    <th>V (新颖度)</th>
+                    <th>T (时效)</th>
+                    <th>Gamma</th>
+                    <th>OP 加权</th>
+                    <th>摘要</th>
+                  </tr>
+                </thead>
+                <tbody id="func-rerank-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: INTERFACE & FAULT INJECTION -->
+        <section id="tab-interface" class="tab-panel">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>协议接口与安全故障注入测试台</h2>
+                <p class="muted">自动构造 Bearer 区域令牌与 6 行 HMAC 签名，一键回归越权拦截、重放防护与断点续传。</p>
+              </div>
+              <button id="btn-run-all-interfaces" class="btn btn-primary">一键回归全部接口用例</button>
+            </div>
+            <div class="iface-layout">
+              <div class="iface-list" id="iface-preset-list"></div>
+              <div class="iface-detail">
+                <h3 class="subhead">接口响应与安全断言详情</h3>
+                <div id="iface-summary-banner" class="audition-box muted">点击左侧任意接口或故障注入场景运行实测。</div>
+                <pre id="iface-json-output" class="code-box" style="min-height:280px;"></pre>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: CASES & GATES -->
+        <section id="tab-cases" class="tab-panel">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>黄金评测集与全栈工程门禁中心</h2>
+                <p class="muted">直接加载 eval/fixtures/golden_suite.json 并实时触发各服务单测与 FFmpeg 声学检测。</p>
+              </div>
+              <div class="inline-controls">
+                <select id="case-category-filter">
+                  <option value="ALL">全部分类</option>
+                </select>
+                <button id="btn-run-all-cases" class="btn btn-primary">运行当前筛选全部用例</button>
+              </div>
+            </div>
+
+            <div class="gate-bar">
+              <button class="btn btn-secondary gate-btn" data-gate="contracts_redlines">执行红线与契约静态门禁</button>
+              <button class="btn btn-secondary gate-btn" data-gate="bff_vitest">执行 BFF Vitest 单测</button>
+              <button class="btn btn-secondary gate-btn" data-gate="ai_pytest">执行 AI Pytest 单测</button>
+              <button class="btn btn-secondary gate-btn" data-gate="ffmpeg_acoustics">执行 FFmpeg 声学全链路门禁</button>
+            </div>
+
+            <pre id="gate-output-box" class="code-box" style="display:none; margin-bottom:14px;"></pre>
+
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>用例 ID</th>
+                    <th>测试分类</th>
+                    <th>区域</th>
+                    <th>目标语种 / 缓存域</th>
+                    <th>单元数</th>
+                    <th>最新执行结果</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="cases-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

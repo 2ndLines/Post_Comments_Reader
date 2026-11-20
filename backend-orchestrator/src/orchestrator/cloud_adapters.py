@@ -1,0 +1,594 @@
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Sequence
+from typing import Any, Literal, cast
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field
+
+from orchestrator.contracts import (
+    AnonymousOrchestrateRequest,
+    EmotionTag,
+    RegionCode,
+    SameLangLlmSelectionItem,
+)
+from orchestrator.offline_adapters import (
+    DeterministicOfflineClusterSelector,
+    DeterministicOfflineTranslator,
+    DeterministicRegionalModerator,
+    DeterministicSemanticEquivalenceVerifier,
+)
+from orchestrator.sanity_guard import HOST_SAFE_TEMPLATES
+from orchestrator.security_boundary import build_isolated_prompt_envelope
+
+LlmProtocolKind = Literal["openai_compatible", "gemini_native", "anthropic_native"]
+LlmRoleSlot = Literal["selector", "translator", "verifier", "moderator"]
+
+_ALL_ROLES: tuple[LlmRoleSlot, ...] = ("selector", "translator", "verifier", "moderator")
+_CODE_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+
+
+def mask_secret_preview(secret: str) -> str:
+    """Return a non-reversible masked preview keeping at most the final 4 characters."""
+    trimmed = secret.strip()
+    if not trimmed:
+        return ""
+    if len(trimmed) <= 4:
+        return "****"
+    return f"***{trimmed[-4:]}"
+
+
+class LlmVendorConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = Field(min_length=1, max_length=64)
+    display_name: str = Field(min_length=1, max_length=120)
+    vendor_family: str = Field(default="generic", min_length=1, max_length=64)
+    region: RegionCode
+    protocol: LlmProtocolKind
+    base_url: str = Field(min_length=8, max_length=256)
+    api_key: str = ""
+    model_id: str = Field(min_length=1, max_length=128)
+    enabled: bool = True
+    priority: int = Field(default=10, ge=1)
+    supported_roles: tuple[LlmRoleSlot, ...] = _ALL_ROLES
+    timeout_sec: float = Field(default=15.0, gt=0.1)
+
+
+class RedactedLlmVendorStatus(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    display_name: str
+    vendor_family: str
+    region: RegionCode
+    protocol: LlmProtocolKind
+    base_url: str
+    model_id: str
+    enabled: bool
+    priority: int
+    supported_roles: tuple[LlmRoleSlot, ...]
+    has_api_key: bool
+    masked_key_preview: str
+
+
+class LlmRoleRouteDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    role: LlmRoleSlot
+    vendor_id: str
+    vendor_family: str
+    model_id: str
+    is_cloud: bool
+    route_reason: str
+
+
+class LlmRoutePlanSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    strict_region: RegionCode
+    roles: tuple[LlmRoleRouteDecision, ...]
+    heterogeneous_verifier_active: bool
+
+
+def redact_llm_vendor(config: LlmVendorConfig) -> RedactedLlmVendorStatus:
+    """Return masked vendor status without exposing API credentials."""
+    return RedactedLlmVendorStatus(
+        id=config.id,
+        display_name=config.display_name,
+        vendor_family=config.vendor_family,
+        region=config.region,
+        protocol=config.protocol,
+        base_url=config.base_url,
+        model_id=config.model_id,
+        enabled=config.enabled,
+        priority=config.priority,
+        supported_roles=config.supported_roles,
+        has_api_key=bool(config.api_key.strip()),
+        masked_key_preview=mask_secret_preview(config.api_key),
+    )
+
+
+def _normalize_base_url(base_url: str) -> str:
+    return base_url.strip().rstrip("/")
+
+
+def _extract_json_object(raw_text: str) -> dict[str, Any]:
+    cleaned = raw_text.strip()
+    fence_match = _CODE_FENCE_RE.search(cleaned)
+    if fence_match:
+        cleaned = fence_match.group(1).strip()
+    start_idx = cleaned.find("{")
+    end_idx = cleaned.rfind("}")
+    if start_idx != -1 and end_idx > start_idx:
+        cleaned = cleaned[start_idx : end_idx + 1]
+    parsed = json.loads(cleaned)
+    if not isinstance(parsed, dict):
+        raise ValueError("Expected JSON object from LLM response")
+    return cast(dict[str, Any], parsed)
+
+
+async def _post_openai_compatible(
+    client: httpx.AsyncClient,
+    config: LlmVendorConfig,
+    system_prompt: str,
+    user_prompt: str,
+    expect_json: bool,
+) -> str:
+    url = f"{_normalize_base_url(config.base_url)}/chat/completions"
+    body: dict[str, Any] = {
+        "model": config.model_id,
+        "temperature": 0.0,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+    }
+    if expect_json:
+        body["response_format"] = {"type": "json_object"}
+    resp = await client.post(
+        url,
+        headers={
+            "Authorization": f"Bearer {config.api_key.strip()}",
+            "Content-Type": "application/json",
+        },
+        json=body,
+        timeout=config.timeout_sec,
+    )
+    resp.raise_for_status()
+    payload = cast(dict[str, Any], resp.json())
+    choices = cast(list[dict[str, Any]], payload.get("choices") or [])
+    if not choices:
+        raise ValueError(f"{config.id}: empty choices in response")
+    message = cast(dict[str, Any], choices[0].get("message") or {})
+    content = message.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError(f"{config.id}: empty message content")
+    return content.strip()
+
+
+async def _post_gemini_native(
+    client: httpx.AsyncClient,
+    config: LlmVendorConfig,
+    system_prompt: str,
+    user_prompt: str,
+    expect_json: bool,
+) -> str:
+    model_path = config.model_id.removeprefix("models/")
+    url = f"{_normalize_base_url(config.base_url)}/v1beta/models/{model_path}:generateContent"
+    gen_cfg: dict[str, Any] = {"temperature": 0.0}
+    if expect_json:
+        gen_cfg["responseMimeType"] = "application/json"
+    body: dict[str, Any] = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+        "generationConfig": gen_cfg,
+    }
+    resp = await client.post(
+        url,
+        headers={
+            "x-goog-api-key": config.api_key.strip(),
+            "Content-Type": "application/json",
+        },
+        json=body,
+        timeout=config.timeout_sec,
+    )
+    resp.raise_for_status()
+    payload = cast(dict[str, Any], resp.json())
+    candidates = cast(list[dict[str, Any]], payload.get("candidates") or [])
+    if not candidates:
+        raise ValueError(f"{config.id}: empty Gemini candidates")
+    content_obj = cast(dict[str, Any], candidates[0].get("content") or {})
+    parts = cast(list[dict[str, Any]], content_obj.get("parts") or [])
+    text = "".join(str(p.get("text", "")) for p in parts).strip()
+    if not text:
+        raise ValueError(f"{config.id}: empty Gemini text")
+    return text
+
+
+async def _post_anthropic_native(
+    client: httpx.AsyncClient,
+    config: LlmVendorConfig,
+    system_prompt: str,
+    user_prompt: str,
+) -> str:
+    url = f"{_normalize_base_url(config.base_url)}/v1/messages"
+    body: dict[str, Any] = {
+        "model": config.model_id,
+        "max_tokens": 2048,
+        "temperature": 0.0,
+        "system": system_prompt,
+        "messages": [{"role": "user", "content": user_prompt}],
+    }
+    resp = await client.post(
+        url,
+        headers={
+            "x-api-key": config.api_key.strip(),
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        },
+        json=body,
+        timeout=config.timeout_sec,
+    )
+    resp.raise_for_status()
+    payload = cast(dict[str, Any], resp.json())
+    blocks = cast(list[dict[str, Any]], payload.get("content") or [])
+    text = "".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text").strip()
+    if not text:
+        raise ValueError(f"{config.id}: empty Anthropic content")
+    return text
+
+
+async def invoke_llm_completion(
+    client: httpx.AsyncClient,
+    config: LlmVendorConfig,
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    expect_json: bool = False,
+) -> str:
+    """Invoke a configured cloud LLM protocol without logging credentials."""
+    if not config.api_key.strip():
+        raise ValueError(f"{config.id}: missing API key")
+    if config.protocol == "openai_compatible":
+        return await _post_openai_compatible(
+            client, config, system_prompt, user_prompt, expect_json
+        )
+    if config.protocol == "gemini_native":
+        return await _post_gemini_native(client, config, system_prompt, user_prompt, expect_json)
+    return await _post_anthropic_native(client, config, system_prompt, user_prompt)
+
+
+class MultiVendorLlmRouter:
+    """Region-locked intelligent multi-vendor LLM router with offline fallback."""
+
+    def __init__(
+        self,
+        vendors: Sequence[LlmVendorConfig],
+        *,
+        default_region: RegionCode = "Global-Region",
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._vendors = tuple(vendors)
+        self._default_region: RegionCode = default_region
+        self._transport = transport
+        self._offline_selector = DeterministicOfflineClusterSelector()
+        self._offline_translator = DeterministicOfflineTranslator()
+        self._offline_verifier = DeterministicSemanticEquivalenceVerifier()
+        self._offline_moderator = DeterministicRegionalModerator()
+
+    def list_public_status(
+        self, region_filter: RegionCode | None = None
+    ) -> list[RedactedLlmVendorStatus]:
+        ordered = sorted(
+            (v for v in self._vendors if region_filter is None or v.region == region_filter),
+            key=lambda item: (item.priority, item.id),
+        )
+        return [redact_llm_vendor(item) for item in ordered]
+
+    def _eligible_for_role(self, region: RegionCode, role: LlmRoleSlot) -> list[LlmVendorConfig]:
+        return sorted(
+            (
+                v
+                for v in self._vendors
+                if v.region == region
+                and v.enabled
+                and bool(v.api_key.strip())
+                and role in v.supported_roles
+            ),
+            key=lambda item: (item.priority, item.id),
+        )
+
+    def _pick_role_vendor(
+        self,
+        region: RegionCode,
+        role: LlmRoleSlot,
+        translator_vendor: LlmVendorConfig | None,
+    ) -> tuple[LlmVendorConfig | None, str]:
+        candidates = self._eligible_for_role(region, role)
+        if not candidates:
+            return None, "no_same_region_key_offline_fallback"
+        if role == "verifier" and translator_vendor is not None:
+            for item in candidates:
+                is_diff_family = item.vendor_family != translator_vendor.vendor_family
+                is_diff_model = item.model_id != translator_vendor.model_id
+                if is_diff_family or is_diff_model:
+                    return item, "heterogeneous_cross_check_same_region"
+            return candidates[0], "single_model_same_region_with_deterministic_guard"
+        return candidates[0], "highest_priority_same_region"
+
+    def resolve_role_plan(self, region_code: RegionCode) -> LlmRoutePlanSummary:
+        translator_vendor, _ = self._pick_role_vendor(region_code, "translator", None)
+        decisions: list[LlmRoleRouteDecision] = []
+        hetero_active = False
+        for role in _ALL_ROLES:
+            picked, reason = self._pick_role_vendor(region_code, role, translator_vendor)
+            if role == "verifier" and reason == "heterogeneous_cross_check_same_region":
+                hetero_active = True
+            decisions.append(
+                LlmRoleRouteDecision(
+                    role=role,
+                    vendor_id=picked.id if picked else "deterministic-offline",
+                    vendor_family=picked.vendor_family if picked else "offline",
+                    model_id=picked.model_id if picked else "deterministic-v1",
+                    is_cloud=picked is not None,
+                    route_reason=reason,
+                )
+            )
+        return LlmRoutePlanSummary(
+            strict_region=region_code,
+            roles=tuple(decisions),
+            heterogeneous_verifier_active=hetero_active,
+        )
+
+    def for_region(self, region_code: RegionCode) -> RegionScopedLlmFacade:
+        """Bind a request's region_code so all 4 Protocol methods stay strictly region-isolated."""
+        return RegionScopedLlmFacade(self, region_code)
+
+    async def _run_completion(
+        self,
+        config: LlmVendorConfig,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        expect_json: bool = False,
+    ) -> str:
+        async with httpx.AsyncClient(transport=self._transport) as client:
+            return await invoke_llm_completion(
+                client, config, system_prompt, user_prompt, expect_json=expect_json
+            )
+
+    async def probe_vendor(self, vendor_id: str) -> dict[str, Any]:
+        target = next((v for v in self._vendors if v.id == vendor_id), None)
+        if target is None:
+            return {"ok": False, "vendor_id": vendor_id, "error": "vendor_not_found"}
+        if not target.api_key.strip():
+            return {"ok": False, "vendor_id": vendor_id, "error": "missing_api_key"}
+        try:
+            reply = await self._run_completion(
+                target,
+                "Reply briefly with OK.",
+                "Connectivity check: reply OK.",
+                expect_json=False,
+            )
+            return {
+                "ok": True,
+                "vendor_id": vendor_id,
+                "region": target.region,
+                "model_id": target.model_id,
+                "sample_reply": reply[:60],
+            }
+        except Exception as exc:
+            return {"ok": False, "vendor_id": vendor_id, "error": type(exc).__name__}
+
+    async def select_ordered_units_for_region(
+        self,
+        region_code: RegionCode,
+        ephemeral_task_id: str,
+        boundary_token: str,
+        request: AnonymousOrchestrateRequest,
+    ) -> list[SameLangLlmSelectionItem]:
+        picked, _ = self._pick_role_vendor(region_code, "selector", None)
+        if picked is None:
+            return await self._offline_selector.select_ordered_units(
+                ephemeral_task_id, boundary_token, request
+            )
+
+        comments = [u for u in request.units if u.unit_kind == "COMMENT"]
+        envelope = build_isolated_prompt_envelope(request, comments, boundary_token)
+        allowed_emotions: tuple[EmotionTag, ...] = (
+            "NEUTRAL",
+            "EMPHATIC",
+            "SARCASTIC",
+            "LAUGHING",
+            "DOUBTFUL",
+            "SOLEMN",
+            "EXCITED",
+            "WHISPER",
+        )
+        safe_bridges = sorted(set(HOST_SAFE_TEMPLATES.get("en-US", {}).values()))
+        system_prompt = (
+            f"{envelope.system_instruction}\n"
+            "Output strictly valid JSON: "
+            '{"selections":[{"unit_id":"...","emotion":"NEUTRAL","chapter_title":"...",'
+            '"host_transition_before":null}]}. '
+            f"Allowed emotions: {', '.join(allowed_emotions)}. "
+            "Never rewrite or emit comment body text. "
+            f"Optional host_transition_before may only come from: {safe_bridges[:4]} or null."
+        )
+        try:
+            raw = await self._run_completion(
+                picked, system_prompt, envelope.wrapped_corpus, expect_json=True
+            )
+            parsed = _extract_json_object(raw)
+            rows = parsed.get("selections")
+            if not isinstance(rows, list) or not rows:
+                raise ValueError("Missing non-empty selections list")
+            return [SameLangLlmSelectionItem.model_validate(item) for item in rows]
+        except Exception:
+            return await self._offline_selector.select_ordered_units(
+                ephemeral_task_id, boundary_token, request
+            )
+
+    async def translate_unit_text_for_region(
+        self,
+        region_code: RegionCode,
+        ephemeral_task_id: str,
+        source_text: str,
+        source_lang: str,
+        target_lang: str,
+    ) -> str:
+        picked, _ = self._pick_role_vendor(region_code, "translator", None)
+        if picked is None:
+            return await self._offline_translator.translate_unit_text(
+                ephemeral_task_id, source_text, source_lang, target_lang
+            )
+
+        system_prompt = (
+            f"Translate verbatim from {source_lang} to {target_lang}. "
+            "Preserve polarity, negations, numbers, percentages, and factual tone strictly. "
+            "Do not add links, usernames, or commentary. Output ONLY the translated text."
+        )
+        try:
+            translated = await self._run_completion(
+                picked, system_prompt, source_text, expect_json=False
+            )
+            return translated or source_text
+        except Exception:
+            return await self._offline_translator.translate_unit_text(
+                ephemeral_task_id, source_text, source_lang, target_lang
+            )
+
+    async def verify_equivalence_for_region(
+        self,
+        region_code: RegionCode,
+        source_text: str,
+        translated_text: str,
+    ) -> bool:
+        det_ok = await self._offline_verifier.verify_no_polarity_flip_or_spam(
+            source_text, translated_text
+        )
+        if not det_ok:
+            return False
+
+        translator_vendor, _ = self._pick_role_vendor(region_code, "translator", None)
+        picked, _ = self._pick_role_vendor(region_code, "verifier", translator_vendor)
+        if picked is None:
+            return True
+
+        system_prompt = (
+            "Audit whether translated_text preserves exact sentiment polarity, negations, "
+            "numbers, and absence of added links/handles compared to source_text. "
+            'Return strict JSON: {"equivalent": true} or {"equivalent": false}.'
+        )
+        user_prompt = json.dumps(
+            {"source_text": source_text, "translated_text": translated_text},
+            ensure_ascii=False,
+        )
+        try:
+            raw = await self._run_completion(picked, system_prompt, user_prompt, expect_json=True)
+            parsed = _extract_json_object(raw)
+            return bool(parsed.get("equivalent", False))
+        except Exception:
+            return det_ok
+
+    async def check_pre_tts_compliance(
+        self,
+        region_code: RegionCode,
+        text: str,
+    ) -> bool:
+        det_ok = await self._offline_moderator.check_pre_tts_compliance(region_code, text)
+        if not det_ok:
+            return False
+
+        picked, _ = self._pick_role_vendor(region_code, "moderator", None)
+        if picked is None:
+            return True
+
+        system_prompt = (
+            f"Evaluate pre-TTS regional compliance for {region_code}. "
+            'Return strict JSON: {"compliant": true} or {"compliant": false}.'
+        )
+        try:
+            raw = await self._run_completion(picked, system_prompt, text, expect_json=True)
+            parsed = _extract_json_object(raw)
+            return bool(parsed.get("compliant", True))
+        except Exception:
+            return det_ok
+
+    async def select_ordered_units(
+        self,
+        ephemeral_task_id: str,
+        boundary_token: str,
+        request: AnonymousOrchestrateRequest,
+    ) -> list[SameLangLlmSelectionItem]:
+        return await self.select_ordered_units_for_region(
+            request.region_code, ephemeral_task_id, boundary_token, request
+        )
+
+    async def translate_unit_text(
+        self,
+        ephemeral_task_id: str,
+        source_text: str,
+        source_lang: str,
+        target_lang: str,
+    ) -> str:
+        return await self.translate_unit_text_for_region(
+            self._default_region, ephemeral_task_id, source_text, source_lang, target_lang
+        )
+
+    async def verify_no_polarity_flip_or_spam(
+        self,
+        source_text: str,
+        translated_text: str,
+    ) -> bool:
+        return await self.verify_equivalence_for_region(
+            self._default_region, source_text, translated_text
+        )
+
+
+class RegionScopedLlmFacade:
+    """Per-region adapter satisfying all four backend-orchestrator Port protocols."""
+
+    def __init__(self, router: MultiVendorLlmRouter, region_code: RegionCode) -> None:
+        self._router = router
+        self._region_code: RegionCode = region_code
+
+    async def select_ordered_units(
+        self,
+        ephemeral_task_id: str,
+        boundary_token: str,
+        request: AnonymousOrchestrateRequest,
+    ) -> list[SameLangLlmSelectionItem]:
+        return await self._router.select_ordered_units_for_region(
+            self._region_code, ephemeral_task_id, boundary_token, request
+        )
+
+    async def translate_unit_text(
+        self,
+        ephemeral_task_id: str,
+        source_text: str,
+        source_lang: str,
+        target_lang: str,
+    ) -> str:
+        return await self._router.translate_unit_text_for_region(
+            self._region_code, ephemeral_task_id, source_text, source_lang, target_lang
+        )
+
+    async def verify_no_polarity_flip_or_spam(
+        self,
+        source_text: str,
+        translated_text: str,
+    ) -> bool:
+        return await self._router.verify_equivalence_for_region(
+            self._region_code, source_text, translated_text
+        )
+
+    async def check_pre_tts_compliance(
+        self,
+        region_code: RegionCode,
+        text: str,
+    ) -> bool:
+        return await self._router.check_pre_tts_compliance(region_code, text)

@@ -140,14 +140,34 @@ const MODULES = [
   {
     id: 'B3',
     side: '后端 (云适配)',
-    name: '生产商业模型/TTS/Redis/R2/mTLS 真实适配器',
-    status: '待开发（端口契约已在 ports/ 冻结预留）',
+    name: '多厂商云基础设施路由与分布式适配器',
+    status: '部分完成（LLM/TTS 区域隔离路由与 HTTP 协议适配器已完结，Redis/R2/mTLS 待接入）',
     requiredFiles: [
       'backend-bff/src/ports/index.ts',
+      'backend-bff/src/adapters/cloud/multi-vendor-tts.ts',
+      'backend-bff/tests/multi-vendor-router.test.ts',
       'backend-orchestrator/src/orchestrator/ports.py',
+      'backend-orchestrator/src/orchestrator/cloud_adapters.py',
+      'backend-orchestrator/tests/test_cloud_router.py',
       'backend-bff/wrangler.jsonc'
     ],
-    verifyCmd: '生产环境凭证注入后执行全量集成验收'
+    verifyCmd: 'make test-bff && make test-ai'
+  },
+  {
+    id: 'WB',
+    side: '研发台架',
+    name: '本地项目进度监控、云路由配置与 macOS 原生调试台架',
+    status: '已实现并可本地交互调试',
+    requiredFiles: [
+      'tools/workbench/server.mjs',
+      'tools/workbench/macos-native-bridge.mjs',
+      'tools/workbench/macos_translate.swift',
+      'tools/workbench/orchestrator_cli_bridge.py',
+      'tools/workbench/public/index.html',
+      'tools/workbench/public/styles.css',
+      'tools/workbench/public/app.js'
+    ],
+    verifyCmd: 'make workbench'
   },
   {
     id: 'E2E',
