@@ -178,7 +178,13 @@ if (suites.has('ios') && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
 }
 
 if (suites.has('eval') && fs.existsSync(path.join(ROOT, 'eval/run_eval.mjs'))) {
-  allPassed = runStep('Golden Evaluation Gate', process.execPath, ['eval/run_eval.mjs'], ROOT) && allPassed;
+  allPassed =
+    runStep(
+      'Golden Evaluation Gate',
+      process.execPath,
+      ['--experimental-transform-types', '--no-warnings', 'eval/run_eval.mjs'],
+      ROOT
+    ) && allPassed;
 }
 
 if (!allPassed) {

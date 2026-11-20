@@ -1,0 +1,1279 @@
+import {
+  type BffError,
+  type CacheDomain,
+  type ChapterOpenEvent,
+  type EmotionTag,
+  type OrchestrateRequest,
+  type RegionCode,
+  type Result,
+  type StreamEventUnion,
+  type TargetLanguageCode,
+  type VideoChapterDirectiveEvent,
+  getLanguageTier,
+  resolveEffectiveCacheDomain,
+  validateOutboundSseEvent,
+} from "../domain/contracts";
+import {
+  type PlannedHandoverCandidate,
+  buildQuotaExhaustedHandoverEvent,
+  computeBillingReceiptKeyHex,
+} from "../domain/metering";
+import type { RuntimeParams } from "../domain/runtime-params";
+import { bytesToHex, sha256HexSync } from "../domain/sha256";
+import { clampPauseMs, sanitizeTtsInputText } from "../domain/tts-sanitizer";
+import {
+  type ScriptCommentNode,
+  SessionVoiceAssigner,
+  normalizeCommentSpeakerEntityId,
+} from "../domain/voice-assigner";
+import type {
+  AnonymousOrchestratorPort,
+  BillingReceiptRecord,
+  DualDomainAudioCachePort,
+  ObservabilityPort,
+  OrchestratorSessionPlan,
+  PlannedVoiceUtterance,
+  QuotaLedgerPort,
+  ResumeSessionPort,
+  ResumeSessionRecord,
+  TtsSynthesisChunk,
+  VerifiedDraftUtterance,
+} from "../ports";
+import type { HedgedTtsGateway } from "./hedged-tts";
+import type { VerifiedGatewayContext } from "./security-gate";
+
+export interface StreamSessionDeps {
+  readonly deployRegion: RegionCode;
+  readonly edgeOriginUrl: string;
+  readonly publicWhitelistDomains: ReadonlySet<string>;
+  readonly runtimeParams: RuntimeParams;
+  readonly quotaLedger: QuotaLedgerPort;
+  readonly orchestrator: AnonymousOrchestratorPort;
+  readonly hedgedTtsGateway: HedgedTtsGateway;
+  readonly audioCache: DualDomainAudioCachePort;
+  readonly resumeSessions: ResumeSessionPort;
+  readonly observability: ObservabilityPort;
+  readonly nowEpochMs: () => number;
+  readonly trackBackgroundTask: (task: Promise<void>) => void;
+}
+
+function randomHex(byteLength: number): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return bytesToHex(bytes);
+}
+
+async function derivePrivateSessionKeyBytes(
+  regionCode: RegionCode,
+  ephemeralTaskId: string,
+): Promise<Uint8Array> {
+  const ikm = new Uint8Array(32);
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(ikm);
+  crypto.getRandomValues(salt);
+  const baseKey = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  const info = new TextEncoder().encode(`pcr-priv-key-v26|${regionCode}|${ephemeralTaskId}`);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "HKDF", hash: "SHA-256", salt, info },
+    baseKey,
+    256,
+  );
+  return new Uint8Array(bits);
+}
+
+function encodeSseFrame(event: StreamEventUnion): Result<Uint8Array, string> {
+  const validated = validateOutboundSseEvent(event);
+  if (!validated.ok) {
+    return validated;
+  }
+  const frame = `event: ${validated.value.event}\ndata: ${JSON.stringify(validated.value)}\n\n`;
+  return { ok: true, value: new TextEncoder().encode(frame) };
+}
+
+function createSseEventPusher(
+  controller: ReadableStreamDefaultController<Uint8Array>,
+  isCancelled: () => boolean,
+  recordedEvents: { afterUtteranceSeq: number; event: StreamEventUnion }[],
+): (afterUtteranceSeq: number, event: StreamEventUnion) => boolean {
+  return (afterUtteranceSeq: number, event: StreamEventUnion): boolean => {
+    if (isCancelled()) {
+      return false;
+    }
+    const encoded = encodeSseFrame(event);
+    if (!encoded.ok) {
+      return false;
+    }
+    controller.enqueue(encoded.value);
+    recordedEvents.push({ afterUtteranceSeq, event });
+    return true;
+  };
+}
+
+function mapVideoDirective(
+  mode: OrchestrateRequest["video_chapter"]["video_chapter_mode"],
+): VideoChapterDirectiveEvent["directive"] {
+  if (mode === "NATIVE_TRACK") {
+    return "PLAY_NATIVE_TRACK";
+  }
+  return mode;
+}
+
+function resolveRegionWatermarkProfile(regionCode: RegionCode): string {
+  return regionCode === "CN-Region" ? "CN-Region:watermark_v26" : "Global-Region:disclosure";
+}
+
+function extractLangCandidates(request: OrchestrateRequest): TargetLanguageCode[] {
+  const set = new Set<TargetLanguageCode>([
+    request.language_prefs.target_lang,
+    ...request.language_prefs.passthrough_langs,
+  ]);
+  return [...set];
+}
+
+function resolveBridgeHostText(targetLang: TargetLanguageCode): string {
+  return targetLang.startsWith("zh-")
+    ? "接下来继续听另一位参与者的补充视角。"
+    : "Let us hear another participant perspective from the thread.";
+}
+
+function buildScriptCommentNodes(
+  request: OrchestrateRequest,
+  plan: OrchestratorSessionPlan,
+): ScriptCommentNode[] {
+  const unitMap = new Map(request.units.map((u) => [u.unit_id, u]));
+  const commentNodes: ScriptCommentNode[] = [];
+  let precededByHostOrOp = true;
+
+  for (const draft of plan.utterances) {
+    if (draft.utteranceKind === "HOST_TRANSITION" || draft.utteranceKind === "MEDIA_NOTICE") {
+      precededByHostOrOp = true;
+      continue;
+    }
+    const isDegraded = unitMap.get(draft.unitId)?.lineage_degraded ?? false;
+    commentNodes.push({
+      unitId: draft.unitId,
+      authorId: draft.authorId,
+      isAnonymous: draft.isAnonymous,
+      isOp: draft.isOp,
+      parentAuthorEntityId: isDegraded ? null : draft.parentAuthorEntityId,
+      precededByHostOrOp,
+    });
+    precededByHostOrOp = draft.isOp && !draft.isAnonymous;
+  }
+
+  return commentNodes;
+}
+
+function buildBridgeUtterance(
+  seq: number,
+  draft: VerifiedDraftUtterance,
+  targetLang: TargetLanguageCode,
+  pauseTurnMs: number,
+): PlannedVoiceUtterance {
+  return {
+    utteranceSeq: seq,
+    utteranceId: `utt_${seq}_bridge`,
+    chapterId: draft.chapterId,
+    chapterTitle: draft.chapterTitle,
+    utteranceKind: "HOST_TRANSITION",
+    unitId: draft.unitId,
+    voiceSlot: "HOST_PRIMARY",
+    emotion: "NEUTRAL",
+    pauseBeforeMs: pauseTurnMs,
+    textSha256: draft.textSha256,
+    synthesizedText: resolveBridgeHostText(targetLang),
+  };
+}
+
+function buildVoiceAssignedPlan(
+  request: OrchestrateRequest,
+  plan: OrchestratorSessionPlan,
+  runtimeParams: RuntimeParams,
+  observability: ObservabilityPort,
+): PlannedVoiceUtterance[] {
+  const commentNodes = buildScriptCommentNodes(request, plan);
+  const assigner = new SessionVoiceAssigner(request.post_id, runtimeParams.synthesis.k_voice);
+  const { entitySlotMap, insertHostBridgeBeforeUnitIds } =
+    assigner.assignSessionVoices(commentNodes);
+  const clampToNeutral = getLanguageTier(plan.effectiveTargetLang) === "TIER_2";
+
+  const result: PlannedVoiceUtterance[] = [];
+  let seq = 1;
+  let lastNetizenSlot: string | null = null;
+
+  for (const draft of plan.utterances) {
+    const isHostOrMedia =
+      draft.utteranceKind === "HOST_TRANSITION" || draft.utteranceKind === "MEDIA_NOTICE";
+    if (!isHostOrMedia && insertHostBridgeBeforeUnitIds.has(draft.unitId)) {
+      result.push(
+        buildBridgeUtterance(
+          seq,
+          draft,
+          plan.effectiveTargetLang,
+          runtimeParams.synthesis.pause_turn_ms,
+        ),
+      );
+      seq += 1;
+      lastNetizenSlot = null;
+    }
+
+    const voiceSlot = resolveDraftVoiceSlot(draft, entitySlotMap);
+    lastNetizenSlot = trackAdjacentNetizenSlot(
+      isHostOrMedia,
+      voiceSlot,
+      lastNetizenSlot,
+      observability,
+    );
+
+    result.push({
+      utteranceSeq: seq,
+      utteranceId: `utt_${seq}_${draft.unitId}`,
+      chapterId: draft.chapterId,
+      chapterTitle: draft.chapterTitle,
+      utteranceKind: draft.utteranceKind,
+      unitId: draft.unitId,
+      voiceSlot,
+      emotion: clampToNeutral ? "NEUTRAL" : draft.emotion,
+      pauseBeforeMs: clampPauseMs(draft.pauseBeforeMs, runtimeParams.synthesis.t_sil_max_ms),
+      textSha256: draft.textSha256,
+      synthesizedText: draft.synthesizedText,
+    });
+    seq += 1;
+  }
+
+  return result;
+}
+
+function trackAdjacentNetizenSlot(
+  isHostOrMedia: boolean,
+  voiceSlot: string,
+  lastNetizenSlot: string | null,
+  observability: ObservabilityPort,
+): string | null {
+  if (isHostOrMedia || voiceSlot === "OP_DEDICATED") {
+    return null;
+  }
+  if (lastNetizenSlot === voiceSlot) {
+    observability.incrementCounter("adjacent_speaker_voice_collision_total");
+  }
+  return voiceSlot;
+}
+
+function resolveDraftVoiceSlot(
+  draft: VerifiedDraftUtterance,
+  entitySlotMap: ReadonlyMap<string, string>,
+): string {
+  if (draft.utteranceKind === "HOST_TRANSITION" || draft.utteranceKind === "MEDIA_NOTICE") {
+    return "HOST_PRIMARY";
+  }
+  const entityId = normalizeCommentSpeakerEntityId({
+    unitId: draft.unitId,
+    authorId: draft.authorId,
+    isAnonymous: draft.isAnonymous,
+    isOp: draft.isOp,
+  });
+  return entitySlotMap.get(entityId) ?? "NETIZEN_SLOT_0";
+}
+
+function buildUtteranceReadyEvent(
+  item: PlannedVoiceUtterance,
+  streamUrl: string,
+  chunk: TtsSynthesisChunk,
+): StreamEventUnion {
+  const audioDescriptor = {
+    stream_url: streamUrl,
+    duration_ms: chunk.durationMs,
+    audio_sha256: chunk.audioSha256,
+  };
+
+  switch (item.utteranceKind) {
+    case "SAME_LANG_VERBATIM":
+      return {
+        event: "utterance_ready",
+        utterance_seq: item.utteranceSeq,
+        utterance_id: item.utteranceId,
+        chapter_id: item.chapterId,
+        utterance_kind: "SAME_LANG_VERBATIM",
+        unit_id: item.unitId,
+        text_sha256: item.textSha256,
+        voice_slot: item.voiceSlot,
+        emotion: item.emotion,
+        pause_before_ms: item.pauseBeforeMs,
+        audio_descriptor: audioDescriptor,
+      };
+    case "CROSS_LANG_TRANSLATED":
+      return {
+        event: "utterance_ready",
+        utterance_seq: item.utteranceSeq,
+        utterance_id: item.utteranceId,
+        chapter_id: item.chapterId,
+        utterance_kind: "CROSS_LANG_TRANSLATED",
+        unit_id: item.unitId,
+        source_text_sha256: item.textSha256,
+        translated_tts_text: item.synthesizedText,
+        voice_slot: item.voiceSlot,
+        emotion: item.emotion,
+        pause_before_ms: item.pauseBeforeMs,
+        audio_descriptor: audioDescriptor,
+      };
+    case "HOST_TRANSITION":
+      return {
+        event: "utterance_ready",
+        utterance_seq: item.utteranceSeq,
+        utterance_id: item.utteranceId,
+        chapter_id: item.chapterId,
+        utterance_kind: "HOST_TRANSITION",
+        voice_slot: item.voiceSlot,
+        emotion: item.emotion,
+        pause_before_ms: item.pauseBeforeMs,
+        host_text: (item.synthesizedText.trim() || "...").slice(0, 300),
+        audio_descriptor: audioDescriptor,
+      };
+    case "MEDIA_NOTICE":
+      return {
+        event: "utterance_ready",
+        utterance_seq: item.utteranceSeq,
+        utterance_id: item.utteranceId,
+        chapter_id: item.chapterId,
+        utterance_kind: "MEDIA_NOTICE",
+        unit_id: item.unitId,
+        voice_slot: item.voiceSlot,
+        emotion: item.emotion,
+        pause_before_ms: item.pauseBeforeMs,
+        notice_text: item.synthesizedText,
+        audio_descriptor: audioDescriptor,
+      };
+  }
+}
+
+export class StreamOrchestrationService {
+  constructor(private readonly deps: StreamSessionDeps) {}
+
+  public async handleOrchestrate(
+    context: VerifiedGatewayContext,
+    request: OrchestrateRequest,
+  ): Promise<Result<Response, BffError>> {
+    const resumeTaskId = request.resume_cursor?.ephemeral_task_id;
+    if (resumeTaskId && resumeTaskId.length > 0) {
+      return this.handleResumeSession(
+        context,
+        resumeTaskId,
+        request.resume_cursor?.last_ack_utterance_seq ?? 0,
+      );
+    }
+
+    const effectiveCacheDomain = resolveEffectiveCacheDomain(
+      request.client_cache_domain,
+      request.source_domain,
+      this.deps.publicWhitelistDomains,
+    );
+
+    const relistenResponse = await this.tryServeRelistenFromReceipt(
+      context,
+      request,
+      effectiveCacheDomain,
+    );
+    if (relistenResponse) {
+      return { ok: true, value: relistenResponse };
+    }
+
+    const quotaCheck = await this.deps.quotaLedger.precheckAndIncrementDaily(
+      context.principal.userId,
+      context.principal.subscriptionTier,
+    );
+    if (!quotaCheck.allowed) {
+      return this.mapQuotaRejectError(quotaCheck.rejectCode, context.traceId);
+    }
+
+    return this.startNewSynthesizedStream(context, request, effectiveCacheDomain);
+  }
+
+  private mapQuotaRejectError(
+    rejectCode: "QUOTA_EXHAUSTED" | "DAILY_FUP_EXCEEDED" | undefined,
+    traceId: string,
+  ): Result<never, BffError> {
+    if (rejectCode === "DAILY_FUP_EXCEEDED") {
+      return {
+        ok: false,
+        error: {
+          status: 429,
+          error_code: "DAILY_FUP_EXCEEDED",
+          message: "Daily Fair Use Policy limit exceeded.",
+          trace_id: traceId,
+        },
+      };
+    }
+    return {
+      ok: false,
+      error: {
+        status: 402,
+        error_code: "QUOTA_EXHAUSTED",
+        message: "Monthly synthesis quota exhausted.",
+        trace_id: traceId,
+      },
+    };
+  }
+
+  private async handleResumeSession(
+    context: VerifiedGatewayContext,
+    ephemeralTaskId: string,
+    lastAckSeq: number,
+  ): Promise<Result<Response, BffError>> {
+    const found = await this.deps.resumeSessions.getSessionForResume(
+      ephemeralTaskId,
+      context.principal.accountScopeHash,
+      this.deps.nowEpochMs(),
+    );
+    if (!found.ok) {
+      if (found.error === "PRIVATE_CACHE_FORBIDDEN") {
+        this.deps.observability.incrementCounter("private_cache_cross_access_total");
+        return {
+          ok: false,
+          error: {
+            status: 403,
+            error_code: "PRIVATE_CACHE_FORBIDDEN",
+            message: "Cross-account access to private session is strictly prohibited.",
+            trace_id: context.traceId,
+          },
+        };
+      }
+      return {
+        ok: false,
+        error: {
+          status: 410,
+          error_code: "RESUME_SESSION_EXPIRED",
+          message: "Resume session has expired or been erased.",
+          trace_id: context.traceId,
+        },
+      };
+    }
+
+    const remainingEvents = found.value.sessionEvents
+      .filter((entry) => entry.afterUtteranceSeq > lastAckSeq)
+      .map((entry) => entry.event);
+    const pendingItems = found.value.pendingItems ?? [];
+
+    this.deps.observability.emitLog({
+      timestamp_ms: this.deps.nowEpochMs(),
+      trace_id: context.traceId,
+      region_code: context.regionCode,
+      ephemeral_task_id: ephemeralTaskId,
+      event_type: "stream_resumed",
+      status_code: 200,
+      effective_cache_domain: found.value.cacheDomain,
+    });
+
+    if (pendingItems.length === 0) {
+      return { ok: true, value: this.buildStaticSseResponse(remainingEvents) };
+    }
+    return {
+      ok: true,
+      value: this.buildResumeContinuationStream(
+        context,
+        found.value,
+        remainingEvents,
+        pendingItems,
+      ),
+    };
+  }
+
+  private buildResumeContinuationStream(
+    context: VerifiedGatewayContext,
+    session: ResumeSessionRecord,
+    remainingEvents: readonly StreamEventUnion[],
+    pendingItems: readonly PlannedVoiceUtterance[],
+  ): Response {
+    let cancelled = false;
+    const service = this;
+
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        await service.executeResumeContinuation({
+          controller,
+          isCancelled: () => cancelled,
+          context,
+          session,
+          remainingEvents,
+          pendingItems,
+        });
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+      },
+    });
+  }
+
+  private enqueueStaticEvents(
+    controller: ReadableStreamDefaultController<Uint8Array>,
+    events: readonly StreamEventUnion[],
+    isCancelled: () => boolean,
+  ): void {
+    for (const ev of events) {
+      const encoded = encodeSseFrame(ev);
+      if (encoded.ok && !isCancelled()) {
+        controller.enqueue(encoded.value);
+      }
+    }
+  }
+
+  private async executeResumeContinuation(params: {
+    readonly controller: ReadableStreamDefaultController<Uint8Array>;
+    readonly isCancelled: () => boolean;
+    readonly context: VerifiedGatewayContext;
+    readonly session: ResumeSessionRecord;
+    readonly remainingEvents: readonly StreamEventUnion[];
+    readonly pendingItems: readonly PlannedVoiceUtterance[];
+  }): Promise<void> {
+    this.enqueueStaticEvents(params.controller, params.remainingEvents, params.isCancelled);
+
+    const recorded = [...params.session.sessionEvents];
+    const pushEvent = createSseEventPusher(params.controller, params.isCancelled, recorded);
+    const targetLang = params.session.effectiveTargetLang ?? "zh-CN";
+
+    const loopRes = await this.streamUtteranceLoop(
+      {
+        isCancelled: params.isCancelled,
+        context: params.context,
+        effectiveCacheDomain: params.session.cacheDomain,
+        ephemeralTaskId: params.session.ephemeralTaskId,
+        plan: {
+          detectedSourceLang: targetLang,
+          effectiveTargetLang: targetLang,
+          needTranslation: params.session.needTranslation ?? false,
+          overrideRejectedReason: null,
+          utterances: [],
+        },
+        plannedItems: params.pendingItems,
+        sessionDerivedKeyBytes: params.session.sessionDerivedKeyBytes ?? new Uint8Array(0),
+        requestStartMs: this.deps.nowEpochMs(),
+        initialBilledDurationMs: params.session.billedDurationMsSoFar ?? 0,
+        initialOpenChapterId: params.session.openChapterId ?? null,
+        initialChapterIndex: params.session.chapterIndex ?? 0,
+      },
+      pushEvent,
+    );
+
+    await this.deps.resumeSessions.saveSession({
+      ...params.session,
+      sessionEvents: recorded,
+      openChapterId: loopRes.openChapterId,
+      chapterIndex: loopRes.chapterIndex,
+      billedDurationMsSoFar: loopRes.billedDurationMs,
+      pendingItems: params.pendingItems.slice(loopRes.processedCount),
+      completed: loopRes.completedWithoutFallback && !params.isCancelled(),
+    });
+
+    if (!params.isCancelled()) {
+      params.controller.close();
+    }
+  }
+
+  private async tryServeRelistenFromReceipt(
+    context: VerifiedGatewayContext,
+    request: OrchestrateRequest,
+    effectiveCacheDomain: CacheDomain,
+  ): Promise<Response | null> {
+    const candidates = extractLangCandidates(request);
+    for (const candidateLang of candidates) {
+      const receiptKey = computeBillingReceiptKeyHex({
+        userId: context.principal.userId,
+        orchestrateRequest: request,
+        effectiveTargetLang: candidateLang,
+      });
+      const receipt = await this.deps.quotaLedger.getBillingReceipt(receiptKey);
+      if (!receipt || receipt.cacheDomain !== effectiveCacheDomain) {
+        continue;
+      }
+      const alive = await this.isReceiptAudioAlive(receipt, effectiveCacheDomain);
+      if (!alive) {
+        continue;
+      }
+      return this.buildRelistenResponse(context, receipt);
+    }
+    return null;
+  }
+
+  private async isReceiptAudioAlive(
+    receipt: BillingReceiptRecord,
+    cacheDomain: CacheDomain,
+  ): Promise<boolean> {
+    if (cacheDomain === "PUBLIC") {
+      if (receipt.publicCacheKeys.length === 0) {
+        return false;
+      }
+      for (const key of receipt.publicCacheKeys) {
+        if (!(await this.deps.audioCache.hasPublicSlice(key))) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (receipt.utteranceIds.length === 0) {
+      return false;
+    }
+    return this.deps.audioCache.hasAlivePrivateSessionSlices(
+      receipt.ephemeralTaskId,
+      receipt.utteranceIds,
+      this.deps.nowEpochMs(),
+    );
+  }
+
+  private async buildRelistenResponse(
+    context: VerifiedGatewayContext,
+    receipt: BillingReceiptRecord,
+  ): Promise<Response> {
+    const startMs = this.deps.nowEpochMs();
+    const remainingQuotaMs = await this.deps.quotaLedger.getRemainingQuotaMs(
+      context.principal.userId,
+      context.principal.subscriptionTier,
+    );
+
+    const replayEvents: StreamEventUnion[] = receipt.cachedEvents.map((ev) =>
+      ev.event === "metering_checkpoint"
+        ? {
+            event: "metering_checkpoint",
+            billed_standard_duration_ms: 0,
+            remaining_quota_ms: remainingQuotaMs,
+          }
+        : ev,
+    );
+
+    const ttfaMs = Math.max(1, this.deps.nowEpochMs() - startMs);
+    this.deps.observability.recordHistogram("ttfa_cache_hit_ms", ttfaMs);
+    this.deps.observability.emitLog({
+      timestamp_ms: this.deps.nowEpochMs(),
+      trace_id: context.traceId,
+      region_code: context.regionCode,
+      ephemeral_task_id: receipt.ephemeralTaskId,
+      event_type: "stream_relisten_cache_hit",
+      status_code: 200,
+      effective_cache_domain: receipt.cacheDomain,
+      latency_ms: ttfaMs,
+    });
+
+    return this.buildStaticSseResponse(replayEvents);
+  }
+
+  private buildStaticSseResponse(events: readonly StreamEventUnion[]): Response {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const ev of events) {
+          const encoded = encodeSseFrame(ev);
+          if (encoded.ok) {
+            controller.enqueue(encoded.value);
+          }
+        }
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache",
+      },
+    });
+  }
+
+  private async startNewSynthesizedStream(
+    context: VerifiedGatewayContext,
+    request: OrchestrateRequest,
+    effectiveCacheDomain: CacheDomain,
+  ): Promise<Result<Response, BffError>> {
+    const requestStartMs = this.deps.nowEpochMs();
+    const ephemeralTaskId = `tsk_${randomHex(12)}`;
+
+    // ZDR identity decoupling: NEVER pass userId or deviceId to orchestrator
+    const plan = await this.deps.orchestrator.planAndVerify({
+      ephemeralTaskId,
+      regionCode: context.regionCode,
+      request,
+    });
+
+    if (plan.abortedReason) {
+      this.deps.observability.emitLog({
+        timestamp_ms: this.deps.nowEpochMs(),
+        trace_id: context.traceId,
+        region_code: context.regionCode,
+        ephemeral_task_id: ephemeralTaskId,
+        event_type: "stream_compliance_aborted",
+        status_code: 403,
+        detected_source_lang: plan.detectedSourceLang,
+        effective_target_lang: plan.effectiveTargetLang,
+        effective_cache_domain: effectiveCacheDomain,
+        error_code: plan.abortedReason,
+      });
+      return {
+        ok: false,
+        error: {
+          status: 403,
+          error_code: plan.abortedReason,
+          message: "Main post blocked by regional compliance policy.",
+          trace_id: context.traceId,
+        },
+      };
+    }
+
+    const plannedItems = buildVoiceAssignedPlan(
+      request,
+      plan,
+      this.deps.runtimeParams,
+      this.deps.observability,
+    );
+
+    const sessionDerivedKeyBytes =
+      effectiveCacheDomain === "PRIVATE"
+        ? await derivePrivateSessionKeyBytes(context.regionCode, ephemeralTaskId)
+        : new Uint8Array(0);
+
+    let cancelled = false;
+    const service = this;
+
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        await service.executeStreamLifecycle({
+          controller,
+          isCancelled: () => cancelled,
+          context,
+          request,
+          effectiveCacheDomain,
+          ephemeralTaskId,
+          plan,
+          plannedItems,
+          sessionDerivedKeyBytes,
+          requestStartMs,
+        });
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+
+    return {
+      ok: true,
+      value: new Response(stream, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+        },
+      }),
+    };
+  }
+
+  private async executeStreamLifecycle(params: {
+    readonly controller: ReadableStreamDefaultController<Uint8Array>;
+    readonly isCancelled: () => boolean;
+    readonly context: VerifiedGatewayContext;
+    readonly request: OrchestrateRequest;
+    readonly effectiveCacheDomain: CacheDomain;
+    readonly ephemeralTaskId: string;
+    readonly plan: OrchestratorSessionPlan;
+    readonly plannedItems: readonly PlannedVoiceUtterance[];
+    readonly sessionDerivedKeyBytes: Uint8Array;
+    readonly requestStartMs: number;
+  }): Promise<void> {
+    const recordedEvents: { afterUtteranceSeq: number; event: StreamEventUnion }[] = [];
+    const pushEvent = createSseEventPusher(params.controller, params.isCancelled, recordedEvents);
+
+    this.emitOpeningEvents(params, pushEvent);
+    const loopResult = await this.streamUtteranceLoop(params, pushEvent);
+
+    await this.persistSessionAndReceipt({
+      context: params.context,
+      request: params.request,
+      plan: params.plan,
+      effectiveCacheDomain: params.effectiveCacheDomain,
+      ephemeralTaskId: params.ephemeralTaskId,
+      recordedEvents,
+      publicCacheKeys: loopResult.publicCacheKeys,
+      utteranceIds: loopResult.utteranceIds,
+      pendingItems: params.plannedItems.slice(loopResult.processedCount),
+      billedDurationMsSoFar: loopResult.billedDurationMs,
+      openChapterId: loopResult.openChapterId,
+      chapterIndex: loopResult.chapterIndex,
+      sessionDerivedKeyBytes: params.sessionDerivedKeyBytes,
+      saveReceipt: loopResult.completedWithoutFallback && !params.isCancelled(),
+      requestStartMs: params.requestStartMs,
+    });
+
+    if (!params.isCancelled()) {
+      params.controller.close();
+    }
+  }
+
+  private emitOpeningEvents(
+    params: {
+      readonly context: VerifiedGatewayContext;
+      readonly request: OrchestrateRequest;
+      readonly effectiveCacheDomain: CacheDomain;
+      readonly ephemeralTaskId: string;
+      readonly plan: OrchestratorSessionPlan;
+    },
+    pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
+  ): void {
+    pushEvent(0, {
+      event: "session_meta",
+      ephemeral_task_id: params.ephemeralTaskId,
+      detected_source_lang: params.plan.detectedSourceLang,
+      effective_target_lang: params.plan.effectiveTargetLang,
+      need_translation: params.plan.needTranslation,
+      effective_cache_domain: params.effectiveCacheDomain,
+      compliance_flags: {
+        ai_generated_disclosure: true,
+        deep_synthesis_watermark: params.context.regionCode === "CN-Region",
+      },
+      override_rejected_reason: params.plan.overrideRejectedReason,
+    });
+
+    if (params.request.video_chapter.has_video) {
+      pushEvent(0, {
+        event: "video_chapter_directive",
+        chapter_id: "ch_00",
+        directive: mapVideoDirective(params.request.video_chapter.video_chapter_mode),
+        fallback_notice: null,
+      });
+    }
+  }
+
+  private async streamUtteranceLoop(
+    params: {
+      readonly isCancelled: () => boolean;
+      readonly context: VerifiedGatewayContext;
+      readonly effectiveCacheDomain: CacheDomain;
+      readonly ephemeralTaskId: string;
+      readonly plan: OrchestratorSessionPlan;
+      readonly plannedItems: readonly PlannedVoiceUtterance[];
+      readonly sessionDerivedKeyBytes: Uint8Array;
+      readonly requestStartMs: number;
+      readonly initialBilledDurationMs?: number;
+      readonly initialOpenChapterId?: string | null;
+      readonly initialChapterIndex?: number;
+    },
+    pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
+  ): Promise<{
+    readonly publicCacheKeys: string[];
+    readonly utteranceIds: string[];
+    readonly completedWithoutFallback: boolean;
+    readonly processedCount: number;
+    readonly billedDurationMs: number;
+    readonly openChapterId: string | null;
+    readonly chapterIndex: number;
+  }> {
+    const state = {
+      publicCacheKeys: [] as string[],
+      utteranceIds: [] as string[],
+      billedDurationMs: params.initialBilledDurationMs ?? 0,
+      firstAudioRecorded: false,
+      openChapterId: params.initialOpenChapterId ?? null,
+      chapterIndex: params.initialChapterIndex ?? 0,
+      completedWithoutFallback: true,
+    };
+
+    let processedCount = 0;
+    for (let idx = 0; idx < params.plannedItems.length; idx++) {
+      const item = params.plannedItems[idx];
+      if (!item || params.isCancelled()) {
+        break;
+      }
+      const stepOutcome = await this.processSingleUtteranceStep(
+        item,
+        params.plannedItems.slice(idx + 1),
+        params,
+        state,
+        pushEvent,
+      );
+      if (stepOutcome === "CANCELLED") {
+        break;
+      }
+      processedCount = idx + 1;
+      if (stepOutcome === "STOP_DONE") {
+        break;
+      }
+    }
+
+    return {
+      publicCacheKeys: state.publicCacheKeys,
+      utteranceIds: state.utteranceIds,
+      completedWithoutFallback: state.completedWithoutFallback,
+      processedCount,
+      billedDurationMs: state.billedDurationMs,
+      openChapterId: state.openChapterId,
+      chapterIndex: state.chapterIndex,
+    };
+  }
+
+  private async processSingleUtteranceStep(
+    item: PlannedVoiceUtterance,
+    remainingPlanned: readonly PlannedVoiceUtterance[],
+    params: {
+      readonly isCancelled: () => boolean;
+      readonly context: VerifiedGatewayContext;
+      readonly effectiveCacheDomain: CacheDomain;
+      readonly ephemeralTaskId: string;
+      readonly plan: OrchestratorSessionPlan;
+      readonly sessionDerivedKeyBytes: Uint8Array;
+      readonly requestStartMs: number;
+    },
+    state: {
+      publicCacheKeys: string[];
+      utteranceIds: string[];
+      billedDurationMs: number;
+      firstAudioRecorded: boolean;
+      openChapterId: string | null;
+      chapterIndex: number;
+      completedWithoutFallback: boolean;
+    },
+    pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
+  ): Promise<"CONTINUE" | "CANCELLED" | "STOP_DONE"> {
+    const synthResult = await this.obtainOrSynthesizeSlice({
+      item,
+      effectiveCacheDomain: params.effectiveCacheDomain,
+      ephemeralTaskId: params.ephemeralTaskId,
+      targetLang: params.plan.effectiveTargetLang,
+      regionCode: params.context.regionCode,
+      ownerScopeHash: params.context.principal.accountScopeHash,
+      sessionDerivedKeyBytes: params.sessionDerivedKeyBytes,
+    });
+
+    if (params.isCancelled()) {
+      return "CANCELLED";
+    }
+
+    if (!synthResult.ok) {
+      state.completedWithoutFallback = false;
+      pushEvent(item.utteranceSeq, {
+        event: "chapter_open",
+        chapter_id: `ch_fallback_${state.chapterIndex}`,
+        chapter_index: state.chapterIndex,
+        title: "SERVER_TTS_UNAVAILABLE_FALLBACK",
+        earcon_cue: "OFFLINE_FALLBACK",
+      });
+      return "STOP_DONE";
+    }
+
+    const chapterPushed = this.emitChapterOpenIfChanged(item, state, pushEvent);
+    if (!chapterPushed) {
+      return "CANCELLED";
+    }
+
+    const uttEvent = buildUtteranceReadyEvent(
+      item,
+      synthResult.value.streamUrl,
+      synthResult.value.chunk,
+    );
+    if (!pushEvent(item.utteranceSeq, uttEvent)) {
+      return "CANCELLED";
+    }
+
+    if (synthResult.value.publicCacheKey) {
+      state.publicCacheKeys.push(synthResult.value.publicCacheKey);
+    }
+    state.utteranceIds.push(item.utteranceId);
+
+    if (!state.firstAudioRecorded) {
+      state.firstAudioRecorded = true;
+      this.recordFirstAudioMetric(
+        synthResult.value.cacheHit,
+        params.plan.needTranslation,
+        params.requestStartMs,
+      );
+    }
+
+    const exhausted = await this.deductAndEmitCheckpoint({
+      userId: params.context.principal.userId,
+      item,
+      chunkDurationMs: synthResult.value.chunk.durationMs,
+      billedSoFarMs: state.billedDurationMs,
+      remainingPlanned,
+      pushEvent,
+    });
+    state.billedDurationMs += synthResult.value.chunk.durationMs;
+    if (exhausted) {
+      state.completedWithoutFallback = false;
+      return "STOP_DONE";
+    }
+    return "CONTINUE";
+  }
+
+  private emitChapterOpenIfChanged(
+    item: PlannedVoiceUtterance,
+    state: { openChapterId: string | null; chapterIndex: number },
+    pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
+  ): boolean {
+    if (state.openChapterId === item.chapterId) {
+      return true;
+    }
+    const chapterEvent: ChapterOpenEvent = {
+      event: "chapter_open",
+      chapter_id: item.chapterId,
+      chapter_index: state.chapterIndex,
+      title: item.chapterTitle.slice(0, 120),
+      earcon_cue: state.chapterIndex === 0 ? "MAIN_POST_OPEN" : "TOPIC_SWITCH",
+    };
+    if (!pushEvent(item.utteranceSeq, chapterEvent)) {
+      return false;
+    }
+    state.openChapterId = item.chapterId;
+    state.chapterIndex += 1;
+    return true;
+  }
+
+  private async deductAndEmitCheckpoint(params: {
+    readonly userId: string;
+    readonly item: PlannedVoiceUtterance;
+    readonly chunkDurationMs: number;
+    readonly billedSoFarMs: number;
+    readonly remainingPlanned: readonly PlannedVoiceUtterance[];
+    readonly pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean;
+  }): Promise<boolean> {
+    const deduction = await this.deps.quotaLedger.deductSynthesizedDurationMs(
+      params.userId,
+      params.chunkDurationMs,
+    );
+    params.pushEvent(params.item.utteranceSeq, {
+      event: "metering_checkpoint",
+      billed_standard_duration_ms: params.billedSoFarMs + params.chunkDurationMs,
+      remaining_quota_ms: deduction.remainingQuotaMs,
+    });
+
+    if (deduction.remainingQuotaMs > 0) {
+      return false;
+    }
+
+    const remainingItems: PlannedHandoverCandidate[] = params.remainingPlanned.map((rem) => ({
+      unitId: rem.unitId,
+      utteranceKind: rem.utteranceKind,
+      textSha256: rem.textSha256,
+      synthesizedText: rem.synthesizedText,
+    }));
+    const handover = buildQuotaExhaustedHandoverEvent(params.item.utteranceSeq, remainingItems);
+    params.pushEvent(params.item.utteranceSeq, handover);
+    return true;
+  }
+
+  private async obtainOrSynthesizeSlice(params: {
+    readonly item: PlannedVoiceUtterance;
+    readonly effectiveCacheDomain: CacheDomain;
+    readonly ephemeralTaskId: string;
+    readonly targetLang: TargetLanguageCode;
+    readonly regionCode: RegionCode;
+    readonly ownerScopeHash: string;
+    readonly sessionDerivedKeyBytes: Uint8Array;
+  }): Promise<
+    Result<
+      {
+        readonly chunk: TtsSynthesisChunk;
+        readonly streamUrl: string;
+        readonly publicCacheKey: string | null;
+        readonly cacheHit: boolean;
+      },
+      "SERVER_TTS_UNAVAILABLE_FALLBACK"
+    >
+  > {
+    const cleanTtsText = sanitizeTtsInputText(
+      params.item.synthesizedText,
+      params.item.utteranceKind === "HOST_TRANSITION" ? 300 : 1200,
+      this.deps.runtimeParams.synthesis.t_sil_max_ms,
+    );
+
+    if (params.effectiveCacheDomain === "PUBLIC") {
+      return this.obtainOrSynthesizePublicSlice(params.item, cleanTtsText, params);
+    }
+
+    const ttsOutcome = await this.deps.hedgedTtsGateway.synthesize({
+      ephemeralTaskId: params.ephemeralTaskId,
+      text: cleanTtsText,
+      targetLang: params.targetLang,
+      voiceSlot: params.item.voiceSlot,
+      emotion: params.item.emotion,
+    });
+    if (!ttsOutcome.ok) {
+      return ttsOutcome;
+    }
+
+    const stored = await this.deps.audioCache.putPrivateEphemeralSlice({
+      ephemeralTaskId: params.ephemeralTaskId,
+      utteranceId: params.item.utteranceId,
+      ownerScopeHash: params.ownerScopeHash,
+      sessionDerivedKeyBytes: params.sessionDerivedKeyBytes,
+      chunk: ttsOutcome.value.chunk,
+      ttlSec: this.deps.runtimeParams.synthesis.t_priv_ttl_min * 60,
+      nowEpochMs: this.deps.nowEpochMs(),
+    });
+
+    return {
+      ok: true,
+      value: {
+        chunk: ttsOutcome.value.chunk,
+        streamUrl: `${this.deps.edgeOriginUrl}${stored.streamUrlPath}`,
+        publicCacheKey: null,
+        cacheHit: false,
+      },
+    };
+  }
+
+  private async obtainOrSynthesizePublicSlice(
+    item: PlannedVoiceUtterance,
+    cleanTtsText: string,
+    params: {
+      readonly ephemeralTaskId: string;
+      readonly targetLang: TargetLanguageCode;
+      readonly regionCode: RegionCode;
+    },
+  ): Promise<
+    Result<
+      {
+        readonly chunk: TtsSynthesisChunk;
+        readonly streamUrl: string;
+        readonly publicCacheKey: string;
+        readonly cacheHit: boolean;
+      },
+      "SERVER_TTS_UNAVAILABLE_FALLBACK"
+    >
+  > {
+    const watermarkProfile = resolveRegionWatermarkProfile(params.regionCode);
+    const cacheKey = `pub_aud_v24_${sha256HexSync(
+      [cleanTtsText, params.targetLang, item.voiceSlot, item.emotion, watermarkProfile].join("|"),
+    )}`;
+
+    this.deps.observability.incrementCounter("public_cache_requests_total");
+    const cachedChunk = await this.deps.audioCache.getPublicSlice(cacheKey);
+    if (cachedChunk) {
+      this.deps.observability.incrementCounter("public_cache_hits_total");
+      return {
+        ok: true,
+        value: {
+          chunk: cachedChunk,
+          streamUrl: `${this.deps.edgeOriginUrl}/v2/streams/audio/public/${cacheKey}`,
+          publicCacheKey: cacheKey,
+          cacheHit: true,
+        },
+      };
+    }
+
+    const ttsOutcome = await this.deps.hedgedTtsGateway.synthesize({
+      ephemeralTaskId: params.ephemeralTaskId,
+      text: cleanTtsText,
+      targetLang: params.targetLang,
+      voiceSlot: item.voiceSlot,
+      emotion: item.emotion,
+    });
+    if (!ttsOutcome.ok) {
+      return ttsOutcome;
+    }
+
+    await this.deps.audioCache.putPublicSlice(cacheKey, ttsOutcome.value.chunk);
+    const archiveTask = this.deps.audioCache.enqueuePublicArchiveSlowTrack({
+      cacheKey,
+      chunk: ttsOutcome.value.chunk,
+      targetLoudnessLufs: this.deps.runtimeParams.synthesis.target_loudness_lufs,
+      maxTruePeakDbtp: this.deps.runtimeParams.synthesis.max_true_peak_dbtp,
+    });
+    this.deps.trackBackgroundTask(archiveTask);
+
+    return {
+      ok: true,
+      value: {
+        chunk: ttsOutcome.value.chunk,
+        streamUrl: `${this.deps.edgeOriginUrl}/v2/streams/audio/public/${cacheKey}`,
+        publicCacheKey: cacheKey,
+        cacheHit: false,
+      },
+    };
+  }
+
+  private recordFirstAudioMetric(
+    cacheHit: boolean,
+    needTranslation: boolean,
+    requestStartMs: number,
+  ): void {
+    const elapsedMs = Math.max(1, this.deps.nowEpochMs() - requestStartMs);
+    if (cacheHit) {
+      this.deps.observability.recordHistogram("ttfa_cache_hit_ms", elapsedMs);
+      return;
+    }
+    this.deps.observability.recordHistogram(
+      needTranslation ? "ttfa_cross_lang_cold_ms" : "ttfa_same_lang_cold_ms",
+      elapsedMs,
+    );
+  }
+
+  private async persistSessionAndReceipt(params: {
+    readonly context: VerifiedGatewayContext;
+    readonly request: OrchestrateRequest;
+    readonly plan: OrchestratorSessionPlan;
+    readonly effectiveCacheDomain: CacheDomain;
+    readonly ephemeralTaskId: string;
+    readonly recordedEvents: readonly { afterUtteranceSeq: number; event: StreamEventUnion }[];
+    readonly publicCacheKeys: readonly string[];
+    readonly utteranceIds: readonly string[];
+    readonly pendingItems: readonly PlannedVoiceUtterance[];
+    readonly billedDurationMsSoFar: number;
+    readonly openChapterId: string | null;
+    readonly chapterIndex: number;
+    readonly sessionDerivedKeyBytes: Uint8Array;
+    readonly saveReceipt: boolean;
+    readonly requestStartMs: number;
+  }): Promise<void> {
+    const nowMs = this.deps.nowEpochMs();
+    const ttlMs = this.deps.runtimeParams.synthesis.t_priv_ttl_min * 60_000;
+
+    const resumeRecord: ResumeSessionRecord = {
+      ephemeralTaskId: params.ephemeralTaskId,
+      ownerScopeHash: params.context.principal.accountScopeHash,
+      regionCode: params.context.regionCode,
+      cacheDomain: params.effectiveCacheDomain,
+      expiresAtEpochMs: nowMs + ttlMs,
+      sessionEvents: params.recordedEvents,
+      completed: params.saveReceipt,
+      effectiveTargetLang: params.plan.effectiveTargetLang,
+      needTranslation: params.plan.needTranslation,
+      openChapterId: params.openChapterId,
+      chapterIndex: params.chapterIndex,
+      billedDurationMsSoFar: params.billedDurationMsSoFar,
+      pendingItems: params.pendingItems,
+      sessionDerivedKeyBytes: params.sessionDerivedKeyBytes,
+    };
+    await this.deps.resumeSessions.saveSession(resumeRecord);
+
+    if (params.saveReceipt && params.utteranceIds.length > 0) {
+      const receiptKey = computeBillingReceiptKeyHex({
+        userId: params.context.principal.userId,
+        orchestrateRequest: params.request,
+        effectiveTargetLang: params.plan.effectiveTargetLang,
+      });
+      await this.deps.quotaLedger.saveBillingReceipt({
+        billingReceiptKey: receiptKey,
+        userId: params.context.principal.userId,
+        cacheDomain: params.effectiveCacheDomain,
+        ephemeralTaskId: params.ephemeralTaskId,
+        publicCacheKeys: params.publicCacheKeys,
+        utteranceIds: params.utteranceIds,
+        cachedEvents: params.recordedEvents.map((e) => e.event),
+        createdAtEpochMs: nowMs,
+      });
+    }
+
+    this.deps.observability.emitLog({
+      timestamp_ms: nowMs,
+      trace_id: params.context.traceId,
+      region_code: params.context.regionCode,
+      ephemeral_task_id: params.ephemeralTaskId,
+      event_type: "stream_completed",
+      status_code: 200,
+      detected_source_lang: params.plan.detectedSourceLang,
+      effective_target_lang: params.plan.effectiveTargetLang,
+      effective_cache_domain: params.effectiveCacheDomain,
+      latency_ms: Math.max(1, nowMs - params.requestStartMs),
+    });
+  }
+}
