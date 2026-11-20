@@ -40,3 +40,4 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .agents/.last_post_check.json
+.worktrees/

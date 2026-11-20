@@ -65,14 +65,29 @@ if (toolName === 'write_file' || toolName === 'edit_file') {
   const targetAbs = path.resolve(cwd, String(args.Path ?? ''));
   const relToCwd = path.relative(cwd, targetAbs).replace(/\\/g, '/');
   const relToRepo = path.relative(REPO_ROOT, targetAbs).replace(/\\/g, '/');
-  const effectiveRel = relToCwd.startsWith('..') ? relToRepo : relToCwd;
+  let effectiveRel = relToCwd.startsWith('..') ? relToRepo : relToCwd;
+  let effectiveRole = activeRole;
+
+  const worktreeMatch = relToRepo.match(/^\.worktrees\/([^/]+)\/(.+)$/);
+  if (worktreeMatch) {
+    effectiveRole = worktreeMatch[1];
+    effectiveRel = worktreeMatch[2];
+  } else if (
+    fs.existsSync(path.join(REPO_ROOT, '.worktrees')) &&
+    /^(ios|backend-bff|backend-orchestrator)\//.test(relToRepo)
+  ) {
+    emit(
+      'deny',
+      `Harness Worktree Lock: Stage B isolated worktrees are active. Write inside /Users/shi/workspace/Post_Comments_Reader/.worktrees/<your-role>/${relToRepo} instead of the main workspace.`
+    );
+  }
 
   // Check role write-scope whitelist when role marker is active
-  if (activeRole && activeRole !== 'coordinator') {
+  if (effectiveRole && effectiveRole !== 'coordinator') {
     const manifestPath = path.join(REPO_ROOT, '.agents/specs/task_manifest.json');
     if (fs.existsSync(manifestPath)) {
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-      const roleSpec = manifest.roles?.[activeRole];
+      const roleSpec = manifest.roles?.[effectiveRole];
       if (roleSpec && Array.isArray(roleSpec.allowed_write_paths)) {
         const allowed = roleSpec.allowed_write_paths.some((prefix) =>
           prefix === '*' || effectiveRel === prefix || effectiveRel.startsWith(prefix)
@@ -80,7 +95,7 @@ if (toolName === 'write_file' || toolName === 'edit_file') {
         if (!allowed) {
           emit(
             'deny',
-            `Harness Write-Scope Lock: Role "${activeRole}" is not permitted to modify "${effectiveRel}". Allowed paths: ${roleSpec.allowed_write_paths.join(', ')}`
+            `Harness Write-Scope Lock: Role "${effectiveRole}" is not permitted to modify "${effectiveRel}". Allowed paths: ${roleSpec.allowed_write_paths.join(', ')}`
           );
         }
       }
