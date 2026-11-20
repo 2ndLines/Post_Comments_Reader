@@ -1,0 +1,61 @@
+{
+  "selection": {
+    "n_brief": 3,
+    "n_min": 8,
+    "n_max": 12,
+    "n_deep": 20
+  },
+  "ingestion": {
+    "n_pre_posts": 3,
+    "c_batch_comments": 70,
+    "n_redir_max": 3,
+    "b_max_bytes": 5242880,
+    "tau_lineage": 0.85,
+    "ext_grab_timeout_ms": 2500
+  },
+  "reranker": {
+    "w_u": 0.35,
+    "w_d": 0.35,
+    "w_s": 0.20,
+    "w_t": 0.10,
+    "l_sat": 60,
+    "theta_brief": 0.45,
+    "theta_junk": 0.15,
+    "beta_op": 1.5,
+    "beta_warn": 1.35,
+    "t_half_hours": 72.0
+  },
+  "synthesis": {
+    "k_voice": 4,
+    "eta_pub_target_pct": 50.0,
+    "t_hedge_ms": 650,
+    "t_tts_timeout_ms": 1000,
+    "t_utt_max_sec": 45,
+    "t_sil_max_ms": 1200,
+    "t_priv_ttl_min": 30,
+    "target_loudness_lufs": -16.0,
+    "max_true_peak_dbtp": -1.0,
+    "pause_turn_ms": 200,
+    "pause_topic_ms": 350,
+    "pause_narrative_ms": 550
+  },
+  "client_limits": {
+    "ext_ram_max_bytes": 15728640,
+    "bg_ram_max_bytes": 83886080,
+    "audio_lru_max_bytes": 104857600,
+    "db_hwm_bytes": 251658240,
+    "disk_total_max_bytes": 419430400,
+    "unbookmarked_retention_days": 30,
+    "audio_preload_buffer_sec": 10.0,
+    "prev_guard_sec": 3.0,
+    "rewind_step_sec": 15.0
+  },
+  "commercial": {
+    "q_free_standard_sec": 1800,
+    "q_plus_standard_sec": 36000,
+    "q_pro_standard_sec": 144000,
+    "p_plus_usd": 4.99,
+    "p_pro_usd": 14.99,
+    "r_daily_fup": 60
+  }
+}

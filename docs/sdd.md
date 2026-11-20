@@ -1,0 +1,778 @@
+# Post&Comments Reader - 系统设计文档 (SDD v2.6)
+
+---
+
+## 1. 文档边界、版本履历与符号规范
+
+### 1.1 管辖边界声明 (Scope & Responsibility)
+* **主管收录范围 (In-Scope)**：本系统端云协同总体分层架构、中国大陆与海外双区域物理隔离合规拓扑、客户端安全采集与跨进程无锁投递架构、端云流式通信契约与防篡改协议结构、AI 安全编排与多语种重排算子工程接口、抗间接提示词注入与在线确定性安全门禁、语音合成网关（PAL）流式首包快轨与公私双域缓存隔离机制、端云响度平衡与客户端存储内存治理架构、商业计量防套利状态机、多级对冲容错与全链路可观测性指标。
+* **绝对排他范围 (Out-of-Scope)**：
+  1. 本系统**不支持**本地手机截图上传与光学字符识别（OCR）链路，不设任何截图解析模块与截图缓存目录（严格对齐《产品需求文档 PRD v2.4》排他边界）。
+  2. 本系统**不对**第三方平台已发布原帖及评论正文中的个人敏感信息执行内容脱敏或掩码替换；系统隐私安全架构聚焦于**保护本 App 用户自身的第三方登录凭证、真实身份标识、收听偏好及私有域抓取内容**。
+  3. 本系统架构**不纳入**针对第三方内容平台的反爬对抗、代理池轮换或账号风控解封机制。
+  4. 下位专项工程细节不在本文档越界定义：大模型提示词文本模板、重排算子超参数实验标定及离线基准评测集（归口《AI 采编策略与评测规范》）；后端关系型数据库物理表结构 DDL 与索引调优（归口《后端数据库物理设计规范》）；硬件安全模块底层密钥轮换脚本与渗透测试规程（归口《安全工程与运维规范》）；客户端像素级界面布局与动效曲线（归口《UI/UX 交互设计规范》）；订阅档位商业定价与配额成本精算模型（归口《商业化精算与配额配置表》）。
+
+### 1.2 文档元数据与版本履历
+* **文档名称**：Post&Comments Reader 系统设计文档 (System Design Document, SDD)
+* **版本号**：v2.6.0
+* **权威需求基线**：《Post&Comments Reader 产品需求文档 (PRD v2.5.0)》
+* **目标客户端技术栈**：
+  * iOS 16.0+：`Swift` / `WebKit` / `AVAudioEngine` / `SQLCipher` / `Keychain Services`
+  * Android 13.0+：`Kotlin` / `WebView` / `AAudio & AudioTrack` / `SQLCipher` / `Android Keystore`
+* **后端与基础设施技术栈**：
+  * 接入与计量网关（BFF）：`Node.js` / `TypeScript`（无状态水平扩展）
+  * 安全编排与校验引擎：`Python` / `FastAPI`（内部双向 mTLS gRPC 通信）
+  * 会话、频控与实时账本：`Redis Cluster`
+  * 分区域供应商适配层（Regional PAL & Storage）：按中国大陆合规区与海外合规区物理隔离部署，分别绑定境内合规备案模型/语音/机审/对象存储与海外企业级零数据留存（ZDR）模型/语音/区域对象存储。
+
+| 版本号 | 发布日期 | 变更类型 | 核心架构变更说明 |
+| :--- | :--- | :--- | :--- |
+| **v1.0.0** | 2026-11-01 | 初始基线 | 确立客户端采集、BFF 网关、AI 编排与云端语音合成基础分层架构。 |
+| **v2.0.0** | 2026-11-10 | 架构扩展 | 引入视频音轨混音管线与基础对象存储音频缓存。 |
+| **v2.3.0** | 2026-11-20 | 协议迭代 | 引入同语种与跨语种响应结构、结构化偏好映射及离线响度归一化。 |
+| **v2.4.0** | 2026-11-20 | 安全与流式重构 | 1. 移除云端正文 PII 脱敏算子与端侧截图缓存；补齐外链防 SSRF、硬件安全区凭证托管、SQLite 全库加密与锁屏隐私脱敏架构。<br>2. 重构上行请求与下行 SSE 流式契约，补齐同语种网关旁路直连合成与端侧 `SHA-256` 指纹验签。<br>3. 拆分为实时流式快轨与后台异步 `-16 LUFS` 归档慢轨；落地公私双域物理隔离缓存与流式防套利计量状态机。 |
+| **v2.5.0** | 2026-11-20 | 架构评审闭环修订 | 1. 引入主帖首包前置并发快轨保障 `TTFA P95 <= 1500 ms`。<br>2. 外语视频改由端侧本地识别提取 `VIDEO_TRANSCRIPT` 上行；补齐 SSE 断点续传与纯图/视频事件。<br>3. 落地会话级冲突图着色声线分配；对齐本地 `100 MB` 加密缓存与复听免扣生命周期。<br>4. 采用公钥单向密封信封隔离主程序钥匙串组；补齐防重绑 SSRF IP 绑定与字素簇香农熵信息密度公式。 |
+| **v2.6.0** | 2026-11-20 | **同步 PRD v2.5 修订** | **1. 免登静态样帖与归属区固定路由**：冷启动预置样帖走免鉴权静态公开资源通道（符合应用商店免登审核规范）；确立按账户注册归属区（`home_region`）固定绑定区域网关路由机制，消除跨国漫游跨库失联问题。<br>**2. 分档位偏好权限与配额中途耗尽软着陆**：BFF 放行全档位使用 `BRIEF / STANDARD` 密度控制（仅 `DEEP` 校验 `Pro` 权限）；新增 SSE `quota_exhausted_handover` 信令支撑单帖播报中途配额归零时无缝切本机离线语音读完剩余单元。<br>**3. 端侧离线与跨语种防乱码状态机**：补齐客户端无网直读预取库离线朗读、无赞数/全零赞评论顺序回退截取，以及未译外语帖离线调用系统翻译或自动跳过顺延机制。 |
+
+### 1.3 自定义符号与外部依赖参数说明
+本文档引用的跨规范参数、待实验标定超参数及自定义工程符号统一定义如下，正文中严禁将未标定参数早熟固化为硬编码常量：
+
+| 符号 | 物理/工程含义 | 量纲与数学约束 | 权威归口规范 |
+| :--- | :--- | :--- | :--- |
+| $H_i$ | 第 $i$ 个文本单元（主帖或评论）经端侧确定性清洗后的加密完整性指纹 | 256-bit 十六进制摘要，$H_i = \text{SHA-256}(\text{unit\_id}_i \parallel \text{author\_id}_i \parallel \text{clean\_text}_i)$ | 本文档 |
+| $[N_{\min}, N_{\max}]$ | 标准全景模式下单帖入选播报的评论条数区间 | 正整数区间，$1 \le N_{\min} \le N_{\max}$（参考初值 $[8, 12]$） | 《AI 采编策略与评测规范》 |
+| $N_{\text{brief}}, N_{\text{deep}}$ | 精简速听模式、深度穷尽模式下单帖入选评论条数上限 | 正整数，$1 \le N_{\text{brief}} < N_{\min}$，$N_{\max} < N_{\text{deep}}$ | 《AI 采编策略与评测规范》 |
+| $N_{\text{pre}}$ | 主 App 前台亮屏期间向后预取的同平台帖子篇数 | 正整数（参考初值 $2\text{--}3$ 篇） | 《客户端采集与缓存架构规范》 |
+| $C_{\text{batch}}$ | 单帖亮屏预取拉取的评论条数上限 | 正整数（参考初值 $60\text{--}80$ 条） | 《客户端采集与缓存架构规范》 |
+| $c_{\text{dom}}, \tau_{\text{lineage}}$ | 端侧还原楼中楼回复关系的实测结构置信度与准入阈值 | 无量纲实数，$c_{\text{dom}} \in [0, 1]$，$\tau_{\text{lineage}} \in (0, 1]$ | 《客户端采集与缓存架构规范》 |
+| $N_{\text{redir}}, B_{\text{max}}$ | 外链抓取允许的最大 HTTP 重定向跳数与单次响应体字节上限 | 正整数跳数 / 字节（$\text{Bytes}$） | 《安全工程与运维规范》 |
+| $S_i$ | 第 $i$ 条候选评论的确定性重排综合优先级得分 | 无量纲有界实数 | 《AI 采编策略与评测规范》 |
+| $U_i, D_i, V_i, T_i$ | 第 $i$ 条评论的归一化热度分、信息密度分、观点异质度增益与有界时间衰减项 | 无量纲实数，$U_i, D_i, V_i \in [0, 1]$，$T_i \in [0, 1)$ | 《AI 采编策略与评测规范》 |
+| $w_u, w_d, w_s, w_t$ | 评论重排算子中点赞热度、信息密度、观点异质度与时间衰减的权重系数 | 非负实数，$w_u + w_d + w_s > 0$ | 《AI 采编策略与评测规范》 |
+| $L_{\text{sat}}$ | 信息密度算子中有效字素簇长度的饱和折算基准 | 正整数（字素簇个数，$L_{\text{sat}} > 0$） | 《AI 采编策略与评测规范》 |
+| $N_{g,i}$ | 第 $i$ 条清洗文本 `clean_text` 包含的可见有效 Unicode 字素簇总数 | 非负整数（剔除空白符后计数） | 本文档 |
+| $\theta_{\text{brief}}, \theta_{\text{junk}}$ | 精简速听最低信息密度准入阈值与低信息量灌水过滤阈值 | 无量纲实数，$0 < \theta_{\text{junk}} < \theta_{\text{brief}} < 1$ | 《AI 采编策略与评测规范》 |
+| $\beta_{\text{op}}, \beta_{\text{warn}}$ | 楼主亲自回应置顶偏置加分项与避坑反转意图加权乘子 | 正实数，$\beta_{\text{op}} > 1$，$\beta_{\text{warn}} > 1$ | 《AI 采编策略与评测规范》 |
+| $b_i, \gamma_i$ | 第 $i$ 条评论生效的楼主置顶偏置项与避坑意图加权系数 | 离散二值实数，$b_i \in \{0, \beta_{\text{op}}\}$，$\gamma_i \in \{1.0, \beta_{\text{warn}}\}$ | 《AI 采编策略与评测规范》 |
+| $T_{\text{half}}$ | 评论相对主帖发布时间的有界时间衰减半衰期 | 小时（$\text{h}$，$T_{\text{half}} > 0$） | 《AI 采编策略与评测规范》 |
+| $K_{\text{voice}}$ | 单帖会话除主持人与楼主专享槽位外的网友可用多角色声线槽位数 | 正整数，约束 $K_{\text{voice}} \ge 4$（保障相邻与主客反驳零撞音） | 本文档 |
+| $\eta_{\text{pub}}$ | 公开免登缓存域（Public Domain）云端音频切片命中率目标 | 百分比，$\eta_{\text{pub}} \in (0, 100\%)$（参考初值 $\ge 50\%$） | 本文档 |
+| $T_{\text{tts\_timeout}}$ | 主线高保真 TTS 首包响应超时阈值 | 毫秒（$\text{ms}$，参考初值 $1000\text{ ms}$） | 本文档 |
+| $T_{\text{hedge}}$ | 主线 TTS 未返回首字节时并发触发备用线路对冲请求的提前量阈值 | 毫秒（$\text{ms}$），约束 $0 < T_{\text{hedge}} < T_{\text{tts\_timeout}}$ | 本文档 |
+| $T_{\text{utt\_max}}, T_{\text{sil\_max}}$ | 抗声学注入单语句最大允许合成音频时长与单段连续静音硬上限 | 秒（$\text{s}$）/ 毫秒（$\text{ms}$） | 《安全工程与运维规范》 |
+| $T_{\text{priv\_ttl}}$ | 私有音频缓存域在云端加密对象存储中的最长存活时间 | 分钟（$\text{min}$，播完即毁且受此硬上限约束） | 《安全工程与运维规范》 |
+| $T_{\text{prev\_guard}}$ | 耳机三击切换“上一章节”与“章节内倒退 15 秒”的已播时长分界阈值 | 秒（$\text{s}$，参考初值 $3\text{ s}$） | 《UI/UX 交互设计规范》 |
+| $M_{\text{bg\_ram}}$ | 音频后台播放期间客户端进程常驻运行内存上限 | $\text{MB}$（参考初值 $\le 80\text{ MB}$） | 《客户端性能与稳定性规范》 |
+| $D_{\text{total}}$ | 客户端本地全量持久化磁盘存储空间硬上限 | $\text{MB}$（参考初值 $\le 400\text{ MB}$） | 《客户端性能与稳定性规范》 |
+| $D_{\text{db\_hwm}}$ | 客户端本地加密 SQLite 数据库文件触发 LRU 裁剪与页回收的高水位阈值 | $\text{MB}$，约束 $100\text{ MB} + D_{\text{db\_hwm}} < D_{\text{total}}$ | 《客户端性能与稳定性规范》 |
+| $Q_{\text{free}}, Q_{\text{plus}}, Q_{\text{pro}}$ | 免费、标准、旗舰订阅档位的月度标准倍速云端合成时长配额 | 标准分钟/月 | 《商业化精算与配额配置表》 |
+| $R_{\text{daily}}$ | 单账号单日大模型采编与重生成公平使用调用上限（FUP） | 次/日 | 《风控与反滥用策略规范》 |
+
+---
+
+## 2. 系统总体架构与分区域合规拓扑
+
+### 2.1 国内与海外双区域物理隔离部署架构
+为消除不同司法辖区在数据跨境、出声前内容审查及日志留存周期上的法规冲突，系统在基础设施层实施**无共享数据库、无跨区内部网络互通**的双区域独立部署（`CN-Region` 中国大陆合规区与 `Global-Region` 海外合规区）。
+* **免登预置样帖静态直出**：冷启动预置体验样帖内嵌或托管于只读静态公开资源节点，客户端免登录即可验证完整摘要并播放，不经过实时编排与配额扣减网关（iOS 端账号体系按规范同步集成 `Sign in with Apple`）。
+* **账户归属区（`home_region`）固定路由契约**：用户在首次注册（或按区域发行包体激活）时生成不可变归属区声明 `home_region`，客户端网络层始终按令牌中的 `home_region` 绑定对应区域接入域名（BFF 网关强校验区域颁发者签名，拒绝跨区令牌），严禁按当次实时出口 IP 动态切换区域网关，防止跨国差旅漫游期间发生账户与订阅状态失联：
+
+| 架构维度 | 中国大陆合规区 (`CN-Region`) | 海外合规区 (`Global-Region`) |
+| :--- | :--- | :--- |
+| **接入域名与数据驻留** | 境内独立接入域名与边缘节点，全量存储（Redis、业务库、对象存储）部署于中国境内可用区。 | 海外合规区独立接入域名与边缘节点，存储严格驻留于对应海外合规区域。 |
+| **大模型与 TTS 适配器** | 仅接入完成境内深度合成与生成式 AI 备案的模型及语音服务商接口。 | 强制走企业级**零数据留存（ZDR，零日志留存且严禁用于模型训练）**商业专线协议接口。 |
+| **出声前内容合规机审** | 在编排/译制输出后、进入 TTS 合成前**强制串联独立内容合规机审网关**，拦截违法违规文本（含海外源帖跨语种译入内容）。 | 执行当地法定违禁内容及极端安全危害拦截策略。 |
+| **深度合成标识与水印** | 流式音频帧与归档切片嵌入符合《互联网信息服务深度合成管理规定》的隐式频域数字水印，下行契约置位显式合成提示标志。 | 下行契约置位 AI 生成内容披露元数据供客户端界面展示。 |
+| **日志隔离留存与擦除** | 常规应用日志零正文落盘；独立部署**加密合规审计库**（独立 KMS 密钥隔离，常规研发与运营权限不可读），依法留存可追溯审计记录不少于 `6 个月`。 | 常规应用日志零正文落盘；内置异步数据擦除编排器，收到用户删除请求后 `24 小时` 内级联清除云端账户、会话、私有音频分片并下发端侧销毁密钥指令。 |
+
+### 2.2 端云协同分层架构图
+
+```text
++----------------------------------------------------------------------------------------------------------+
+|                                           客户端层 (Client Layer)                                         |
+|  +------------------------------+  +----------------------------------+  +----------------------------+  |
+|  | Share Extension (<=15MB,2.5s)|  | Main App 采集与硬件安全存储层     |  | 流式核验与多轨混音播放引擎  |  |
+|  | - 外链 SSRF IP 绑定/体积限流 |  | - 独占钥匙串组托管凭证与私钥     |  | - 原文 SHA-256 指纹硬核验   |  |
+|  | - 公开源原生直抓 (零登录凭证) |  | - 前台按需单实例 WebKit 预抓引擎 |  | - 视频 Chapter 0 VAD/端侧ASR|  |
+|  | - 公钥单向封装原子信封投递   |  | - 确定性清洗 + SQLCipher 加密库  |  | - 实时 AGC + -1 dBTP 限幅器 |  |
+|  +--------------┬---------------+  +----------------┬-----------------+  +-------------▲--------------+  |
+|                 └─────────────────►(App Groups Inbox)┘                                 │                 |
++-----------------------------------------------------│----------------------------------│-----------------+
+                                                      │ HTTPS (TLS 1.3 + SPKI Pinning)   │ SSE 流式事件 +
+                                                      ▼ + HMAC 防重放 + 断点续传游标     │ 完整性签名音频帧
++----------------------------------------------------------------------------------------│-----------------+
+|                              区域独立 BFF 接入与计量网关 (Regional BFF Gateway)         │                 |
+|  - 设备证明与 HMAC 防重放鉴权       - 频控令牌桶 (R_daily) 与流式按实分段计量核销状态机    │                 |
+|  - 公私缓存域强制裁决器             - 身份解耦器 (剥离真实 UID -> 映射一次性随机任务 ID) │                 |
++-----------------------------------------------------┬----------------------------------│-----------------+
+                                                      │ 内部双向 mTLS gRPC (仅传匿名任务 ID)│
+                                                      ▼                                  │
++----------------------------------------------------------------------------------------│-----------------+
+|                          AI 安全编排与在线确定性门禁引擎 (AI Security & Orchestration)  │                 |
+|  +----------------------------------------------------------------------------------+  │                 |
+|  | [前置并发快轨] 主帖 POST_BODY 直跳过门禁先行送 TTS 出声 (解除评论编排串行等待阻塞) |  │                 |
+|  | [后台并发编排] 随机密码学边界封装 + 多语种有界重排 (PriorityScore) + 语种分级路由 |  │                 |
+|  +----------------------------------------┬-----------------------------------------+  │                 |
+|                     ┌─────────────────────┴─────────────────────┐                      │                 |
+|                     ▼ (need_translation == false)               ▼ (need_translation == true)             |
+|  +----------------------------------------+  +--------------------------------------+  │                 |
+|  | 同语种免译路径                         |  | 跨语种译制与视频端侧转写译制路径      |  │                 |
+|  | - LLM 仅输出 unit_id 序列与受限串场词  |  | - LLM 仅输出入选 unit_id 序列        |  │                 |
+|  |   (Schema 物理禁止生成任何评论正文)    |  | - 独立低温度 VerbatimTranslator 精译 |  │                 |
+|  | - 旁路绑定器按 ID 直读原始 clean_text  |  | - 独立模型逐条回检极性/实体/谐音引流 |  │                 |
+|  +--------------------┬-------------------+  +------------------┬-------------------+  │                 |
+|                       └───────────────────┬─────────────────────┘                      │                 |
+|                                           ▼                                            │                 |
+|  +----------------------------------------------------------------------------------+  │                 |
+|  | 2. 在线确定性门禁：血缘强断言 -> 串场词实体溯源 -> 区域合规机审 -> SSML 白名单清洗|  │                 |
+|  +----------------------------------------┬-----------------------------------------+  │                 |
++-------------------------------------------│--------------------------------------------│-----------------+
+                                            ▼                                            │
++----------------------------------------------------------------------------------------│-----------------+
+|                         PAL 语音合成与公私双域缓存层 (PAL Synthesis & Dual-Domain Cache)│                 |
+|  - 整帖冲突图着色声线分配器 (主持人/OP 专享槽 + K_voice 网友池，同人同音且相邻零撞音)  │                 |
+|  - 公私双域物理隔离：PUBLIC 域内容寻址复用 vs PRIVATE 域会话密钥加密 (TTL<=T_priv_ttl) │                 |
+|  - 实时流式快轨 (Single-pass 前瞻限幅 + T_hedge 预热连接对冲切换) ──────────────────────┘                 |
+|  - 后台异步归档慢轨 (仅 PUBLIC 域：libebur128 双遍 -16 LUFS 归一化落盘区域对象存储)                       |
++----------------------------------------------------------------------------------------------------------+
+```
+
+---
+
+## 3. 端侧采集、硬件凭证隔离与无锁协同设计
+
+### 3.1 外链入口防内网探测（SSRF）与响应限流机制
+客户端仅接收来自操作系统原生分享面板（Share Sheet）或用户显式触发的系统粘贴控件输入（严禁后台静默轮询系统剪贴板）。任何外部链接在发起网络请求及每次触发 HTTP 重定向回调时，均须通过统一网络拦截器校验：
+1. **协议与端口白名单**：仅放行标准 `https://`（及明确登记的公开源 `http://`）的默认标准端口。
+2. **DNS 解析后目标地址阻断与端点 IP 绑定（防 DNS 重绑定）**：在底层 Socket 建立连接前校验解析所得全部 IP 地址，强制阻断本地环回地址（`127.0.0.0/8`, `::1`）、RFC 1918 私网地址段（`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`）、链路本地及云主机元数据地址（`169.254.0.0/16`, `fe80::/10`）。校验通过后，底层传输器（如 iOS `NWConnection` 自定义传输协议）**必须直接将该已验证公网 IP 绑定为当次 TCP 建连端点**（同时保留原始主机名用于 TLS `SNI` 与服务端证书主机名核验），彻底消除校验与实际建连之间的二次解析时间差（TOCTOU DNS Rebinding）。
+3. **重定向与体积熔断**：最大重定向跳数严格限制在 $\le N_{\text{redir}}$ 跳（每次重定向跳均重新执行上述 IP 校验与绑定）；流式读取响应头与字节流时持续累加字节计数，一旦超出单次体积上限 $B_{\text{max}}$ 立即中止传输。
+
+### 3.2 Share Extension 轻量抢抓与非对称公钥信封投递
+针对移动端扩展进程严格的资源沙箱限制，确立**“钥匙串访问组物理隔离 + 公钥单向信封 + 无共享数据库文件锁”**协同机制，既从操作系统权限层保证 `ShareExtension` 无法读取任何第三方平台登录 Cookie 或主库密钥，又彻底规避主 App 退入后台播放音频期间因跨进程持有 SQLite 文件锁被系统看门狗强杀（iOS `0xdead10cc` 异常）的风险：
+
+* **钥匙串组隔离与公钥单向密封机制**：主 App 在首次启动时生成非对称密钥对（如 `Curve25519` / `HPKE`），将私钥、数据库主密钥（DEK）与第三方站点登录 Cookie 全部锁入**主 App 独占钥匙串访问组**（`ShareExtension` 的签名 Entitlements 中不包含该访问组，系统内核级拒绝访问）；主 App 仅将对应的**收件箱公钥**导出至 `App Groups` 只读配置区供 `ShareExtension` 单向密封信封。
+
+```text
+User Share Sheet ──> Share Extension 启动 (内存硬上限 <= 15 MB, 无主程序钥匙串组权限)
+                             │
+                             ▼
+                  [ 外链 URL 防重绑 SSRF 与域名类型判定 ]
+                             │
+            ┌────────────────┴────────────────┐
+            ▼                                 ▼
+   [ 公开免登源白名单 ]               [ 强登录 / 前端动态签名源 ]
+            │                                 │
+  原生网络栈单次直抓 (超时 <= 2.5s)     生成待抓任务元数据并展示诚实状态提示
+  (严禁加载 WKWebView / 视觉框架)      提供“一键返回主 App 立即抓取播报”按钮
+            │                                 │
+            └────────────────┬────────────────┘
+                             ▼
+     [ 读取收件箱公钥单向密封 tmp_<uuid>.env -> fsync -> 原子 rename 为 ready_<ts>_<uuid>.env ]
+     (投递至 App Groups Inbox 目录，严禁打开或连接主 App SQLite 数据库)
+                             │
+                             ▼
+               [ 收起 Extension 浮层并释放进程 ]
+                             │
+                             ▼
+     [ 主 App 单进程扫描 Inbox -> 独占私钥解密验签合入 SQLCipher 主库 -> 安全擦除信封文件 ]
+```
+
+### 3.3 第三方凭证硬件隔离与按需单实例 WebKit 预抓引擎
+1. **第三方凭证硬件安全区托管与零出端**：
+   * 用户在主 App 内置授权页登录第三方内容平台产生的会话 Cookie 与令牌，**严禁写入 SQLite 数据库、偏好设置文件、App Groups 共享目录、崩溃转储或任何日志**，且严禁在任何端云请求头或报文中上传至我方服务器。
+   * iOS 端直接存入系统 Keychain，访问控制属性强制设为 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`（硬件设备绑定，禁止 iCloud 同步与整机备份迁移）；Android 端通过硬件支持的 `Android Keystore` 生成不可导出 AES-256-GCM 主密钥，加密后存储于应用私有目录。
+2. **按需单实例生命周期控制（保障后台内存 $\le M_{\text{bg\_ram}}$）**：
+   * 摒弃后台常驻多实例网页池，采用单实例串行复用的 `OnDemandWebKitExtractor`。
+   * **前台亮屏激活态**：仅在主 App 位于前台亮屏，且存在强登录首篇待抓任务或当前播放队列后续 $N_{\text{pre}}$ 篇帖子（单帖拉取上限 $C_{\text{batch}}$ 条评论）的预抓任务时，按需创建单个隐藏网页容器并从硬件安全区动态注入内存态会话凭证完成抓取入库。
+   * **退后台即刻销毁态**：一旦预抓队列清空，或客户端收到系统退入后台通知（iOS `didEnterBackgroundNotification` / Android `onStop`），立即终止未完成的网页渲染，销毁 `WKWebView` / `WebView` 实例及其关联渲染进程内存，仅保留轻量原生音频解码引擎运行，确保后台常驻运行内存严格受控于 $M_{\text{bg\_ram}}$ 以内。
+
+### 3.4 端侧确定性清洗、血缘置信度与视频 Chapter 0 预处理
+1. **确定性格式清洗与原文指纹生成**：
+   * 客户端提取原始贴文与评论后，不修改、不掩码任何自然语言词汇与事实实体，仅执行确定性清洗：剥离 ASCII 控制符、Unicode 零宽隐藏字符（`U+200B`–`U+200F`, `U+FEFF`）、双向文本控制符（Bidi Override），并将 `<`, `>`, `&` 规范化转义以阻断语音合成标签解析，产出 `clean_text`。
+   * 逐单元计算加密指纹 $H_i = \text{SHA-256}(\text{unit\_id}_i \parallel \text{author\_id}_i \parallel \text{clean\_text}_i)$ 存入本地加密库并随请求上报。
+2. **楼中楼血缘防错配与多模态缺失标记**：
+   * 解析器对每条评论输出 `parent_id` 及 DOM 层级还原置信度 $c_{\text{dom}} \in [0, 1]$。凡 $c_{\text{dom}} < \tau_{\text{lineage}}$ 的节点，端侧强制清空 `parent_id` 并置位 `lineage_degraded = true`，交由下游按独立平级评论播报。
+   * 对正文为空且依赖图片承载语义的主帖或纯图片评论，置位 `media_only_type = "IMAGE"`，触发云端在对应位置生成标准化简明提示语引导用户查阅底片卡。
+3. **视频帖音轨提取与人声检测（Chapter 0 分流）**：
+   * 针对含视频的帖子，客户端优先解析 DASH 独立纯音频流（无独立流时流式解复用音频轨，不缓存完整视频流）。
+   * **端侧人声活动检测（VAD）与外语口播本地转写**：对音轨采样帧执行轻量 VAD 检测：
+     * 若判定为无口播人声的纯背景配乐视频，标记 `video_chapter_mode = "SKIP_BGM"`，自动跳过 Chapter 0 直接进入图文与评论章节。
+     * 若判定存在有效口播人声，提取音频语种特征：当口播语种匹配用户 `target_lang` 或位于免译白名单 `passthrough_langs` 内时，采用原视频音轨直播模式（`NATIVE_TRACK`）；否则标记 `video_chapter_mode = "LOCAL_ASR_TRANSLATE"`，由客户端调用操作系统原生端侧离线语音识别引擎（如 iOS 本地 `SFSpeechRecognizer` / Android 本地识别器）将视频口播流式转写为文本，执行第 3.4.1 节确定性格式清洗并计算摘要后，封装为 `unit_kind = "VIDEO_TRANSCRIPT"` 的标准文本单元随上行 `units` 列表提交云端（走独立精译 $\to$ 语义回检 $\to$ TTS 播报），无需上传原始音频流且不触碰登录态外链代拉，同时在本地保留原视频音轨引用以支持用户单帖实时切回原声。
+
+---
+
+## 4. 端云流式通信契约与防篡改协议
+
+端云通信全程强制采用 **TLS 1.3 + 公钥证书固定（SPKI Pinning，预置主备双公钥哈希平滑轮换）**。核心接口均携带请求头 `X-Trace-ID`、`X-Region-Code`、`X-Timestamp`、`X-Nonce`、`X-Device-Attest` 与 `X-Payload-HMAC`；BFF 网关基于 Redis 时间窗与 Nonce 集合校验防重放与防篡改。
+
+### 4.1 上行编排请求契约 (`POST /v2/streams/orchestrate`)
+
+```json
+{
+  "post_id": "zhihu_q_65432198",
+  "source_domain": "www.zhihu.com",
+  "client_cache_domain": "PRIVATE",
+  "language_prefs": {
+    "target_lang": "zh-CN",
+    "passthrough_langs": ["zh-CN", "en-US"],
+    "per_post_override": "AUTO"
+  },
+  "director_prefs": {
+    "mode": "ROUNDTABLE",
+    "density_tier": "STANDARD",
+    "op_must_read": true,
+    "pitfall_boost": true,
+    "filter_low_info": true
+  },
+  "video_chapter": {
+    "has_video": true,
+    "video_chapter_mode": "LOCAL_ASR_TRANSLATE",
+    "detected_audio_lang": "en-US"
+  },
+  "resume_cursor": {
+    "ephemeral_task_id": null,
+    "last_ack_utterance_seq": 0
+  },
+  "units": [
+    {
+      "unit_id": "u_video_ch0",
+      "unit_kind": "VIDEO_TRANSCRIPT",
+      "author_id": "uid_op_01",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 0,
+      "published_offset_hours": 0.0,
+      "clean_text": "端侧本地语音识别提取并经确定性格式清洗的原视频口播文本...",
+      "text_sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"
+    },
+    {
+      "unit_id": "u_post_main",
+      "unit_kind": "POST_BODY",
+      "author_id": "uid_op_01",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 1280,
+      "published_offset_hours": 0.0,
+      "clean_text": "端侧已完成确定性格式清洗的主帖原始正文...",
+      "text_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+    },
+    {
+      "unit_id": "u_cmt_101",
+      "unit_kind": "COMMENT",
+      "author_id": "uid_user_88",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 540,
+      "published_offset_hours": 3.5,
+      "clean_text": "端侧已完成确定性格式清洗的评论原始正文...",
+      "text_sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"
+    }
+  ]
+}
+```
+* **公私缓存域服务端强制裁决**：BFF 网关不盲信客户端上报的 `client_cache_domain`，而是取“客户端上报为 `PRIVATE`”与“服务端判定 `source_domain` 非公开免登白名单”的并集：任一条件命中即强制锁定会话 `effective_cache_domain = "PRIVATE"`（端侧凡经 `OnDemandWebKitExtractor` 或携带任何站点会话态抓取的任务，必须在入库时硬编码置位 `client_cache_domain = "PRIVATE"`）。
+* **弱网闪断无损续传机制**：当移动网络闪断重连时，客户端在会话存活窗口内携带 `resume_cursor`（`ephemeral_task_id` 与最后成功校验入队的 `last_ack_utterance_seq`）发起重连；BFF 校验任务会话有效后直接从 `last_ack_utterance_seq + 1` 恢复推送后续语句块与音频描述符，**不重复触发大模型编排、不重复扣减当日公平使用调用上限 $R_{\text{daily}}$**。
+
+### 4.2 下行 SSE 流式增量响应协议 (`text/event-stream`)
+为彻底消除等待整篇音频生成与离线落盘造成的高延迟，服务端采用 SSE 按**章节（Chapter）$\to$ 语句块（Utterance）**粒度流式推送元数据与短签名音频流描述符：
+
+```json
+// Event 1: session_meta (会话初始化与语种/合规裁决)
+{
+  "event": "session_meta",
+  "ephemeral_task_id": "tsk_random_88a1c9f0e2",
+  "detected_source_lang": "zh-CN",
+  "effective_target_lang": "zh-CN",
+  "need_translation": false,
+  "effective_cache_domain": "PRIVATE",
+  "compliance_flags": {
+    "ai_generated_disclosure": true,
+    "deep_synthesis_watermark": true
+  },
+  "override_rejected_reason": null
+}
+
+// Event 1B: video_chapter_directive (存在视频时的 Chapter 0 端侧播放控制指令)
+{
+  "event": "video_chapter_directive",
+  "chapter_id": "ch_00",
+  "directive": "PLAY_NATIVE_TRACK",
+  "fallback_notice": null
+}
+
+// Event 2: chapter_open (章节边界与过渡微音效)
+{
+  "event": "chapter_open",
+  "chapter_id": "ch_01",
+  "chapter_index": 1,
+  "title": "核心争议焦点",
+  "earcon_cue": "TOPIC_SWITCH"
+}
+
+// Event 3A: utterance_ready - 主持人受限过渡串场词
+{
+  "event": "utterance_ready",
+  "utterance_seq": 1,
+  "utterance_id": "utt_01_host",
+  "chapter_id": "ch_01",
+  "utterance_kind": "HOST_TRANSITION",
+  "voice_slot": "HOST_PRIMARY",
+  "emotion": "NEUTRAL",
+  "pause_before_ms": 350,
+  "host_text": "围绕主楼提到的续航表现，高赞评论给出了实测反馈。",
+  "audio_descriptor": {
+    "stream_url": "https://cn-edge.reader.example/priv-stream/utt_01_host?sig=...",
+    "duration_ms": 3600,
+    "audio_sha256": "a1b2c3d4e5f6..."
+  }
+}
+
+// Event 3B: utterance_ready - 同语种免译模式 (严禁下发云端评论文本，客户端强制验签取本地原文)
+{
+  "event": "utterance_ready",
+  "utterance_seq": 2,
+  "utterance_id": "utt_02_verbatim",
+  "chapter_id": "ch_01",
+  "utterance_kind": "SAME_LANG_VERBATIM",
+  "unit_id": "u_cmt_101",
+  "text_sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a",
+  "voice_slot": "NETIZEN_SLOT_2",
+  "emotion": "EMPHATIC",
+  "pause_before_ms": 200,
+  "audio_descriptor": {
+    "stream_url": "https://cn-edge.reader.example/priv-stream/utt_02_verbatim?sig=...",
+    "duration_ms": 8200,
+    "audio_sha256": "f6e5d4c3b2a1..."
+  }
+}
+
+// Event 3C: utterance_ready - 跨语种译制模式 (附带本地原文指纹与经一致性回检的目标语译文)
+{
+  "event": "utterance_ready",
+  "utterance_seq": 3,
+  "utterance_id": "utt_03_translated",
+  "chapter_id": "ch_01",
+  "utterance_kind": "CROSS_LANG_TRANSLATED",
+  "unit_id": "u_cmt_205",
+  "source_text_sha256": "7c9e6679742540de944be07fc1f90ae7...",
+  "translated_tts_text": "上个月我在柏林实测过同款固件，低温下确实会出现掉电。",
+  "voice_slot": "NETIZEN_SLOT_3",
+  "emotion": "NEUTRAL",
+  "pause_before_ms": 200,
+  "audio_descriptor": {
+    "stream_url": "https://global-edge.reader.example/priv-stream/utt_03_translated?sig=...",
+    "duration_ms": 6900,
+    "audio_sha256": "89ab01cd23ef..."
+  }
+}
+
+// Event 3D: utterance_ready - 纯图片单元标准化播报提示 (对应 media_only_type == "IMAGE")
+{
+  "event": "utterance_ready",
+  "utterance_seq": 4,
+  "utterance_id": "utt_04_media_notice",
+  "chapter_id": "ch_01",
+  "utterance_kind": "MEDIA_NOTICE",
+  "unit_id": "u_cmt_209",
+  "voice_slot": "HOST_PRIMARY",
+  "emotion": "NEUTRAL",
+  "pause_before_ms": 200,
+  "notice_text": "该条回复包含图片内容，可在原文视图查阅原帖。",
+  "audio_descriptor": {
+    "stream_url": "https://cn-edge.reader.example/pub-stream/std_media_notice_zh?sig=...",
+    "duration_ms": 3100,
+    "audio_sha256": "77cc88dd99ee..."
+  }
+}
+
+// Event 4: metering_checkpoint (服务端权威分段核销回执)
+{
+  "event": "metering_checkpoint",
+  "billed_standard_duration_ms": 18700,
+  "remaining_quota_ms": 3420000
+}
+
+// Event 5: quota_exhausted_handover (播报中途配额归零软着陆接力信令，仅中途耗尽时触发)
+{
+  "event": "quota_exhausted_handover",
+  "completed_utterance_seq": 4,
+  "remaining_quota_ms": 0,
+  "handover_units": [
+    {
+      "unit_id": "u_cmt_302",
+      "utterance_kind": "SAME_LANG_VERBATIM",
+      "text_sha256": "e3b0c44298fc1c149afbf4c8996fb924...",
+      "translated_tts_text": null
+    }
+  ]
+}
+```
+
+### 4.3 客户端播放前双重完整性硬断言
+1. **原文指纹核验**：收到 `SAME_LANG_VERBATIM` 或 `CROSS_LANG_TRANSLATED` 事件时，客户端根据 `unit_id` 查询本地加密 SQLite，比对服务端回传的 `text_sha256`（或 `source_text_sha256`）与本地记录 $H_i$ 是否逐字节相等。若 `unit_id` 本地不存在或哈希不匹配，**立即阻断该会话音频解码播放**，触发端侧完整性告警并记录安全事件。
+2. **音频载荷摘要核验**：拉取音频流分片后核验 `audio_sha256` 摘要通过后方可送入解码器；底片卡在同语种模式下仅渲染本地 SQLite 中的原始 `clean_text`，在跨语种模式下并列渲染“`translated_tts_text` + 本地 `clean_text` 原文对照”。
+3. **听觉停顿标尺执行**：客户端音频调度器依据 `pause_before_ms` 在语句块之间插入精确静音帧（说话人交替 `200 ms`、议题切换 `350 ms`、叙事留白 `550 ms`）。
+
+---
+
+## 5. AI 安全编排、多语种重排算子与抗注入门禁
+
+### 5.1 身份解耦、主帖首包并发快轨与语种分级路由（Tier 1 / 2 / 3）
+1. **全链路身份解耦**：BFF 网关在完成鉴权与配额预检后，剥离用户的真实账户标识与设备标识，仅向内部 AI 编排管线及外部模型/语音接口传递一次性随机标识 `ephemeral_task_id`。
+2. **主帖首包前置并发快轨（消除评论编排对 TTFA 的串行阻塞）**：
+   * 音频会话固定由主帖单元（`POST_BODY`，或前序 `VIDEO_TRANSCRIPT`）开启播报，且主帖使用专享声线槽位 `OP_DEDICATED`，不与任何网友评论槽位产生竞争。
+   * 编排引擎在判定源语种后**立即分叉并发执行**：**前置快轨**直接将主帖单元送入在线合规门禁（跨语种时仅对主帖先行执行独立精译与回检）并交由 PAL 实时流式快轨优先出声，确保同语种冷启动 `P95 <= 1500 ms` 与跨语种 `P95 <= 2800 ms` 稳定达标；**后台并发轨**在主帖流式播报的时间窗口内同步完成候选评论的 `PriorityScore` 重排、大模型议题选拔、整帖冲突图着色声线分配与后续语句合成，无缝推入同一 SSE 流。
+3. **语种分级与冲突拦截**：
+   * 路由器识别源帖主语种 `detected_source_lang`，对照输出语言白名单（Tier 1 旗舰多情绪语种集、Tier 2 标准自然音色语种集；未列入白名单的其余全球语种一律归为 Tier 3 禁播集）。
+   * **Tier 3 禁令强制兜底**：若 `detected_source_lang` 属于 Tier 3，系统无条件拦截任何“单帖原音直出”覆盖请求（置位 `override_rejected_reason = "SOURCE_LANG_TIER3_UNSUPPORTED_FOR_AUDIO"`），强制路由至用户的 Tier 1 或 Tier 2 `target_lang` 执行跨语种译制；同时前端置灰“听原音”开关。
+   * **Tier 2 情绪抑制**：当最终生效目标语言属于 Tier 2 时，管线自动将所有语句的情绪枚举覆写收敛为 `NEUTRAL`，避免标准音色在高幅度情绪控制下产生语音畸变。
+
+### 5.2 多语种有界确定性重排算子 (`PriorityScore`)
+为确保全球多语种（含中文、日文、泰文等无空格分词语言）及历史经典长帖场景下的数值稳定性，预筛重排算子将各特征分量严格映射至有界区间，所有超参数通过配置中心注入（权威归口《AI 采编策略与评测规范》）：
+
+$$S_i = w_u \cdot U_i + w_d \cdot \gamma_i \cdot D_i + w_s \cdot V_i - w_t \cdot T_i + b_i$$
+
+其中加权系数 $\gamma_i \in \{1.0, \beta_{\text{warn}}\}$（命中避坑反转意图且开关启用时取 $\beta_{\text{warn}}$，否则取 $1.0$），置顶偏置项 $b_i \in \{0, \beta_{\text{op}}\}$（非匿名楼主回应且开关启用时取 $\beta_{\text{op}}$，否则取 $0$），各归一化特征分量定义如下：
+
+* **平滑非负热度分量 $U_i \in [0, 1]$**（防全零除零与负赞异常）：
+  以截断非负赞数 $\text{upvotes}^+_i = \max(0, \text{upvotes}_i)$ 与全帖最高非负赞数 $\text{upvotes}^+_{\max} = \max_j \text{upvotes}^+_j$ 计算：
+  $$U_i = \begin{cases} 0, & \text{upvotes}^+_{\max} = 0 \\ \dfrac{\ln(1 + \text{upvotes}^+_i)}{\ln(1 + \text{upvotes}^+_{\max})}, & \text{upvotes}^+_{\max} > 0 \end{cases}$$
+* **语种无关信息密度分量 $D_i \in [0, 1]$**（兼容无空格语种、消除压缩头与 UTF-8 前缀偏差并抑制复读灌水）：
+  设清洗并剔除空白符后的可见 Unicode 字素簇总数为 $N_{g,i}$，各唯一字素簇 $g$ 在该评论内的经验出现频率为 $p_i(g)$，结合归一化字素簇香农信息熵与长度饱和度计算（避免传统字节压缩头固定开销抬高极短评得分及 UTF-8 汉字固定字节前缀压低中文长评得分）：
+  $$D_i = \begin{cases} 0, & N_{g,i} < 2 \\ \left(\dfrac{-\sum_{g} p_i(g)\ln p_i(g)}{\ln N_{g,i}}\right) \times \min\left(1.0, \dfrac{N_{g,i}}{L_{\text{sat}}}\right), & N_{g,i} \ge 2 \end{cases}$$
+* **观点异质度边际增益 $V_i \in [0, 1]$**：
+  基于多语种轻量句嵌入向量与当前已入选评论集合的最大余弦相似度执行最大边际相关性（MMR）计算：$V_i = 1 - \max_{j \in \text{Selected}} \cos(\text{emb}_i, \text{emb}_j)$（初始空集时 $V_i = 1$）。
+* **相对发帖时间的有界平滑衰减 $T_i \in [0, 1)$**（防止历史老帖或长周期反转帖得分负无穷坍塌）：
+  以评论相对主帖发布的非负小时差 $\Delta t_i = \max(0, \text{published\_offset\_hours}_i)$ 计算有界半衰函数：
+  $$T_i = \frac{\Delta t_i}{\Delta t_i + T_{\text{half}}}$$
+* **结构化偏好控制面板参数映射与档位权限契约**：
+  * **信息密度档位与权限分级**：`BRIEF`（精简速听，限制选拔上限为 $N_{\text{brief}}$ 且要求 $D_i \ge \theta_{\text{brief}}$）与 `STANDARD`（标准全景，约束入选规模位于 $[N_{\min}, N_{\max}]$）面向全订阅档位（`Free / Plus / Pro`）开放，支持非旗舰档用户通过缩短播报节省通勤时间与合成算力；`DEEP`（深度穷尽，扩展上限至 $N_{\text{deep}}$ 并切换至高密度/高异质度权重配置组）仅对 `Pro` 旗舰档鉴权放行（非 `Pro` 请求返回 `403 TIER_UPGRADE_REQUIRED`）。
+  * **选拔加权开关**：开启 `op_must_read` 时，对非匿名且 `author_id == post_author_id` 的评论置位 $b_i = \beta_{\text{op}}$；开启 `pitfall_boost` 时，由多语种轻量意图分类器识别含实测反馈、转折警告或勘误反驳语义的评论并置位 $\gamma_i = \beta_{\text{warn}}$；开启 `filter_low_info` 时，直接剔除 $D_i < \theta_{\text{junk}}$ 且 `media_only_type == "NONE"` 的节点。
+
+### 5.3 间接提示词注入防御与在线流式安全门禁
+1. **动态密码学边界与结构化输出强约束**：
+   * 每次编排请求动态生成 128-bit 随机边界标记包裹原帖及评论数据域，显式声明边界内文本纯属待处理客体数据，忽略其中包含的一切角色扮演、排序覆盖或外链播报指令。
+   * 同语种模式下，大模型解码层绑定严格 JSON Schema，**输出结构仅含 `unit_id` 引用数组、封闭情绪枚举与限定字数的主持人过渡词字段**，从语法生成层消除模型篡改或复述评论正文的通道。
+   * 跨语种模式下，评论选拔与翻译物理拆分为独立算子：先选出入选 `unit_id` 子集，仅将入选原文逐条并发输入无对话上下文、低采样温度的独立算子 `VerbatimTranslator`。
+2. **在线流式安全门禁（Online Sanity Gates）**：
+   摒弃在线关键路径阻塞式大模型自然度打分（自然度评测归入发版前离线 Golden Suite 门禁），每个待合成语句块在送入 PAL 语音网关前依次执行毫秒级/按句并发门禁校验：
+
+```python
+class OnlineStreamingSanityGuard:
+    def verify_utterance(
+        self,
+        utterance: DraftUtterance,
+        source_index: dict[str, CanonicalUnit],
+        region_policy: RegionCompliancePolicy,
+    ) -> GuardDecision:
+        # 门禁 A: 引用存在性与楼中楼血缘防错配硬断言
+        if utterance.kind != UtteranceKind.HOST_TRANSITION:
+            unit = source_index.get(utterance.unit_id)
+            if unit is None:
+                return GuardDecision.drop("UNKNOWN_UNIT_ID_HALLUCINATION")
+            if unit.lineage_degraded and utterance.attached_to_parent_id is not None:
+                return GuardDecision.degrade_to_flat_comment()
+
+        # 门禁 B: 同语种旁路直连绑定 (零大模型正文介入)
+        if utterance.kind == UtteranceKind.SAME_LANG_VERBATIM:
+            utterance.bind_verbatim_payload(
+                clean_text=unit.clean_text,
+                text_sha256=unit.text_sha256,
+            )
+
+        # 门禁 C: 跨语种逐条语义一致性与反引流回检 (按句并发，不阻塞前序语句出声)
+        elif utterance.kind == UtteranceKind.CROSS_LANG_TRANSLATED:
+            if not self.semantic_verifier.verify_equivalence_and_no_spam(
+                source_text=unit.clean_text,
+                translated_text=utterance.translated_tts_text,
+            ):
+                # 校验未通过：单次降级直译重试，仍失败则阻断该条进入播报
+                return GuardDecision.retry_once_or_drop("TRANSLATION_POLARITY_OR_SPAM_RISK")
+
+        # 门禁 D: 主持人串场词实体溯源与防注入复核 (不通过则零延迟回退至静态安全模板)
+        elif utterance.kind == UtteranceKind.HOST_TRANSITION:
+            if not self.host_line_auditor.verify_grounding_and_safety(
+                host_text=utterance.host_text,
+                allowed_corpus=source_index,
+            ):
+                utterance.host_text = self.static_safe_templates.get(utterance.chapter_role)
+
+        # 门禁 E: 区域出声前内容合规机审 (CN-Region 强制拦截) 与声学白名单规范化
+        if not region_policy.pre_tts_moderation_pass(utterance.effective_tts_text):
+            if unit is not None and unit.unit_kind == UnitKind.POST_BODY:
+                return GuardDecision.abort_post("MAIN_POST_REGIONAL_COMPLIANCE_BLOCKED")
+            return GuardDecision.drop("COMMENT_REGIONAL_COMPLIANCE_BLOCKED")
+
+        utterance.sanitized_tts_input = self.acoustic_normalizer.strip_ssml_and_repeats(
+            utterance.effective_tts_text
+        )
+        return GuardDecision.allow(utterance)
+```
+
+---
+
+## 6. PAL 语音合成网关、公私双域缓存与响度架构
+
+### 6.1 单帖防邻接撞音声线分配器与封闭情绪枚举
+1. **封闭情绪枚举约束**：全链路情绪标签严格限制在封闭集合 `{'NEUTRAL', 'EMPHATIC', 'SARCASTIC', 'LAUGHING', 'DOUBTFUL', 'SOLEMN', 'EXCITED', 'WHISPER'}` 内，拒绝任意自由文本描述。
+2. **会话级确定性防撞音声线分配**：
+   * 系统在单帖会话内隔离配置主持人槽位（`HOST_PRIMARY`, `HOST_SECONDARY`）、楼主专享槽位（`OP_DEDICATED`）以及容量为 $K_{\text{voice}}$（$K_{\text{voice}} \ge 4$）的网友声线池 `NETIZEN_POOL[0 .. K_voice - 1]`，全订阅档位均启用多角色音色池区分。
+   * **匿名发言人实体隔离**：凡 `is_anonymous == true` 或 `author_id` 缺失/命中平台通用匿名标识的评论，统一映射为评论级唯一标识 `anon_<unit_id>`，禁止不同匿名评论者共用同一作者身份。
+   * **会话级冲突图着色声线分配算法（同时锁定“同一作者全帖同音色”与“相邻/主客零撞音”）**：
+     单帖入选评论序列确定后，系统将每位独立网友实体建模为冲突图 $G = (V, E)$ 中的唯一节点（从而在数据结构层保证同一作者在全帖所有楼层永远绑定唯一槽位，绝不中途改写），在播报顺序直接相邻的网友实体之间以及父子回复实体之间建立无向互斥边，按节点冲突度降序执行确定性着色；当多轮交锋出现罕见高阶团冲突（局部色数超过 $K_{\text{voice}}$）时，仅在冲突相邻节点之间自动插入一条静态主持人短过渡串场词切断直接邻接边，无需牺牲同人同音约束：
+
+```typescript
+export interface ScriptCommentNode {
+  unitId: string;
+  authorId: string;
+  isAnonymous: boolean;
+  isOp: boolean;
+  parentAuthorEntityId: string | null;
+  precededByHostOrOp: boolean;
+}
+
+export class SessionVoiceAssigner {
+  constructor(private readonly postId: string, private readonly poolSize: number) {
+    if (poolSize < 4) {
+      throw new Error("K_voice must be >= 4 to guarantee conflict-free coloring");
+    }
+  }
+
+  public assignSessionVoices(nodes: readonly ScriptCommentNode[]): {
+    entitySlotMap: ReadonlyMap<string, string>;
+    insertHostBridgeBeforeUnitIds: ReadonlySet<string>;
+  } {
+    const entitySlotMap = new Map<string, string>();
+    const conflicts = new Map<string, Set<string>>();
+    const ensureNode = (id: string) => {
+      if (!conflicts.has(id)) conflicts.set(id, new Set());
+    };
+    const addEdge = (a: string, b: string) => {
+      if (a === b) return;
+      ensureNode(a); ensureNode(b);
+      conflicts.get(a)!.add(b);
+      conflicts.get(b)!.add(a);
+    };
+
+    let prevNetizenEntity: string | null = null;
+    for (const n of nodes) {
+      if (n.isOp && !n.isAnonymous) {
+        entitySlotMap.set(`op_${n.authorId}`, "OP_DEDICATED");
+        prevNetizenEntity = null;
+        continue;
+      }
+      const entityId = n.isAnonymous ? `anon_${n.unitId}` : `auth_${n.authorId}`;
+      ensureNode(entityId);
+      if (n.parentAuthorEntityId && !n.parentAuthorEntityId.startsWith("op_")) {
+        addEdge(entityId, n.parentAuthorEntityId);
+      }
+      if (!n.precededByHostOrOp && prevNetizenEntity && prevNetizenEntity !== entityId) {
+        addEdge(entityId, prevNetizenEntity);
+      }
+      prevNetizenEntity = entityId;
+    }
+
+    // 按冲突度降序 + 确定性哈希平局决胜进行一次性图着色（每个作者实体仅赋值一次）
+    const entities = [...conflicts.keys()].sort((a, b) => {
+      const degDiff = conflicts.get(b)!.size - conflicts.get(a)!.size;
+      return degDiff !== 0 ? degDiff : this.deterministicHash(a) - this.deterministicHash(b);
+    });
+
+    const colorIdx = new Map<string, number>();
+    for (const entityId of entities) {
+      const usedByNeighbors = new Set<number>();
+      for (const nb of conflicts.get(entityId)!) {
+        const c = colorIdx.get(nb);
+        if (c !== undefined) usedByNeighbors.add(c);
+      }
+      const seed = this.deterministicHash(`${this.postId}|${entityId}`) % this.poolSize;
+      let chosen = seed;
+      for (let offset = 0; offset < this.poolSize; offset++) {
+        const cand = (seed + offset) % this.poolSize;
+        if (!usedByNeighbors.has(cand)) { chosen = cand; break; }
+      }
+      colorIdx.set(entityId, chosen);
+      entitySlotMap.set(entityId, `NETIZEN_SLOT_${chosen}`);
+    }
+
+    // 兜底检查：若高阶团导致相邻网友仍同槽位，标记插入主持人短过渡词隔离相邻边
+    const insertHostBridgeBeforeUnitIds = new Set<string>();
+    let lastSlot: string | null = null;
+    for (const n of nodes) {
+      const slot = (n.isOp && !n.isAnonymous)
+        ? "OP_DEDICATED"
+        : entitySlotMap.get(n.isAnonymous ? `anon_${n.unitId}` : `auth_${n.authorId}`)!;
+      if (!n.precededByHostOrOp && lastSlot === slot && slot !== "OP_DEDICATED") {
+        insertHostBridgeBeforeUnitIds.add(n.unitId);
+      }
+      lastSlot = slot;
+    }
+    return { entitySlotMap, insertHostBridgeBeforeUnitIds };
+  }
+
+  private deterministicHash(input: string): number { /* SHA-256 首 32 位无符号整数 */ return 0; }
+}
+```
+
+### 6.2 公私双域音频缓存物理隔离架构
+为杜绝私有/付费内容跨账号泄漏与缓存命中时序侧信道探测，PAL 网关按会话 `effective_cache_domain` 执行严格的物理分流：
+1. **公开免登缓存域（`PUBLIC`）**：
+   * 仅限白名单内明确公开免登帖生成的音频切片读写此域，缓存命中率纳入 $\eta_{\text{pub}}$ 统计。
+   * 内容寻址键计算：`pub_aud_v24_` + `SHA-256(tts_clean_text | target_lang | provider_voice_id | emotion_enum | region_watermark_profile)`。命中缓存时跳过云端 TTS 合成，直接签发边缘加速流，P95 首包响应 $\le 300\text{ ms}$。
+2. **私有隔离缓存域（`PRIVATE`）**：
+   * 凡涉及本地登录态抓取或非公开白名单域名的会话，**严禁查询或写入 `PUBLIC` 域索引**。
+   * 实时合成的音频流优先通过内存环形缓冲直推客户端；用于支撑当前用户短时断线重连的临时切片，必须使用由当前会话随机派生密钥（HKDF-SHA256，不落持久化数据库）执行的 `AES-256-GCM` 独立加密，存储于按随机任务隔离的私有桶路径，仅通过绑定当前连接令牌的短时效签名地址读取。
+   * **播完即毁与硬上限兜底**：客户端上报播完或关闭会话时立即异步物理擦除私有切片；同时底层对象存储配置强制生命周期规则，超过 $T_{\text{priv\_ttl}}$ 无条件物理销毁。
+
+### 6.3 流式首包快轨与 `-16 LUFS` 响度平衡链路
+为同时满足首包低延迟指标与物理响度平稳标准，将云端响度处理拆分为**实时流式快轨**与**异步归档慢轨**，配合端侧动态混音引擎：
+
+```text
+                       [ 待合成语句文本 (经 SSML 白名单清洗) ]
+                                         │
+                  ┌──────────────────────┴──────────────────────┐
+                  ▼ (PUBLIC 域且命中缓存)                        ▼ (缓存未命中 或 PRIVATE 域)
+     [ 读取已归档 -16 LUFS 切片 ]                  [ 流式 TTS 合成 (截断保护: T_utt_max / T_sil_max) ]
+                  │                                             │
+                  │                                             ├──► [ 实时流式快轨：校准增益 + 超低延迟 ]
+                  │                                             │    [ -1 dBTP 前瞻限幅器 + 分片摘要签名 ]
+                  │                                             │                  │
+                  │                                             └──► (仅 PUBLIC 域后台旁路协程)
+                  │                                                  [ libebur128 双遍精确 -16 LUFS 编码 ]
+                  │                                                  [ 异步写入区域对象存储供后续复用    ]
+                  └──────────────────────┬──────────────────────┘
+                                         ▼ (SSE + 流式音频分块直达端侧)
++---------------------------------------------------------------------------------------------------+
+|                                   客户端原生多轨混音引擎                                            |
+|                                                                                                   |
+|  云端 TTS 音频流 (10s 动态预加载缓冲 + SHA-256 帧校验) ────────────────────┐                        |
+|                                                                          ▼                        |
+|  Chapter 0 原视频音轨 (NATIVE_TRACK) ──► [ 实时 Single-pass AGC ] ──► [ Master Peak Limiter ]     |
+|                                           (动态贴合 -16 LUFS 基准)     (-1 dBTP 硬峰值抑制)        |
+|  本地微音效集 (Earcons: 调频/切章/打点/降级) ────────────────────────────▲       │                 |
+|                                                                                 ▼                 |
+|                                                                      [ 扬声器 / 蓝牙耳机 / 车载 ]  |
++---------------------------------------------------------------------------------------------------+
+```
+
+---
+
+## 7. 客户端存储安全、内存治理与盲操隐私交互
+
+### 7.1 全库静态加密、分级磁盘配额与密钥销毁
+客户端持久化数据严格控制在总磁盘上限 $D_{\text{total}}$ 以内，彻底移除一切截图存储目录，采用以下结构化治理策略（Swift 核心架构契约示意）：
+
+```swift
+public final class SecureStorageGovernor {
+    private let maxTempAudioBytes: Int64 = 100 * 1024 * 1024 // 100 MB 临时音频切片硬上限
+    private let unbookmarkedRetentionDays: Int = 30          // 未收藏快照保留 30 天
+
+    /// 会话播完、退入后台及启动时触发的存储与内存治理任务
+    public func enforceStorageAndMemoryPolicy(dbHighWaterMarkBytes: Int64, isBackground: Bool) async {
+        // 1. 退后台时立即销毁按需 WebKit 实例并清理网页内核磁盘缓存，保障后台 RAM <= M_bg_ram
+        if isBackground {
+            await OnDemandWebKitExtractor.shared.teardownAndPurgeWebCache()
+        }
+
+        // 2. 清理异常中断的未完成残片，已核销加密音频在 100 MB 本地配额内按 LRU 留存以支撑本机零成本复听
+        await audioSegmentStore.shredAbortedIncompleteFragments()
+        await audioSegmentStore.enforceLRUCap(maxBytes: maxTempAudioBytes)
+
+        // 3. SQLCipher (AES-256) 快照库瘦身：超过 30 天未收藏帖子剥离正文仅留元数据，超水位触发增量页回收
+        await encryptedDB.pruneExpiredSnapshots(olderThanDays: unbookmarkedRetentionDays)
+        if await encryptedDB.physicalFileSizeBytes() > dbHighWaterMarkBytes {
+            await encryptedDB.evictLeastRecentlyPlayedUnbookmarkedPosts()
+            await encryptedDB.runIncrementalVacuum()
+        }
+    }
+
+    /// 用户撤销第三方站点登录、登出或触发“一键清理”时执行密码学销毁 (Crypto-shredding)
+    public func performCryptoShredding(scope: WipeScope) async throws {
+        try keychainVault.deleteKeys(for: scope) // 销毁硬件安全区托管的 DEK 与站点凭证
+        try await encryptedDB.overwriteAndDeleteFiles(for: scope)
+        try await audioSegmentStore.shredAllFiles()
+    }
+}
+```
+
+### 7.2 硬件线控盲操路由与锁屏隐私脱敏模式
+1. **标准化硬件按键与盲操打点路由**：
+   * 客户端注册系统媒体会话（iOS `MPRemoteCommandCenter` / Android `MediaSession`）：单击映射暂停/续播；双击（`nextTrackCommand`）跳转下一章节并触发议题切换微音效；三击（`previousTrackCommand`）读取当前章节已播时长：若未超过 $T_{\text{prev\_guard}}$ 则切回上一章节开头，若已超过 $T_{\text{prev\_guard}}$ 则在当前章节内倒退 `15 s`。
+   * 收藏打点同时绑定媒体中心 `bookmarkCommand`、应用内悬浮盲操手势及系统快捷指令入口，触发后将当前播放语句对应的 `unit_id` 写入本地加密收藏表并播放确认微音效。
+2. **锁屏与车载隐私防窥网关（Lock-Screen Privacy Guard）**：
+   * 当用户开启“锁屏隐私模式”时，媒体元数据发布器在向系统锁屏面板、通知中心及蓝牙/CarPlay/Android Auto 车载屏幕推送 `NowPlaying` 信息前执行硬拦截：屏蔽具体帖子标题、作者昵称、原帖配图与实时双轨字幕，统一输出脱敏通用状态标题；真实双轨底片速查卡仅在设备解锁且主 App 处于前台可见窗口时渲染。
+
+---
+
+## 8. 商业计量核销与反算力套利状态机
+
+为落实公平计费并阻断恶意客户端无偿消耗前置大模型与语音合成算力，计量逻辑由服务端 BFF 与 PAL 网关闭环掌控，不信任任何客户端上报的时长或降级免扣声明：
+
+1. **前置频控、档位权限与配额预检**：每次发起 `/v2/streams/orchestrate` 请求时，BFF 校验请求偏好枚举是否符合当前订阅档位权限（如拦截非 `Pro` 请求 `DEEP` 档位），原子递增并校验当日采编/重生成计数是否超出公平使用上限 $R_{\text{daily}}$，同时核验月度配额（$Q_{\text{free}} / Q_{\text{plus}} / Q_{\text{pro}}$）剩余额度：若新帖起播时剩余额度 $= 0$，直接返回 `402 QUOTA_EXHAUSTED` 供客户端展示订阅升级或切换纯本机离线朗读入口。
+2. **流式按 `1.0x` 标准时长分段核销与中途耗尽软着陆**：
+   * 计费标尺锚定云端 PAL 实际合成产出的 `1.0x` 标准倍速 TTS 音频物理时长（客户端开启倍速收听不影响核销数值）。
+   * 每当 PAL 网关合成完一个语句块并推入下行流时，实时扣减 Redis 会话账本中的配额毫秒数并下发 `metering_checkpoint`；若用户中途划走断开连接，尚未进入 TTS 合成的后续章节不产生扣费。
+   * **中途归零不断句接力**：若单帖起播时剩余额度 $> 0$ 但在某语句块合成推流后剩余额度降至 `0`，PAL 立即停止后续语句块的云端 TTS 调用，向 SSE 流推送 `quota_exhausted_handover` 事件（携带本篇已选拔剩余单元列表）后正常关闭流；客户端完整播完当前已接收音频块，播放温和到期提示音后无缝切换系统内置离线语音读完本篇剩余单元，零超额云端 TTS 成本且不中断句子。
+3. **复听免扣与重生成计费判定（对齐公私缓存生命周期，阻断重合成套利）**：
+   * 服务端记录有效期内已结算任务的复合签名 `BillingReceiptKey = H(user_id || post_id || units_merkle_root || effective_target_lang || director_prefs_hash)`。
+   * **复听免扣严格锚定“既有音频命中”**：用户在端侧 `100 MB` 本地加密音频 LRU 缓存未淘汰前直接本地复听，或在云端音频切片仍存活时（即命中 `PUBLIC` 共享缓存，或处于 `PRIVATE` 会话未关闭且未超 $T_{\text{priv\_ttl}}$ 的断线续传窗口内）免除配额扣减。
+   * **销毁后重合成计费保护**：一旦云端 `PRIVATE` 切片已按隐私规则物理擦除且客户端本地音频缓存亦已淘汰或被清理，此时再次发起收听将触发全新云端商业 TTS 物理合成，服务端必须按新合成任务计入 $R_{\text{daily}}$ 并正常核销 `1.0x` 合成时长配额；用户修改结构化偏好开关或切换目标播报语种触发重生成时同理按新任务核销，彻底阻断循环销毁并免费重刷云端语音算力的套利路径。
+4. **零扣减范围与防伪造离线兜底**：
+   * 原视频音轨直播（`NATIVE_TRACK`）与端侧本地微音效（Earcons）不经过云端 TTS，零配额扣减。
+   * **端侧离线兜底防套利规则**：仅当服务端监控确认 PAL 主备 TTS 线路均触发熔断不可用、由服务端主动签发 `SERVER_TTS_UNAVAILABLE_FALLBACK` 凭证时，豁免未合成部分的云端时长配额；严禁开放客户端单方面上报“本地切离线朗读”申请退费或免扣的接口，防止攻击者拉取完云端大模型选拔与精译文本后恶意断开音频流套利。
+
+---
+
+## 9. 多级对冲容错与全链路可观测性设计
+
+### 9.1 预热连接池对冲切换与无编排离线兜底
+为在主线 TTS 异常时兑现超时后 `50 ms` 内无感切换及全链路 $\ge 99.9\%$ 不断流可用性，容错链路消除串行冷启动等待：
+
+```text
+               [ PAL 待合成语句请求 (维持主备 TTS 常驻预热连接池) ]
+                                       │
+                                       ▼ (t = 0 ms: 发起 Primary TTS 流式请求)
+                     [ 监听首帧音频字节到达计时器 t_wait ]
+                                       │
+          ┌────────────────────────────┼────────────────────────────┐
+          ▼ (t_wait < T_hedge 返回首帧) │                            ▼ (t_wait == T_hedge 仍未回首帧)
+   [ 正常流式透传主线音频 ]             │             [ 保持主线等待，同时在预热池并发触发 ]
+                                       │             [ Secondary TTS 对冲请求 (Hedged)    ]
+                                       │                            │
+                                       │         ┌──────────────────┴──────────────────┐
+                                       │         ▼ (主线在 T_tts_timeout 前返回)        ▼ (主线超 T_tts_timeout 或 5xx)
+                                       │  [ 采纳主线流并取消对冲流 ]          [ <=50ms 无感切入已在途的备用流 ]
+                                       │                                               │
+                                       └──────────────────────┬────────────────────────┘
+                                                              ▼ (若主备云端全线熔断失败 或 客户端本地无网)
+                                    [ 下发降级信令/端侧离线检测 -> 客户端先播降级提示微音效 -> 切系统离线 TTS ]
+                                    (无云端脚本时：按赞数降序，无赞数/全零赞按原序剔除灌水截取前 N_brief 条；
+                                     未译非免译外语帖优先调系统端侧离线翻译，无语言包则播提示音自动跳过顺延)
+```
+
+* **客户端离线与跨语种防乱码执行细则**：
+  1. **本机无网直读预取库**：当客户端网络监测器判定设备无可用网络连接时，直接读取本地 `SQLCipher` 已预取帖子进入离线播报模式（纯本机执行，不发起网络请求且不涉及云端配额核销）。
+  2. **无编排本地确定性截取**：尚未获得云端编排序列时，端侧优先按 `upvotes` 降序排列评论；若目标站点无赞数字段或全帖评论赞数均为 `0`，则按原帖采集正序过滤掉可见字素数过短或重复灌水节点后截取前 $N_{\text{brief}}$ 条播报。
+  3. **外语帖离线语音保护**：若本地快照识别语种不等于 `target_lang` 且不在 `passthrough_langs` 内，在无云端译文时客户端优先查询操作系统本地离线翻译引擎（如 iOS 本地已就绪语言模型）执行端侧译后朗读；若对应离线翻译模型不可用，则播放标准跳过提示语并自动顺延至队列下一篇可读缓存帖，严禁调用不匹配语种离线声线强行朗读外文原文。
+
+### 9.2 隐私合规可观测性与核心 SLO 监控矩阵
+全链路微服务通过 `X-Trace-ID` 串联分布式追踪，但**可观测性采集器强制剥离用户真实身份标识与原帖/评论正文字符串**（仅采集匿名 `ephemeral_task_id`、区域代码、语种代码、状态枚举与耗时数值）。
+
+| 监控指标名称 | 指标类型 | 目标 SLO 阈值 | 告警级别与触发条件 |
+| :--- | :--- | :--- | :--- |
+| **`ttfa_same_lang_cold_ms`** | Histogram | P95 $\le 1500\text{ ms}$ | P1：连续 2 分钟 P95 $> 2000\text{ ms}$ |
+| **`ttfa_cross_lang_cold_ms`** | Histogram | P95 $\le 2800\text{ ms}$ | P1：连续 2 分钟 P95 $> 3500\text{ ms}$（端侧 $500\text{ ms}$ 内必出调频等待音） |
+| **`ttfa_cache_hit_ms`** | Histogram | P95 $\le 300\text{ ms}$ | P2：连续 5 分钟 P95 $> 500\text{ ms}$ |
+| **`client_dom_clean_latency_ms`** | Histogram | P95 $\le 120\text{ ms}$ | P2：新版本端侧解析耗时 P95 $> 150\text{ ms}$ |
+| **`audio_playback_stall_ratio`** | Gauge | $\le 0.1\%$ | P1：会话中途缓冲卡顿率 $> 0.5\%$ |
+| **`client_sha256_verify_fail_total`** | Counter | $= 0$ | **P0**：出现任意单次端侧原文指纹或音频摘要校验不匹配即刻阻断告警 |
+| **`private_cache_cross_access_total`** | Counter | $= 0$ | **P0**：检测到任何跨会话/跨账号访问私有域路径行为即刻触发安全熔断 |
+| **`online_guard_injection_hit_total`** | Counter | 线上实时拦截 $100\%$ | P1：高频命中串场词污染或跨语种谐音引流尝试，触发源域名风控审计 |
+| **`pal_public_cache_hit_ratio`** | Gauge | $\ge \eta_{\text{pub}}$ | P2：公开域缓存命中率持续低于目标基线 |
+| **`pal_hedged_failover_rate`** | Gauge | $< 1\%$ | P1：1 分钟内触发主备对冲切换比例 $> 5\%$ 或全线降级 $> 0.1\%$ |

@@ -1,0 +1,32 @@
+{
+  "pcr-write-and-safety-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "write_file|edit_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../scripts/harness/guard-pre-tool.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "pcr-post-edit-redline-sensor": {
+    "enabled": true,
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ../scripts/harness/check-post-edit.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

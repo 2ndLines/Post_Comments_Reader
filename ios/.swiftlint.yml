@@ -1,0 +1,41 @@
+excluded:
+  - DerivedData
+  - build
+  - PostCommentsReader.xcodeproj
+  - Tests
+
+opt_in_rules:
+  - force_unwrapping
+
+disabled_rules:
+  - trailing_comma
+  - opening_brace
+  - line_length
+
+force_cast: error
+force_try: error
+force_unwrapping: error
+
+file_length:
+  warning: 260
+  error: 300
+
+function_body_length:
+  warning: 45
+  error: 50
+
+cyclomatic_complexity:
+  warning: 9
+  error: 10
+
+custom_rules:
+  no_unchecked_sendable:
+    name: "No Unchecked Sendable"
+    regex: '@unchecked\s+Sendable'
+    message: "Bypassing Swift 6 concurrency via @unchecked Sendable is prohibited; use actor isolation."
+    severity: error
+  no_ocr_vision:
+    name: "No Out-of-Scope OCR"
+    regex: 'VNRecognizeTextRequest'
+    message: "Local screenshot OCR is strictly out of scope per PRD v2.5."
+    severity: error

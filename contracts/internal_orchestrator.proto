@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package pcr.orchestrator.v2;
+
+// Internal mTLS contract between Regional BFF (TS) and AI Orchestrator (Python).
+// SECURITY INVARIANT: Real user_id / device_id MUST NEVER appear in this protocol.
+// Only ephemeral_task_id is permitted for ZDR identity decoupling (PRD v2.5 Section 9.1.2).
+
+service SecurityOrchestratorService {
+  rpc PlanAndVerifyStream (AnonymousOrchestrateRequest) returns (stream VerifiedDraftEvent);
+}
+
+message CanonicalUnitProto {
+  string unit_id = 1;
+  string unit_kind = 2; // POST_BODY | VIDEO_TRANSCRIPT | COMMENT
+  string author_id = 3;
+  bool is_anonymous = 4;
+  string parent_id = 5;
+  bool lineage_degraded = 6;
+  string media_only_type = 7; // NONE | IMAGE
+  int64 upvotes = 8;
+  double published_offset_hours = 9;
+  string clean_text = 10;
+  string text_sha256 = 11;
+}
+
+message AnonymousOrchestrateRequest {
+  string ephemeral_task_id = 1;
+  string region_code = 2; // CN-Region | Global-Region
+  string post_id = 3;
+  string target_lang = 4;
+  repeated string passthrough_langs = 5;
+  string per_post_override = 6;
+  string director_mode = 7;
+  string density_tier = 8;
+  bool op_must_read = 9;
+  bool pitfall_boost = 10;
+  bool filter_low_info = 11;
+  repeated CanonicalUnitProto units = 12;
+}
+
+message VerifiedDraftEvent {
+  string ephemeral_task_id = 1;
+  int32 utterance_seq = 2;
+  string chapter_id = 3;
+  string chapter_title = 4;
+  string utterance_kind = 5; // HOST_TRANSITION | SAME_LANG_VERBATIM | CROSS_LANG_TRANSLATED | MEDIA_NOTICE
+  string unit_id = 6;
+  string author_id = 7;
+  bool is_anonymous = 8;
+  bool is_op = 9;
+  string parent_author_entity_id = 10;
+  string emotion = 11;
+  int32 pause_before_ms = 12;
+  string text_sha256 = 13;
+  string synthesized_text = 14; // Bound verbatim clean_text OR verified translated_tts_text OR safe host_text
+}

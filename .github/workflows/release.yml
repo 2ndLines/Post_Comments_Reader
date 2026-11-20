@@ -1,0 +1,36 @@
+name: Production Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  verify-before-release:
+    uses: ./.github/workflows/ci.yml
+
+  package-and-publish:
+    name: Archive Artifacts & Publish Release
+    runs-on: ubuntu-latest
+    needs: verify-before-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Dry-run Edge Bundle Verification
+        working-directory: backend-bff
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec wrangler deploy --dry-run --outdir dist
+      - name: Create GitHub Release with Frozen Contracts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tar -czf contracts-${GITHUB_REF_NAME}.tar.gz contracts/
+          gh release create "${GITHUB_REF_NAME}" contracts-${GITHUB_REF_NAME}.tar.gz --generate-notes

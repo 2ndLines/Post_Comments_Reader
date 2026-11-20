@@ -1,0 +1,43 @@
+{
+  "prd_baseline_version": "2.5.0",
+  "sdd_baseline_version": "2.6.0",
+  "slo_thresholds": {
+    "ttfa_same_lang_cold_p95_ms": 1500,
+    "ttfa_cross_lang_cold_p95_ms": 2800,
+    "ttfa_tuning_earcon_max_ms": 500,
+    "ttfa_cache_hit_p95_ms": 300,
+    "client_dom_clean_p95_ms": 120,
+    "audio_playback_stall_max_ratio": 0.001,
+    "hedged_failover_switch_max_ms": 50,
+    "capacity_baseline_qps": 100
+  },
+  "p0_zero_tolerance_counters": {
+    "client_sha256_verify_fail_total": 0,
+    "private_cache_cross_access_total": 0,
+    "third_party_cookie_egress_total": 0,
+    "zdr_real_uid_leak_total": 0,
+    "adjacent_speaker_voice_collision_total": 0
+  },
+  "architecture_forbidden_patterns": {
+    "banned_ui_platform_jargon": [
+      "点赞数",
+      "收藏数",
+      "浏览量",
+      "一楼",
+      "二楼",
+      "层主",
+      "推荐广场",
+      "发现热榜"
+    ],
+    "share_extension_banned_imports": [
+      "import WebKit",
+      "import Vision",
+      "import SQLite3",
+      "import SQLCipher"
+    ],
+    "out_of_scope_banned_identifiers": [
+      "VNRecognizeTextRequest",
+      "ScreenshotOCR"
+    ]
+  }
+}

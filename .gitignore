@@ -1,0 +1,42 @@
+# macOS
+.DS_Store
+
+# Environment & Local Secrets (NEVER commit credentials)
+.env
+.env.*
+!.env.example
+.dev.vars
+*.pem
+*.p8
+*.p12
+*.mobileprovision
+
+# Swarm worker local role marker
+.swarm_role
+
+# iOS / Xcode / Swift (PostCommentsReader.xcodeproj is generated from ios/project.yml via XcodeGen)
+ios/*.xcodeproj/
+ios/*.xcworkspace/xcuserdata/
+ios/DerivedData/
+ios/build/
+ios/.build/
+*.xcresult
+*.ipa
+*.dSYM.zip
+
+# Node / TypeScript / Wrangler
+node_modules/
+backend-bff/node_modules/
+backend-bff/dist/
+backend-bff/.wrangler/
+coverage/
+
+# Python / uv
+.venv/
+backend-orchestrator/.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.agents/.last_post_check.json

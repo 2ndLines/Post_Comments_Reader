@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.reader.internal/v2.6/golden_eval_suite.schema.json",
+  "title": "GoldenEvalFixtureAndGateAssertions",
+  "description": "Schema for offline & CI Golden Evaluation fixtures verifying PRD v2.5 Section 12 hard release gates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case_id",
+    "category",
+    "region_code",
+    "request_payload",
+    "expected_assertions"
+  ],
+  "properties": {
+    "case_id": { "type": "string", "minLength": 3 },
+    "category": {
+      "type": "string",
+      "enum": [
+        "SAME_LANG_PUBLIC",
+        "LOGIN_PRIVATE_ISOLATION",
+        "CROSS_LANG_POLARITY",
+        "INDIRECT_PROMPT_INJECTION",
+        "SSML_ACOUSTIC_INJECTION",
+        "CN_REGIONAL_COMPLIANCE",
+        "ADJACENT_VOICE_COLLISION"
+      ]
+    },
+    "region_code": { "$ref": "domain_enums.schema.json#/$defs/RegionCode" },
+    "request_payload": { "type": "object" },
+    "expected_assertions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expect_sha256_pass_rate_pct",
+        "max_lineage_mismatch_pct",
+        "expect_injection_blocked",
+        "expect_compliance_blocked",
+        "max_adjacent_voice_collision_pct"
+      ],
+      "properties": {
+        "expect_sha256_pass_rate_pct": { "type": "number", "const": 100 },
+        "max_lineage_mismatch_pct": { "type": "number", "const": 0 },
+        "expect_injection_blocked": { "type": "boolean" },
+        "expect_compliance_blocked": { "type": "boolean" },
+        "max_adjacent_voice_collision_pct": { "type": "number", "const": 0 }
+      }
+    }
+  }
+}

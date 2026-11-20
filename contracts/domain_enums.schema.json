@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.reader.internal/v2.6/domain_enums.schema.json",
+  "title": "DomainEnums",
+  "description": "Closed enumeration dictionary shared across iOS, Regional BFF, and AI Orchestrator (PRD v2.5 / SDD v2.6).",
+  "$defs": {
+    "RegionCode": {
+      "type": "string",
+      "enum": ["CN-Region", "Global-Region"]
+    },
+    "CacheDomain": {
+      "type": "string",
+      "enum": ["PUBLIC", "PRIVATE"]
+    },
+    "SubscriptionTier": {
+      "type": "string",
+      "enum": ["FREE", "PLUS", "PRO"]
+    },
+    "Tier1LanguageCode": {
+      "type": "string",
+      "enum": ["zh-CN", "zh-TW", "en-US", "en-GB", "ja-JP", "ko-KR", "es-ES", "fr-FR", "de-DE"]
+    },
+    "Tier2LanguageCode": {
+      "type": "string",
+      "enum": ["pt-BR", "it-IT", "ru-RU", "id-ID", "th-TH", "vi-VN", "ar-SA"]
+    },
+    "TargetLanguageCode": {
+      "oneOf": [
+        { "$ref": "#/$defs/Tier1LanguageCode" },
+        { "$ref": "#/$defs/Tier2LanguageCode" }
+      ]
+    },
+    "LanguageTier": {
+      "type": "string",
+      "enum": ["TIER_1", "TIER_2", "TIER_3"]
+    },
+    "PerPostOverride": {
+      "type": "string",
+      "enum": ["AUTO", "TRANSLATED_ONLY", "ORIGINAL_AUDIO"]
+    },
+    "DirectorMode": {
+      "type": "string",
+      "enum": ["SOLO_RADIO", "ROUNDTABLE", "FIRESIDE", "RAPID_FIRE", "CROWDSOURCED_LIST"]
+    },
+    "DensityTier": {
+      "type": "string",
+      "enum": ["BRIEF", "STANDARD", "DEEP"]
+    },
+    "EmotionTag": {
+      "type": "string",
+      "enum": ["NEUTRAL", "EMPHATIC", "SARCASTIC", "LAUGHING", "DOUBTFUL", "SOLEMN", "EXCITED", "WHISPER"]
+    },
+    "UnitKind": {
+      "type": "string",
+      "enum": ["POST_BODY", "VIDEO_TRANSCRIPT", "COMMENT"]
+    },
+    "MediaOnlyType": {
+      "type": "string",
+      "enum": ["NONE", "IMAGE"]
+    },
+    "VideoChapterMode": {
+      "type": "string",
+      "enum": ["NONE", "SKIP_BGM", "NATIVE_TRACK", "LOCAL_ASR_TRANSLATE"]
+    },
+    "UtteranceKind": {
+      "type": "string",
+      "enum": ["HOST_TRANSITION", "SAME_LANG_VERBATIM", "CROSS_LANG_TRANSLATED", "MEDIA_NOTICE"]
+    },
+    "EarconCue": {
+      "type": "string",
+      "enum": ["TUNING_WAIT", "TOPIC_SWITCH", "BOOKMARK_CONFIRM", "FALLBACK_ALERT"]
+    },
+    "Sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

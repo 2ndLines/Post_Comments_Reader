@@ -1,0 +1,275 @@
+openapi: 3.1.0
+info:
+  title: Post&Comments Reader Regional BFF Streaming API
+  version: 2.6.0
+  description: >
+    Authoritative BFF streaming orchestration contract (PRD v2.5 / SDD v2.6).
+    Strictly prohibits free-text prompt fields and enforces Home-Region binding,
+    HMAC replay protection, and Same-Lang zero-comment-body SSE emission.
+servers:
+  - url: https://cn-edge.reader.internal
+    description: China Mainland Compliance Region (CN-Region)
+  - url: https://global-edge.reader.internal
+    description: Overseas Compliance Region (Global-Region)
+
+paths:
+  /v2/onboarding/samples:
+    get:
+      summary: Fetch pre-generated static onboarding sample posts (Zero Login Required per App Store Guideline 5.1.1v)
+      security: []
+      responses:
+        '200':
+          description: Static public sample manifests
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [samples]
+                properties:
+                  samples:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [post_id, title, manifest_url]
+                      properties:
+                        post_id: { type: string }
+                        title: { type: string }
+                        manifest_url: { type: string, format: uri }
+
+  /v2/streams/orchestrate:
+    post:
+      summary: Initiate or resume streaming orchestration and TTS synthesis over SSE
+      parameters:
+        - name: X-Trace-ID
+          in: header
+          required: true
+          schema: { type: string, minLength: 8, maxLength: 64 }
+        - name: X-Region-Code
+          in: header
+          required: true
+          schema: { type: string, enum: [CN-Region, Global-Region] }
+        - name: X-Timestamp
+          in: header
+          required: true
+          schema: { type: integer }
+        - name: X-Nonce
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 64 }
+        - name: X-Device-Attest
+          in: header
+          required: true
+          schema: { type: string, minLength: 8 }
+        - name: X-Payload-HMAC
+          in: header
+          required: true
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrchestrateRequest'
+      responses:
+        '200':
+          description: Server-Sent Events stream (session_meta, video_chapter_directive, chapter_open, utterance_ready, metering_checkpoint, quota_exhausted_handover)
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/StreamEventUnion'
+        '402':
+          description: Monthly synthesis quota exhausted at session start
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '403':
+          description: Subscription tier upgrade required (e.g. non-Pro requesting DEEP density) or region token mismatch
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '429':
+          description: Daily Fair Use Policy (R_daily) limit exceeded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+
+components:
+  schemas:
+    LanguagePrefs:
+      type: object
+      additionalProperties: false
+      required: [target_lang, passthrough_langs, per_post_override]
+      properties:
+        target_lang:
+          type: string
+          enum: [zh-CN, zh-TW, en-US, en-GB, ja-JP, ko-KR, es-ES, fr-FR, de-DE, pt-BR, it-IT, ru-RU, id-ID, th-TH, vi-VN, ar-SA]
+        passthrough_langs:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+            enum: [zh-CN, zh-TW, en-US, en-GB, ja-JP, ko-KR, es-ES, fr-FR, de-DE, pt-BR, it-IT, ru-RU, id-ID, th-TH, vi-VN, ar-SA]
+        per_post_override:
+          type: string
+          enum: [AUTO, TRANSLATED_ONLY, ORIGINAL_AUDIO]
+
+    DirectorPrefs:
+      type: object
+      additionalProperties: false
+      description: Closed enum and boolean preferences ONLY; zero free-text prompt fields allowed.
+      required: [mode, density_tier, op_must_read, pitfall_boost, filter_low_info]
+      properties:
+        mode:
+          type: string
+          enum: [SOLO_RADIO, ROUNDTABLE, FIRESIDE, RAPID_FIRE, CROWDSOURCED_LIST]
+        density_tier:
+          type: string
+          enum: [BRIEF, STANDARD, DEEP]
+        op_must_read: { type: boolean }
+        pitfall_boost: { type: boolean }
+        filter_low_info: { type: boolean }
+
+    ResumeCursor:
+      type: object
+      additionalProperties: false
+      required: [ephemeral_task_id, last_ack_utterance_seq]
+      properties:
+        ephemeral_task_id: { type: [string, 'null'], maxLength: 64 }
+        last_ack_utterance_seq: { type: integer, minimum: 0 }
+
+    OrchestrateRequest:
+      type: object
+      additionalProperties: false
+      required: [post_id, source_domain, client_cache_domain, language_prefs, director_prefs, video_chapter, units]
+      properties:
+        post_id: { type: string, minLength: 1, maxLength: 128 }
+        source_domain: { type: string, minLength: 1, maxLength: 255 }
+        client_cache_domain: { type: string, enum: [PUBLIC, PRIVATE] }
+        language_prefs: { $ref: '#/components/schemas/LanguagePrefs' }
+        director_prefs: { $ref: '#/components/schemas/DirectorPrefs' }
+        video_chapter:
+          $ref: './canonical_unit.schema.json#/$defs/VideoChapterDescriptor'
+        resume_cursor: { $ref: '#/components/schemas/ResumeCursor' }
+        units:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: './canonical_unit.schema.json#/$defs/CanonicalUnit'
+
+    AudioDescriptor:
+      type: object
+      additionalProperties: false
+      required: [stream_url, duration_ms, audio_sha256]
+      properties:
+        stream_url: { type: string, format: uri }
+        duration_ms: { type: integer, minimum: 1 }
+        audio_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+
+    SameLangVerbatimUtterance:
+      type: object
+      additionalProperties: false
+      description: Physical schema lock — ZERO comment text field allowed in SAME_LANG_VERBATIM.
+      required: [event, utterance_seq, utterance_id, chapter_id, utterance_kind, unit_id, text_sha256, voice_slot, emotion, pause_before_ms, audio_descriptor]
+      properties:
+        event: { const: utterance_ready }
+        utterance_seq: { type: integer, minimum: 1 }
+        utterance_id: { type: string }
+        chapter_id: { type: string }
+        utterance_kind: { const: SAME_LANG_VERBATIM }
+        unit_id: { type: string }
+        text_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        voice_slot: { type: string }
+        emotion: { $ref: './domain_enums.schema.json#/$defs/EmotionTag' }
+        pause_before_ms: { type: integer, minimum: 0 }
+        audio_descriptor: { $ref: '#/components/schemas/AudioDescriptor' }
+
+    CrossLangTranslatedUtterance:
+      type: object
+      additionalProperties: false
+      required: [event, utterance_seq, utterance_id, chapter_id, utterance_kind, unit_id, source_text_sha256, translated_tts_text, voice_slot, emotion, pause_before_ms, audio_descriptor]
+      properties:
+        event: { const: utterance_ready }
+        utterance_seq: { type: integer, minimum: 1 }
+        utterance_id: { type: string }
+        chapter_id: { type: string }
+        utterance_kind: { const: CROSS_LANG_TRANSLATED }
+        unit_id: { type: string }
+        source_text_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        translated_tts_text: { type: string, minLength: 1 }
+        voice_slot: { type: string }
+        emotion: { $ref: './domain_enums.schema.json#/$defs/EmotionTag' }
+        pause_before_ms: { type: integer, minimum: 0 }
+        audio_descriptor: { $ref: '#/components/schemas/AudioDescriptor' }
+
+    HostTransitionUtterance:
+      type: object
+      additionalProperties: false
+      required: [event, utterance_seq, utterance_id, chapter_id, utterance_kind, voice_slot, emotion, pause_before_ms, host_text, audio_descriptor]
+      properties:
+        event: { const: utterance_ready }
+        utterance_seq: { type: integer, minimum: 1 }
+        utterance_id: { type: string }
+        chapter_id: { type: string }
+        utterance_kind: { const: HOST_TRANSITION }
+        voice_slot: { type: string }
+        emotion: { $ref: './domain_enums.schema.json#/$defs/EmotionTag' }
+        pause_before_ms: { type: integer, minimum: 0 }
+        host_text: { type: string, minLength: 1, maxLength: 300 }
+        audio_descriptor: { $ref: '#/components/schemas/AudioDescriptor' }
+
+    MediaNoticeUtterance:
+      type: object
+      additionalProperties: false
+      required: [event, utterance_seq, utterance_id, chapter_id, utterance_kind, unit_id, voice_slot, emotion, pause_before_ms, notice_text, audio_descriptor]
+      properties:
+        event: { const: utterance_ready }
+        utterance_seq: { type: integer, minimum: 1 }
+        utterance_id: { type: string }
+        chapter_id: { type: string }
+        utterance_kind: { const: MEDIA_NOTICE }
+        unit_id: { type: string }
+        voice_slot: { type: string }
+        emotion: { $ref: './domain_enums.schema.json#/$defs/EmotionTag' }
+        pause_before_ms: { type: integer, minimum: 0 }
+        notice_text: { type: string }
+        audio_descriptor: { $ref: '#/components/schemas/AudioDescriptor' }
+
+    QuotaExhaustedHandoverEvent:
+      type: object
+      additionalProperties: false
+      required: [event, completed_utterance_seq, remaining_quota_ms, handover_units]
+      properties:
+        event: { const: quota_exhausted_handover }
+        completed_utterance_seq: { type: integer, minimum: 0 }
+        remaining_quota_ms: { const: 0 }
+        handover_units:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [unit_id, utterance_kind, text_sha256, translated_tts_text]
+            properties:
+              unit_id: { type: string }
+              utterance_kind: { type: string, enum: [SAME_LANG_VERBATIM, CROSS_LANG_TRANSLATED] }
+              text_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+              translated_tts_text: { type: [string, 'null'] }
+
+    StreamEventUnion:
+      oneOf:
+        - $ref: '#/components/schemas/SameLangVerbatimUtterance'
+        - $ref: '#/components/schemas/CrossLangTranslatedUtterance'
+        - $ref: '#/components/schemas/HostTransitionUtterance'
+        - $ref: '#/components/schemas/MediaNoticeUtterance'
+        - $ref: '#/components/schemas/QuotaExhaustedHandoverEvent'
+
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [error_code, message, trace_id]
+      properties:
+        error_code: { type: string }
+        message: { type: string }
+        trace_id: { type: string }

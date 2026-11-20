@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.reader.internal/v2.6/inbox_envelope.schema.json",
+  "title": "AppGroupsInboxEnvelope",
+  "description": "One-way public-key sealed atomic envelope delivered by ShareExtension into App Groups Inbox (SDD v2.6 Section 3.2).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "envelope_version",
+    "envelope_id",
+    "created_at_epoch_ms",
+    "ephemeral_public_key_b64",
+    "nonce_b64",
+    "ciphertext_b64",
+    "tag_b64"
+  ],
+  "properties": {
+    "envelope_version": { "type": "integer", "const": 1 },
+    "envelope_id": { "type": "string", "minLength": 8, "maxLength": 64 },
+    "created_at_epoch_ms": { "type": "integer", "minimum": 0 },
+    "ephemeral_public_key_b64": { "type": "string", "minLength": 32, "maxLength": 128 },
+    "nonce_b64": { "type": "string", "minLength": 12, "maxLength": 64 },
+    "ciphertext_b64": { "type": "string", "minLength": 1 },
+    "tag_b64": { "type": "string", "minLength": 16, "maxLength": 64 }
+  }
+}

@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.reader.internal/v2.6/runtime_params.schema.json",
+  "title": "RuntimeParametersAndCommercialPolicy",
+  "description": "Parameterized tunable thresholds, reranker hyperparameters, and subscription quotas (preventing premature constant hardcoding).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "selection",
+    "ingestion",
+    "reranker",
+    "synthesis",
+    "client_limits",
+    "commercial"
+  ],
+  "properties": {
+    "selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n_brief", "n_min", "n_max", "n_deep"],
+      "properties": {
+        "n_brief": { "type": "integer", "minimum": 1 },
+        "n_min": { "type": "integer", "minimum": 1 },
+        "n_max": { "type": "integer", "minimum": 1 },
+        "n_deep": { "type": "integer", "minimum": 2 }
+      }
+    },
+    "ingestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "n_pre_posts",
+        "c_batch_comments",
+        "n_redir_max",
+        "b_max_bytes",
+        "tau_lineage",
+        "ext_grab_timeout_ms"
+      ],
+      "properties": {
+        "n_pre_posts": { "type": "integer", "minimum": 1 },
+        "c_batch_comments": { "type": "integer", "minimum": 10 },
+        "n_redir_max": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "b_max_bytes": { "type": "integer", "minimum": 65536 },
+        "tau_lineage": { "type": "number", "exclusiveMinimum": 0.0, "maximum": 1.0 },
+        "ext_grab_timeout_ms": { "type": "integer", "minimum": 500, "maximum": 2500 }
+      }
+    },
+    "reranker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "w_u",
+        "w_d",
+        "w_s",
+        "w_t",
+        "l_sat",
+        "theta_brief",
+        "theta_junk",
+        "beta_op",
+        "beta_warn",
+        "t_half_hours"
+      ],
+      "properties": {
+        "w_u": { "type": "number", "minimum": 0.0 },
+        "w_d": { "type": "number", "minimum": 0.0 },
+        "w_s": { "type": "number", "minimum": 0.0 },
+        "w_t": { "type": "number", "minimum": 0.0 },
+        "l_sat": { "type": "integer", "minimum": 1 },
+        "theta_brief": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 1.0 },
+        "theta_junk": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 1.0 },
+        "beta_op": { "type": "number", "exclusiveMinimum": 1.0 },
+        "beta_warn": { "type": "number", "exclusiveMinimum": 1.0 },
+        "t_half_hours": { "type": "number", "exclusiveMinimum": 0.0 }
+      }
+    },
+    "synthesis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "k_voice",
+        "eta_pub_target_pct",
+        "t_hedge_ms",
+        "t_tts_timeout_ms",
+        "t_utt_max_sec",
+        "t_sil_max_ms",
+        "t_priv_ttl_min",
+        "target_loudness_lufs",
+        "max_true_peak_dbtp",
+        "pause_turn_ms",
+        "pause_topic_ms",
+        "pause_narrative_ms"
+      ],
+      "properties": {
+        "k_voice": { "type": "integer", "minimum": 4 },
+        "eta_pub_target_pct": { "type": "number", "exclusiveMinimum": 0.0, "exclusiveMaximum": 100.0 },
+        "t_hedge_ms": { "type": "integer", "minimum": 50 },
+        "t_tts_timeout_ms": { "type": "integer", "minimum": 100 },
+        "t_utt_max_sec": { "type": "integer", "minimum": 5 },
+        "t_sil_max_ms": { "type": "integer", "minimum": 200 },
+        "t_priv_ttl_min": { "type": "integer", "minimum": 1 },
+        "target_loudness_lufs": { "type": "number" },
+        "max_true_peak_dbtp": { "type": "number" },
+        "pause_turn_ms": { "type": "integer", "minimum": 50 },
+        "pause_topic_ms": { "type": "integer", "minimum": 50 },
+        "pause_narrative_ms": { "type": "integer", "minimum": 50 }
+      }
+    },
+    "client_limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ext_ram_max_bytes",
+        "bg_ram_max_bytes",
+        "audio_lru_max_bytes",
+        "db_hwm_bytes",
+        "disk_total_max_bytes",
+        "unbookmarked_retention_days",
+        "audio_preload_buffer_sec",
+        "prev_guard_sec",
+        "rewind_step_sec"
+      ],
+      "properties": {
+        "ext_ram_max_bytes": { "type": "integer", "maximum": 15728640 },
+        "bg_ram_max_bytes": { "type": "integer", "minimum": 16777216 },
+        "audio_lru_max_bytes": { "type": "integer", "maximum": 104857600 },
+        "db_hwm_bytes": { "type": "integer", "minimum": 10485760 },
+        "disk_total_max_bytes": { "type": "integer", "maximum": 419430400 },
+        "unbookmarked_retention_days": { "type": "integer", "minimum": 1 },
+        "audio_preload_buffer_sec": { "type": "number", "minimum": 2.0 },
+        "prev_guard_sec": { "type": "number", "minimum": 1.0 },
+        "rewind_step_sec": { "type": "number", "minimum": 5.0 }
+      }
+    },
+    "commercial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "q_free_standard_sec",
+        "q_plus_standard_sec",
+        "q_pro_standard_sec",
+        "p_plus_usd",
+        "p_pro_usd",
+        "r_daily_fup"
+      ],
+      "properties": {
+        "q_free_standard_sec": { "type": "integer", "minimum": 0 },
+        "q_plus_standard_sec": { "type": "integer", "minimum": 0 },
+        "q_pro_standard_sec": { "type": "integer", "minimum": 0 },
+        "p_plus_usd": { "type": "number", "minimum": 0.0 },
+        "p_pro_usd": { "type": "number", "minimum": 0.0 },
+        "r_daily_fup": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

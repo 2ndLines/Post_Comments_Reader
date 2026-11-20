@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.reader.internal/v2.6/canonical_unit.schema.json",
+  "title": "CanonicalPostAndUnits",
+  "description": "Deterministically cleaned post, video transcript, and comment units with SHA-256 integrity digests.",
+  "$defs": {
+    "VideoChapterDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["has_video", "video_chapter_mode", "detected_audio_lang"],
+      "properties": {
+        "has_video": { "type": "boolean" },
+        "video_chapter_mode": { "$ref": "domain_enums.schema.json#/$defs/VideoChapterMode" },
+        "detected_audio_lang": { "type": ["string", "null"], "maxLength": 16 }
+      }
+    },
+    "CanonicalUnit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unit_id",
+        "unit_kind",
+        "author_id",
+        "is_anonymous",
+        "parent_id",
+        "lineage_degraded",
+        "media_only_type",
+        "upvotes",
+        "published_offset_hours",
+        "clean_text",
+        "text_sha256"
+      ],
+      "properties": {
+        "unit_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "unit_kind": { "$ref": "domain_enums.schema.json#/$defs/UnitKind" },
+        "author_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "is_anonymous": { "type": "boolean" },
+        "parent_id": { "type": ["string", "null"], "maxLength": 128 },
+        "dom_confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "lineage_degraded": { "type": "boolean" },
+        "media_only_type": { "$ref": "domain_enums.schema.json#/$defs/MediaOnlyType" },
+        "upvotes": { "type": "integer" },
+        "published_offset_hours": { "type": "number", "minimum": 0.0 },
+        "clean_text": { "type": "string", "maxLength": 32768 },
+        "text_sha256": { "$ref": "domain_enums.schema.json#/$defs/Sha256Hex" }
+      }
+    },
+    "CanonicalPost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "post_id",
+        "source_domain",
+        "client_cache_domain",
+        "video_chapter",
+        "units"
+      ],
+      "properties": {
+        "post_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "source_url": { "type": "string", "format": "uri", "maxLength": 2048 },
+        "source_domain": { "type": "string", "minLength": 1, "maxLength": 255 },
+        "client_cache_domain": { "$ref": "domain_enums.schema.json#/$defs/CacheDomain" },
+        "detected_source_lang": { "type": ["string", "null"], "maxLength": 16 },
+        "video_chapter": { "$ref": "#/$defs/VideoChapterDescriptor" },
+        "units": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/CanonicalUnit" }
+        }
+      }
+    }
+  }
+}

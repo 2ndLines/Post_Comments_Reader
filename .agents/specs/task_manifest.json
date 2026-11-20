@@ -1,0 +1,108 @@
+{
+  "version": "1.3.0",
+  "baseline_docs": ["docs/prd.md", "docs/sdd.md", "docs/master_development_plan.md"],
+  "roles": {
+    "coordinator": {
+      "workspace_mode": "main",
+      "allowed_write_paths": ["*"],
+      "verify_command": "make harness-verify"
+    },
+    "ios-ingest": {
+      "workspace_mode": "share",
+      "wbs_id": "WBS-B1",
+      "allowed_write_paths": [
+        "ios/IngestKit/",
+        "ios/ShareExtension/",
+        "ios/Tests/IngestKitTests/",
+        ".swarm_role"
+      ],
+      "readonly_inputs": [
+        "contracts/canonical_unit.schema.json",
+        "contracts/inbox_envelope.schema.json",
+        "contracts/runtime_params.default.json",
+        "ios/SharedKit/"
+      ],
+      "verify_command": "make lint-redlines && make lint-ios && make test-ios"
+    },
+    "ios-audio": {
+      "workspace_mode": "share",
+      "wbs_id": "WBS-B2",
+      "allowed_write_paths": [
+        "ios/App/AudioEngine/",
+        "ios/Tests/AudioEngineTests/",
+        ".swarm_role"
+      ],
+      "readonly_inputs": [
+        "contracts/bff_streams_v2.openapi.yaml",
+        "contracts/runtime_params.default.json",
+        "ios/SharedKit/"
+      ],
+      "verify_command": "make lint-redlines && make lint-ios && make test-ios"
+    },
+    "backend-bff": {
+      "workspace_mode": "share",
+      "wbs_id": "WBS-B3",
+      "allowed_write_paths": [
+        "backend-bff/",
+        ".swarm_role"
+      ],
+      "readonly_inputs": [
+        "contracts/bff_streams_v2.openapi.yaml",
+        "contracts/internal_orchestrator.proto",
+        "contracts/runtime_params.default.json"
+      ],
+      "verify_command": "make lint-redlines && make lint-bff && make test-bff"
+    },
+    "backend-ai": {
+      "workspace_mode": "share",
+      "wbs_id": "WBS-B4",
+      "allowed_write_paths": [
+        "backend-orchestrator/",
+        ".swarm_role"
+      ],
+      "readonly_inputs": [
+        "contracts/internal_orchestrator.proto",
+        "contracts/canonical_unit.schema.json",
+        "contracts/runtime_params.default.json"
+      ],
+      "verify_command": "make lint-redlines && make lint-ai && make test-ai"
+    },
+    "verifier": {
+      "workspace_mode": "inherit",
+      "wbs_id": "WBS-B5",
+      "allowed_write_paths": [
+        "eval/",
+        ".swarm_role"
+      ],
+      "readonly_inputs": [
+        "docs/prd.md",
+        "docs/sdd.md",
+        "contracts/"
+      ],
+      "verify_command": "make harness-verify"
+    },
+    "ios-ui": {
+      "workspace_mode": "share",
+      "wbs_id": "WBS-C2",
+      "allowed_write_paths": [
+        "ios/App/Features/",
+        "ios/App/AppShell/",
+        "ios/ShareExtension/UI/",
+        "ios/Tests/UITests/",
+        ".swarm_role"
+      ],
+      "readonly_inputs": [
+        "ios/SharedKit/Protocols/",
+        "docs/prd.md"
+      ],
+      "verify_command": "make lint-redlines && make lint-ios && make test-ios"
+    }
+  },
+  "board_handoff_tags": [
+    "[ready-for-review]",
+    "[changes-requested]",
+    "[verified]",
+    "[contract-request]",
+    "[done]"
+  ]
+}

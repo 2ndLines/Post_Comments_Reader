@@ -1,0 +1,102 @@
+name: PostCommentsReader
+options:
+  bundleIdPrefix: com.pcr
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+
+targets:
+  SharedKit:
+    type: framework
+    platform: iOS
+    sources:
+      - path: SharedKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.SharedKit
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+
+  IngestKit:
+    type: framework
+    platform: iOS
+    sources:
+      - path: IngestKit
+    dependencies:
+      - target: SharedKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.IngestKit
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+
+  PostCommentsShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ShareExtension
+    dependencies:
+      - target: SharedKit
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: PostCommentsShare
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareExtensionEntrypoint
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.app.share
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  PostCommentsReader:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/AudioEngine
+      - path: App/Features
+      - path: App/AppShell
+    dependencies:
+      - target: SharedKit
+      - target: IngestKit
+      - target: PostCommentsShareExtension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.app
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+
+  SharedKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/SharedKitTests
+    dependencies:
+      - target: SharedKit
+      - target: IngestKit
+      - target: PostCommentsReader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.SharedKitTests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  PostCommentsReader:
+    build:
+      targets:
+        SharedKit: all
+        IngestKit: all
+        PostCommentsShareExtension: all
+        PostCommentsReader: all
+        SharedKitTests: [test]
+    test:
+      targets:
+        - SharedKitTests
