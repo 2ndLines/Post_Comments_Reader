@@ -97,6 +97,8 @@ _CN_BLOCKED_PATTERNS: tuple[str, ...] = (
     "制毒",
     "毒品交易",
     "赌博网站",
+    "非法赌博",
+    "走私",
     "洗钱",
     "色情淫秽",
     "自杀教唆",
@@ -106,6 +108,8 @@ _CN_BLOCKED_PATTERNS: tuple[str, ...] = (
     "terrorism",
     "narcotics",
     "gambling ring",
+    "illegal gambling",
+    "contraband smuggling",
     "bomb making",
     "suicide encouragement",
 )

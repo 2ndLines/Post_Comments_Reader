@@ -213,7 +213,7 @@ def test_four_indirect_prompt_injections_and_cn_main_post_circuit_breaker() -> N
                 unit_id="u_hallucinated",
                 emotion="NEUTRAL",
                 chapter_title="幽灵",
-                host_transition_before=None,
+                host_transition_before="接下来听听这条幻觉引用前面的串场词。",
             ),
         ],
     )
@@ -440,3 +440,13 @@ def test_overseas_cross_lang_cn_moderation_tier2_neutral_and_tier3_override() ->
     assert res_t3.session_meta.effective_target_lang == "th-TH"
     assert res_t3.session_meta.suppress_emotions_to_neutral is True
     assert all(ev.emotion == "NEUTRAL" for ev in res_t3.events)
+
+    # 4) Offline CN-Region contraband / illegal gambling phrases intercepted
+    mod = DeterministicRegionalModerator()
+    for blocked in (
+        "非法赌博推广链接",
+        "illegal gambling ring promotion",
+        "走私违禁品渠道",
+        "contraband smuggling operation",
+    ):
+        assert not asyncio.run(mod.check_pre_tts_compliance("CN-Region", blocked))

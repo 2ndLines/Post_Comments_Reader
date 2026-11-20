@@ -53,37 +53,129 @@ _TURKISH_CHARS = frozenset("ğşışİŞ")
 _POLISH_CHARS = frozenset("łŁąĄęĘśŚźŹżŻćĆńŃ")
 _NORDIC_TIER3_CHARS = frozenset("åÅøØæÆ")
 
-_LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ\u0100-\u024F\u1E00-\u1EFF']+")
+_LATIN_WORD_RE = re.compile(
+    r"[A-Za-zÀ-ÿ\u0100-\u024F\u1E00-\u1EFF]+(?:[-'][A-Za-zÀ-ÿ\u0100-\u024F\u1E00-\u1EFF]+)*"
+)
+
+_EN_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "because",
+        "been",
+        "before",
+        "being",
+        "between",
+        "but",
+        "by",
+        "can",
+        "could",
+        "did",
+        "do",
+        "does",
+        "even",
+        "for",
+        "force",
+        "forces",
+        "from",
+        "had",
+        "has",
+        "have",
+        "how",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "just",
+        "make",
+        "more",
+        "most",
+        "must",
+        "not",
+        "of",
+        "on",
+        "only",
+        "or",
+        "set",
+        "sets",
+        "should",
+        "so",
+        "some",
+        "such",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "they",
+        "this",
+        "through",
+        "to",
+        "very",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "while",
+        "who",
+        "why",
+        "will",
+        "with",
+        "would",
+        "you",
+    }
+)
 
 _LATIN_STOPWORDS: tuple[tuple[str, frozenset[str]], ...] = (
+    ("en-US", _EN_STOPWORDS),
     ("tr-TR", frozenset({"bu", "ve", "bir", "için", "ile", "çok", "yıllık", "ama"})),
     ("pl-PL", frozenset({"jest", "nie", "się", "dla", "oraz", "bardzo", "przez", "wszystkim"})),
     ("nl-NL", frozenset({"het", "een", "van", "niet", "voor", "met", "zijn", "maar"})),
     ("de-DE", frozenset({"und", "der", "die", "das", "ist", "nicht", "mit", "für", "ein", "eine"})),
-    ("fr-FR", frozenset({"le", "la", "les", "des", "est", "pas", "pour", "dans", "avec", "une"})),
-    ("es-ES", frozenset({"el", "los", "las", "que", "por", "para", "con", "una", "pero", "más"})),
-    ("pt-BR", frozenset({"não", "com", "uma", "para", "mais", "muito", "isso", "você", "está"})),
-    ("it-IT", frozenset({"che", "non", "per", "una", "con", "sono", "della", "questo", "anche"})),
-    ("id-ID", frozenset({"yang", "dan", "tidak", "ini", "itu", "untuk", "dengan", "dari", "saya"})),
     (
-        "en-US",
+        "fr-FR",
+        frozenset({"le", "la", "les", "des", "est", "pas", "pour", "dans", "avec", "une", "qui"}),
+    ),
+    (
+        "es-ES",
+        frozenset({"el", "los", "las", "que", "por", "para", "con", "una", "pero", "más", "está"}),
+    ),
+    ("pt-BR", frozenset({"não", "com", "uma", "para", "mais", "muito", "isso", "você", "está"})),
+    (
+        "it-IT",
         frozenset(
             {
-                "the",
-                "and",
-                "is",
-                "are",
-                "was",
-                "this",
-                "that",
-                "with",
-                "for",
-                "not",
-                "have",
-                "from",
+                "che",
+                "non",
+                "per",
+                "una",
+                "con",
+                "sono",
+                "della",
+                "delle",
+                "questo",
+                "questa",
+                "anche",
+                "molto",
+                "più",
+                "però",
+                "perché",
+                "quindi",
             }
         ),
     ),
+    ("id-ID", frozenset({"yang", "dan", "tidak", "ini", "itu", "untuk", "dengan", "dari", "saya"})),
 )
 
 _SCRIPT_DETECTORS: tuple[tuple[int, int, str], ...] = (
@@ -175,14 +267,14 @@ def detect_text_language(text: str) -> str:
     if diacritic_hit := _detect_latin_diacritics(text):
         return diacritic_hit
 
-    words = {m.group(0).lower() for m in _LATIN_WORD_RE.finditer(text)}
+    words = [m.group(0).lower() for m in _LATIN_WORD_RE.finditer(text)]
     if not words:
         return "und"
 
     best_lang = "en-US"
     best_hits = 0
     for lang_code, stopwords in _LATIN_STOPWORDS:
-        hits = len(words & stopwords)
+        hits = sum(1 for word in words if word in stopwords)
         if hits > best_hits:
             best_hits = hits
             best_lang = lang_code

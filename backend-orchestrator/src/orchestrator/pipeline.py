@@ -398,33 +398,6 @@ class OrchestrationPipeline:
             sel.chapter_title, routing.effective_target_lang, self.sanity_guard, corpus
         )
 
-        if sel.host_transition_before:
-            host_draft = DraftUtterance(
-                utterance_kind="HOST_TRANSITION",
-                unit_id="",
-                chapter_id=chapter_id,
-                chapter_title=chapter_title,
-                author_id="host_primary",
-                is_anonymous=False,
-                is_op=False,
-                parent_author_entity_id=None,
-                emotion=enforce_tier_emotion("NEUTRAL", routing),
-                pause_before_ms=self.runtime_params.synthesis.pause_topic_ms,
-                text_sha256="",
-                draft_text=sel.host_transition_before,
-                chapter_role="TOPIC_SWITCH",
-            )
-            decisions.append(
-                await self.sanity_guard.verify_utterance(
-                    utterance=host_draft,
-                    source_index=source_index,
-                    region_code=request.region_code,
-                    target_lang=routing.effective_target_lang,
-                    ephemeral_task_id=request.ephemeral_task_id,
-                    utterance_seq=1,
-                )
-            )
-
         unit = source_index.get(sel.unit_id)
         if unit is None:
             unknown_draft = DraftUtterance(
@@ -471,17 +444,47 @@ class OrchestrationPipeline:
             if routing.need_translation and unit_draft.utterance_kind == "CROSS_LANG_TRANSLATED"
             else None
         )
-        decisions.append(
-            await self.sanity_guard.verify_utterance(
-                utterance=unit_draft,
-                source_index=source_index,
-                region_code=request.region_code,
-                target_lang=routing.effective_target_lang,
-                ephemeral_task_id=request.ephemeral_task_id,
-                utterance_seq=1,
-                retry_translator=retry_cb,
-            )
+        unit_decision = await self.sanity_guard.verify_utterance(
+            utterance=unit_draft,
+            source_index=source_index,
+            region_code=request.region_code,
+            target_lang=routing.effective_target_lang,
+            ephemeral_task_id=request.ephemeral_task_id,
+            utterance_seq=1,
+            retry_translator=retry_cb,
         )
+        if unit_decision.status != "ALLOW":
+            decisions.append(unit_decision)
+            return decisions
+
+        if sel.host_transition_before:
+            host_draft = DraftUtterance(
+                utterance_kind="HOST_TRANSITION",
+                unit_id="",
+                chapter_id=chapter_id,
+                chapter_title=chapter_title,
+                author_id="host_primary",
+                is_anonymous=False,
+                is_op=False,
+                parent_author_entity_id=None,
+                emotion=enforce_tier_emotion("NEUTRAL", routing),
+                pause_before_ms=self.runtime_params.synthesis.pause_topic_ms,
+                text_sha256="",
+                draft_text=sel.host_transition_before,
+                chapter_role="TOPIC_SWITCH",
+            )
+            decisions.append(
+                await self.sanity_guard.verify_utterance(
+                    utterance=host_draft,
+                    source_index=source_index,
+                    region_code=request.region_code,
+                    target_lang=routing.effective_target_lang,
+                    ephemeral_task_id=request.ephemeral_task_id,
+                    utterance_seq=1,
+                )
+            )
+
+        decisions.append(unit_decision)
         return decisions
 
     async def _run_fast_track(

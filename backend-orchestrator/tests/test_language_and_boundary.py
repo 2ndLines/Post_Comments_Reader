@@ -72,11 +72,37 @@ def test_tier_classification_exhaustive_and_default_tier3() -> None:
         ("यह समीक्षा सात वर्षों के रखरखाव का विवरण देती है।", "TIER_3"),
         ("Цей огляд детально пояснює обслуговування кавомашини.", "TIER_3"),
         ("Bu inceleme yedi yıllık bakım deneyimini detaylıca anlatıyor.", "TIER_3"),
+        (
+            "Private subscriber-only engineering memo: even if client mistakenly sets PUBLIC, "
+            "non-whitelisted source_domain must force effective_cache_domain to PRIVATE.",
+            "TIER_1",
+        ),
+        ("This is a per-item con", "TIER_1"),
+        (
+            "Questo articolo spiega che non conviene cambiare la guarnizione con una diversa.",
+            "TIER_2",
+        ),
     ],
 )
 def test_language_detection_tier_accuracy(sample_text: str, expected_tier: str) -> None:
     detected = detect_text_language(sample_text)
     assert classify_language_tier(detected) == expected_tier
+
+
+def test_english_hyphenated_terms_stay_en_us_and_preserve_emotions() -> None:
+    router = LanguageRouter()
+    req = _make_req(
+        clean_text=(
+            "Private subscriber-only engineering memo: even if client mistakenly sets PUBLIC, "
+            "non-whitelisted source_domain must force effective_cache_domain to PRIVATE."
+        ),
+        target_lang="en-US",
+    )
+    decision = router.route(req)
+    assert decision.detected_source_lang == "en-US"
+    assert decision.source_tier == "TIER_1"
+    assert decision.need_translation is False
+    assert decision.suppress_emotions_to_neutral is False
 
 
 def test_tier3_intercepts_original_audio_override_unconditionally() -> None:
