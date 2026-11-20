@@ -1,76 +1,5 @@
-import AVFoundation
 import Foundation
 import SharedKit
-
-public protocol OfflineSpeechSynthesizing: Sendable {
-  func speak(text: String, languageCode: String, rate: Double) async throws
-  func stopSpeaking() async
-}
-
-public protocol OfflineTextTranslating: Sendable {
-  func isLanguagePackAvailable(from sourceLang: String, to targetLang: String) async -> Bool
-  func translate(text: String, from sourceLang: String, to targetLang: String) async throws
-    -> String
-}
-
-public struct SystemUnavailableOfflineTranslator: OfflineTextTranslating {
-  public init() {}
-
-  public func isLanguagePackAvailable(from sourceLang: String, to targetLang: String) async
-    -> Bool
-  {
-    false
-  }
-
-  public func translate(text: String, from sourceLang: String, to targetLang: String) async throws
-    -> String
-  {
-    throw AudioEngineError.offlineTranslationPackUnavailable(
-      sourceLang: sourceLang,
-      targetLang: targetLang
-    )
-  }
-}
-
-@MainActor
-public final class AVSpeechOfflineSynthesizer: NSObject, OfflineSpeechSynthesizing,
-  AVSpeechSynthesizerDelegate
-{
-  private let synthesizer = AVSpeechSynthesizer()
-  private var continuation: CheckedContinuation<Void, Never>?
-
-  public override init() {
-    super.init()
-    synthesizer.delegate = self
-  }
-
-  public func speak(text: String, languageCode: String, rate: Double) async throws {
-    let utterance = AVSpeechUtterance(string: text)
-    utterance.voice = AVSpeechSynthesisVoice(language: languageCode)
-    let clampedRate = Float(min(2.0, max(0.5, rate)))
-    utterance.rate = AVSpeechUtteranceDefaultSpeechRate * clampedRate
-    await withCheckedContinuation { cont in
-      self.continuation = cont
-      self.synthesizer.speak(utterance)
-    }
-  }
-
-  public func stopSpeaking() async {
-    synthesizer.stopSpeaking(at: .immediate)
-    continuation?.resume()
-    continuation = nil
-  }
-
-  public nonisolated func speechSynthesizer(
-    _ synthesizer: AVSpeechSynthesizer,
-    didFinish utterance: AVSpeechUtterance
-  ) {
-    Task { @MainActor in
-      self.continuation?.resume()
-      self.continuation = nil
-    }
-  }
-}
 
 public struct OfflineFallbackOutcome: Sendable, Equatable {
   public let activePostId: String?
@@ -81,6 +10,9 @@ public struct OfflineFallbackOutcome: Sendable, Equatable {
 
 /// Handles mid-post quota handover and offline / circuit-breaker local playback (SDD v2.6 Section 8 & 9.1).
 public actor OfflineFallbackCoordinator {
+  private static let imageOnlyNoticeText = "该条内容包含图片，可在原文视图查阅。"
+  private static let skipForeignNoticeText = "当前帖为未译外语内容且离线翻译不可用，已自动跳过。"
+
   private let postStore: any EncryptedPostStoring
   private let integrityGate: IntegrityAssertionGate
   private let speechSynthesizer: any OfflineSpeechSynthesizing
@@ -192,38 +124,83 @@ public actor OfflineFallbackCoordinator {
     languagePrefs: LanguagePreferences,
     playbackRate: Double
   ) async throws -> Int? {
-    let sourceLang = post.detectedSourceLang ?? languagePrefs.targetLang.rawValue
     let targetLang = languagePrefs.targetLang.rawValue
-    let passthrough = Set(languagePrefs.passthroughLangs.map(\.rawValue))
-    let isSameOrPassthrough = (sourceLang == targetLang) || passthrough.contains(sourceLang)
-
-    if isSameOrPassthrough {
-      let units = selectOfflineUnits(for: post)
-      for unit in units {
-        let text =
-          unit.mediaOnlyType == .image && unit.cleanText.isEmpty
-          ? "该条内容包含图片，可在原文视图查阅。" : unit.cleanText
-        try await speechSynthesizer.speak(text: text, languageCode: sourceLang, rate: playbackRate)
-      }
-      return units.count
-    }
-
-    let hasPack = await textTranslator.isLanguagePackAvailable(from: sourceLang, to: targetLang)
-    guard hasPack else {
+    guard
+      let sourceLang = post.detectedSourceLang?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !sourceLang.isEmpty
+    else {
       try await speechSynthesizer.speak(
-        text: "当前帖为未译外语内容且离线翻译不可用，已自动跳过。",
+        text: Self.skipForeignNoticeText,
         languageCode: targetLang,
         rate: playbackRate
       )
       return nil
     }
 
+    let passthrough = Set(languagePrefs.passthroughLangs.map(\.rawValue))
+    if sourceLang == targetLang || passthrough.contains(sourceLang) {
+      return try await speakSameLanguageUnits(
+        for: post,
+        languageCode: sourceLang,
+        playbackRate: playbackRate
+      )
+    }
+
+    let hasPack = await textTranslator.isLanguagePackAvailable(from: sourceLang, to: targetLang)
+    guard hasPack else {
+      try await speechSynthesizer.speak(
+        text: Self.skipForeignNoticeText,
+        languageCode: targetLang,
+        rate: playbackRate
+      )
+      return nil
+    }
+
+    return try await speakTranslatedForeignUnits(
+      for: post,
+      sourceLang: sourceLang,
+      targetLang: targetLang,
+      playbackRate: playbackRate
+    )
+  }
+
+  private func speakSameLanguageUnits(
+    for post: CanonicalPost,
+    languageCode: String,
+    playbackRate: Double
+  ) async throws -> Int {
     let units = selectOfflineUnits(for: post)
     for unit in units {
-      let translated = try await textTranslator.translate(
-        text: unit.cleanText, from: sourceLang, to: targetLang)
+      let text =
+        unit.mediaOnlyType == .image && unit.cleanText.isEmpty
+        ? Self.imageOnlyNoticeText : unit.cleanText
       try await speechSynthesizer.speak(
-        text: translated, languageCode: targetLang, rate: playbackRate)
+        text: text, languageCode: languageCode, rate: playbackRate
+      )
+    }
+    return units.count
+  }
+
+  private func speakTranslatedForeignUnits(
+    for post: CanonicalPost,
+    sourceLang: String,
+    targetLang: String,
+    playbackRate: Double
+  ) async throws -> Int {
+    let units = selectOfflineUnits(for: post)
+    for unit in units {
+      if unit.mediaOnlyType == .image && unit.cleanText.isEmpty {
+        try await speechSynthesizer.speak(
+          text: Self.imageOnlyNoticeText, languageCode: targetLang, rate: playbackRate
+        )
+      } else {
+        let translated = try await textTranslator.translate(
+          text: unit.cleanText, from: sourceLang, to: targetLang
+        )
+        try await speechSynthesizer.speak(
+          text: translated, languageCode: targetLang, rate: playbackRate
+        )
+      }
     }
     return units.count
   }

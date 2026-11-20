@@ -190,8 +190,9 @@ public actor PlaybackEngine: PlaybackControlling {
     case .videoChapterDirective:
       break
     case .chapterOpen(let chapter):
-      if timeline.chapters.isEmpty { await mixer.playEarcon(chapter.earconCue.localEarcon) }
-      timeline.recordChapterOpen(chapter)
+      if timeline.recordChapterOpen(chapter) {
+        await mixer.playEarcon(chapter.earconCue.localEarcon)
+      }
     case .utteranceReady(let utt):
       if try await utteranceExecutor.verifyFetchAndRender(utterance: utt, postId: postId) {
         timeline.isUsingHedgedSecondary = true

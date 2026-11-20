@@ -207,6 +207,7 @@ final actor MockOfflineSpeechSynthesizer: OfflineSpeechSynthesizing {
 
 final actor MockOfflineTextTranslator: OfflineTextTranslating {
   private let supportedPairs: Set<String>
+  private(set) var translatedInputs: [String] = []
 
   init(supportedPairs: Set<String>) {
     self.supportedPairs = supportedPairs
@@ -219,6 +220,7 @@ final actor MockOfflineTextTranslator: OfflineTextTranslating {
   func translate(text: String, from sourceLang: String, to targetLang: String) async throws
     -> String
   {
+    translatedInputs.append(text)
     guard supportedPairs.contains("\(sourceLang)->\(targetLang)") else {
       throw AudioEngineError.offlineTranslationPackUnavailable(
         sourceLang: sourceLang, targetLang: targetLang)

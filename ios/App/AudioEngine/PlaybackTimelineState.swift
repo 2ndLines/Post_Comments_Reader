@@ -14,6 +14,7 @@ struct PlaybackTimelineTracker: Sendable {
   var activePostTitle = ""
   var activeAuthorLabel = ""
   var chapters: [ChapterTimelineEntry] = []
+  var announcedChapterIds: Set<String> = []
   var currentChapterIndex = 0
   var currentChapterElapsedMs = 0
   var isUsingHedgedSecondary = false
@@ -30,13 +31,16 @@ struct PlaybackTimelineTracker: Sendable {
     activePostTitle = String((firstBody?.cleanText ?? post.postId).prefix(48))
     activeAuthorLabel = firstBody?.isAnonymous == true ? "匿名作者" : (firstBody?.authorId ?? "")
     chapters = []
+    announcedChapterIds = []
     currentChapterIndex = 0
     currentChapterElapsedMs = 0
     isUsingHedgedSecondary = false
     wasHedgedBeforePause = false
   }
 
-  mutating func recordChapterOpen(_ event: ChapterOpenEvent) {
+  @discardableResult
+  mutating func recordChapterOpen(_ event: ChapterOpenEvent) -> Bool {
+    let isFirstAnnouncement = announcedChapterIds.insert(event.chapterId).inserted
     if !chapters.contains(where: { $0.chapterId == event.chapterId }) {
       chapters.append(
         ChapterTimelineEntry(
@@ -48,6 +52,7 @@ struct PlaybackTimelineTracker: Sendable {
         )
       )
     }
+    return isFirstAnnouncement
   }
 
   mutating func recordUtterance(_ event: UtteranceReadyEvent) {

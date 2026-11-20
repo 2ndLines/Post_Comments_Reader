@@ -230,4 +230,132 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
       ]
     )
   }
+
+  func testMultiChapterOpenEmitsEarconPerUniqueChapterIdAndDeduplicatesRepeats() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "pcr_ch_earcon_\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let keychain = InMemoryKeychainVault()
+    let postStore = try EncryptedPostStore(rootDirectory: dir, keychain: keychain)
+    let unit1 = CanonicalUnit(
+      unitId: "u_m", unitKind: .postBody, authorId: "op", isAnonymous: false, parentId: nil,
+      rawText: "主帖正文"
+    )
+    let post = CanonicalPost(
+      postId: "post_multichap",
+      sourceUrl: "https://example.com/mc",
+      sourceDomain: "example.com",
+      clientCacheDomain: .publicDomain,
+      detectedSourceLang: "zh-CN",
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: false, videoChapterMode: .none, detectedAudioLang: nil),
+      units: [unit1]
+    )
+    try await postStore.savePost(post, nowEpochMs: 1_763_600_000_000)
+
+    let events =
+      "data: {\"event\":\"session_meta\",\"ephemeral_task_id\":\"tsk_mc_1\",\"detected_source_lang\":\"zh-CN\",\"effective_target_lang\":\"zh-CN\",\"need_translation\":false,\"effective_cache_domain\":\"PUBLIC\",\"compliance_flags\":{\"ai_generated_disclosure\":true,\"deep_synthesis_watermark\":false},\"override_rejected_reason\":null}\n\n"
+      + "data: {\"event\":\"chapter_open\",\"chapter_id\":\"ch_01\",\"chapter_index\":0,\"title\":\"主楼\",\"earcon_cue\":\"MAIN_POST_OPEN\"}\n\n"
+      + "data: {\"event\":\"chapter_open\",\"chapter_id\":\"ch_02\",\"chapter_index\":1,\"title\":\"焦点一\",\"earcon_cue\":\"TOPIC_SWITCH\"}\n\n"
+      + "data: {\"event\":\"chapter_open\",\"chapter_id\":\"ch_02\",\"chapter_index\":1,\"title\":\"焦点一\",\"earcon_cue\":\"TOPIC_SWITCH\"}\n\n"
+      + "data: {\"event\":\"chapter_open\",\"chapter_id\":\"ch_03\",\"chapter_index\":2,\"title\":\"深挖\",\"earcon_cue\":\"DEPTH_SHIFT\"}\n\n"
+
+    let renderBackend = InMemoryAudioRenderBackend()
+    let engine = makeTestEngine(
+      postStore: postStore,
+      keychain: keychain,
+      cacheDirectory: dir.appendingPathComponent("cache"),
+      streamTransport: MockStreamingTransport(attempts: [
+        .stream(chunks: [Data(events.utf8)], dropAfterLastChunk: false, initialDelayMs: 0)
+      ]),
+      audioTransport: MockAudioPayloadTransport(payloadsByUrl: [:]),
+      renderBackend: renderBackend
+    )
+
+    try await engine.startPlayback(postId: "post_multichap", preferences: DirectorPreferences())
+    let played = await renderBackend.playedEarcons()
+    XCTAssertEqual(played, [.topicSwitch, .topicSwitch, .topicSwitch])
+  }
+
+  func testOfflineSkipsNilDetectedSourceLangAndHandlesImageOnlyInForeignPost() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "pcr_nil_img_\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let keychain = InMemoryKeychainVault()
+    let postStore = try EncryptedPostStore(rootDirectory: dir, keychain: keychain)
+
+    let nilLangPost = CanonicalPost(
+      postId: "post_nil_lang",
+      sourceUrl: "https://example.com/nil",
+      sourceDomain: "example.com",
+      clientCacheDomain: .publicDomain,
+      detectedSourceLang: nil,
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: false, videoChapterMode: .none, detectedAudioLang: nil),
+      units: [
+        CanonicalUnit(
+          unitId: "u_nil", unitKind: .postBody, authorId: "op", isAnonymous: false,
+          parentId: nil, rawText: "Unclassified unknown text."
+        )
+      ]
+    )
+    let foreignImagePost = CanonicalPost(
+      postId: "post_en_with_img",
+      sourceUrl: "https://example.com/en_img",
+      sourceDomain: "example.com",
+      clientCacheDomain: .publicDomain,
+      detectedSourceLang: "en-US",
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: false, videoChapterMode: .none, detectedAudioLang: nil),
+      units: [
+        CanonicalUnit(
+          unitId: "u_en_body", unitKind: .postBody, authorId: "op", isAnonymous: false,
+          parentId: nil, rawText: "Main English post body."
+        ),
+        CanonicalUnit(
+          unitId: "u_en_img", unitKind: .comment, authorId: "c1", isAnonymous: false,
+          parentId: nil, mediaOnlyType: .image, upvotes: 50, rawText: ""
+        ),
+      ]
+    )
+    try await postStore.savePost(nilLangPost, nowEpochMs: 1_763_600_000_000)
+    try await postStore.savePost(foreignImagePost, nowEpochMs: 1_763_600_000_000)
+
+    let offlineSynth = MockOfflineSpeechSynthesizer()
+    let offlineTranslator = MockOfflineTextTranslator(supportedPairs: ["en-US->zh-CN"])
+    let engine = makeTestEngine(
+      postStore: postStore,
+      keychain: keychain,
+      cacheDirectory: dir.appendingPathComponent("cache"),
+      streamTransport: MockStreamingTransport(attempts: []),
+      audioTransport: MockAudioPayloadTransport(payloadsByUrl: [:]),
+      networkMonitor: FixedNetworkStatusMonitor(connected: false),
+      offlineSynthesizer: offlineSynth,
+      offlineTranslator: offlineTranslator
+    )
+    await engine.enqueueOfflineCandidatePosts(["post_nil_lang", "post_en_with_img"])
+
+    try await engine.startPlayback(postId: "post_nil_lang", preferences: DirectorPreferences())
+
+    let translatedInputs = await offlineTranslator.translatedInputs
+    XCTAssertEqual(translatedInputs, ["Main English post body."])
+    XCTAssertFalse(translatedInputs.contains(""))
+
+    let spokenTexts = await offlineSynth.recordedUtterances.map(\.text)
+    XCTAssertEqual(
+      spokenTexts,
+      [
+        "当前帖为未译外语内容且离线翻译不可用，已自动跳过。",
+        "[离线译文:zh-CN] Main English post body.",
+        "该条内容包含图片，可在原文视图查阅。",
+      ]
+    )
+    let state = await engine.currentState()
+    XCTAssertEqual(
+      state,
+      .playingLocalOfflineFallback(postId: "post_en_with_img", reason: .clientNetworkDisconnected)
+    )
+  }
 }
