@@ -1,10 +1,11 @@
 SHELL := /bin/zsh
-.PHONY: help generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint test-ios test-bff test-ai test harness-verify clean
+.PHONY: help status-inventory generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint test-ios test-bff test-ai test harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
 help:
 	@echo "Available targets:"
+	@echo "  make status-inventory - Print frontend/backend module inventory, file presence, and redline check"
 	@echo "  make check-contracts  - Validate JSON Schemas, SQL DDL, and OpenAPI structure"
 	@echo "  make lint-redlines    - Scan repository for PRD/SDD architecture & content redline violations"
 	@echo "  make lint             - Run SwiftLint, swift-format, Biome, tsc, Ruff, and Mypy"
@@ -17,6 +18,9 @@ help:
 
 check-contracts:
 	@node scripts/lint-redlines.mjs --contracts-only
+
+status-inventory:
+	@node scripts/verify-module-inventory.mjs
 
 lint-redlines:
 	@node scripts/lint-redlines.mjs
