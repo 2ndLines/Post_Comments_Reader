@@ -1,0 +1,275 @@
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Sequence
+
+from orchestrator.contracts import (
+    AnonymousOrchestrateRequest,
+    CanonicalUnitModel,
+    EmotionTag,
+    LanguageRoutingDecision,
+    LanguageTier,
+    OverrideRejectedReason,
+)
+
+TIER1_LANGUAGES: frozenset[str] = frozenset(
+    {
+        "zh-CN",
+        "zh-TW",
+        "en-US",
+        "en-GB",
+        "ja-JP",
+        "ko-KR",
+        "es-ES",
+        "fr-FR",
+        "de-DE",
+    }
+)
+
+TIER2_LANGUAGES: frozenset[str] = frozenset(
+    {
+        "pt-BR",
+        "it-IT",
+        "ru-RU",
+        "id-ID",
+        "th-TH",
+        "vi-VN",
+        "ar-SA",
+    }
+)
+
+_CANONICAL_LANG_MAP: dict[str, str] = {
+    code.lower(): code for code in (TIER1_LANGUAGES | TIER2_LANGUAGES)
+}
+
+_TRADITIONAL_CJK_MARKERS = frozenset("體國這為會說時來個們點與學發經實際機關對裡麼繁灣專業設計")
+_UKRAINIAN_CYRILLIC_MARKERS = frozenset("їієґђћљњјџәғқңөұүһ")
+_PERSIAN_URDU_MARKERS = frozenset("پچژگکیکٹڈڑںےھ")
+_VIETNAMESE_CHARS = frozenset(
+    "ăâđêôơưĂÂĐÊÔƠƯạảãàáậầẩẫấặằẳẵắẹẻẽèéệềểễếịỉĩìíọỏõòóộồổỗốợờởỡớụủũùúựừửữứỳỷỹýỵ"
+)
+_TURKISH_CHARS = frozenset("ğşışİŞ")
+_POLISH_CHARS = frozenset("łŁąĄęĘśŚźŹżŻćĆńŃ")
+_NORDIC_TIER3_CHARS = frozenset("åÅøØæÆ")
+
+_LATIN_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ\u0100-\u024F\u1E00-\u1EFF']+")
+
+_LATIN_STOPWORDS: tuple[tuple[str, frozenset[str]], ...] = (
+    ("tr-TR", frozenset({"bu", "ve", "bir", "için", "ile", "çok", "yıllık", "ama"})),
+    ("pl-PL", frozenset({"jest", "nie", "się", "dla", "oraz", "bardzo", "przez", "wszystkim"})),
+    ("nl-NL", frozenset({"het", "een", "van", "niet", "voor", "met", "zijn", "maar"})),
+    ("de-DE", frozenset({"und", "der", "die", "das", "ist", "nicht", "mit", "für", "ein", "eine"})),
+    ("fr-FR", frozenset({"le", "la", "les", "des", "est", "pas", "pour", "dans", "avec", "une"})),
+    ("es-ES", frozenset({"el", "los", "las", "que", "por", "para", "con", "una", "pero", "más"})),
+    ("pt-BR", frozenset({"não", "com", "uma", "para", "mais", "muito", "isso", "você", "está"})),
+    ("it-IT", frozenset({"che", "non", "per", "una", "con", "sono", "della", "questo", "anche"})),
+    ("id-ID", frozenset({"yang", "dan", "tidak", "ini", "itu", "untuk", "dengan", "dari", "saya"})),
+    (
+        "en-US",
+        frozenset(
+            {
+                "the",
+                "and",
+                "is",
+                "are",
+                "was",
+                "this",
+                "that",
+                "with",
+                "for",
+                "not",
+                "have",
+                "from",
+            }
+        ),
+    ),
+)
+
+_SCRIPT_DETECTORS: tuple[tuple[int, int, str], ...] = (
+    (0x3040, 0x30FF, "ja-JP"),
+    (0xAC00, 0xD7AF, "ko-KR"),
+    (0x1100, 0x11FF, "ko-KR"),
+    (0x0E00, 0x0E7F, "th-TH"),
+    (0x0900, 0x097F, "hi-IN"),
+    (0x0980, 0x09FF, "bn-BD"),
+    (0x0B80, 0x0BFF, "ta-IN"),
+    (0x0590, 0x05FF, "he-IL"),
+    (0x0370, 0x03FF, "el-GR"),
+    (0x10A0, 0x10FF, "ka-GE"),
+    (0x0530, 0x058F, "hy-AM"),
+    (0x1780, 0x17FF, "km-KH"),
+    (0x1000, 0x109F, "my-MM"),
+    (0x0E80, 0x0EFF, "lo-LA"),
+    (0x1200, 0x137F, "am-ET"),
+)
+
+
+def canonicalize_lang_code(lang_code: str) -> str:
+    stripped = lang_code.strip()
+    return _CANONICAL_LANG_MAP.get(stripped.lower(), stripped)
+
+
+def classify_language_tier(lang_code: str) -> LanguageTier:
+    """Classify language into Tier 1, Tier 2, or fallback Tier 3."""
+    canonical = canonicalize_lang_code(lang_code)
+    if canonical in TIER1_LANGUAGES:
+        return "TIER_1"
+    if canonical in TIER2_LANGUAGES:
+        return "TIER_2"
+    return "TIER_3"
+
+
+def _detect_script_table(text: str) -> str | None:
+    for lo, hi, lang in _SCRIPT_DETECTORS:
+        if any(lo <= ord(ch) <= hi for ch in text):
+            return lang
+    return None
+
+
+def _detect_non_latin_script(text: str) -> str | None:
+    if hit := _detect_script_table(text):
+        return hit
+    if any(0x4E00 <= ord(ch) <= 0x9FFF for ch in text):
+        trad_hits = sum(1 for ch in text if ch in _TRADITIONAL_CJK_MARKERS)
+        return "zh-TW" if trad_hits >= 2 else "zh-CN"
+    if any(0x0400 <= ord(ch) <= 0x04FF for ch in text):
+        if any(ch.lower() in _UKRAINIAN_CYRILLIC_MARKERS for ch in text):
+            return "uk-UA"
+        return "ru-RU"
+    if any(0x0600 <= ord(ch) <= 0x06FF for ch in text):
+        if any(ch in _PERSIAN_URDU_MARKERS for ch in text):
+            return "fa-IR"
+        return "ar-SA"
+    if any(
+        ord(ch) > 0x024F and ch.isalpha() and not unicodedata.name(ch, "").startswith("LATIN")
+        for ch in text
+    ):
+        return "und-t3"
+    return None
+
+
+def _detect_latin_diacritics(text: str) -> str | None:
+    lowered_chars = {ch.lower() for ch in text}
+    if lowered_chars & _VIETNAMESE_CHARS:
+        return "vi-VN"
+    if any(ch in _TURKISH_CHARS for ch in text):
+        return "tr-TR"
+    if any(ch in _POLISH_CHARS for ch in text):
+        return "pl-PL"
+    if any(ch in _NORDIC_TIER3_CHARS for ch in text):
+        return "sv-SE"
+    if "ß" in text:
+        return "de-DE"
+    if "ñ" in text or "¿" in text or "¡" in text:
+        return "es-ES"
+    if "ã" in text.lower() or "õ" in text.lower():
+        return "pt-BR"
+    return None
+
+
+def detect_text_language(text: str) -> str:
+    """Deterministic script and stopword language detector."""
+    if non_latin := _detect_non_latin_script(text):
+        return non_latin
+    if diacritic_hit := _detect_latin_diacritics(text):
+        return diacritic_hit
+
+    words = {m.group(0).lower() for m in _LATIN_WORD_RE.finditer(text)}
+    if not words:
+        return "und"
+
+    best_lang = "en-US"
+    best_hits = 0
+    for lang_code, stopwords in _LATIN_STOPWORDS:
+        hits = len(words & stopwords)
+        if hits > best_hits:
+            best_hits = hits
+            best_lang = lang_code
+    return best_lang
+
+
+def detect_post_source_language(
+    units: Sequence[CanonicalUnitModel],
+    fallback_lang: str,
+) -> str:
+    """Detect source language preferring POST_BODY, then VIDEO_TRANSCRIPT, then comments."""
+    for kind in ("POST_BODY", "VIDEO_TRANSCRIPT"):
+        combined = " ".join(u.clean_text.strip() for u in units if u.unit_kind == kind).strip()
+        if any(ch.isalpha() for ch in combined):
+            return detect_text_language(combined)
+    comment_text = " ".join(
+        u.clean_text.strip() for u in units if u.unit_kind == "COMMENT" and u.clean_text.strip()
+    ).strip()
+    if any(ch.isalpha() for ch in comment_text):
+        return detect_text_language(comment_text)
+    return canonicalize_lang_code(fallback_lang)
+
+
+class LanguageRouter:
+    """Tier 1 / 2 / 3 language router and override interceptor (SDD Section 5.1)."""
+
+    def route(self, request: AnonymousOrchestrateRequest) -> LanguageRoutingDecision:
+        target_lang = canonicalize_lang_code(request.target_lang)
+        if classify_language_tier(target_lang) == "TIER_3":
+            raise ValueError(f"Unsupported target_lang tier: {target_lang}")
+
+        detected = detect_post_source_language(request.units, fallback_lang=target_lang)
+        source_tier = classify_language_tier(detected)
+        passthrough = {canonicalize_lang_code(code) for code in request.passthrough_langs}
+
+        if source_tier == "TIER_3":
+            rejected: OverrideRejectedReason | None = (
+                "SOURCE_LANG_TIER3_UNSUPPORTED_FOR_AUDIO"
+                if request.per_post_override == "ORIGINAL_AUDIO"
+                else None
+            )
+            effective_target = target_lang
+            need_translation = True
+        else:
+            rejected = None
+            need_translation, effective_target = self._resolve_supported_source(
+                detected=detected,
+                target_lang=target_lang,
+                passthrough=passthrough,
+                per_post_override=request.per_post_override,
+            )
+
+        target_tier = classify_language_tier(effective_target)
+        return LanguageRoutingDecision(
+            detected_source_lang=detected,
+            source_tier=source_tier,
+            effective_target_lang=effective_target,
+            target_tier=target_tier,
+            need_translation=need_translation,
+            override_rejected_reason=rejected,
+            suppress_emotions_to_neutral=(target_tier == "TIER_2"),
+        )
+
+    @staticmethod
+    def _resolve_supported_source(
+        *,
+        detected: str,
+        target_lang: str,
+        passthrough: set[str],
+        per_post_override: str,
+    ) -> tuple[bool, str]:
+        if per_post_override == "ORIGINAL_AUDIO":
+            return False, detected
+        if per_post_override == "TRANSLATED_ONLY":
+            if detected == target_lang:
+                return False, detected
+            return True, target_lang
+        if detected == target_lang or detected in passthrough:
+            return False, detected
+        return True, target_lang
+
+
+def enforce_tier_emotion(
+    emotion: EmotionTag,
+    decision: LanguageRoutingDecision,
+) -> EmotionTag:
+    """Suppress non-neutral emotion tags when effective output language is Tier 2."""
+    if decision.suppress_emotions_to_neutral:
+        return "NEUTRAL"
+    return emotion
