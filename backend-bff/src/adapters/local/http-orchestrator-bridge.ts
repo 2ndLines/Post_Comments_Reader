@@ -3,13 +3,15 @@ import {
   EmotionTagSchema,
   type OrchestrateRequest,
   type RegionCode,
+  RegionCodeSchema,
   TargetLanguageSchema,
   UtteranceKindSchema,
 } from "../../domain/contracts";
 import type { AnonymousOrchestratorPort, OrchestratorSessionPlan } from "../../ports";
 
-const BridgeEventSchema = z
+const BridgeVerifiedDraftEventSchema = z
   .object({
+    event: z.literal("verified_draft"),
     ephemeral_task_id: z.string(),
     utterance_seq: z.number().int().min(1),
     chapter_id: z.string(),
@@ -27,13 +29,27 @@ const BridgeEventSchema = z
   })
   .strict();
 
-const BridgePlanResponseSchema = z
+const BridgeSessionMetaSchema = z
   .object({
+    event: z.literal("session_meta"),
+    ephemeral_task_id: z.string(),
+    region_code: RegionCodeSchema,
     detected_source_lang: z.string(),
     effective_target_lang: TargetLanguageSchema,
     need_translation: z.boolean(),
     override_rejected_reason: z.enum(["SOURCE_LANG_TIER3_UNSUPPORTED_FOR_AUDIO"]).nullable(),
-    events: z.array(BridgeEventSchema),
+    suppress_emotions_to_neutral: z.boolean(),
+  })
+  .strict();
+
+const BridgeStreamPlanResponseSchema = z
+  .object({
+    ephemeral_task_id: z.string(),
+    status: z.enum(["COMPLETED", "ABORTED"]),
+    abort_reason: z.string().nullable(),
+    session_meta: BridgeSessionMetaSchema,
+    events: z.array(BridgeVerifiedDraftEventSchema),
+    guard_metrics: z.record(z.unknown()),
   })
   .strict();
 
@@ -72,7 +88,7 @@ export class HttpBridgeOrchestratorAdapter implements AnonymousOrchestratorPort 
         unit_kind: u.unit_kind,
         author_id: u.author_id,
         is_anonymous: u.is_anonymous,
-        parent_id: u.parent_id ?? "",
+        parent_id: u.parent_id ?? null,
         lineage_degraded: u.lineage_degraded,
         media_only_type: u.media_only_type,
         upvotes: u.upvotes,
@@ -94,13 +110,28 @@ export class HttpBridgeOrchestratorAdapter implements AnonymousOrchestratorPort 
     }
 
     const rawJson: unknown = await response.json();
-    const parsed = BridgePlanResponseSchema.parse(rawJson);
+    const parsed = BridgeStreamPlanResponseSchema.parse(rawJson);
 
+    if (parsed.status === "ABORTED") {
+      return {
+        detectedSourceLang: parsed.session_meta.detected_source_lang,
+        effectiveTargetLang: parsed.session_meta.effective_target_lang,
+        needTranslation: parsed.session_meta.need_translation,
+        overrideRejectedReason: parsed.session_meta.override_rejected_reason,
+        abortedReason: parsed.abort_reason ?? "MAIN_POST_REGIONAL_COMPLIANCE_BLOCKED",
+        suppressEmotionsToNeutral: parsed.session_meta.suppress_emotions_to_neutral,
+        utterances: [],
+      };
+    }
+
+    const suppressNeutral = parsed.session_meta.suppress_emotions_to_neutral;
     return {
-      detectedSourceLang: parsed.detected_source_lang,
-      effectiveTargetLang: parsed.effective_target_lang,
-      needTranslation: parsed.need_translation,
-      overrideRejectedReason: parsed.override_rejected_reason,
+      detectedSourceLang: parsed.session_meta.detected_source_lang,
+      effectiveTargetLang: parsed.session_meta.effective_target_lang,
+      needTranslation: parsed.session_meta.need_translation,
+      overrideRejectedReason: parsed.session_meta.override_rejected_reason,
+      abortedReason: null,
+      suppressEmotionsToNeutral: suppressNeutral,
       utterances: parsed.events.map((ev) => ({
         utteranceSeq: ev.utterance_seq,
         chapterId: ev.chapter_id,
@@ -114,7 +145,7 @@ export class HttpBridgeOrchestratorAdapter implements AnonymousOrchestratorPort 
           ev.parent_author_entity_id && ev.parent_author_entity_id.length > 0
             ? ev.parent_author_entity_id
             : null,
-        emotion: ev.emotion,
+        emotion: suppressNeutral ? "NEUTRAL" : ev.emotion,
         pauseBeforeMs: ev.pause_before_ms,
         textSha256: ev.text_sha256,
         synthesizedText: ev.synthesized_text,

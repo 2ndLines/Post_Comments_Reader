@@ -606,4 +606,99 @@ describe("Anti-Arbitrage Metering, Resume Cursor & GDPR Cascade Erasure", () => 
     expect(ledgerEnd.dailyCallsUsed).toBe(1);
     expect(ledgerEnd.remainingQuotaMs).toBe(30_000 - 4 * 2000);
   });
+
+  it("never drops an utterance when client cancels mid-flight during async TTS synthesis", async () => {
+    let ttsStartedCount = 0;
+    let cancelPromiseResolve: (() => void) | null = null;
+    const secondTtsStarted = new Promise<void>((resolve) => {
+      cancelPromiseResolve = resolve;
+    });
+
+    const runtime = createBffRuntime({
+      deployRegion: "Global-Region",
+      ttsFixedLatencyMs: 35,
+      ttsFixedDurationMs: 2000,
+      onTtsCalled: () => {
+        ttsStartedCount += 1;
+        if (ttsStartedCount === 2 && cancelPromiseResolve) {
+          cancelPromiseResolve();
+        }
+      },
+    });
+    const uid = "uid_inflight_cancel";
+    await runtime.ports.quotaLedger.setRemainingQuotaMsForTest(uid, 30_000);
+
+    const bodyText = JSON.stringify(makePayload());
+    const headers1 = await createSignedOrchestrateHeaders({
+      method: "POST",
+      path: "/v2/streams/orchestrate",
+      regionCode: "Global-Region",
+      bodyText,
+      userId: uid,
+      homeRegion: "Global-Region",
+      subscriptionTier: "PRO",
+    });
+    const res1 = await runtime.app.request("http://localhost/v2/streams/orchestrate", {
+      method: "POST",
+      headers: headers1,
+      body: bodyText,
+    });
+    expect(res1.status).toBe(200);
+
+    const reader = res1.body?.getReader();
+    expect(reader).toBeDefined();
+    let collectedText = "";
+    let taskId = "";
+    const decoder = new TextDecoder();
+    while (reader) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      collectedText += decoder.decode(value, { stream: true });
+      const parsed = parseSseEvents(collectedText);
+      const meta = parsed.find((e) => e.event === "session_meta");
+      if (meta && typeof meta.ephemeral_task_id === "string") {
+        taskId = meta.ephemeral_task_id;
+      }
+      if (parsed.filter((e) => e.event === "utterance_ready").length >= 1) {
+        // Wait until TTS #2 is actively in-flight, then cancel mid-synthesis
+        await secondTtsStarted;
+        await reader.cancel();
+        break;
+      }
+    }
+
+    // Wait for in-flight TTS #2 to settle and session state to persist
+    await new Promise((r) => setTimeout(r, 60));
+
+    const ledgerMid = await runtime.ports.quotaLedger.inspectAccountForTest(uid);
+    expect(ledgerMid.remainingQuotaMs).toBe(30_000 - 2000);
+
+    const resumeBody = JSON.stringify(
+      makePayload({ resume_cursor: { ephemeral_task_id: taskId, last_ack_utterance_seq: 1 } }),
+    );
+    const resumeHeaders = await createSignedOrchestrateHeaders({
+      method: "POST",
+      path: "/v2/streams/orchestrate",
+      regionCode: "Global-Region",
+      bodyText: resumeBody,
+      userId: uid,
+      homeRegion: "Global-Region",
+      subscriptionTier: "PRO",
+    });
+    const res2 = await runtime.app.request("http://localhost/v2/streams/orchestrate", {
+      method: "POST",
+      headers: resumeHeaders,
+      body: resumeBody,
+    });
+    expect(res2.status).toBe(200);
+    const events2 = parseSseEvents(await res2.text());
+    const seqs2 = events2.filter((e) => e.event === "utterance_ready").map((e) => e.utterance_seq);
+    expect(seqs2).toEqual([2, 3, 4]);
+
+    const ledgerEnd = await runtime.ports.quotaLedger.inspectAccountForTest(uid);
+    expect(ledgerEnd.dailyCallsUsed).toBe(1);
+    expect(ledgerEnd.remainingQuotaMs).toBe(30_000 - 4 * 2000);
+  });
 });

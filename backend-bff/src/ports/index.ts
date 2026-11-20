@@ -167,6 +167,8 @@ export interface OrchestratorSessionPlan {
   readonly effectiveTargetLang: TargetLanguageCode;
   readonly needTranslation: boolean;
   readonly overrideRejectedReason: "SOURCE_LANG_TIER3_UNSUPPORTED_FOR_AUDIO" | null;
+  readonly abortedReason?: string | null;
+  readonly suppressEmotionsToNeutral?: boolean;
   readonly utterances: readonly VerifiedDraftUtterance[];
 }
 
@@ -205,6 +207,8 @@ export interface ResumeSessionRecord {
   readonly completed: boolean;
   readonly effectiveTargetLang?: TargetLanguageCode;
   readonly needTranslation?: boolean;
+  readonly openChapterId?: string | null;
+  readonly chapterIndex?: number;
   readonly billedDurationMsSoFar?: number;
   readonly pendingItems?: readonly PlannedVoiceUtterance[];
   readonly sessionDerivedKeyBytes?: Uint8Array;

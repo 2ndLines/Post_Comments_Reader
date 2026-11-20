@@ -385,10 +385,7 @@ export class StreamOrchestrationService {
       return this.mapQuotaRejectError(quotaCheck.rejectCode, context.traceId);
     }
 
-    return {
-      ok: true,
-      value: await this.startNewSynthesizedStream(context, request, effectiveCacheDomain),
-    };
+    return this.startNewSynthesizedStream(context, request, effectiveCacheDomain);
   }
 
   private mapQuotaRejectError(
@@ -514,6 +511,19 @@ export class StreamOrchestrationService {
     });
   }
 
+  private enqueueStaticEvents(
+    controller: ReadableStreamDefaultController<Uint8Array>,
+    events: readonly StreamEventUnion[],
+    isCancelled: () => boolean,
+  ): void {
+    for (const ev of events) {
+      const encoded = encodeSseFrame(ev);
+      if (encoded.ok && !isCancelled()) {
+        controller.enqueue(encoded.value);
+      }
+    }
+  }
+
   private async executeResumeContinuation(params: {
     readonly controller: ReadableStreamDefaultController<Uint8Array>;
     readonly isCancelled: () => boolean;
@@ -522,15 +532,11 @@ export class StreamOrchestrationService {
     readonly remainingEvents: readonly StreamEventUnion[];
     readonly pendingItems: readonly PlannedVoiceUtterance[];
   }): Promise<void> {
-    for (const ev of params.remainingEvents) {
-      const encoded = encodeSseFrame(ev);
-      if (encoded.ok && !params.isCancelled()) {
-        params.controller.enqueue(encoded.value);
-      }
-    }
+    this.enqueueStaticEvents(params.controller, params.remainingEvents, params.isCancelled);
 
     const recorded = [...params.session.sessionEvents];
     const pushEvent = createSseEventPusher(params.controller, params.isCancelled, recorded);
+    const targetLang = params.session.effectiveTargetLang ?? "zh-CN";
 
     const loopRes = await this.streamUtteranceLoop(
       {
@@ -539,8 +545,8 @@ export class StreamOrchestrationService {
         effectiveCacheDomain: params.session.cacheDomain,
         ephemeralTaskId: params.session.ephemeralTaskId,
         plan: {
-          detectedSourceLang: params.session.effectiveTargetLang ?? "zh-CN",
-          effectiveTargetLang: params.session.effectiveTargetLang ?? "zh-CN",
+          detectedSourceLang: targetLang,
+          effectiveTargetLang: targetLang,
           needTranslation: params.session.needTranslation ?? false,
           overrideRejectedReason: null,
           utterances: [],
@@ -549,6 +555,8 @@ export class StreamOrchestrationService {
         sessionDerivedKeyBytes: params.session.sessionDerivedKeyBytes ?? new Uint8Array(0),
         requestStartMs: this.deps.nowEpochMs(),
         initialBilledDurationMs: params.session.billedDurationMsSoFar ?? 0,
+        initialOpenChapterId: params.session.openChapterId ?? null,
+        initialChapterIndex: params.session.chapterIndex ?? 0,
       },
       pushEvent,
     );
@@ -556,6 +564,8 @@ export class StreamOrchestrationService {
     await this.deps.resumeSessions.saveSession({
       ...params.session,
       sessionEvents: recorded,
+      openChapterId: loopRes.openChapterId,
+      chapterIndex: loopRes.chapterIndex,
       billedDurationMsSoFar: loopRes.billedDurationMs,
       pendingItems: params.pendingItems.slice(loopRes.processedCount),
       completed: loopRes.completedWithoutFallback && !params.isCancelled(),
@@ -677,7 +687,7 @@ export class StreamOrchestrationService {
     context: VerifiedGatewayContext,
     request: OrchestrateRequest,
     effectiveCacheDomain: CacheDomain,
-  ): Promise<Response> {
+  ): Promise<Result<Response, BffError>> {
     const requestStartMs = this.deps.nowEpochMs();
     const ephemeralTaskId = `tsk_${randomHex(12)}`;
 
@@ -687,6 +697,30 @@ export class StreamOrchestrationService {
       regionCode: context.regionCode,
       request,
     });
+
+    if (plan.abortedReason) {
+      this.deps.observability.emitLog({
+        timestamp_ms: this.deps.nowEpochMs(),
+        trace_id: context.traceId,
+        region_code: context.regionCode,
+        ephemeral_task_id: ephemeralTaskId,
+        event_type: "stream_compliance_aborted",
+        status_code: 403,
+        detected_source_lang: plan.detectedSourceLang,
+        effective_target_lang: plan.effectiveTargetLang,
+        effective_cache_domain: effectiveCacheDomain,
+        error_code: plan.abortedReason,
+      });
+      return {
+        ok: false,
+        error: {
+          status: 403,
+          error_code: plan.abortedReason,
+          message: "Main post blocked by regional compliance policy.",
+          trace_id: context.traceId,
+        },
+      };
+    }
 
     const plannedItems = buildVoiceAssignedPlan(
       request,
@@ -723,13 +757,16 @@ export class StreamOrchestrationService {
       },
     });
 
-    return new Response(stream, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache",
-      },
-    });
+    return {
+      ok: true,
+      value: new Response(stream, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+        },
+      }),
+    };
   }
 
   private async executeStreamLifecycle(params: {
@@ -761,6 +798,8 @@ export class StreamOrchestrationService {
       utteranceIds: loopResult.utteranceIds,
       pendingItems: params.plannedItems.slice(loopResult.processedCount),
       billedDurationMsSoFar: loopResult.billedDurationMs,
+      openChapterId: loopResult.openChapterId,
+      chapterIndex: loopResult.chapterIndex,
       sessionDerivedKeyBytes: params.sessionDerivedKeyBytes,
       saveReceipt: loopResult.completedWithoutFallback && !params.isCancelled(),
       requestStartMs: params.requestStartMs,
@@ -816,6 +855,8 @@ export class StreamOrchestrationService {
       readonly sessionDerivedKeyBytes: Uint8Array;
       readonly requestStartMs: number;
       readonly initialBilledDurationMs?: number;
+      readonly initialOpenChapterId?: string | null;
+      readonly initialChapterIndex?: number;
     },
     pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
   ): Promise<{
@@ -824,14 +865,16 @@ export class StreamOrchestrationService {
     readonly completedWithoutFallback: boolean;
     readonly processedCount: number;
     readonly billedDurationMs: number;
+    readonly openChapterId: string | null;
+    readonly chapterIndex: number;
   }> {
     const state = {
       publicCacheKeys: [] as string[],
       utteranceIds: [] as string[],
       billedDurationMs: params.initialBilledDurationMs ?? 0,
       firstAudioRecorded: false,
-      openChapterId: null as string | null,
-      chapterIndex: 0,
+      openChapterId: params.initialOpenChapterId ?? null,
+      chapterIndex: params.initialChapterIndex ?? 0,
       completedWithoutFallback: true,
     };
 
@@ -841,15 +884,18 @@ export class StreamOrchestrationService {
       if (!item || params.isCancelled()) {
         break;
       }
-      const shouldContinue = await this.processSingleUtteranceStep(
+      const stepOutcome = await this.processSingleUtteranceStep(
         item,
         params.plannedItems.slice(idx + 1),
         params,
         state,
         pushEvent,
       );
+      if (stepOutcome === "CANCELLED") {
+        break;
+      }
       processedCount = idx + 1;
-      if (!shouldContinue) {
+      if (stepOutcome === "STOP_DONE") {
         break;
       }
     }
@@ -860,6 +906,8 @@ export class StreamOrchestrationService {
       completedWithoutFallback: state.completedWithoutFallback,
       processedCount,
       billedDurationMs: state.billedDurationMs,
+      openChapterId: state.openChapterId,
+      chapterIndex: state.chapterIndex,
     };
   }
 
@@ -867,6 +915,7 @@ export class StreamOrchestrationService {
     item: PlannedVoiceUtterance,
     remainingPlanned: readonly PlannedVoiceUtterance[],
     params: {
+      readonly isCancelled: () => boolean;
       readonly context: VerifiedGatewayContext;
       readonly effectiveCacheDomain: CacheDomain;
       readonly ephemeralTaskId: string;
@@ -884,20 +933,7 @@ export class StreamOrchestrationService {
       completedWithoutFallback: boolean;
     },
     pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
-  ): Promise<boolean> {
-    if (state.openChapterId !== item.chapterId) {
-      const chapterEvent: ChapterOpenEvent = {
-        event: "chapter_open",
-        chapter_id: item.chapterId,
-        chapter_index: state.chapterIndex,
-        title: item.chapterTitle.slice(0, 120),
-        earcon_cue: state.chapterIndex === 0 ? "MAIN_POST_OPEN" : "TOPIC_SWITCH",
-      };
-      pushEvent(item.utteranceSeq, chapterEvent);
-      state.openChapterId = item.chapterId;
-      state.chapterIndex += 1;
-    }
-
+  ): Promise<"CONTINUE" | "CANCELLED" | "STOP_DONE"> {
     const synthResult = await this.obtainOrSynthesizeSlice({
       item,
       effectiveCacheDomain: params.effectiveCacheDomain,
@@ -908,6 +944,10 @@ export class StreamOrchestrationService {
       sessionDerivedKeyBytes: params.sessionDerivedKeyBytes,
     });
 
+    if (params.isCancelled()) {
+      return "CANCELLED";
+    }
+
     if (!synthResult.ok) {
       state.completedWithoutFallback = false;
       pushEvent(item.utteranceSeq, {
@@ -917,13 +957,13 @@ export class StreamOrchestrationService {
         title: "SERVER_TTS_UNAVAILABLE_FALLBACK",
         earcon_cue: "OFFLINE_FALLBACK",
       });
-      return false;
+      return "STOP_DONE";
     }
 
-    if (synthResult.value.publicCacheKey) {
-      state.publicCacheKeys.push(synthResult.value.publicCacheKey);
+    const chapterPushed = this.emitChapterOpenIfChanged(item, state, pushEvent);
+    if (!chapterPushed) {
+      return "CANCELLED";
     }
-    state.utteranceIds.push(item.utteranceId);
 
     const uttEvent = buildUtteranceReadyEvent(
       item,
@@ -931,8 +971,13 @@ export class StreamOrchestrationService {
       synthResult.value.chunk,
     );
     if (!pushEvent(item.utteranceSeq, uttEvent)) {
-      return false;
+      return "CANCELLED";
     }
+
+    if (synthResult.value.publicCacheKey) {
+      state.publicCacheKeys.push(synthResult.value.publicCacheKey);
+    }
+    state.utteranceIds.push(item.utteranceId);
 
     if (!state.firstAudioRecorded) {
       state.firstAudioRecorded = true;
@@ -954,8 +999,31 @@ export class StreamOrchestrationService {
     state.billedDurationMs += synthResult.value.chunk.durationMs;
     if (exhausted) {
       state.completedWithoutFallback = false;
+      return "STOP_DONE";
+    }
+    return "CONTINUE";
+  }
+
+  private emitChapterOpenIfChanged(
+    item: PlannedVoiceUtterance,
+    state: { openChapterId: string | null; chapterIndex: number },
+    pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
+  ): boolean {
+    if (state.openChapterId === item.chapterId) {
+      return true;
+    }
+    const chapterEvent: ChapterOpenEvent = {
+      event: "chapter_open",
+      chapter_id: item.chapterId,
+      chapter_index: state.chapterIndex,
+      title: item.chapterTitle.slice(0, 120),
+      earcon_cue: state.chapterIndex === 0 ? "MAIN_POST_OPEN" : "TOPIC_SWITCH",
+    };
+    if (!pushEvent(item.utteranceSeq, chapterEvent)) {
       return false;
     }
+    state.openChapterId = item.chapterId;
+    state.chapterIndex += 1;
     return true;
   }
 
@@ -1150,6 +1218,8 @@ export class StreamOrchestrationService {
     readonly utteranceIds: readonly string[];
     readonly pendingItems: readonly PlannedVoiceUtterance[];
     readonly billedDurationMsSoFar: number;
+    readonly openChapterId: string | null;
+    readonly chapterIndex: number;
     readonly sessionDerivedKeyBytes: Uint8Array;
     readonly saveReceipt: boolean;
     readonly requestStartMs: number;
@@ -1167,6 +1237,8 @@ export class StreamOrchestrationService {
       completed: params.saveReceipt,
       effectiveTargetLang: params.plan.effectiveTargetLang,
       needTranslation: params.plan.needTranslation,
+      openChapterId: params.openChapterId,
+      chapterIndex: params.chapterIndex,
       billedDurationMsSoFar: params.billedDurationMsSoFar,
       pendingItems: params.pendingItems,
       sessionDerivedKeyBytes: params.sessionDerivedKeyBytes,

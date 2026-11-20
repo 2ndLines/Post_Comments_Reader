@@ -266,18 +266,51 @@ describe("Hedged TTS Failover, Outbound SSE Contract Gate, Orchestrator Bridge &
     expect(runtime.observability.getCounter("adjacent_speaker_voice_collision_total")).toBe(0);
   });
 
-  it("bridges to external orchestrator HTTP service without sending user_id or device_id", async () => {
+  it("bridges to external orchestrator HTTP service (StreamPlanResponse) without sending user_id or device_id and handles ABORTED compliance blocks", async () => {
     let forwardedBody = "";
+    let returnAborted = false;
     const mockFetch: typeof fetch = async (_input, init) => {
       forwardedBody = String(init?.body ?? "");
+      if (returnAborted) {
+        return new Response(
+          JSON.stringify({
+            ephemeral_task_id: "tsk_bridge_abort",
+            status: "ABORTED",
+            abort_reason: "MAIN_POST_REGIONAL_COMPLIANCE_BLOCKED",
+            session_meta: {
+              event: "session_meta",
+              ephemeral_task_id: "tsk_bridge_abort",
+              region_code: "CN-Region",
+              detected_source_lang: "en-US",
+              effective_target_lang: "zh-CN",
+              need_translation: true,
+              override_rejected_reason: null,
+              suppress_emotions_to_neutral: false,
+            },
+            events: [],
+            guard_metrics: { gate_e_aborted: 1 },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
       return new Response(
         JSON.stringify({
-          detected_source_lang: "en-US",
-          effective_target_lang: "zh-CN",
-          need_translation: true,
-          override_rejected_reason: null,
+          ephemeral_task_id: "tsk_bridge",
+          status: "COMPLETED",
+          abort_reason: null,
+          session_meta: {
+            event: "session_meta",
+            ephemeral_task_id: "tsk_bridge",
+            region_code: "Global-Region",
+            detected_source_lang: "en-US",
+            effective_target_lang: "zh-CN",
+            need_translation: true,
+            override_rejected_reason: null,
+            suppress_emotions_to_neutral: false,
+          },
           events: [
             {
+              event: "verified_draft",
               ephemeral_task_id: "tsk_bridge",
               utterance_seq: 1,
               chapter_id: "ch_01",
@@ -287,13 +320,14 @@ describe("Hedged TTS Failover, Outbound SSE Contract Gate, Orchestrator Bridge &
               author_id: "op_ext",
               is_anonymous: false,
               is_op: true,
-              parent_author_entity_id: "",
+              parent_author_entity_id: null,
               emotion: "NEUTRAL",
               pause_before_ms: DEFAULT_RUNTIME_PARAMS.synthesis.pause_narrative_ms,
               text_sha256: "9".repeat(64),
               synthesized_text: "外部编排服务精译结果。",
             },
           ],
+          guard_metrics: { gate_a_dropped: 0, gate_e_aborted: 0 },
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
@@ -364,6 +398,33 @@ describe("Hedged TTS Failover, Outbound SSE Contract Gate, Orchestrator Bridge &
     expect(events.some((e) => e.utterance_kind === "CROSS_LANG_TRANSLATED")).toBe(true);
     expect(forwardedBody).not.toContain("sensitive_uid_never_leave_bff");
     expect(forwardedBody).toContain("ephemeral_task_id");
+    expect(JSON.parse(forwardedBody).units[0].parent_id).toBeNull();
+
+    // Test ABORTED handling (zero monthly quota deducted)
+    returnAborted = true;
+    const abortUid = "uid_abort_check";
+    await runtime.ports.quotaLedger.setRemainingQuotaMsForTest(abortUid, 12_000);
+    const abortBody = JSON.stringify({ ...JSON.parse(bodyText), post_id: "post_ext_aborted" });
+    const abortHeaders = await createSignedOrchestrateHeaders({
+      method: "POST",
+      path: "/v2/streams/orchestrate",
+      regionCode: "Global-Region",
+      bodyText: abortBody,
+      userId: abortUid,
+      homeRegion: "Global-Region",
+      subscriptionTier: "PRO",
+    });
+    const abortRes = await runtime.app.request("http://localhost/v2/streams/orchestrate", {
+      method: "POST",
+      headers: abortHeaders,
+      body: abortBody,
+    });
+    expect(abortRes.status).toBe(403);
+    expect(((await abortRes.json()) as { error_code: string }).error_code).toBe(
+      "MAIN_POST_REGIONAL_COMPLIANCE_BLOCKED",
+    );
+    const abortLedger = await runtime.ports.quotaLedger.inspectAccountForTest(abortUid);
+    expect(abortLedger.remainingQuotaMs).toBe(12_000);
   });
 
   it("sustains >= 100 QPS throughput for in-process app.request() orchestration streams", async () => {
