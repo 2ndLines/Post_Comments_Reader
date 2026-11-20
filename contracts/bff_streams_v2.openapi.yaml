@@ -41,6 +41,8 @@ paths:
   /v2/streams/orchestrate:
     post:
       summary: Initiate or resume streaming orchestration and TTS synthesis over SSE
+      security:
+        - BearerAuth: []
       parameters:
         - name: X-Trace-ID
           in: header
@@ -65,6 +67,9 @@ paths:
         - name: X-Payload-HMAC
           in: header
           required: true
+          description: >
+            HMAC-SHA256 lowercase hex digest over the 6-line canonical string:
+            UPPER(METHOD) + "\n" + PATH + "\n" + X-Region-Code + "\n" + X-Timestamp + "\n" + X-Nonce + "\n" + RAW_UTF8_BODY.
           schema: { type: string, pattern: '^[0-9a-f]{64}$' }
       requestBody:
         required: true
@@ -341,3 +346,9 @@ components:
         error_code: { type: string }
         message: { type: string }
         trace_id: { type: string }
+
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: RegionBoundAccessToken
