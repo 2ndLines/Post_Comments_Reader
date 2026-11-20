@@ -26,7 +26,7 @@ generate-ios:
 
 lint-ios:
 	@cd ios && swiftlint lint --strict --quiet
-	@xcrun swift-format lint --strict --recursive ios/SharedKit ios/IngestKit ios/ShareExtension ios/App
+	@xcrun swift-format lint --strict --recursive ios/SharedKit ios/IngestKit ios/ShareExtension ios/App ios/Tests
 
 lint-bff:
 	@cd backend-bff && pnpm run lint && pnpm run typecheck

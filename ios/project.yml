@@ -88,6 +88,32 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.SharedKitTests
         GENERATE_INFOPLIST_FILE: YES
 
+  IngestKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/IngestKitTests
+    dependencies:
+      - target: SharedKit
+      - target: IngestKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.IngestKitTests
+        GENERATE_INFOPLIST_FILE: YES
+
+  AudioEngineTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/AudioEngineTests
+    dependencies:
+      - target: SharedKit
+      - target: PostCommentsReader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.AudioEngineTests
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
   PostCommentsReader:
     build:
@@ -97,6 +123,10 @@ schemes:
         PostCommentsShareExtension: all
         PostCommentsReader: all
         SharedKitTests: [test]
+        IngestKitTests: [test]
+        AudioEngineTests: [test]
     test:
       targets:
         - SharedKitTests
+        - IngestKitTests
+        - AudioEngineTests

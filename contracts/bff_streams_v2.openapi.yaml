@@ -259,11 +259,79 @@ components:
 
     StreamEventUnion:
       oneOf:
+        - $ref: '#/components/schemas/SessionMetaEvent'
+        - $ref: '#/components/schemas/VideoChapterDirectiveEvent'
+        - $ref: '#/components/schemas/ChapterOpenEvent'
         - $ref: '#/components/schemas/SameLangVerbatimUtterance'
         - $ref: '#/components/schemas/CrossLangTranslatedUtterance'
         - $ref: '#/components/schemas/HostTransitionUtterance'
         - $ref: '#/components/schemas/MediaNoticeUtterance'
+        - $ref: '#/components/schemas/MeteringCheckpointEvent'
         - $ref: '#/components/schemas/QuotaExhaustedHandoverEvent'
+
+    SessionMetaEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - event
+        - ephemeral_task_id
+        - detected_source_lang
+        - effective_target_lang
+        - need_translation
+        - effective_cache_domain
+        - compliance_flags
+        - override_rejected_reason
+      properties:
+        event: { const: session_meta }
+        ephemeral_task_id: { type: string, minLength: 8, maxLength: 64 }
+        detected_source_lang: { type: string, minLength: 2, maxLength: 16 }
+        effective_target_lang: { $ref: '#/components/schemas/LanguagePrefs/properties/target_lang' }
+        need_translation: { type: boolean }
+        effective_cache_domain: { type: string, enum: [PUBLIC, PRIVATE] }
+        compliance_flags:
+          type: object
+          additionalProperties: false
+          required: [ai_generated_disclosure, deep_synthesis_watermark]
+          properties:
+            ai_generated_disclosure: { type: boolean }
+            deep_synthesis_watermark: { type: boolean }
+        override_rejected_reason:
+          type: [string, 'null']
+          enum: [null, SOURCE_LANG_TIER3_UNSUPPORTED_FOR_AUDIO]
+
+    VideoChapterDirectiveEvent:
+      type: object
+      additionalProperties: false
+      required: [event, chapter_id, directive, fallback_notice]
+      properties:
+        event: { const: video_chapter_directive }
+        chapter_id: { type: string }
+        directive:
+          type: string
+          enum: [NONE, SKIP_BGM, PLAY_NATIVE_TRACK, LOCAL_ASR_TRANSLATE]
+        fallback_notice: { type: [string, 'null'] }
+
+    ChapterOpenEvent:
+      type: object
+      additionalProperties: false
+      required: [event, chapter_id, chapter_index, title, earcon_cue]
+      properties:
+        event: { const: chapter_open }
+        chapter_id: { type: string }
+        chapter_index: { type: integer, minimum: 0 }
+        title: { type: string, minLength: 1, maxLength: 120 }
+        earcon_cue:
+          type: string
+          enum: [TOPIC_SWITCH, MAIN_POST_OPEN, DEPTH_SHIFT, OFFLINE_FALLBACK]
+
+    MeteringCheckpointEvent:
+      type: object
+      additionalProperties: false
+      required: [event, billed_standard_duration_ms, remaining_quota_ms]
+      properties:
+        event: { const: metering_checkpoint }
+        billed_standard_duration_ms: { type: integer, minimum: 0 }
+        remaining_quota_ms: { type: integer, minimum: 0 }
 
     ApiError:
       type: object

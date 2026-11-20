@@ -1,4 +1,4 @@
 #!/bin/sh
 set -e
 echo "[Harness Pre-Commit] Running deterministic contract, redline, and test gates..."
-node scripts/harness/run-gate.mjs --suite all
+node scripts/harness/run-gate.mjs --suite auto

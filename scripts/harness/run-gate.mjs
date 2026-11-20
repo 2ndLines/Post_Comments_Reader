@@ -3,6 +3,7 @@
  * Unified Deterministic Gate Runner & Build Log Denoiser (Master Plan v1.3).
  * Compresses multi-thousand-line xcodebuild / test logs into concise, agent-readable
  * failure diagnostics so AI context windows never overflow with compiler noise.
+ * Supports role-aware `--suite auto` routing and per-role Simulator device selection.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,7 +12,39 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const suiteArgIdx = process.argv.indexOf('--suite');
-const suite = suiteArgIdx >= 0 ? process.argv[suiteArgIdx + 1] : 'all';
+const requestedSuite = suiteArgIdx >= 0 ? process.argv[suiteArgIdx + 1] : 'all';
+
+function resolveActiveRole() {
+  if (process.env.PCR_AGENT_ROLE) {
+    return process.env.PCR_AGENT_ROLE.trim();
+  }
+  const roleFile = path.join(ROOT, '.swarm_role');
+  if (fs.existsSync(roleFile)) {
+    return fs.readFileSync(roleFile, 'utf8').trim();
+  }
+  return null;
+}
+
+const activeRole = resolveActiveRole();
+
+function resolveEffectiveSuites(suiteArg, role) {
+  if (suiteArg !== 'auto') {
+    return suiteArg === 'all' ? ['redlines', 'bff', 'ai', 'ios', 'eval'] : [suiteArg];
+  }
+  if (role === 'ios-ingest' || role === 'ios-audio' || role === 'ios-ui') {
+    return ['redlines', 'ios'];
+  }
+  if (role === 'backend-bff') {
+    return ['redlines', 'bff'];
+  }
+  if (role === 'backend-ai') {
+    return ['redlines', 'ai'];
+  }
+  if (role === 'verifier') {
+    return ['redlines', 'eval'];
+  }
+  return ['redlines', 'bff', 'ai', 'ios', 'eval'];
+}
 
 function runStep(label, cmd, args, cwd = ROOT, customFilter = null) {
   const start = Date.now();
@@ -56,18 +89,32 @@ function denoiseXcodeLog(raw) {
   return raw.split('\n').slice(-35).join('\n');
 }
 
-function resolveAvailableSimulatorName() {
+function resolveAvailableSimulatorName(role) {
   if (process.env.IOS_SIM_NAME) return process.env.IOS_SIM_NAME;
+  const preferredOrderByRole = {
+    'ios-ingest': ['iPhone 18 Pro', 'iPhone 17 Pro', 'iPhone 17'],
+    'ios-audio': ['iPhone 17', 'iPhone 17e', 'iPhone Air', 'iPhone 18 Pro']
+  };
+  const fallbackOrder = ['iPhone 18 Pro Max', 'iPhone 18 Pro', 'iPhone 17', 'iPhone Air'];
+  const preferredList = preferredOrderByRole[role] ?? fallbackOrder;
+
   const simRes = spawnSync('xcrun', ['simctl', 'list', 'devices', 'available', '-j'], { encoding: 'utf8' });
   if (simRes.status === 0) {
     try {
       const parsed = JSON.parse(simRes.stdout);
+      const availableNames = [];
       for (const runtime of Object.keys(parsed.devices || {})) {
         if (!runtime.includes('iOS')) continue;
-        const iphones = (parsed.devices[runtime] || []).filter((d) => d.isAvailable && d.name.startsWith('iPhone'));
-        const preferred = iphones.find((d) => d.name.includes('Pro')) || iphones[0];
-        if (preferred) return preferred.name;
+        for (const device of parsed.devices[runtime] || []) {
+          if (device.isAvailable && device.name.startsWith('iPhone')) {
+            availableNames.push(device.name);
+          }
+        }
       }
+      for (const candidate of preferredList) {
+        if (availableNames.includes(candidate)) return candidate;
+      }
+      if (availableNames.length > 0) return availableNames[0];
     } catch {
       // fallback below
     }
@@ -75,31 +122,39 @@ function resolveAvailableSimulatorName() {
   return 'iPhone 18 Pro';
 }
 
+const suites = new Set(resolveEffectiveSuites(requestedSuite, activeRole));
 let allPassed = true;
 
-if (suite === 'all' || suite === 'redlines') {
+if (suites.has('redlines')) {
   allPassed = runStep('Contracts & Redline Gate', process.execPath, ['scripts/lint-redlines.mjs']) && allPassed;
 }
 
-if ((suite === 'all' || suite === 'bff') && fs.existsSync(path.join(ROOT, 'backend-bff/package.json'))) {
+if (suites.has('bff') && fs.existsSync(path.join(ROOT, 'backend-bff/package.json'))) {
   const bffDir = path.join(ROOT, 'backend-bff');
   allPassed = runStep('BFF Biome Lint', 'pnpm', ['run', 'lint'], bffDir) && allPassed;
   allPassed = runStep('BFF TypeScript Strict Check', 'pnpm', ['run', 'typecheck'], bffDir) && allPassed;
   allPassed = runStep('BFF Vitest Suite', 'pnpm', ['test'], bffDir) && allPassed;
 }
 
-if ((suite === 'all' || suite === 'ai') && fs.existsSync(path.join(ROOT, 'backend-orchestrator/pyproject.toml'))) {
+if (suites.has('ai') && fs.existsSync(path.join(ROOT, 'backend-orchestrator/pyproject.toml'))) {
   const aiDir = path.join(ROOT, 'backend-orchestrator');
   allPassed = runStep('AI Orchestrator Ruff Check', 'uv', ['run', 'ruff', 'check', '.'], aiDir) && allPassed;
   allPassed = runStep('AI Orchestrator Mypy Strict', 'uv', ['run', 'mypy', '--strict', 'src', 'tests'], aiDir) && allPassed;
   allPassed = runStep('AI Orchestrator Pytest Suite', 'uv', ['run', 'pytest', '-q'], aiDir) && allPassed;
 }
 
-if ((suite === 'all' || suite === 'ios') && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
+if (suites.has('ios') && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
   const iosDir = path.join(ROOT, 'ios');
   allPassed = runStep('iOS SwiftLint Strict', 'swiftlint', ['lint', '--strict', '--quiet'], iosDir) && allPassed;
+  allPassed =
+    runStep(
+      'iOS Swift-Format Strict',
+      'xcrun',
+      ['swift-format', 'lint', '--strict', '--recursive', 'ios/SharedKit', 'ios/IngestKit', 'ios/ShareExtension', 'ios/App', 'ios/Tests'],
+      ROOT
+    ) && allPassed;
   allPassed = runStep('iOS XcodeGen Project Sync', 'xcodegen', ['generate', '--quiet'], iosDir) && allPassed;
-  const simName = resolveAvailableSimulatorName();
+  const simName = resolveAvailableSimulatorName(activeRole);
   allPassed =
     runStep(
       `iOS Simulator Build & XCTest (${simName})`,
@@ -120,6 +175,10 @@ if ((suite === 'all' || suite === 'ios') && fs.existsSync(path.join(ROOT, 'ios/p
       iosDir,
       denoiseXcodeLog
     ) && allPassed;
+}
+
+if (suites.has('eval') && fs.existsSync(path.join(ROOT, 'eval/run_eval.mjs'))) {
+  allPassed = runStep('Golden Evaluation Gate', process.execPath, ['eval/run_eval.mjs'], ROOT) && allPassed;
 }
 
 if (!allPassed) {
