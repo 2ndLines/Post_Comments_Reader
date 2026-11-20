@@ -3,6 +3,22 @@ import Foundation
 import Security
 import SharedKit
 
+public protocol AccessTokenProviding: Sendable {
+  func currentAccessToken() async -> String
+}
+
+public struct StaticAccessTokenProvider: AccessTokenProviding {
+  private let token: String
+
+  public init(token: String = "pcr_signed_bearer_token_v26") {
+    self.token = token
+  }
+
+  public func currentAccessToken() async -> String {
+    token
+  }
+}
+
 public protocol NonceGenerating: Sendable {
   func nextNonce() -> String
 }
@@ -28,20 +44,23 @@ public struct RandomTraceIdGenerator: TraceIdGenerating {
   }
 }
 
-/// Generates replay-protected HMAC-SHA256 authentication headers per BFF OpenAPI v2.6.
+/// Generates replay-protected Bearer + HMAC-SHA256 authentication headers per BFF OpenAPI v2.6.
 public struct RequestHmacSigner: Sendable {
   private let signingKeyData: Data
+  private let accessTokenProvider: any AccessTokenProviding
   private let deviceAttestProvider: any DeviceAttestProviding
   private let nonceGenerator: any NonceGenerating
   private let traceIdGenerator: any TraceIdGenerating
 
   public init(
     signingKey: SymmetricKey,
+    accessTokenProvider: any AccessTokenProviding = StaticAccessTokenProvider(),
     deviceAttestProvider: any DeviceAttestProviding = EphemeralDeviceAttestProvider(),
     nonceGenerator: any NonceGenerating = RandomNonceGenerator(),
     traceIdGenerator: any TraceIdGenerating = RandomTraceIdGenerator()
   ) {
     self.signingKeyData = signingKey.withUnsafeBytes { Data($0) }
+    self.accessTokenProvider = accessTokenProvider
     self.deviceAttestProvider = deviceAttestProvider
     self.nonceGenerator = nonceGenerator
     self.traceIdGenerator = traceIdGenerator
@@ -53,7 +72,8 @@ public struct RequestHmacSigner: Sendable {
     region: RegionCode,
     nowEpochMs: Int64,
     body: Data,
-    attestToken: String = "ios_device_attest_default"
+    attestToken: String = "ios_device_attest_default",
+    bearerToken: String = "pcr_signed_bearer_token_v26"
   ) -> [String: String] {
     let timestampSec = nowEpochMs / 1000
     let nonce = nonceGenerator.nextNonce()
@@ -69,6 +89,7 @@ public struct RequestHmacSigner: Sendable {
       body: body
     )
     return [
+      "Authorization": "Bearer \(bearerToken)",
       "X-Trace-ID": traceId,
       "X-Region-Code": region.rawValue,
       "X-Timestamp": "\(timestampSec)",
@@ -86,13 +107,15 @@ public struct RequestHmacSigner: Sendable {
     body: Data
   ) async -> [String: String] {
     let attest = await deviceAttestProvider.currentAttestationToken()
+    let bearer = await accessTokenProvider.currentAccessToken()
     return signRequest(
       method: method,
       path: path,
       region: region,
       nowEpochMs: nowEpochMs,
       body: body,
-      attestToken: attest
+      attestToken: attest,
+      bearerToken: bearer
     )
   }
 
@@ -133,11 +156,12 @@ public struct RequestHmacSigner: Sendable {
 
   private func computePayloadHmacHex(canonicalHeaderInput: HmacCanonicalInput, body: Data) -> String
   {
-    let bodySha = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
-    let canonical =
-      "\(canonicalHeaderInput.method.uppercased())\n\(canonicalHeaderInput.path)\n\(canonicalHeaderInput.region.rawValue)\n\(canonicalHeaderInput.timestampSec)\n\(canonicalHeaderInput.nonce)\n\(bodySha)"
+    let prefix =
+      "\(canonicalHeaderInput.method.uppercased())\n\(canonicalHeaderInput.path)\n\(canonicalHeaderInput.region.rawValue)\n\(canonicalHeaderInput.timestampSec)\n\(canonicalHeaderInput.nonce)\n"
+    var canonicalBytes = Data(prefix.utf8)
+    canonicalBytes.append(body)
     let key = SymmetricKey(data: signingKeyData)
-    let mac = HMAC<SHA256>.authenticationCode(for: Data(canonical.utf8), using: key)
+    let mac = HMAC<SHA256>.authenticationCode(for: canonicalBytes, using: key)
     return mac.map { String(format: "%02x", $0) }.joined()
   }
 }

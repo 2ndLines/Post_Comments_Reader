@@ -69,9 +69,10 @@ final class RegionalSecurityAndSseTests: XCTestCase {
   }
 
   func testRequestHmacSignerProducesRequiredHeadersAndDetectsTampering() async throws {
-    let secret = SymmetricKey(data: Data("test-hmac-secret-32-bytes-key-01".utf8))
+    let secret = SymmetricKey(data: Data("pcr_cn_payload_hmac_secret_v26".utf8))
     let signer = RequestHmacSigner(
       signingKey: secret,
+      accessTokenProvider: StaticAccessTokenProvider(token: "tok_test_cn_v26"),
       deviceAttestProvider: StaticDeviceAttestProvider(token: "attest_device_ok_v1"),
       nonceGenerator: FixedNonceGenerator(nonce: "0123456789abcdef0123456789abcdef"),
       traceIdGenerator: FixedTraceIdGenerator(traceId: "trace_test_0001")
@@ -85,13 +86,17 @@ final class RegionalSecurityAndSseTests: XCTestCase {
       body: body
     )
 
+    XCTAssertEqual(headers["Authorization"], "Bearer tok_test_cn_v26")
     XCTAssertEqual(headers["X-Trace-ID"], "trace_test_0001")
     XCTAssertEqual(headers["X-Region-Code"], "CN-Region")
     XCTAssertEqual(headers["X-Timestamp"], "1763600123")
     XCTAssertEqual(headers["X-Nonce"], "0123456789abcdef0123456789abcdef")
     XCTAssertEqual(headers["X-Device-Attest"], "attest_device_ok_v1")
-    let hmac = try XCTUnwrap(headers["X-Payload-HMAC"])
-    XCTAssertEqual(hmac.count, 64)
+    // Exact cross-end test vector matching backend-bff raw UTF-8 body canonical string
+    XCTAssertEqual(
+      headers["X-Payload-HMAC"],
+      "ad3e7e7a6c1d47fe2fe5a52884561ba5e7b6f58eae3c4d9ddf82a4a1bfafa521"
+    )
     XCTAssertTrue(
       signer.verifyHeaders(
         headers,
@@ -180,7 +185,11 @@ final class RegionalSecurityAndSseTests: XCTestCase {
     XCTAssertEqual(samples.count, 1)
     XCTAssertEqual(samples[0].postId, "sample_01")
     let recorded = await transport.recordedRequests
-    XCTAssertTrue(recorded.allSatisfy { !$0.headers.keys.contains("X-Payload-HMAC") })
+    XCTAssertTrue(
+      recorded.allSatisfy {
+        !$0.headers.keys.contains("Authorization") && !$0.headers.keys.contains("X-Payload-HMAC")
+      }
+    )
 
     let loaded = try await loader.loadAndVerifyManifest(from: samples[0].manifestUrl)
     XCTAssertEqual(loaded.post.postId, "sample_01")
@@ -302,6 +311,7 @@ final class RegionalSecurityAndSseTests: XCTestCase {
     let clock = SimulatedAudioClock(initialEpochMs: 1_763_600_000_000)
     let signer = RequestHmacSigner(
       signingKey: SymmetricKey(size: .bits256),
+      accessTokenProvider: StaticAccessTokenProvider(token: "sse_bearer_token_v26"),
       deviceAttestProvider: StaticDeviceAttestProvider(token: "attest_ok_12345")
     )
     let client = SseStreamingOrchestrationClient(
@@ -338,7 +348,21 @@ final class RegionalSecurityAndSseTests: XCTestCase {
     let earconFired = await tuningTriggered.value
     XCTAssertTrue(earconFired)
     let bodies = await transport.capturedBodies
+    let capturedHeaders = await transport.capturedHeaders
     XCTAssertEqual(bodies.count, 2)
+    XCTAssertEqual(capturedHeaders.count, 2)
+    for (idx, hdrs) in capturedHeaders.enumerated() {
+      XCTAssertEqual(hdrs["Authorization"], "Bearer sse_bearer_token_v26")
+      XCTAssertTrue(
+        signer.verifyHeaders(
+          hdrs,
+          method: "POST",
+          path: "/v2/streams/orchestrate",
+          region: .cnRegion,
+          body: bodies[idx]
+        )
+      )
+    }
 
     // Verify reconnect carried resume_cursor with last_ack_utterance_seq == 2
     let reconnectBody = try JSONDecoder().decode(
