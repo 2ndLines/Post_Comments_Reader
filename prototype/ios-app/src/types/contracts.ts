@@ -1,0 +1,225 @@
+/**
+ * Canonical TypeScript contracts strictly mirroring:
+ * - contracts/domain_enums.schema.json
+ * - ios/SharedKit/Protocols/ServiceProtocols.swift
+ * All physical quantities carry explicit unit suffixes (Ms, Sec, Min, Days, Mb, Bytes, Lufs, Dbtp).
+ */
+
+export type RegionCode = 'CN-Region' | 'Global-Region';
+export type CacheDomain = 'PUBLIC' | 'PRIVATE';
+export type SubscriptionTier = 'FREE' | 'PLUS' | 'PRO';
+
+export type Tier1LanguageCode =
+  | 'zh-CN'
+  | 'zh-TW'
+  | 'en-US'
+  | 'en-GB'
+  | 'ja-JP'
+  | 'ko-KR'
+  | 'es-ES'
+  | 'fr-FR'
+  | 'de-DE';
+
+export type Tier2LanguageCode = 'pt-BR' | 'it-IT' | 'ru-RU' | 'id-ID' | 'th-TH' | 'vi-VN' | 'ar-SA';
+
+export type TargetLanguageCode = Tier1LanguageCode | Tier2LanguageCode;
+export type SourceLanguageCode = TargetLanguageCode | 'ka-GE' | 'am-ET';
+export type LanguageTier = 'TIER_1' | 'TIER_2' | 'TIER_3';
+export type PerPostOverride = 'AUTO' | 'TRANSLATED_ONLY' | 'ORIGINAL_AUDIO';
+
+export type DirectorMode =
+  | 'SOLO_RADIO'
+  | 'ROUNDTABLE'
+  | 'FIRESIDE'
+  | 'RAPID_FIRE'
+  | 'CROWDSOURCED_LIST';
+
+export type DensityTier = 'BRIEF' | 'STANDARD' | 'DEEP';
+
+export type EmotionTag =
+  | 'NEUTRAL'
+  | 'EMPHATIC'
+  | 'SARCASTIC'
+  | 'LAUGHING'
+  | 'DOUBTFUL'
+  | 'SOLEMN'
+  | 'EXCITED'
+  | 'WHISPER';
+
+export type UnitKind = 'POST_BODY' | 'VIDEO_TRANSCRIPT' | 'COMMENT';
+export type MediaOnlyType = 'NONE' | 'IMAGE';
+export type VideoChapterMode = 'NONE' | 'SKIP_BGM' | 'NATIVE_TRACK' | 'LOCAL_ASR_TRANSLATE';
+export type UtteranceKind =
+  | 'HOST_TRANSITION'
+  | 'SAME_LANG_VERBATIM'
+  | 'CROSS_LANG_TRANSLATED'
+  | 'MEDIA_NOTICE';
+export type EarconCue = 'TUNING_WAIT' | 'TOPIC_SWITCH' | 'BOOKMARK_CONFIRM' | 'FALLBACK_ALERT';
+
+export type OfflineFallbackReason =
+  | 'CLIENT_NETWORK_DISCONNECTED'
+  | 'SERVER_ALL_ROUTES_UNAVAILABLE'
+  | 'MID_POST_QUOTA_EXHAUSTED_HANDOVER';
+
+export type PlaybackSessionKind =
+  | 'IDLE'
+  | 'BUFFERING_TUNING_WAIT'
+  | 'PLAYING_CLOUD_PRIMARY'
+  | 'PLAYING_CLOUD_HEDGED_SECONDARY'
+  | 'PLAYING_LOCAL_OFFLINE_FALLBACK'
+  | 'PAUSED'
+  | 'HALTED_INTEGRITY_VIOLATION';
+
+export type PrimaryTabId = 'QUEUE' | 'BOOKMARKS' | 'SETTINGS';
+export type ShareTriggerScenario = 'NONE' | 'PUBLIC_DIRECT_OK' | 'AUTH_SITE_DEFERRED';
+export type HighRiskDialogKind = 'NONE' | 'CRYPTO_WIPE_LOCAL' | 'ACCOUNT_ERASURE';
+
+export interface RuntimeDisplayParams {
+  readonly nBriefCount: number;
+  readonly nMinCount: number;
+  readonly nMaxCount: number;
+  readonly nDeepCount: number;
+  readonly nPrePostsCount: number;
+  readonly cBatchCommentsCount: number;
+  readonly tPrevGuardSec: number;
+  readonly rewindStepSec: number;
+  readonly tPrivTtlMin: number;
+  readonly mBgRamMaxMb: number;
+  readonly audioCacheMaxMb: number;
+  readonly dTotalMaxMb: number;
+  readonly retentionUnstarredDays: number;
+  readonly rDailyFupLimit: number;
+  readonly loudnessTargetLufs: number;
+  readonly truePeakLimitDbtp: number;
+  readonly speakerSwitchPauseMs: number;
+  readonly topicSwitchPauseMs: number;
+  readonly narrativePauseMs: number;
+  readonly quotaFreeMin: number;
+  readonly quotaPlusMin: number;
+  readonly quotaProMin: number;
+}
+
+export interface DirectorPreferences {
+  readonly mode: DirectorMode;
+  readonly densityTier: DensityTier;
+  readonly isOpMustRead: boolean;
+  readonly isPitfallBoostEnabled: boolean;
+  readonly shouldFilterLowInfo: boolean;
+}
+
+export interface UtteranceNode {
+  readonly utteranceId: string;
+  readonly unitId: string;
+  readonly chapterId: string;
+  readonly chapterTitle: string;
+  readonly utteranceKind: UtteranceKind;
+  readonly unitKind: UnitKind;
+  readonly speakerSlotLabel: string;
+  readonly authorRoleTag:
+    | 'HOST'
+    | 'OP'
+    | 'COMMENTER_A'
+    | 'COMMENTER_B'
+    | 'COMMENTER_C'
+    | 'COMMENTER_D';
+  readonly emotionTag: EmotionTag;
+  readonly mediaOnlyType: MediaOnlyType;
+  readonly isReplyIndented: boolean;
+  readonly lineageDegraded: boolean;
+  readonly startOffsetSec: number;
+  readonly durationSec: number;
+  readonly cleanSourceText: string;
+  readonly translatedText?: string;
+  readonly textSha256Preview: string;
+}
+
+export interface PostImage {
+  readonly imageId: string;
+  readonly src: string;
+  readonly alt: string;
+}
+
+export interface CanonicalPostItem {
+  readonly postId: string;
+  readonly sourceDomain: string;
+  readonly platformName: string;
+  readonly postTitle: string;
+  readonly highlightOriginal: string;
+  readonly highlightTranslated?: string;
+  readonly images: readonly PostImage[];
+  readonly isPresetSample: boolean;
+  readonly requiresSiteCredential: boolean;
+  readonly sourceLang: SourceLanguageCode;
+  readonly languageTier: LanguageTier;
+  readonly cacheDomain: CacheDomain;
+  readonly videoChapterMode: VideoChapterMode;
+  readonly totalDurationSec: number;
+  readonly isStarred: boolean;
+  readonly utterances: readonly UtteranceNode[];
+}
+
+export interface BookmarkItem {
+  readonly bookmarkId: string;
+  readonly postId: string;
+  readonly postTitle: string;
+  readonly chapterTitle: string;
+  readonly speakerSlotLabel: string;
+  readonly excerptText: string;
+  readonly positionSec: number;
+  readonly createdLabel: string;
+}
+
+export interface SiteCredentialRecord {
+  readonly domain: string;
+  readonly displayLabel: string;
+  readonly isAuthorizedInKeychain: boolean;
+}
+
+export interface PendingShareIntent {
+  readonly sourceDomain: string;
+  readonly postTitle: string;
+  readonly requiresSiteCredential: boolean;
+  readonly sourceLang: SourceLanguageCode;
+  readonly languageTier: LanguageTier;
+}
+
+export interface PrototypeAppState {
+  readonly theme: 'light' | 'dark';
+  readonly isAuthenticated: boolean;
+  readonly homeRegion: RegionCode;
+  readonly subscriptionTier: SubscriptionTier;
+  readonly quotaUsedSec: number;
+  readonly dailyCallsUsed: number;
+  readonly activeTab: PrimaryTabId;
+  readonly bookmarkSegment: 'TIMESTAMPS' | 'STARRED_POSTS';
+  readonly targetLang: TargetLanguageCode;
+  readonly passthroughLangs: readonly TargetLanguageCode[];
+  readonly perPostOverride: PerPostOverride;
+  readonly isLockScreenPrivacyEnabled: boolean;
+  readonly isNowPlayingExpanded: boolean;
+  readonly isPlaybackOptionsOpen: boolean;
+  readonly isDirectorSheetOpen: boolean;
+  readonly isOriginalTextShown: boolean;
+  readonly isSiteLoginSheetOpen: boolean;
+  readonly siteLoginTargetDomain: string | null;
+  readonly isLockScreenPreviewOpen: boolean;
+  readonly shareOverlayScenario: ShareTriggerScenario;
+  readonly pendingShareIntent: PendingShareIntent | null;
+  readonly highRiskDialog: HighRiskDialogKind;
+  readonly quotaGatePostId: string | null;
+  readonly quotaGateExpand: boolean;
+  readonly playbackKind: PlaybackSessionKind;
+  readonly offlineFallbackReason: OfflineFallbackReason;
+  readonly activePostId: string;
+  readonly activeUtteranceIndex: number;
+  readonly chapterElapsedSec: number;
+  readonly playbackRate: 1.0 | 1.25 | 1.5 | 2.0;
+  readonly directorPrefs: DirectorPreferences;
+  readonly deepTierUpgradeNoticeVisible: boolean;
+  readonly lastEarconBanner: string | null;
+  readonly audioCacheUsedMb: number;
+  readonly totalDiskUsedMb: number;
+  readonly posts: readonly CanonicalPostItem[];
+  readonly bookmarks: readonly BookmarkItem[];
+  readonly siteCredentials: readonly SiteCredentialRecord[];
+}

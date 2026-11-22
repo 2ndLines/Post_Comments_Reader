@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ios-prototype",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "prototype/ios-app", "dev"],
+      "port": 5182
+    }
+  ]
+}
