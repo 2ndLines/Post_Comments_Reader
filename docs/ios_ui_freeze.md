@@ -17,6 +17,7 @@
 | 播放列表弹层 | `playlist-sheet.tsx` | PRD 7.3 |
 | 搜索、通知 | `search-sheet.tsx`、`notifications-sheet.tsx` | PRD 7.3 |
 | 设置与站点登录 | `settings-frame.tsx`、`settings-screens.tsx`、`grouped-list.tsx` | PRD 7.1、7.3 |
+| 应用内浏览器、站点登录弹层 | `now-playing-sheets.tsx`（`InAppBrowserSheet`）、`settings-screens.tsx` | PRD 7.1、9.1 |
 | 订阅页、配额拦截 | `subscription-page.tsx`、`quota-gate.tsx` | PRD 11（载体待确认，见 7.3） |
 | 设备外框 | `ios-device-viewport.tsx` | 仅原型用，原生不实现 |
 
@@ -64,6 +65,9 @@
 | **T6** | 搜索与通知全局弹层 | `ios-ui` | T2 |
 | **T7** | 订阅页与配额拦截层（PRD 11.3，载体待确认部分按桩实现） | `ios-ui` | T5 |
 | **T8** | 分享扩展浮层（`ios/ShareExtension/UI/`） | `ios-ui` | T3 |
+| **T9** | 应用内浏览器与站点登录（`.scratch` 票 12） | `ios-ui` | T5 |
+| **T10** | 需站点登录的帖子续抓与前台预取（票 13） | `ios-ui` | T3、T9 |
+| **T11** | 后台采集，仅原生网络栈（票 14，PRD 7.4） | `ios-ui` | T10 |
 | **V1** | `eval/` 下 `simctl` 驱动的界面回归脚本（登录门禁、首页、播放、分享） | `verifier` | T1 起逐步扩充 |
 | **C3** | 签名归档与真机人工清单 | Coordinator | 全部 |
 
@@ -73,4 +77,5 @@
 
 * 合规：音频提示是否满足国内《人工智能生成合成内容标识办法》与海外披露要求（PRD 9.3，待合规负责人）。不预留界面标识开关，结论若要求界面标识再增量实现。
 * 订阅页与配额拦截的界面载体与额度恢复口径（PRD 11.3）。
+* 后台采集的触发时机、系统后台任务额度、后台预取篇数与是否写入加密库（PRD 7.4 待确认）。
 * 是否有 Apple 开发者账号与真机（决定 C3 真机项能否执行）。
