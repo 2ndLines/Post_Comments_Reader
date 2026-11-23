@@ -20,7 +20,7 @@ import { formatClientError } from "@/lib/formatters";
 import { UNIT_KIND_LABELS, formatUnitHumanLabel } from "@/lib/ui-labels";
 import type { CanonicalUnit, CleaningReportEntry } from "@/types/workbench";
 import { CheckCircle2, Play, ShieldAlert } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 async function verifyCleanedShaMap(
   units: readonly CanonicalUnit[],
@@ -50,59 +50,25 @@ export function CleaningTab() {
   const [shaVerifiedByUnitId, setShaVerifiedByUnitId] = useState<Record<string, boolean>>({});
   const [running, setRunning] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
-  const lastCleanedKeyRef = useRef<string>("");
-  const activePostRef = useRef(activePost);
-  activePostRef.current = activePost;
 
   const rawItems = activePost ? activePost.rawBatches.flat() : [];
-  const rawContentSignature = rawItems
-    .slice(0, 3)
-    .map((item) => item.unit_id)
-    .join("|");
-  const autoCleanKey = activePost
-    ? `${activePost.postId}:${activePost.rawBatches.length}:${rawItems.length}:${tauLineage}:${rawContentSignature}`
-    : "";
 
-  const runCleanForActivePost = useCallback(async () => {
-    const currentPost = activePostRef.current;
-    const currentRawItems = currentPost ? currentPost.rawBatches.flat() : [];
-    if (!currentPost || currentRawItems.length === 0) {
+  const handleRunClean = async () => {
+    if (!activePost || rawItems.length === 0) {
       return;
     }
     setRunning(true);
     setErrMsg(null);
     try {
-      const res = await apiRunCleaningTest({
-        raw_items: currentRawItems,
-        tau_lineage: tauLineage,
-      });
+      const res = await apiRunCleaningTest({ raw_items: rawItems, tau_lineage: tauLineage });
       setReportsByUnitId(indexCleaningReports(res.cleaning_report));
       setShaVerifiedByUnitId(await verifyCleanedShaMap(res.cleaned_units));
-      upsertQueuedPost({ ...currentPost, cleanedUnits: res.cleaned_units });
+      upsertQueuedPost({ ...activePost, cleanedUnits: res.cleaned_units });
     } catch (err) {
       setErrMsg(formatClientError(err, "正文清洗核验请求失败"));
     } finally {
       setRunning(false);
     }
-  }, [tauLineage, upsertQueuedPost]);
-
-  useEffect(() => {
-    if (!autoCleanKey) {
-      setReportsByUnitId({});
-      setShaVerifiedByUnitId({});
-      lastCleanedKeyRef.current = "";
-      return;
-    }
-    if (lastCleanedKeyRef.current === autoCleanKey) {
-      return;
-    }
-    lastCleanedKeyRef.current = autoCleanKey;
-    void runCleanForActivePost();
-  }, [autoCleanKey, runCleanForActivePost]);
-
-  const handleRunClean = () => {
-    lastCleanedKeyRef.current = autoCleanKey;
-    void runCleanForActivePost();
   };
 
   return (
@@ -134,7 +100,7 @@ export function CleaningTab() {
                 }}
               >
                 <Play className="mr-1.5 size-3.5" />
-                {running ? "自动清洗核验中…" : `重新清洗核验（${rawItems.length} 条）`}
+                {running ? "清洗核验中…" : `开始清洗核验（${rawItems.length} 条）`}
               </Button>
             </div>
           </div>
@@ -215,9 +181,7 @@ export function CleaningTab() {
                       </TableCell>
                       <TableCell className="align-top text-xs">
                         {shaMatch === undefined ? (
-                          <span className="text-[11px] text-ink-muted">
-                            {running ? "自动校验中…" : "等待校验"}
-                          </span>
+                          <span className="text-[11px] text-ink-muted">点击上方按钮核验</span>
                         ) : shaMatch ? (
                           <span className="inline-flex items-center gap-1 text-ok">
                             <CheckCircle2 aria-hidden="true" className="size-3.5" />
