@@ -134,6 +134,19 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.AudioEngineTests
         GENERATE_INFOPLIST_FILE: YES
 
+  FeaturesTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/FeaturesTests
+    dependencies:
+      - target: SharedKit
+      - target: PostCommentsReader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.FeaturesTests
+        GENERATE_INFOPLIST_FILE: YES
+
 schemes:
   PostCommentsReader:
     build:
@@ -146,8 +159,10 @@ schemes:
         SharedKitTests: [test]
         IngestKitTests: [test]
         AudioEngineTests: [test]
+        FeaturesTests: [test]
     test:
       targets:
         - SharedKitTests
         - IngestKitTests
         - AudioEngineTests
+        - FeaturesTests

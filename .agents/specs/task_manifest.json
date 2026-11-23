@@ -125,6 +125,7 @@
         "ios/App/Features/",
         "ios/App/AppShell/",
         "ios/ShareExtension/UI/",
+        "ios/Tests/FeaturesTests/",
         "ios/Tests/UITests/",
         ".agents/todos/worker_ios-ui_TODO.md",
         ".agents/mistakes/mistakes_ios-ui.md",
