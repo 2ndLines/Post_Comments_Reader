@@ -10,7 +10,7 @@ interface Props {
   readonly store: PrototypeStore;
 }
 
-const CORNER = 'absolute h-8 w-8 border-white/90';
+const CORNER = 'absolute h-8 w-8 border-foreground/85';
 
 /** Under the viewfinder: the aim hint, the check in progress, or why the code was rejected. */
 function ScanStatus({ state, store }: Props): ReactNode {
@@ -20,7 +20,7 @@ function ScanStatus({ state, store }: Props): ReactNode {
       <output
         data-slot="link-check"
         data-state="checking"
-        className="flex items-center gap-2 text-[15px] text-white/85"
+        className="flex items-center gap-2 text-[15px] text-muted-foreground"
       >
         <LoaderCircle size={17} strokeWidth={2} className="animate-spin" aria-hidden="true" />
         <span>正在检测链接</span>
@@ -34,7 +34,7 @@ function ScanStatus({ state, store }: Props): ReactNode {
           data-slot="link-check"
           data-state="failed"
           role="alert"
-          className="text-[15px] font-medium text-[#ff6961]"
+          className="text-[15px] font-medium text-destructive"
         >
           {check.failure === 'NOT_POST_QR' ? '这个二维码不是帖子链接' : '这不是有效的帖子链接'}
         </p>
@@ -44,7 +44,7 @@ function ScanStatus({ state, store }: Props): ReactNode {
       </div>
     );
   }
-  return <p className="text-[15px] text-white/75">对准帖子页面的二维码</p>;
+  return <p className="text-[15px] text-muted-foreground">对准帖子页面的二维码</p>;
 }
 
 function CameraDenied({ store }: { readonly store: PrototypeStore }): ReactNode {
@@ -56,11 +56,11 @@ function CameraDenied({ store }: { readonly store: PrototypeStore }): ReactNode 
     >
       <span
         aria-hidden="true"
-        className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-white/80"
+        className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-secondary text-muted-foreground"
       >
         <CameraOff size={28} strokeWidth={1.75} />
       </span>
-      <p className="text-[16px] text-white/85">没有相机权限</p>
+      <p className="text-[16px] text-muted-foreground">没有相机权限</p>
       <Button variant="secondary" onClick={() => store.openSystemHandoffForDemo('系统设置')}>
         去系统设置开启
       </Button>
@@ -84,16 +84,17 @@ export function QrScanSheet({ state, store }: Props): ReactNode {
       zIndexClass="z-50"
       aria-label="扫描二维码"
     >
-      <div data-slot="qr-scanner" className="flex flex-1 flex-col bg-[#0b0c0f] text-white">
+      <div data-slot="qr-scanner" className="flex flex-1 flex-col bg-background text-foreground">
         <div className="relative flex items-center justify-center px-4 pt-[58px] pb-3">
-          <button
-            type="button"
+          <Button
+            variant="glass"
+            size="icon"
             aria-label="返回添加帖子"
-            className="absolute bottom-2 left-4 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white touch-manipulation cursor-pointer transition-[transform,background-color] duration-150 ease-out hover:bg-white/25 active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-white"
+            className="absolute bottom-2 left-4"
             onClick={() => store.setAddLinkMode('INPUT')}
           >
-            <ChevronLeft size={22} strokeWidth={2} />
-          </button>
+            <ChevronLeft size={20} strokeWidth={1.85} />
+          </Button>
           <h3 className="text-[17px] font-semibold">扫描二维码</h3>
         </div>
         {state.addLinkIssue === 'CAMERA_DENIED' ? (
@@ -106,7 +107,7 @@ export function QrScanSheet({ state, store }: Props): ReactNode {
               aria-label="相机取景框，对准二维码"
               disabled={isChecking}
               onClick={() => store.completeQrScanForDemo()}
-              className="relative h-[264px] w-[264px] rounded-[30px] touch-manipulation cursor-pointer disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+              className="relative h-[264px] w-[264px] rounded-[30px] touch-manipulation cursor-pointer disabled:cursor-default focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
             >
               <span
                 className={`${CORNER} top-0 left-0 rounded-tl-[22px] border-t-[3px] border-l-[3px]`}

@@ -28,8 +28,8 @@ import {
   EMOTION_LABELS,
   REGION_LABELS,
   TTS_CATEGORY_LABELS,
-  formatVendorHumanName,
-  formatVoiceSlotLabel,
+  resolveCommentSpeakerLabel,
+  resolveTtsProviderDisplayLabel,
 } from "@/lib/ui-labels";
 import {
   CACHE_DOMAINS,
@@ -550,25 +550,46 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
 
           {(synthResult?.slices ?? []).length > 0 && (
             <div className="divide-y divide-rule border-t border-rule">
-              {(synthResult?.slices ?? []).map((slice, idx) => (
-                <SynthesizedSliceCard
-                  key={`${slice.utterance_id}-${slice.line_seq}`}
-                  slice={slice}
-                  account={activeAccount}
-                  usdToCnyRate={synthResult?.billing_summary.usd_to_cny_rate ?? 7.2}
-                  currencyDisplay={draft.ttsCurrencyDisplay}
-                  autoPlayTrigger={autoPlayTriggers[idx] ?? 0}
-                  stopTrigger={stopAllTrigger}
-                  resynthesizing={resynthSeq === slice.line_seq}
-                  onEnded={() => handleSlicePlaybackEnded(idx)}
-                  onResynthesizeSingle={() => {
-                    const targetLine = activeScriptLines.find((l) => l.line_seq === slice.line_seq);
-                    if (targetLine) {
-                      void runSynthesisForLines([targetLine], slice.line_seq);
-                    }
-                  }}
-                />
-              ))}
+              {(synthResult?.slices ?? []).map((slice, idx) => {
+                const targetLine = activeScriptLines.find((l) => l.line_seq === slice.line_seq);
+                const speakerLabel = resolveCommentSpeakerLabel({
+                  voiceSlot: slice.voice_slot,
+                  utteranceKind: slice.utterance_kind,
+                  utteranceId: slice.utterance_id,
+                  unitId: targetLine?.unit_id,
+                  authorLabel: targetLine?.author_id,
+                  isOp: targetLine?.is_op,
+                  displayText: slice.display_text,
+                  parsedUnits: activePost?.cleanedUnits.map((u) => ({
+                    unit_id: u.unit_id,
+                    unit_kind: u.unit_kind,
+                    author_label: u.author_id,
+                    is_op: u.unit_kind === "POST_BODY",
+                    clean_text: u.clean_text,
+                    raw_text: u.clean_text,
+                  })),
+                });
+                return (
+                  <SynthesizedSliceCard
+                    key={`${slice.utterance_id}-${slice.line_seq}`}
+                    slice={slice}
+                    speakerLabel={speakerLabel}
+                    ttsVendors={ttsVendors}
+                    account={activeAccount}
+                    usdToCnyRate={synthResult?.billing_summary.usd_to_cny_rate ?? 7.2}
+                    currencyDisplay={draft.ttsCurrencyDisplay}
+                    autoPlayTrigger={autoPlayTriggers[idx] ?? 0}
+                    stopTrigger={stopAllTrigger}
+                    resynthesizing={resynthSeq === slice.line_seq}
+                    onEnded={() => handleSlicePlaybackEnded(idx)}
+                    onResynthesizeSingle={() => {
+                      if (targetLine) {
+                        void runSynthesisForLines([targetLine], slice.line_seq);
+                      }
+                    }}
+                  />
+                );
+              })}
             </div>
           )}
         </CardContent>
@@ -629,6 +650,8 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
 
 function SynthesizedSliceCard(props: {
   slice: SynthesizedSlice;
+  speakerLabel: string;
+  ttsVendors: readonly TtsVendorInstance[];
   account: ReturnType<typeof useWorkbench>["activeAccount"];
   usdToCnyRate: number;
   currencyDisplay: CurrencyCode;
@@ -639,6 +662,7 @@ function SynthesizedSliceCard(props: {
   onResynthesizeSingle: () => void;
 }) {
   const { slice } = props;
+  const providerDisplay = resolveTtsProviderDisplayLabel(slice.provider_used, props.ttsVendors);
   return (
     <div className="space-y-2.5 py-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -649,14 +673,14 @@ function SynthesizedSliceCard(props: {
             /
           </span>
           <span>
-            <span className="font-medium text-ink-2">{formatVoiceSlotLabel(slice.voice_slot)}</span>{" "}
+            <span className="font-medium text-ink-2">{props.speakerLabel}</span>{" "}
             <span>（{slice.voice_used}）</span>
           </span>
           <span aria-hidden="true" className="text-rule-2">
             /
           </span>
           <span>
-            {formatVendorHumanName(slice.provider_used)} · {EMOTION_LABELS[slice.emotion]} · 停顿{" "}
+            {providerDisplay} · {EMOTION_LABELS[slice.emotion]} · 停顿{" "}
             <span className="measured">{slice.pause_before_ms} ms</span>
           </span>
           {slice.cache_hit === true && <Badge variant="default">缓存命中</Badge>}

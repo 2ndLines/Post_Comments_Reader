@@ -27,6 +27,7 @@ import {
   apiAddUserPostLink,
   apiDeleteUserPost,
   apiFetchUserWorkspace,
+  apiListTtsVendors,
   apiParseUserPost,
   apiUpdateUserWorkspacePolicy,
   buildUserAudioSliceUrl,
@@ -39,17 +40,17 @@ import {
   REGION_LABELS,
   TIER_LABELS,
   UTTERANCE_KIND_LABELS,
-  VOICE_SLOT_LABELS,
   formatPostHumanTitle,
-  formatVendorHumanName,
+  resolveCommentSpeakerLabel,
+  resolveTtsProviderDisplayLabel,
 } from "@/lib/ui-labels";
 import {
   CACHE_DOMAINS,
   type CacheDomain,
   type QueuedPostDraft,
+  type TtsVendorInstance,
   type UserPostRecord,
   type UserPostStatus,
-  type VoiceSlot,
   type WorkbenchUserAccount,
 } from "@/types/workbench";
 import {
@@ -118,10 +119,6 @@ function formatReadableQuotaShort(quotaMs: number): string {
     return `${(quotaMs / 60_000).toFixed(1)} 分钟`;
   }
   return `${(quotaMs / 1000).toFixed(1)} 秒`;
-}
-
-function formatVoiceSlotText(slot: string): string {
-  return VOICE_SLOT_LABELS[slot as VoiceSlot] ?? slot;
 }
 
 function formatUserPostTitle(post: UserPostRecord): string {
@@ -644,23 +641,35 @@ function UserScriptsPreviewTab(props: {
         </div>
       ) : (
         <div className="max-h-[560px] space-y-2 overflow-y-auto pr-1">
-          {activePost.script_lines.map((line) => (
-            <div
-              key={`${activePost.post_id}-${line.line_seq}-${line.utterance_id}`}
-              className="rounded-[8px] border border-rule bg-surface p-3 text-xs"
-            >
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="measured font-semibold text-ink-muted">#{line.line_seq}</span>
-                <Badge variant="secondary">{formatVoiceSlotText(line.voice_slot)}</Badge>
-                <Badge variant="outline">{UTTERANCE_KIND_LABELS[line.utterance_kind]}</Badge>
-                <Badge variant="outline">{EMOTION_LABELS[line.emotion]}</Badge>
-                <span className="measured text-[11px] text-ink-muted">
-                  停顿 {line.pause_before_ms} ms
-                </span>
+          {activePost.script_lines.map((line) => {
+            const speakerLabel = resolveCommentSpeakerLabel({
+              voiceSlot: line.voice_slot,
+              utteranceKind: line.utterance_kind,
+              utteranceId: line.utterance_id,
+              unitId: line.unit_id,
+              authorLabel: line.author_label,
+              isOp: line.is_op,
+              displayText: line.display_text,
+              parsedUnits: activePost.parsed_units,
+            });
+            return (
+              <div
+                key={`${activePost.post_id}-${line.line_seq}-${line.utterance_id}`}
+                className="rounded-[8px] border border-rule bg-surface p-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="measured font-semibold text-ink-muted">#{line.line_seq}</span>
+                  <Badge variant="secondary">{speakerLabel}</Badge>
+                  <Badge variant="outline">{UTTERANCE_KIND_LABELS[line.utterance_kind]}</Badge>
+                  <Badge variant="outline">{EMOTION_LABELS[line.emotion]}</Badge>
+                  <span className="measured text-[11px] text-ink-muted">
+                    停顿 {line.pause_before_ms} ms
+                  </span>
+                </div>
+                <p className="mt-2 leading-relaxed text-ink">{line.display_text}</p>
               </div>
-              <p className="mt-2 leading-relaxed text-ink">{line.display_text}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -670,6 +679,7 @@ function UserScriptsPreviewTab(props: {
 function UserAudioPreviewTab(props: {
   account: WorkbenchUserAccount;
   posts: readonly UserPostRecord[];
+  ttsVendors: readonly TtsVendorInstance[];
   selectedPostId: string;
   onSelectPostId: (postId: string) => void;
 }) {
@@ -696,7 +706,7 @@ function UserAudioPreviewTab(props: {
   const totalDurationMs = slices.reduce((acc, s) => acc + s.duration_ms, 0);
   const totalBytes = slices.reduce((acc, s) => acc + s.audio_bytes, 0);
   const cacheHits = slices.filter((s) => s.cache_hit).length;
-  const lineTextBySeq = new Map(activePost.script_lines.map((l) => [l.line_seq, l.display_text]));
+  const scriptLineBySeq = new Map(activePost.script_lines.map((l) => [l.line_seq, l]));
 
   const handleStartSequential = () => {
     setSeqPlayingIdx(0);
@@ -764,9 +774,22 @@ function UserAudioPreviewTab(props: {
           <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
             {slices.map((slice, idx) => {
               const isPlaying = seqPlayingIdx === idx;
-              const lineText = lineTextBySeq.get(slice.line_seq) ?? "";
-              const vendorLabel = formatVendorHumanName(slice.provider_used);
-              const showVendorLabel = vendorLabel !== slice.provider_used;
+              const matchedLine = scriptLineBySeq.get(slice.line_seq);
+              const lineText = matchedLine?.display_text ?? "";
+              const speakerLabel = resolveCommentSpeakerLabel({
+                voiceSlot: slice.voice_slot,
+                utteranceKind: matchedLine?.utterance_kind,
+                utteranceId: slice.utterance_id,
+                unitId: matchedLine?.unit_id,
+                authorLabel: matchedLine?.author_label,
+                isOp: matchedLine?.is_op,
+                displayText: lineText,
+                parsedUnits: activePost.parsed_units,
+              });
+              const modelLabel = resolveTtsProviderDisplayLabel(
+                slice.provider_used,
+                props.ttsVendors,
+              );
               return (
                 <div
                   key={`${slice.audio_file_key}`}
@@ -782,14 +805,14 @@ function UserAudioPreviewTab(props: {
                         #{slice.line_seq}
                       </span>
                       <Badge variant="secondary" className="text-[11px]">
-                        {formatVoiceSlotText(slice.voice_slot)}
+                        {speakerLabel}
+                      </Badge>
+                      <Badge variant="outline" className="text-[11px]">
+                        {modelLabel}
                       </Badge>
                       <Badge variant={slice.cache_hit ? "ok" : "outline"} className="text-[11px]">
                         {slice.cache_hit ? "缓存命中" : "新合成"}
                       </Badge>
-                      {showVendorLabel && (
-                        <span className="text-[11px] text-ink-muted">{vendorLabel}</span>
-                      )}
                     </div>
                     <div className="measured flex shrink-0 items-center gap-1.5 text-[11px] text-ink-muted">
                       <span>音色 {slice.voice_used}</span>
@@ -822,12 +845,19 @@ export function UserDataWorkspacePanel() {
   const { activeAccount, upsertQueuedPost, setQualityStep } = useWorkbench();
   const [activeTab, setActiveTab] = useState<WorkspaceTabKey>("posts");
   const [posts, setPosts] = useState<UserPostRecord[]>([]);
+  const [ttsVendors, setTtsVendors] = useState<TtsVendorInstance[]>([]);
   const [retentionHours, setRetentionHours] = useState<number>(168);
   const [selectedPostId, setSelectedPostId] = useState<string>("");
   const [detailPostId, setDetailPostId] = useState<string | null>(null);
   const [parsingPostId, setParsingPostId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    void apiListTtsVendors()
+      .then((res) => setTtsVendors(res.vendors))
+      .catch(() => undefined);
+  }, []);
 
   const loadWorkspace = useCallback(async () => {
     setBusy(true);
@@ -1044,6 +1074,7 @@ export function UserDataWorkspacePanel() {
           key={`${activeAccount.accountId}:${selectedPostId}`}
           account={activeAccount}
           posts={posts}
+          ttsVendors={ttsVendors}
           selectedPostId={selectedPostId}
           onSelectPostId={setSelectedPostId}
         />

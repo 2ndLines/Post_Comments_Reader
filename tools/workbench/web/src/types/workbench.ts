@@ -791,6 +791,8 @@ export interface UserPostScriptLine {
   emotion: EmotionTag;
   pause_before_ms: number;
   display_text: string;
+  unit_id?: string;
+  author_label?: string;
   is_op?: boolean;
   chapter_title?: string;
 }

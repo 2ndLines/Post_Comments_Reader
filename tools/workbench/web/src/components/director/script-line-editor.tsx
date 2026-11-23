@@ -76,6 +76,8 @@ function toSavedUserScriptLines(
     emotion: line.emotion,
     pause_before_ms: line.pause_before_ms,
     display_text: line.display_text,
+    ...(line.unit_id ? { unit_id: line.unit_id } : {}),
+    ...(line.author_id ? { author_label: line.author_id } : {}),
     ...(line.is_op !== undefined ? { is_op: line.is_op } : {}),
     ...(line.chapter_title ? { chapter_title: line.chapter_title } : {}),
   }));

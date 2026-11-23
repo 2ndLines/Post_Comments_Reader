@@ -11,7 +11,7 @@ interface Props {
 }
 
 const TEXT_ACTION =
-  'inline-flex min-h-[50px] flex-1 items-center justify-center rounded-[16px] text-[16px] font-semibold touch-manipulation cursor-pointer transition-[transform,background-color] duration-150 ease-out active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring';
+  'inline-flex min-h-[54px] flex-1 items-center justify-center rounded-[16px] text-[16px] font-semibold touch-manipulation cursor-pointer transition-[transform,background-color] duration-150 ease-out active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring';
 
 /**
  * The field's trailing control. While checking it is a spinner; with text it is 添加; with an
@@ -59,7 +59,7 @@ export function AddLinkSheet({ state, store }: Props): ReactNode {
       zIndexClass="z-50"
       aria-label="添加帖子"
     >
-      <SheetContent className="min-h-[520px] bg-background">
+      <SheetContent className="min-h-[440px] bg-background">
         <SheetHeader className="relative flex items-center justify-center bg-background">
           <SheetTitle>添加帖子</SheetTitle>
           <Button
@@ -72,7 +72,8 @@ export function AddLinkSheet({ state, store }: Props): ReactNode {
             <X size={18} strokeWidth={1.75} />
           </Button>
         </SheetHeader>
-        <div className="flex flex-1 flex-col gap-5 px-4 pt-5 pb-10">
+        {/* The extra height goes between the two ways in: field on top, scan at the bottom. */}
+        <div className="flex flex-1 flex-col justify-between gap-12 px-4 pt-6 pb-10">
           <div className="space-y-2">
             <div
               className={`flex items-center gap-2 rounded-[16px] bg-card pr-1.5 pl-3.5 ${
@@ -133,7 +134,7 @@ export function LinkConfirmSheet({ state, store }: Props): ReactNode {
       zIndexClass="z-50"
       aria-label="确认添加"
     >
-      <SheetContent className="bg-background">
+      <SheetContent className="min-h-[400px] bg-background">
         <SheetHeader className="relative flex items-center justify-center bg-background">
           <SheetTitle>确认添加</SheetTitle>
           <Button
@@ -146,13 +147,19 @@ export function LinkConfirmSheet({ state, store }: Props): ReactNode {
             <X size={18} strokeWidth={1.75} />
           </Button>
         </SheetHeader>
-        <div data-slot="link-confirm" className="space-y-4 px-4 pt-4 pb-10">
-          <div className="rounded-[18px] bg-card px-4 py-3.5">
-            <div className="text-[12px] leading-[16px] font-medium text-muted-foreground">
+        <div
+          data-slot="link-confirm"
+          className="flex flex-1 flex-col justify-between gap-10 px-4 pt-6 pb-10"
+        >
+          <div className="rounded-[22px] bg-card px-5 py-5">
+            <div className="text-[13px] leading-[18px] font-medium text-muted-foreground">
               {check.previewPlatform}
             </div>
-            <div className="mt-1 line-clamp-2 text-[16px] leading-[22px] font-semibold text-foreground">
+            <div className="mt-1.5 line-clamp-3 text-[19px] leading-[26px] font-semibold text-foreground">
               {check.previewTitle}
+            </div>
+            <div className="mt-3 truncate font-mono-metric text-[12px] text-muted-foreground">
+              {check.url}
             </div>
           </div>
           <div className="flex gap-2.5">

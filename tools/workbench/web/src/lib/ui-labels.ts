@@ -291,6 +291,149 @@ export function formatVendorHumanName(vendorId: string): string {
   return clean;
 }
 
+export function resolveTtsProviderDisplayLabel(
+  providerId: string,
+  ttsVendors?: ReadonlyArray<{ id: string; display_name: string; model_id: string }>,
+): string {
+  const clean = providerId.trim();
+  if (!clean) {
+    return "未涉及";
+  }
+  const matched = ttsVendors?.find((v) => v.id === clean);
+  if (matched) {
+    const name = matched.display_name.trim();
+    const model = matched.model_id.trim();
+    if (name && model && !name.toLowerCase().includes(model.toLowerCase())) {
+      return `${name} · ${model}`;
+    }
+    return name || model || clean;
+  }
+  const mapped = formatVendorHumanName(clean);
+  if (mapped !== clean) {
+    return mapped;
+  }
+  if (/^tts_[a-f0-9]{6,}$/i.test(clean)) {
+    return "已配置语音模型";
+  }
+  return clean;
+}
+
+const GENERIC_AUTHOR_IDS = new Set([
+  "",
+  "host",
+  "host_primary",
+  "op",
+  "op_author",
+  "commenter",
+  "unknown",
+  "anonymous",
+]);
+
+function normalizeTextForAuthorMatch(text: string): string {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+function isUsableAuthorName(raw: string | undefined | null): raw is string {
+  if (!raw) {
+    return false;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || GENERIC_AUTHOR_IDS.has(trimmed.toLowerCase())) {
+    return false;
+  }
+  return !/^NETIZEN_SLOT_\d+$/i.test(trimmed);
+}
+
+interface SpeakerMatchableUnit {
+  unit_id: string;
+  unit_kind: string;
+  author_label: string;
+  is_op: boolean;
+  clean_text: string;
+  raw_text: string;
+}
+
+function findUnitByText(
+  units: readonly SpeakerMatchableUnit[],
+  displayText: string,
+): SpeakerMatchableUnit | undefined {
+  const needle = normalizeTextForAuthorMatch(displayText);
+  if (!needle) {
+    return undefined;
+  }
+  const exact = units.find(
+    (u) =>
+      normalizeTextForAuthorMatch(u.clean_text) === needle ||
+      normalizeTextForAuthorMatch(u.raw_text) === needle,
+  );
+  if (exact || needle.length < 8) {
+    return exact;
+  }
+  return units.find((u) => {
+    const cleanNorm = normalizeTextForAuthorMatch(u.clean_text);
+    return cleanNorm.includes(needle) || (cleanNorm.length >= 8 && needle.includes(cleanNorm));
+  });
+}
+
+function findMatchingParsedUnit(
+  units: readonly SpeakerMatchableUnit[],
+  unitId?: string,
+  utteranceId?: string,
+  displayText?: string,
+): SpeakerMatchableUnit | undefined {
+  if (unitId) {
+    const byId = units.find((u) => u.unit_id === unitId);
+    if (byId) {
+      return byId;
+    }
+  }
+  if (utteranceId) {
+    const byUtt = units.find((u) => u.unit_id.length >= 3 && utteranceId.includes(u.unit_id));
+    if (byUtt) {
+      return byUtt;
+    }
+  }
+  return displayText ? findUnitByText(units, displayText) : undefined;
+}
+
+export function resolveCommentSpeakerLabel(params: {
+  voiceSlot: string;
+  utteranceKind?: string;
+  utteranceId?: string;
+  unitId?: string;
+  authorLabel?: string;
+  isOp?: boolean;
+  displayText?: string;
+  parsedUnits?: readonly SpeakerMatchableUnit[];
+}): string {
+  if (params.utteranceKind === "HOST_TRANSITION" || params.voiceSlot === "HOST_PRIMARY") {
+    return "主持人";
+  }
+
+  const matchedUnit = findMatchingParsedUnit(
+    params.parsedUnits ?? [],
+    params.unitId,
+    params.utteranceId,
+    params.displayText,
+  );
+  const resolvedIsOp =
+    Boolean(params.isOp) ||
+    Boolean(matchedUnit?.is_op) ||
+    matchedUnit?.unit_kind === "POST_BODY" ||
+    params.voiceSlot === "OP_DEDICATED";
+
+  const candidateAuthor = isUsableAuthorName(params.authorLabel)
+    ? params.authorLabel.trim()
+    : isUsableAuthorName(matchedUnit?.author_label)
+      ? matchedUnit.author_label.trim()
+      : null;
+
+  if (candidateAuthor) {
+    return resolvedIsOp ? `${candidateAuthor}（帖主）` : candidateAuthor;
+  }
+  return resolvedIsOp ? "帖主" : formatVoiceSlotLabel(params.voiceSlot);
+}
+
 export function formatActorHumanName(
   actorId: string,
   users?: ReadonlyArray<{ accountId: string; username: string }>,

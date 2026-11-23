@@ -140,6 +140,8 @@ export const UserPostScriptLineSchema = z
     emotion: EmotionTagSchema,
     pause_before_ms: z.number().int().min(0).max(10_000),
     display_text: z.string().min(1).max(16_384),
+    unit_id: z.string().max(128).optional(),
+    author_label: z.string().max(128).optional(),
     is_op: z.boolean().optional(),
     chapter_title: z.string().max(200).optional(),
   })
@@ -292,6 +294,8 @@ function toScriptLineRecord(line: ScriptLineInput): UserPostScriptLine {
     emotion: line.emotion as EmotionTag,
     pause_before_ms: line.pause_before_ms,
     display_text: line.display_text,
+    ...(line.unit_id ? { unit_id: line.unit_id } : {}),
+    ...(line.author_id ? { author_label: line.author_id } : {}),
     ...(line.is_op !== undefined ? { is_op: line.is_op } : {}),
     ...(line.chapter_title ? { chapter_title: line.chapter_title } : {}),
   };
