@@ -181,21 +181,12 @@ function FeedTab({ state, store }: Props): ReactNode {
   );
 }
 
-function SectionTitle({ children }: { readonly children: ReactNode }): ReactNode {
-  return (
-    <h2 className="px-1 text-[13px] leading-[18px] font-medium text-muted-foreground">
-      {children}
-    </h2>
-  );
-}
-
 /** Every starred post. The sample is starred by default and carries the 样帖试听 ribbon. */
 function StarredTab({ state, store }: Props): ReactNode {
   const starred = state.posts.filter((p) => p.isStarred);
   const play = (postId: string) => () => store.selectPostForPlayback(postId, true);
   return (
-    <section className="space-y-2">
-      <SectionTitle>我的收藏</SectionTitle>
+    <section aria-label="我的收藏">
       {starred.length === 0 ? (
         <EmptyState
           kind="starred-empty"
