@@ -4,7 +4,7 @@ import { SETTINGS_DOCUMENTS } from '@/data/fixtures';
 import { cn } from '@/lib/utils';
 import type { PrototypeStore } from '@/state/store';
 import type { PrototypeAppState } from '@/types/contracts';
-import { ChevronLeft, Languages, Link2 } from 'lucide-react';
+import { ChevronLeft, Headphones, Languages, Link2 } from 'lucide-react';
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
 interface Props {
@@ -65,9 +65,6 @@ function PendingShare({ state, store }: Props): ReactNode {
   );
 }
 
-const FIELD =
-  'h-[52px] w-full rounded-[16px] bg-card px-4 text-[16px] text-foreground outline-none ring-1 ring-transparent placeholder:text-muted-foreground focus:ring-primary';
-
 const CODE_LENGTH = 6;
 /** How long a sent code stays valid. */
 const CODE_VALID_SEC = 120;
@@ -90,10 +87,15 @@ function useSecondsLeft(expiresAtMs: number | null): number | null {
   return Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000));
 }
 
+const ROW_LABEL = 'w-[52px] shrink-0 text-[15px] leading-[20px] font-medium text-foreground';
+const ROW_INPUT =
+  'min-w-0 flex-1 bg-transparent text-[16px] leading-[22px] text-foreground outline-none placeholder:text-muted-foreground disabled:text-muted-foreground';
+
 /**
- * Email and code on one screen. 获取验证码 starts a 2-minute validity countdown; 重新获取 opens up
- * when it runs out. Changing the email drops the sent code. An unregistered email gets an account
- * once its code is verified.
+ * Email and code in one grouped card, like the settings lists. 获取验证码 sends a code valid for
+ * 2 minutes; the countdown sits at the end of the code row, and 重新获取 opens when it runs out.
+ * Changing the email drops the sent code. An unregistered email gets an account once its code is
+ * verified.
  */
 function EmailCodeForm({ store }: Pick<Props, 'store'>): ReactNode {
   const [email, setEmail] = useState('');
@@ -112,54 +114,63 @@ function EmailCodeForm({ store }: Pick<Props, 'store'>): ReactNode {
 
   return (
     <div className="space-y-3" data-slot="email-code-form">
-      <div className="flex h-[52px] items-center gap-2 rounded-[16px] bg-card pr-1.5 pl-4 ring-1 ring-transparent focus-within:ring-primary">
-        <input
-          type="email"
-          inputMode="email"
-          autoComplete="email"
-          value={email}
-          onChange={(e) => {
-            setEmail(e.target.value);
-            setExpiresAtMs(null);
-            setCode('');
-          }}
-          placeholder="邮箱地址"
-          aria-label="邮箱地址"
-          className="min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none placeholder:text-muted-foreground"
-        />
-        <button
-          type="button"
-          data-slot="send-code"
-          disabled={!isEmailValid || isLive}
-          onClick={sendCode}
-          className="inline-flex h-10 shrink-0 items-center rounded-full px-3.5 text-[14px] font-semibold text-primary touch-manipulation cursor-pointer active:bg-secondary disabled:cursor-default disabled:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          {isSent ? '重新获取' : '获取验证码'}
-        </button>
+      <div className="overflow-hidden rounded-[24px] bg-card">
+        <label className="flex min-h-[56px] items-center gap-3 pr-2 pl-4 focus-within:bg-secondary/40">
+          <span className={ROW_LABEL}>邮箱</span>
+          <input
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="off"
+            spellCheck={false}
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setExpiresAtMs(null);
+              setCode('');
+            }}
+            placeholder="你的邮箱"
+            aria-label="邮箱地址"
+            className={ROW_INPUT}
+          />
+          <button
+            type="button"
+            data-slot="send-code"
+            disabled={!isEmailValid || isLive}
+            onClick={sendCode}
+            className="inline-flex h-9 shrink-0 items-center rounded-full bg-secondary px-3.5 text-[13px] leading-[18px] font-semibold text-primary touch-manipulation cursor-pointer transition-opacity active:opacity-65 disabled:cursor-default disabled:bg-transparent disabled:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {isSent ? '重新获取' : '获取验证码'}
+          </button>
+        </label>
+        <div className="ml-4 h-px bg-border" aria-hidden="true" />
+        <label className="flex min-h-[56px] items-center gap-3 pr-4 pl-4 focus-within:bg-secondary/40">
+          <span className={ROW_LABEL}>验证码</span>
+          <input
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={CODE_LENGTH}
+            value={code}
+            disabled={!isLive}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+            placeholder="6 位数字"
+            aria-label="验证码"
+            className={cn(ROW_INPUT, 'tabular-nums tracking-[0.2em] placeholder:tracking-normal')}
+          />
+          {isSent ? (
+            <span
+              data-slot="code-countdown"
+              aria-live="polite"
+              className={cn(
+                'shrink-0 text-[14px] leading-[20px] tabular-nums',
+                isExpired ? 'font-medium text-destructive' : 'text-muted-foreground'
+              )}
+            >
+              {isExpired ? '已过期' : formatMmSs(secondsLeft)}
+            </span>
+          ) : null}
+        </label>
       </div>
-      <input
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        maxLength={CODE_LENGTH}
-        value={code}
-        disabled={!isLive}
-        onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-        placeholder="6 位验证码"
-        aria-label="验证码"
-        className={cn(FIELD, 'tracking-[0.3em] tabular-nums disabled:opacity-60')}
-      />
-      {isSent ? (
-        <p
-          data-slot="code-countdown"
-          aria-live="polite"
-          className={cn(
-            'px-1 text-[13px] leading-[18px] tabular-nums',
-            isExpired ? 'text-destructive' : 'text-muted-foreground'
-          )}
-        >
-          {isExpired ? '验证码已过期，请重新获取' : `验证码 ${formatMmSs(secondsLeft)} 内有效`}
-        </p>
-      ) : null}
       <Button
         size="lg"
         className="w-full"
@@ -172,7 +183,7 @@ function EmailCodeForm({ store }: Pick<Props, 'store'>): ReactNode {
   );
 }
 
-/** 登录或注册: email + code first, Apple below an 或 divider. */
+/** 登录或注册: Apple first, then email and code in one card. */
 function SignInOrUpScreen({
   state,
   store,
@@ -187,25 +198,21 @@ function SignInOrUpScreen({
           </Button>
         ) : null}
       </div>
-      <div className="mt-4 space-y-1.5 px-1">
-        <h1 className="text-[28px] leading-[34px] font-bold tracking-tight text-foreground">
-          登录或注册
-        </h1>
-        <p className="text-[15px] leading-[20px] text-muted-foreground">
-          未注册的邮箱验证后自动创建账号
-        </p>
-      </div>
-      <div className="mt-6 space-y-4">
-        <PendingShare state={state} store={store} />
-        <EmailCodeForm store={store} />
-      </div>
-      <div className="mt-auto space-y-4 pt-6">
-        <div
-          className="flex items-center gap-3 text-[13px] text-muted-foreground"
-          aria-hidden="true"
-        >
-          <span className="h-px flex-1 bg-border" />或<span className="h-px flex-1 bg-border" />
+      <div className="mt-5 flex items-center gap-3 px-1">
+        <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-primary text-primary-foreground">
+          <Headphones size={24} strokeWidth={1.85} aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h1 className="text-[28px] leading-[34px] font-bold tracking-tight text-foreground">
+            登录或注册
+          </h1>
+          <p className="text-[14px] leading-[20px] text-muted-foreground">
+            未注册的邮箱将自动创建账号
+          </p>
         </div>
+      </div>
+      <div className="mt-7 space-y-5">
+        <PendingShare state={state} store={store} />
         <Button
           size="lg"
           onClick={() => store.completeSignIn('APPLE')}
@@ -214,6 +221,17 @@ function SignInOrUpScreen({
           <AppleMark />
           <span>通过 Apple 继续</span>
         </Button>
+        <div
+          className="flex items-center gap-3 text-[13px] leading-[18px] text-muted-foreground"
+          aria-hidden="true"
+        >
+          <span className="h-px flex-1 bg-border" />
+          或使用邮箱
+          <span className="h-px flex-1 bg-border" />
+        </div>
+        <EmailCodeForm store={store} />
+      </div>
+      <div className="mt-auto pt-6">
         <LegalLine store={store} />
       </div>
     </div>
