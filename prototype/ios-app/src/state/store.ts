@@ -122,7 +122,8 @@ export function createInitialPrototypeState(): PrototypeAppState {
     audioCacheUsedMb: 38,
     totalDiskUsedMb: 126,
     posts: [...INITIAL_POSTS],
-    siteCredentials: [...INITIAL_SITE_CREDENTIALS]
+    // Sites are not preset: one appears after the user signs in to it on the site's own page.
+    siteCredentials: []
   };
 }
 
@@ -139,7 +140,7 @@ function localDataWipePatch(): Partial<PrototypeAppState> {
     playlistSampleIds: [],
     recommendedPosts: [...RECOMMENDED_POSTS],
     notifications: [],
-    siteCredentials: INITIAL_SITE_CREDENTIALS.map((c) => ({ ...c, isAuthorizedInKeychain: false })),
+    siteCredentials: [],
     audioCacheUsedMb: 0,
     totalDiskUsedMb: 0
   };
@@ -295,8 +296,8 @@ const DEMO_USED_SEC_BY_TIER: Readonly<Record<SubscriptionTier, number>> = {
 };
 
 export function isSiteDomainAuthorized(state: PrototypeAppState, domain: string): boolean {
-  const found = state.siteCredentials.find((c) => c.domain === domain);
-  return found ? found.isAuthorizedInKeychain : true;
+  // A site the user never signed in to is not in the list, so it counts as signed out.
+  return state.siteCredentials.find((c) => c.domain === domain)?.isAuthorizedInKeychain ?? false;
 }
 
 /**
@@ -1399,9 +1400,16 @@ export class PrototypeStore {
   completeSiteAuthorizationInKeychain(): void {
     const domain = this.state.siteLoginTargetDomain;
     if (!domain) return;
-    const updatedCreds = this.state.siteCredentials.map((c) =>
-      c.domain === domain ? { ...c, isAuthorizedInKeychain: true } : c
-    );
+    // Signing in adds the site to the list, or renews an expired one already there.
+    const exists = this.state.siteCredentials.some((c) => c.domain === domain);
+    const updatedCreds = exists
+      ? this.state.siteCredentials.map((c) =>
+          c.domain === domain ? { ...c, isAuthorizedInKeychain: true } : c
+        )
+      : [
+          ...this.state.siteCredentials,
+          { domain, displayLabel: domain, isAuthorizedInKeychain: true }
+        ];
     this.commit({
       siteCredentials: updatedCreds,
       isSiteLoginSheetOpen: false,
@@ -1410,14 +1418,17 @@ export class PrototypeStore {
     });
   }
 
+  /** 退出站点登录: clears the session and removes the site from the list. */
   revokeSiteCredential(domain: string): void {
-    const updatedCreds = this.state.siteCredentials.map((c) =>
-      c.domain === domain ? { ...c, isAuthorizedInKeychain: false } : c
-    );
     this.commit({
-      siteCredentials: updatedCreds,
+      siteCredentials: this.state.siteCredentials.filter((c) => c.domain !== domain),
       lastEarconBanner: `已清除 ${domain} 登录信息`
     });
+  }
+
+  /** Workbench: fills the list with demo sites (one signed in, one expired), or empties it. */
+  setDemoSitesForDemo(hasSites: boolean): void {
+    this.commit({ siteCredentials: hasSites ? [...INITIAL_SITE_CREDENTIALS] : [] });
   }
 
   closeSiteAuthorizationSheet(): void {
@@ -1431,10 +1442,6 @@ export class PrototypeStore {
   confirmHighRiskAction(): void {
     const dialog = this.state.highRiskDialog;
     if (dialog === 'CRYPTO_WIPE_LOCAL') {
-      const wipedCreds = this.state.siteCredentials.map((c) => ({
-        ...c,
-        isAuthorizedInKeychain: false
-      }));
       this.commit({
         highRiskDialog: 'NONE',
         audioCacheUsedMb: 0,
@@ -1445,7 +1452,7 @@ export class PrototypeStore {
         notifications: [],
         activePostId: INITIAL_POSTS[0].postId,
         activeUtteranceIndex: 0,
-        siteCredentials: wipedCreds,
+        siteCredentials: [],
         lastEarconBanner: '本机数据已清除'
       });
       return;
@@ -1454,10 +1461,7 @@ export class PrototypeStore {
     if (dialog === 'REVOKE_ALL_SITES') {
       this.commit({
         highRiskDialog: 'NONE',
-        siteCredentials: this.state.siteCredentials.map((c) => ({
-          ...c,
-          isAuthorizedInKeychain: false
-        })),
+        siteCredentials: [],
         lastEarconBanner: '已清除全部站点登录信息'
       });
       return;

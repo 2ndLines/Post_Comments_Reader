@@ -841,7 +841,7 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     const security = render('SECURITY');
     expect(security).toContain('锁屏隐私模式');
     expect(security).not.toContain('预览锁屏效果');
-    expect(security).toContain('linux.do');
+    expect(security).not.toContain('linux.do');
 
     const subscription = render('SUBSCRIPTION');
     expect(subscription).not.toContain('本月合成时长');
@@ -1290,6 +1290,24 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     ]) {
       expect(pages.join(''), removed).not.toContain(removed);
     }
+  });
+
+  it('lists only sites the user signed in to: empty by default, added on sign-in, removed on 退出', () => {
+    const store = new PrototypeStore();
+    expect(store.getState().siteCredentials).toHaveLength(0);
+    store.openSiteAuthorizationSheet('linux.do');
+    store.completeSiteAuthorizationInKeychain();
+    expect(store.getState().siteCredentials.map((c) => c.domain)).toEqual(['linux.do']);
+    store.selectTab('SETTINGS');
+    store.setSettingsPage('SECURITY');
+    const html = renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    expect(html).toContain('data-slot="site-block"');
+    expect(html).toContain('已登录');
+    store.revokeSiteCredential('linux.do');
+    expect(store.getState().siteCredentials).toHaveLength(0);
+    expect(
+      renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />)
+    ).not.toContain('data-slot="site-block"');
   });
 
   it('keeps the custom type styles when cn merges them with a colour', () => {

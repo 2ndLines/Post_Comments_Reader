@@ -1,5 +1,6 @@
 import { GroupedSection, ListRow } from '@/components/ios/grouped-list';
 import { SettingsPage } from '@/components/ios/settings-frame';
+import { SiteManagementPrototype } from '@/components/ios/site-management.prototype';
 import { SubscriptionPage } from '@/components/ios/subscription-page';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -539,67 +540,11 @@ function StoragePage({ state, store }: Props): ReactNode {
   );
 }
 
-function SiteLoginAction({
-  domain,
-  isAuthorized,
-  store
-}: {
-  readonly domain: string;
-  readonly isAuthorized: boolean;
-  readonly store: PrototypeStore;
-}): ReactNode {
-  const base =
-    'inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg px-2 font-medium text-primary touch-manipulation transition-opacity cursor-pointer hover:opacity-80 active:opacity-65 focus-visible:outline-2 focus-visible:outline-ring';
-  if (!isAuthorized) {
-    return (
-      <button
-        type="button"
-        onClick={() => store.openSiteAuthorizationSheet(domain)}
-        className={cn(base, 'text-[14px]')}
-      >
-        登录
-      </button>
-    );
-  }
-  return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-[13px] text-muted-foreground">已登录</span>
-      <button
-        type="button"
-        onClick={() => store.revokeSiteCredential(domain)}
-        className={cn(base, 'text-[13px]')}
-      >
-        退出
-      </button>
-    </div>
-  );
-}
-
 function SecurityPage({ state, store }: Props): ReactNode {
-  const hasAnySite = state.siteCredentials.some((c) => c.isAuthorizedInKeychain);
   return (
     <SettingsPage title="隐私与安全" store={store}>
-      <GroupedSection title="站点登录" footer="登录信息只保存在本机钥匙串，不会上传。">
-        {state.siteCredentials.map((cred) => (
-          <ListRow
-            key={cred.domain}
-            label={cred.domain}
-            trailing={
-              <SiteLoginAction
-                domain={cred.domain}
-                isAuthorized={cred.isAuthorizedInKeychain}
-                store={store}
-              />
-            }
-          />
-        ))}
-        <ListRow
-          label="清除全部站点登录信息"
-          destructive
-          disabled={!hasAnySite}
-          onClick={() => store.openHighRiskDialog('REVOKE_ALL_SITES')}
-        />
-      </GroupedSection>
+      {/* PROTOTYPE: site management variants, see site-management.prototype.tsx. */}
+      <SiteManagementPrototype state={state} store={store} />
 
       <GroupedSection title="锁屏">
         <ToggleRow
