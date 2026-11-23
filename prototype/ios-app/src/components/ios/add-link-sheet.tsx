@@ -76,7 +76,7 @@ export function AddLinkSheet({ state, store }: Props): ReactNode {
         <div className="flex flex-1 flex-col justify-between gap-12 px-6 pt-9 pb-9">
           <div className="space-y-2">
             <div
-              className={`flex items-end gap-2 rounded-[16px] bg-card py-2 pr-2 pl-4 ${
+              className={`flex items-center gap-2 rounded-[16px] bg-card py-2 pr-2 pl-4 ${
                 failed ? 'ring-1 ring-destructive' : ''
               }`}
             >
