@@ -78,12 +78,12 @@ export function EmptyStatesBench({
               store.setPlaylistSheetOpen(true);
             }}
           />
-          <BenchButton label="搜索" onClick={() => store.selectTab('SEARCH')} />
+          <BenchButton label="搜索" onClick={() => store.setSearchSheetOpen(true)} />
           <BenchButton
             label="通知为空"
             onClick={() => {
               store.clearNotificationsForDemo();
-              store.selectTab('NOTIFICATIONS');
+              store.setNotificationsSheetOpen(true);
             }}
           />
         </div>

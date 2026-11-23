@@ -80,6 +80,8 @@ export function createInitialPrototypeState(): PrototypeAppState {
     linkDraft: '',
     linkCheck: IDLE_LINK_CHECK,
     isPlaylistSheetOpen: false,
+    isSearchSheetOpen: false,
+    isNotificationsSheetOpen: false,
     playlistSampleIds: [],
     postActionTarget: null,
     pendingUnstarPostId: null,
@@ -486,6 +488,8 @@ export class PrototypeStore {
       linkDraft: '',
       linkCheck: IDLE_LINK_CHECK,
       isPlaylistSheetOpen: false,
+      isSearchSheetOpen: false,
+      isNotificationsSheetOpen: false,
       postActionTarget: null,
       pendingUnstarPostId: null
     });
@@ -750,15 +754,22 @@ export class PrototypeStore {
     });
   }
 
-  /** Back to the home tabs. Leaving the notification list marks everything as read. */
+  /** Back to the home tabs. */
   goHome(): void {
-    const leavingNotifications = this.state.activeTab === 'NOTIFICATIONS';
+    this.commit({ activeTab: 'HOME', settingsPage: 'ROOT' });
+  }
+
+  setSearchSheetOpen(open: boolean): void {
+    this.commit({ isSearchSheetOpen: open });
+  }
+
+  /** Items stay unread while the sheet is open; closing it marks everything as read. */
+  setNotificationsSheetOpen(open: boolean): void {
     this.commit({
-      activeTab: 'HOME',
-      settingsPage: 'ROOT',
-      ...(leavingNotifications
-        ? { notifications: this.state.notifications.map((n) => ({ ...n, isRead: true })) }
-        : {})
+      isNotificationsSheetOpen: open,
+      ...(open
+        ? {}
+        : { notifications: this.state.notifications.map((n) => ({ ...n, isRead: true })) })
     });
   }
 
@@ -801,11 +812,8 @@ export class PrototypeStore {
   openNotification(notificationId: string): void {
     const item = this.state.notifications.find((n) => n.notificationId === notificationId);
     if (!item) return;
-    this.commit({
-      notifications: this.state.notifications.map((n) =>
-        n.notificationId === notificationId ? { ...n, isRead: true } : n
-      )
-    });
+    // Close the sheet first so the player or login sheet it routes to is not hidden under it.
+    this.setNotificationsSheetOpen(false);
     if (item.kind === 'FETCH_READY' && item.postId) {
       this.selectPostForPlayback(item.postId, true);
     } else if (item.kind === 'SITE_LOGIN_EXPIRED' && item.domain) {
@@ -1020,7 +1028,7 @@ export class PrototypeStore {
 
   /** 立即播放 and a tap on a card. A recommendation joins the end of the playlist first. */
   playPostNow(postId: string): void {
-    this.commit({ postActionTarget: null });
+    this.commit({ postActionTarget: null, isSearchSheetOpen: false });
     if (this.state.recommendedPosts.some((p) => p.postId === postId)) {
       this.addRecommendedToPlaylist(postId, true);
       return;
@@ -1033,6 +1041,7 @@ export class PrototypeStore {
     if (!findAnyPost(this.state, postId)) return;
     this.commit({
       postActionTarget: null,
+      isSearchSheetOpen: false,
       isInAppBrowserOpen: true,
       browserDocument: null,
       browserPostId: postId

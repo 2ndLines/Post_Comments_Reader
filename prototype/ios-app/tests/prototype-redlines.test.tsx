@@ -482,13 +482,21 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
       }
     ];
     const extraBuilds: Array<[string, (s: PrototypeStore) => void]> = [
-      ['search', (s) => s.selectTab('SEARCH')],
-      ['notifications', (s) => s.selectTab('NOTIFICATIONS')],
+      ['search', (s) => s.setSearchSheetOpen(true)],
+      ['notifications', (s) => s.setNotificationsSheetOpen(true)],
       [
         'notifications empty',
         (s) => {
           s.clearNotificationsForDemo();
-          s.selectTab('NOTIFICATIONS');
+          s.setNotificationsSheetOpen(true);
+        }
+      ],
+      ['post actions feed', (s) => s.openPostActions('post-rec-v2ex-earbuds', 'FEED')],
+      [
+        'post actions starred delete confirm',
+        (s) => {
+          s.selectHomeTab('STARRED');
+          s.requestUnstar('post-zh-commute-headphone');
         }
       ],
       ['add link input', (s) => s.openAddLinkSheet()],
@@ -950,8 +958,6 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
 
     const pages: Array<[string, (s: PrototypeStore) => void]> = [
       ['settings root', (s) => s.selectTab('SETTINGS')],
-      ['search', (s) => s.selectTab('SEARCH')],
-      ['notifications', (s) => s.selectTab('NOTIFICATIONS')],
       ...SETTINGS_SUBPAGES.map((page): [string, (s: PrototypeStore) => void] => [
         `settings ${page}`,
         (s) => {
@@ -966,6 +972,19 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
       const html = renderStore(s);
       expect(html, `${name} shows the mini player`).not.toContain('aria-label="下一篇"');
       expect(html, `${name} shows the add button`).not.toContain('data-slot="add-link-fab"');
+    }
+
+    // Search and notifications are bottom sheets over the current screen, not pages.
+    for (const open of [
+      (s: PrototypeStore) => s.setSearchSheetOpen(true),
+      (s: PrototypeStore) => s.setNotificationsSheetOpen(true)
+    ]) {
+      const s = new PrototypeStore();
+      open(s);
+      const html = renderStore(s);
+      expect(s.getState().activeTab).toBe('HOME');
+      expect(html).toContain('data-slot="sheet-overlay"');
+      expect(html).toContain('>推荐<');
     }
 
     const nav = new PrototypeStore();
@@ -1093,9 +1112,24 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
   it('marks notifications read on leaving, routes each kind, and clears notifications and recommendations on local wipe', () => {
     const store = new PrototypeStore();
     expect(store.getState().notifications.some((n) => !n.isRead)).toBe(true);
-    store.selectTab('NOTIFICATIONS');
-    store.goHome();
+    store.setNotificationsSheetOpen(true);
+    const sheetHtml = renderToStaticMarkup(
+      <IosDeviceViewport state={store.getState()} store={store} />
+    );
+    expect(sheetHtml.indexOf('新通知')).toBeLessThan(sheetHtml.indexOf('更早'));
+    expect(sheetHtml).toContain('去收听');
+    expect(store.getState().notifications.some((n) => !n.isRead)).toBe(true);
+    store.setNotificationsSheetOpen(false);
     expect(store.getState().notifications.every((n) => n.isRead)).toBe(true);
+
+    store.setNotificationsSheetOpen(true);
+    store.openNotification('ntf-fetch-ready-1');
+    expect(store.getState().isNotificationsSheetOpen).toBe(false);
+    expect(store.getState().isNowPlayingExpanded).toBe(true);
+
+    store.setSearchSheetOpen(true);
+    store.playPostNow('post-rec-v2ex-earbuds');
+    expect(store.getState().isSearchSheetOpen).toBe(false);
 
     store.openNotification('ntf-subscription-1');
     expect(store.getState().activeTab).toBe('SETTINGS');

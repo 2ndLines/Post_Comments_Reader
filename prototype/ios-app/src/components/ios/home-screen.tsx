@@ -102,7 +102,7 @@ function HomeHeader({ state, store }: Props): ReactNode {
           variant="glass"
           size="icon"
           aria-label="搜索"
-          onClick={() => store.selectTab('SEARCH')}
+          onClick={() => store.setSearchSheetOpen(true)}
         >
           <Search size={19} strokeWidth={1.85} />
         </Button>
@@ -110,7 +110,7 @@ function HomeHeader({ state, store }: Props): ReactNode {
           variant="glass"
           size="icon"
           aria-label={hasUnread ? '通知，有未读' : '通知'}
-          onClick={() => store.selectTab('NOTIFICATIONS')}
+          onClick={() => store.setNotificationsSheetOpen(true)}
           className="relative"
         >
           <Bell size={19} strokeWidth={1.85} />

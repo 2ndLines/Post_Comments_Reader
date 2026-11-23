@@ -34,6 +34,8 @@ export interface SheetProps {
   readonly open: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly variant?: 'bottom' | 'full';
+  /** Bottom sheets only. 'fit' sizes to content; 'large' always fills 89% of the screen. */
+  readonly detent?: 'fit' | 'large';
   readonly isRecessed?: boolean;
   readonly 'aria-label': string;
   readonly zIndexClass?: string;
@@ -46,12 +48,14 @@ export function Sheet({
   open,
   onOpenChange,
   variant = 'bottom',
+  detent = 'fit',
   isRecessed = false,
   'aria-label': ariaLabel,
   zIndexClass = 'z-40',
   children
 }: SheetProps): ReactNode {
-  const travelDistancePx = variant === 'full' ? 852 : 520;
+  // Tall sheets travel the full screen height so they leave the screen before unmounting.
+  const travelDistancePx = variant === 'full' || detent === 'large' ? 852 : 520;
   const dismissThresholdPx = variant === 'full' ? 160 : 120;
 
   const [isMounted, setIsMounted] = useState(open);
@@ -322,7 +326,10 @@ export function Sheet({
           }}
         />
         <div
-          className="relative z-10 flex max-h-[89%] flex-col justify-end"
+          className={cn(
+            'relative z-10 flex flex-col justify-end',
+            detent === 'large' ? 'h-[89%] [&>[data-slot=sheet-content]]:h-full' : 'max-h-[89%]'
+          )}
           style={{
             transform: offsetYPx !== 0 ? `translateY(${offsetYPx.toFixed(2)}px)` : undefined,
             opacity: prefersReducedMotion() ? opacity : 1

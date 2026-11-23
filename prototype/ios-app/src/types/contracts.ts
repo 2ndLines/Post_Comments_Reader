@@ -70,8 +70,8 @@ export type PlaybackSessionKind =
   | 'PAUSED'
   | 'HALTED_INTEGRITY_VIOLATION';
 
-/** Top-level screen. HOME holds the two home tabs; the others are pushed full-screen pages. */
-export type PrimaryTabId = 'HOME' | 'SETTINGS' | 'SEARCH' | 'NOTIFICATIONS';
+/** Top-level screen. HOME holds the two home tabs; SETTINGS is a pushed full-screen page. */
+export type PrimaryTabId = 'HOME' | 'SETTINGS';
 export type HomeTabId = 'FEED' | 'STARRED';
 export type FeedStatus = 'READY' | 'LOADING' | 'EMPTY' | 'ERROR' | 'OFFLINE';
 /**
@@ -278,6 +278,9 @@ export interface PrototypeAppState {
   readonly linkDraft: string;
   readonly linkCheck: LinkCheckState;
   readonly isPlaylistSheetOpen: boolean;
+  /** Search and notifications are global bottom sheets, not pages. */
+  readonly isSearchSheetOpen: boolean;
+  readonly isNotificationsSheetOpen: boolean;
   /** Samples the user put in the playlist. Other samples stay out of next and previous. */
   readonly playlistSampleIds: readonly string[];
   /** The card whose 更多 sheet is open. */

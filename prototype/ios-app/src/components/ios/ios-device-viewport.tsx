@@ -1,6 +1,6 @@
 import { AddLinkSheet, LinkConfirmSheet } from '@/components/ios/add-link-sheet';
 import { AddLinkFab, HomeScreen } from '@/components/ios/home-screen';
-import { NotificationsScreen } from '@/components/ios/notifications-screen';
+import { NotificationsSheet } from '@/components/ios/notifications-sheet';
 import {
   DirectorPreferencesSheet,
   HighRiskConfirmDialog,
@@ -15,7 +15,7 @@ import { PlaylistSheet } from '@/components/ios/playlist-sheet';
 import { PostActionsSheet, UnstarConfirmDialog } from '@/components/ios/post-actions-sheet';
 import { QrScanSheet } from '@/components/ios/qr-scan-sheet';
 import { QuotaGateSheet } from '@/components/ios/quota-gate';
-import { SearchScreen } from '@/components/ios/search-screen';
+import { SearchSheet } from '@/components/ios/search-sheet';
 import { SettingsScreen } from '@/components/ios/settings-screens';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -242,10 +242,6 @@ function PrimaryScreen({
   switch (state.activeTab) {
     case 'SETTINGS':
       return <SettingsScreen state={state} store={store} />;
-    case 'SEARCH':
-      return <SearchScreen state={state} store={store} />;
-    case 'NOTIFICATIONS':
-      return <NotificationsScreen state={state} store={store} />;
     default:
       return <HomeScreen state={state} store={store} />;
   }
@@ -344,6 +340,8 @@ export function IosDeviceViewport({
         <ShareExtensionSheet state={state} store={store} />
         <QuotaGateSheet state={state} store={store} />
         <HighRiskConfirmDialog state={state} store={store} />
+        <SearchSheet state={state} store={store} />
+        <NotificationsSheet state={state} store={store} />
         <PostActionsSheet state={state} store={store} />
         <UnstarConfirmDialog state={state} store={store} />
 
