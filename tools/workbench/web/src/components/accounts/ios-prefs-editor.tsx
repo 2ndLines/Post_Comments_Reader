@@ -355,7 +355,7 @@ export function IosPrefsEditor() {
 
       {activeTab === "quota" && (
         <div className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid items-end gap-3 md:grid-cols-3">
             <div className="space-y-1.5">
               <Label>所属区域</Label>
               <Select value={region} onValueChange={(v) => setRegion(v as RegionCode)}>
@@ -460,7 +460,7 @@ export function IosPrefsEditor() {
         <div className="space-y-5">
           <div className="space-y-3">
             <div className="text-xs font-semibold text-ink">播客导播偏好（高频）</div>
-            <div className="grid gap-3 md:grid-cols-3">
+            <div className="grid items-end gap-3 md:grid-cols-3">
               <div className="space-y-1.5">
                 <Label>节目播讲模式</Label>
                 <Select
@@ -486,7 +486,7 @@ export function IosPrefsEditor() {
               </div>
 
               <div className="space-y-1.5">
-                <Label>内容详略程度（深度详读需专业版）</Label>
+                <Label title="深度详读仅专业版可用">内容详略程度</Label>
                 <Select
                   value={prefs.director_prefs.density_tier}
                   onValueChange={(v) =>
@@ -503,6 +503,7 @@ export function IosPrefsEditor() {
                     {DENSITY_TIERS.map((d) => (
                       <SelectItem key={d} value={d}>
                         {DENSITY_TIER_LABELS[d]}
+                        {d === "DEEP" ? "（专业版）" : ""}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -532,8 +533,10 @@ export function IosPrefsEditor() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="flex items-center justify-between rounded-[8px] bg-paper-2 px-3 py-2.5">
-                <Label htmlFor="sw-op">帖主正文必读</Label>
+              <div className="flex items-center justify-between gap-2 rounded-[8px] bg-paper-2 px-3 py-2.5">
+                <Label htmlFor="sw-op" className="text-xs leading-snug">
+                  帖主正文必读
+                </Label>
                 <Switch
                   id="sw-op"
                   checked={prefs.director_prefs.op_must_read}
@@ -545,8 +548,10 @@ export function IosPrefsEditor() {
                   }
                 />
               </div>
-              <div className="flex items-center justify-between rounded-[8px] bg-paper-2 px-3 py-2.5">
-                <Label htmlFor="sw-pitfall">避坑提醒优先播报</Label>
+              <div className="flex items-center justify-between gap-2 rounded-[8px] bg-paper-2 px-3 py-2.5">
+                <Label htmlFor="sw-pitfall" className="text-xs leading-snug">
+                  避坑提醒优先播报
+                </Label>
                 <Switch
                   id="sw-pitfall"
                   checked={prefs.director_prefs.pitfall_boost}
@@ -558,8 +563,10 @@ export function IosPrefsEditor() {
                   }
                 />
               </div>
-              <div className="flex items-center justify-between rounded-[8px] bg-paper-2 px-3 py-2.5">
-                <Label htmlFor="sw-lowinfo">过滤低信息量评论</Label>
+              <div className="flex items-center justify-between gap-2 rounded-[8px] bg-paper-2 px-3 py-2.5">
+                <Label htmlFor="sw-lowinfo" className="text-xs leading-snug">
+                  过滤低信息量评论
+                </Label>
                 <Switch
                   id="sw-lowinfo"
                   checked={prefs.director_prefs.filter_low_info}
@@ -644,9 +651,11 @@ export function IosPrefsEditor() {
 
       {activeTab === "video_cursor" && (
         <div className="space-y-4">
-          <div className="grid gap-3 md:grid-cols-4">
-            <div className="flex items-center justify-between rounded-[8px] bg-paper-2 px-3 py-2.5">
-              <Label htmlFor="sw-has-video">包含视频内容</Label>
+          <div className="grid items-end gap-3 md:grid-cols-4">
+            <div className="flex h-9 items-center justify-between gap-2 rounded-[8px] bg-paper-2 px-3">
+              <Label htmlFor="sw-has-video" className="text-xs">
+                包含视频内容
+              </Label>
               <Switch
                 id="sw-has-video"
                 checked={prefs.video_chapter.has_video}
