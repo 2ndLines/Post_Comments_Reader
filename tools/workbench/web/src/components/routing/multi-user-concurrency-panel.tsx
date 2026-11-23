@@ -41,8 +41,10 @@ import {
   type UserPostRecord,
   type WorkbenchUserAccount,
 } from "@/types/workbench";
-import { ArrowRight, Flame, RefreshCw, Shuffle, Square, Trash2, Zap } from "lucide-react";
+import { ArrowRight, Flame, Layers, RefreshCw, Shuffle, Square, Trash2, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+type LoadPresetKey = "smoke" | "standard" | "sustained";
 
 function formatReadableDurationMs(quotaMs: number): string {
   if (quotaMs <= 0) {
@@ -98,6 +100,356 @@ function formatRealPostOptionLabel(post: UserPostRecord): string {
   return `真实贴文 · ${titleText}`;
 }
 
+function resolveLatencySloBadge(p95Ms: number): {
+  label: string;
+  variant: "ok" | "warn" | "destructive";
+} {
+  if (p95Ms <= 300) {
+    return { label: "热缓存达标 ≤300 ms", variant: "ok" };
+  }
+  if (p95Ms <= 1500) {
+    return { label: "冷启动达标 ≤1500 ms", variant: "ok" };
+  }
+  return { label: "超出冷启动红线 >1500 ms", variant: "destructive" };
+}
+
+interface AggregatedConcurrencyStats {
+  total: number;
+  okCount: number;
+  errCount: number;
+  successRatePct: string;
+  rps: string;
+  p50Ms: number;
+  p95Ms: number;
+  p99Ms: number;
+  totalCacheHits: number;
+  totalSlices: number;
+  hitRatePct: string;
+  totalCostCny: number;
+  totalSavedCny: number;
+}
+
+function aggregateOutcomes(
+  outcomes: readonly ConcurrencyRunUserOutcome[],
+  elapsedMs: number,
+): AggregatedConcurrencyStats {
+  const sortedLatenciesMs = outcomes.map((o) => o.latencyMs).sort((a, b) => a - b);
+  let okCount = 0;
+  let totalCacheHits = 0;
+  let totalSlices = 0;
+  let totalCostCny = 0;
+  let totalSavedCny = 0;
+
+  for (const o of outcomes) {
+    if (o.httpStatus === 200) {
+      okCount += 1;
+    }
+    totalCacheHits += o.cacheHits;
+    totalSlices += o.totalSlices;
+    totalCostCny += o.costCny;
+    totalSavedCny += o.savedCostCny;
+  }
+
+  const total = outcomes.length;
+  const errCount = total - okCount;
+  const successRatePct = total > 0 ? ((okCount / total) * 100).toFixed(1) : "0.0";
+  const rps = elapsedMs > 0 ? (total / (elapsedMs / 1000)).toFixed(2) : "0.00";
+  const hitRatePct = totalSlices > 0 ? ((totalCacheHits / totalSlices) * 100).toFixed(1) : "0.0";
+
+  return {
+    total,
+    okCount,
+    errCount,
+    successRatePct,
+    rps,
+    p50Ms: computePercentileMs(sortedLatenciesMs, 50),
+    p95Ms: computePercentileMs(sortedLatenciesMs, 95),
+    p99Ms: computePercentileMs(sortedLatenciesMs, 99),
+    totalCacheHits,
+    totalSlices,
+    hitRatePct,
+    totalCostCny,
+    totalSavedCny,
+  };
+}
+
+function ConcurrencyPresetToolbar(props: {
+  running: boolean;
+  hasUsers: boolean;
+  onApplyPreset: (preset: LoadPresetKey) => void;
+  onApplyCoalescing: () => void;
+  onRandomAssign: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-rule bg-paper-2/50 px-3.5 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] font-medium text-ink-muted">强度预设</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          disabled={props.running || !props.hasUsers}
+          onClick={() => props.onApplyPreset("smoke")}
+        >
+          轻载冒烟（2人×1轮）
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          disabled={props.running || !props.hasUsers}
+          onClick={() => props.onApplyPreset("standard")}
+        >
+          标准并发（全员×1轮）
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          disabled={props.running || !props.hasUsers}
+          onClick={() => props.onApplyPreset("sustained")}
+        >
+          持续压测（全员×3轮）
+        </Button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] font-medium text-ink-muted">场景编排</span>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          disabled={props.running || !props.hasUsers}
+          onClick={props.onApplyCoalescing}
+        >
+          <Layers aria-hidden="true" className="mr-1 size-3" />
+          同帖公开缓存合流
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          disabled={props.running || !props.hasUsers}
+          onClick={props.onRandomAssign}
+        >
+          <Shuffle aria-hidden="true" className="mr-1 size-3" />
+          随机混合真实场景
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ConcurrencyProgressBanner(props: {
+  completed: number;
+  planned: number;
+  okCount: number;
+  errCount: number;
+  elapsedMs: number;
+}) {
+  const pct =
+    props.planned > 0 ? Math.min(100, Math.round((props.completed / props.planned) * 100)) : 0;
+
+  return (
+    <div className="space-y-2 rounded-[8px] border border-cool/30 bg-cool-soft/40 px-3.5 py-2.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="font-medium text-ink">
+          并发压测进行中：
+          <span className="measured">
+            {props.completed} / {props.planned}
+          </span>{" "}
+          个请求（<span className="measured">{pct}%</span>）
+        </span>
+        <div className="measured flex items-center gap-3 text-[11px] text-ink-2">
+          <span className="text-ok">成功 {props.okCount}</span>
+          {props.errCount > 0 && <span className="text-bad">异常 {props.errCount}</span>}
+          <span>已耗时 {props.elapsedMs} ms</span>
+        </div>
+      </div>
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-paper-3">
+        <div
+          className="h-full rounded-full bg-cool transition-[width] duration-200"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ConcurrencyKpiSummary(props: {
+  stats: AggregatedConcurrencyStats;
+  elapsedMs: number;
+  circuitTripped: boolean;
+}) {
+  const { stats, elapsedMs, circuitTripped } = props;
+  const sloBadge = resolveLatencySloBadge(stats.p95Ms);
+  const allOk = stats.errCount === 0;
+
+  return (
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="rounded-[8px] border border-rule bg-paper-2/70 p-3">
+        <div className="flex items-center justify-between text-[11px] text-ink-muted">
+          <span>请求成功率与吞吐</span>
+          <Badge variant={allOk ? "ok" : "destructive"} className="text-[10px]">
+            {allOk ? "全部通过" : `异常 ${stats.errCount} 次`}
+          </Badge>
+        </div>
+        <div className={`measured mt-1.5 text-lg font-semibold ${allOk ? "text-ok" : "text-bad"}`}>
+          {stats.successRatePct}%
+        </div>
+        <div className="measured mt-0.5 text-[11px] text-ink-muted">
+          {stats.okCount}/{stats.total} 成功 · {stats.rps} 次/秒（{elapsedMs} ms）
+        </div>
+      </div>
+
+      <div className="rounded-[8px] border border-rule bg-paper-2/70 p-3">
+        <div className="flex items-center justify-between text-[11px] text-ink-muted">
+          <span>P95 响应延迟</span>
+          <Badge variant={sloBadge.variant} className="text-[10px]">
+            {sloBadge.label}
+          </Badge>
+        </div>
+        <div className="measured mt-1.5 text-lg font-semibold text-ink">{stats.p95Ms} ms</div>
+        <div className="measured mt-0.5 text-[11px] text-ink-muted">
+          P50 {stats.p50Ms} ms · P99 {stats.p99Ms} ms
+        </div>
+      </div>
+
+      <div className="rounded-[8px] border border-rule bg-paper-2/70 p-3">
+        <div className="text-[11px] text-ink-muted">缓存命中与并发省流</div>
+        <div className="measured mt-1.5 text-lg font-semibold text-cool">{stats.hitRatePct}%</div>
+        <div className="measured mt-0.5 text-[11px] text-ok">
+          命中 {stats.totalCacheHits}/{stats.totalSlices} · 省{" "}
+          {formatDualCurrencyFromCny(stats.totalSavedCny)}
+        </div>
+      </div>
+
+      <div className="rounded-[8px] border border-rule bg-paper-2/70 p-3">
+        <div className="flex items-center justify-between text-[11px] text-ink-muted">
+          <span>本轮实际计费支出</span>
+          {circuitTripped && (
+            <Badge variant="destructive" className="text-[10px]">
+              触发熔断
+            </Badge>
+          )}
+        </div>
+        <div className="measured mt-1.5 text-sm font-semibold text-ink">
+          {formatDualCurrencyFromCny(stats.totalCostCny)}
+        </div>
+        <div className="mt-0.5 text-[11px] text-ink-muted">仅统计实际扣费请求</div>
+      </div>
+    </div>
+  );
+}
+
+function ConcurrencyMetricsAndOutcomes(props: {
+  outcomes: readonly ConcurrencyRunUserOutcome[];
+  elapsedMs: number;
+  circuitTripped: boolean;
+}) {
+  const { outcomes, elapsedMs, circuitTripped } = props;
+  const [onlyErrors, setOnlyErrors] = useState(false);
+  const stats = aggregateOutcomes(outcomes, elapsedMs);
+  const visibleOutcomes = onlyErrors ? outcomes.filter((o) => o.httpStatus !== 200) : outcomes;
+
+  return (
+    <div className="space-y-4 border-t border-rule pt-4">
+      <ConcurrencyKpiSummary stats={stats} elapsedMs={elapsedMs} circuitTripped={circuitTripped} />
+
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-ink">
+            单次请求明细（共 <span className="measured">{outcomes.length}</span> 条）
+          </span>
+          {stats.errCount > 0 && (
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant={onlyErrors ? "outline" : "secondary"}
+                size="xs"
+                onClick={() => setOnlyErrors(false)}
+              >
+                全部结果（{outcomes.length}）
+              </Button>
+              <Button
+                type="button"
+                variant={onlyErrors ? "destructive" : "outline"}
+                size="xs"
+                onClick={() => setOnlyErrors(true)}
+              >
+                仅看异常（{stats.errCount}）
+              </Button>
+            </div>
+          )}
+        </div>
+
+        <div className="max-h-[360px] overflow-y-auto rounded-[8px] border border-rule">
+          <Table className="text-xs">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-10 px-2">序号</TableHead>
+                <TableHead className="px-1.5">测试账号与区域档位</TableHead>
+                <TableHead className="px-1.5">测试场景</TableHead>
+                <TableHead className="px-1.5">请求结果与错误码</TableHead>
+                <TableHead className="px-1.5">耗时</TableHead>
+                <TableHead className="px-1.5">缓存命中</TableHead>
+                <TableHead className="px-1.5">扣减时长与剩余额度</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visibleOutcomes.map((o) => {
+                const isFailed = o.httpStatus !== 200;
+                return (
+                  <TableRow key={o.runSeq} className={isFailed ? "bg-bad-soft/35" : ""}>
+                    <TableCell className="measured px-2 py-1.5 text-[11px]">{o.runSeq}</TableCell>
+                    <TableCell className="max-w-[200px] px-1.5 py-1.5 text-xs whitespace-normal">
+                      <div className="font-medium text-ink break-all">{o.email}</div>
+                      <div className="text-[11px] text-ink-muted">
+                        {REGION_LABELS[o.regionCode]} · {TIER_LABELS[o.subscriptionTier]}
+                      </div>
+                    </TableCell>
+                    <TableCell className="px-1.5 py-1.5 text-xs text-ink">
+                      {WORKFLOW_HUMAN_LABELS[o.workflowKind]}
+                    </TableCell>
+                    <TableCell className="px-1.5 py-1.5 whitespace-normal">
+                      <Badge variant={isFailed ? "destructive" : "ok"} className="text-[11px]">
+                        <span className="measured">
+                          {isFailed ? `异常 ${o.httpStatus}` : "成功"}
+                        </span>
+                      </Badge>
+                      {o.errorCode && (
+                        <div className="mt-1 font-mono text-[10px] text-bad break-all">
+                          {o.errorCode}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className="px-1.5 py-1.5 text-[11px]">
+                      <span className="measured">{o.latencyMs}</span> ms
+                    </TableCell>
+                    <TableCell className="measured px-1.5 py-1.5 text-[11px]">
+                      {o.cacheHits}/{o.totalSlices}
+                    </TableCell>
+                    <TableCell className="px-1.5 py-1.5 text-[11px] whitespace-normal">
+                      <div className="measured">
+                        扣减 {(o.billedDurationMs / 1000).toFixed(1)} 秒
+                      </div>
+                      <div className="measured text-ink-muted">
+                        {o.remainingQuotaMsAfter !== null
+                          ? `剩余 ${formatReadableDurationMs(o.remainingQuotaMsAfter)}`
+                          : "未扣减"}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MultiUserConcurrencyPanel() {
   const {
     draft,
@@ -110,6 +462,7 @@ export function MultiUserConcurrencyPanel() {
   } = useWorkbench();
   const [outcomes, setOutcomes] = useState<ConcurrencyRunUserOutcome[]>([]);
   const [running, setRunning] = useState(false);
+  const [plannedTotal, setPlannedTotal] = useState(0);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [circuitTripped, setCircuitTripped] = useState(false);
   const [lastReportRunId, setLastReportRunId] = useState<string | null>(null);
@@ -121,6 +474,13 @@ export function MultiUserConcurrencyPanel() {
   const conc = draft.concurrencyDraft;
   const selectedSet = new Set(conc.selectedAccountIds);
   const userIdsKey = useMemo(() => users.map((u) => u.accountId).join(","), [users]);
+  const realPostAccountIds = useMemo(
+    () =>
+      users
+        .filter((u) => (postsByAccount.get(u.accountId)?.length ?? 0) > 0)
+        .map((u) => u.accountId),
+    [users, postsByAccount],
+  );
 
   const loadAllUserRealPosts = useCallback(async () => {
     const accountIds = userIdsKey ? userIdsKey.split(",") : [];
@@ -186,11 +546,77 @@ export function MultiUserConcurrencyPanel() {
     }
   };
 
+  const handleApplyLoadPreset = (preset: LoadPresetKey) => {
+    const allIds = users.map((u) => u.accountId);
+    if (preset === "smoke") {
+      updateDraft((p) => ({
+        ...p,
+        concurrencyDraft: {
+          ...p.concurrencyDraft,
+          selectedAccountIds: allIds.slice(0, 2),
+          roundsPerUser: 1,
+          mode: "BURST",
+        },
+      }));
+      return;
+    }
+    if (preset === "standard") {
+      updateDraft((p) => ({
+        ...p,
+        concurrencyDraft: {
+          ...p.concurrencyDraft,
+          selectedAccountIds: allIds,
+          roundsPerUser: 1,
+          mode: "BURST",
+        },
+      }));
+      return;
+    }
+    updateDraft((p) => ({
+      ...p,
+      concurrencyDraft: {
+        ...p.concurrencyDraft,
+        selectedAccountIds: allIds,
+        roundsPerUser: 3,
+        mode: "RAMP_UP",
+        rampIntervalMs: 120,
+      },
+    }));
+  };
+
+  const handleApplyCoalescingTemplate = async () => {
+    const targets =
+      selectedSet.size > 0 ? users.filter((u) => selectedSet.has(u.accountId)) : users;
+    const nextFallbackSet = new Set(manualFallbackAccounts);
+    for (const u of targets) {
+      nextFallbackSet.add(u.accountId);
+    }
+    setManualFallbackAccounts(nextFallbackSet);
+    updateDraft((p) => ({
+      ...p,
+      concurrencyDraft: {
+        ...p.concurrencyDraft,
+        selectedAccountIds: targets.map((u) => u.accountId),
+        mode: "BURST",
+      },
+    }));
+    await Promise.allSettled(
+      targets.map((u) =>
+        updateUserMountedTask(u, {
+          workflow_kind: "TTS_SYNTHESIZE_PUBLIC",
+          target_cache_domain: "PUBLIC",
+          sample_pack_id: CONCURRENCY_FALLBACK_PACK_ID,
+        }),
+      ),
+    );
+  };
+
   const handleRandomAssignWorkflows = async () => {
+    setManualFallbackAccounts(new Set());
     const updates = users.map((u) => {
       const wf = pickRandomDifferent(MOUNTED_WORKFLOW_KINDS, u.mountedTask.workflow_kind);
       const realPosts = postsByAccount.get(u.accountId) ?? [];
-      const currentSampleId = resolveEffectiveSampleId(u, realPosts, manualFallbackAccounts);
+      const currentSampleId = resolveEffectiveSampleId(u, realPosts, new Set());
       const nextSampleId =
         realPosts.length > 0
           ? pickRandomDifferent(
@@ -215,6 +641,7 @@ export function MultiUserConcurrencyPanel() {
     const controller = new AbortController();
     abortRef.current = controller;
     setRunning(true);
+    setPlannedTotal(selectedUsers.length * conc.roundsPerUser);
     setOutcomes([]);
     setCircuitTripped(false);
     setLastReportRunId(null);
@@ -272,9 +699,14 @@ export function MultiUserConcurrencyPanel() {
   const handleClearOutcomes = () => {
     setOutcomes([]);
     setElapsedMs(0);
+    setPlannedTotal(0);
     setCircuitTripped(false);
     setLastReportRunId(null);
   };
+
+  const liveOkCount = outcomes.filter((o) => o.httpStatus === 200).length;
+  const liveErrCount = outcomes.length - liveOkCount;
+  const totalRequestsPreview = selectedSet.size * conc.roundsPerUser;
 
   return (
     <Card>
@@ -282,11 +714,12 @@ export function MultiUserConcurrencyPanel() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Zap className="size-4 text-primary" />
+              <Zap aria-hidden="true" className="size-4 text-primary" />
               多用户并发压测
             </CardTitle>
             <CardDescription>
-              勾选参与压测的测试账号并指定测试场景与压测数据（优先使用各账号已采集/解析的真实贴文，无真实贴文时自动回退至唯一内置兜底样本）。
+              使用测试账号并行压测真实贴文或同帖公开缓存合流，实测吞吐、P95
+              延迟、缓存省流与配额熔断。
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -306,23 +739,10 @@ export function MultiUserConcurrencyPanel() {
               刷新真实贴文
             </Button>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={running}
-              onClick={() => {
-                void handleRandomAssignWorkflows();
-              }}
-            >
-              <Shuffle className="mr-1.5 size-3.5" />
-              随机分配测试场景
-            </Button>
-
             {outcomes.length > 0 && !running && (
               <Button type="button" variant="outline" size="sm" onClick={handleClearOutcomes}>
-                <Trash2 className="mr-1.5 size-3.5" />
-                清空压测结果
+                <Trash2 aria-hidden="true" className="mr-1.5 size-3.5" />
+                清空结果
               </Button>
             )}
 
@@ -333,7 +753,7 @@ export function MultiUserConcurrencyPanel() {
                 size="sm"
                 onClick={() => abortRef.current?.abort()}
               >
-                <Square className="mr-1.5 size-3.5" />
+                <Square aria-hidden="true" className="mr-1.5 size-3.5" />
                 停止并发压测
               </Button>
             ) : (
@@ -345,8 +765,8 @@ export function MultiUserConcurrencyPanel() {
                   void handleFireConcurrency();
                 }}
               >
-                <Flame className="mr-1.5 size-3.5" />
-                开始并发压测（{selectedSet.size} 人 × {conc.roundsPerUser} 轮）
+                <Flame aria-hidden="true" className="mr-1.5 size-3.5" />
+                开始压测（{totalRequestsPreview} 次请求）
               </Button>
             )}
           </div>
@@ -354,7 +774,29 @@ export function MultiUserConcurrencyPanel() {
       </CardHeader>
 
       <CardContent className="space-y-4">
-        {lastReportRunId && (
+        <ConcurrencyPresetToolbar
+          running={running}
+          hasUsers={users.length > 0}
+          onApplyPreset={handleApplyLoadPreset}
+          onApplyCoalescing={() => {
+            void handleApplyCoalescingTemplate();
+          }}
+          onRandomAssign={() => {
+            void handleRandomAssignWorkflows();
+          }}
+        />
+
+        {running && (
+          <ConcurrencyProgressBanner
+            completed={outcomes.length}
+            planned={plannedTotal}
+            okCount={liveOkCount}
+            errCount={liveErrCount}
+            elapsedMs={elapsedMs}
+          />
+        )}
+
+        {lastReportRunId && !running && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-ok/25 bg-ok-soft px-3.5 py-2 text-xs">
             <span className="text-ink">并发压测报告已保存至测试报告中心</span>
             <Button
@@ -379,7 +821,7 @@ export function MultiUserConcurrencyPanel() {
           </Alert>
         )}
 
-        <div className="grid gap-3 rounded-md bg-paper-2 p-3.5 sm:grid-cols-4">
+        <div className="grid gap-3 rounded-[8px] border border-rule bg-paper-2/60 p-3.5 sm:grid-cols-4">
           <div className="space-y-1">
             <Label className="text-xs">并发发起方式</Label>
             <Select
@@ -420,6 +862,7 @@ export function MultiUserConcurrencyPanel() {
                   },
                 }))
               }
+              className="font-mono text-xs"
             />
           </div>
 
@@ -442,6 +885,7 @@ export function MultiUserConcurrencyPanel() {
                   },
                 }))
               }
+              className="font-mono text-xs"
             />
           </div>
 
@@ -464,35 +908,57 @@ export function MultiUserConcurrencyPanel() {
                   },
                 }))
               }
+              className="font-mono text-xs"
             />
           </div>
         </div>
 
-        <div className="border-t border-rule">
+        <div className="overflow-hidden rounded-[8px] border border-rule">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule bg-paper-2 px-3 py-2 text-xs">
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="conc-select-all"
-                checked={users.length > 0 && selectedSet.size === users.length}
-                onCheckedChange={(checked) => {
-                  updateDraft((p) => ({
-                    ...p,
-                    concurrencyDraft: {
-                      ...p.concurrencyDraft,
-                      selectedAccountIds: checked === true ? users.map((u) => u.accountId) : [],
-                    },
-                  }));
-                }}
-              />
-              <Label htmlFor="conc-select-all" className="cursor-pointer text-xs font-semibold">
-                全选测试账号（
-                <span className="measured">
-                  {selectedSet.size}/{users.length}
-                </span>
-                ）
-              </Label>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="conc-select-all"
+                  checked={users.length > 0 && selectedSet.size === users.length}
+                  onCheckedChange={(checked) => {
+                    updateDraft((p) => ({
+                      ...p,
+                      concurrencyDraft: {
+                        ...p.concurrencyDraft,
+                        selectedAccountIds: checked === true ? users.map((u) => u.accountId) : [],
+                      },
+                    }));
+                  }}
+                />
+                <Label htmlFor="conc-select-all" className="cursor-pointer text-xs font-semibold">
+                  全选测试账号（
+                  <span className="measured">
+                    {selectedSet.size}/{users.length}
+                  </span>
+                  ）
+                </Label>
+              </div>
+              {realPostAccountIds.length > 0 && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  disabled={running}
+                  onClick={() => {
+                    updateDraft((p) => ({
+                      ...p,
+                      concurrencyDraft: {
+                        ...p.concurrencyDraft,
+                        selectedAccountIds: realPostAccountIds,
+                      },
+                    }));
+                  }}
+                >
+                  仅选含真实贴文账号（{realPostAccountIds.length}）
+                </Button>
+              )}
             </div>
-            <span className="text-ink-muted">切换测试场景或测试样本将自动保存</span>
+            <span className="text-ink-muted">切换场景或压测数据将自动保存</span>
           </div>
 
           <Table className="text-xs">
@@ -515,8 +981,10 @@ export function MultiUserConcurrencyPanel() {
                   manualFallbackAccounts,
                 );
                 const usingRealPost = effectiveSampleId.startsWith(USER_POST_SAMPLE_PREFIX);
+                const isExhausted = u.remainingQuotaMs <= 0;
+
                 return (
-                  <TableRow key={u.accountId}>
+                  <TableRow key={u.accountId} className={checked ? "" : "opacity-60"}>
                     <TableCell className="px-2 py-1.5">
                       <Checkbox
                         checked={checked}
@@ -531,7 +999,11 @@ export function MultiUserConcurrencyPanel() {
                         {TIER_LABELS[u.subscriptionTier]}
                       </div>
                     </TableCell>
-                    <TableCell className="measured px-1.5 py-1.5 text-[11px]">
+                    <TableCell
+                      className={`measured px-1.5 py-1.5 text-[11px] ${
+                        isExhausted ? "font-medium text-bad" : "text-ink-2"
+                      }`}
+                    >
                       {formatReadableDurationMs(u.remainingQuotaMs)}
                     </TableCell>
                     <TableCell className="px-1.5 py-1.5">
@@ -605,148 +1077,13 @@ export function MultiUserConcurrencyPanel() {
         </div>
 
         {outcomes.length > 0 && (
-          <ConcurrencyMetricsAndOutcomes outcomes={outcomes} elapsedMs={elapsedMs} />
+          <ConcurrencyMetricsAndOutcomes
+            outcomes={outcomes}
+            elapsedMs={elapsedMs}
+            circuitTripped={circuitTripped}
+          />
         )}
       </CardContent>
     </Card>
-  );
-}
-
-function ConcurrencyMetricsAndOutcomes(props: {
-  outcomes: readonly ConcurrencyRunUserOutcome[];
-  elapsedMs: number;
-}) {
-  const { outcomes, elapsedMs } = props;
-  const sortedLatenciesMs = outcomes.map((o) => o.latencyMs).sort((a, b) => a - b);
-  const p50Ms = computePercentileMs(sortedLatenciesMs, 50);
-  const p95Ms = computePercentileMs(sortedLatenciesMs, 95);
-  const p99Ms = computePercentileMs(sortedLatenciesMs, 99);
-  const rps = elapsedMs > 0 ? (outcomes.length / (elapsedMs / 1000)).toFixed(2) : "0.00";
-
-  let totalCacheHits = 0;
-  let totalSlices = 0;
-  let totalCostCny = 0;
-  let totalSavedCny = 0;
-  const statusDist: Record<string, number> = {};
-
-  for (const o of outcomes) {
-    totalCacheHits += o.cacheHits;
-    totalSlices += o.totalSlices;
-    totalCostCny += o.costCny;
-    totalSavedCny += o.savedCostCny;
-    const key = String(o.httpStatus);
-    statusDist[key] = (statusDist[key] ?? 0) + 1;
-  }
-  const hitRatePct = totalSlices > 0 ? ((totalCacheHits / totalSlices) * 100).toFixed(1) : "0.0";
-
-  return (
-    <div className="space-y-4 border-t border-rule pt-4">
-      <div className="console-seams grid-cols-2 sm:grid-cols-6">
-        <div className="bg-paper-2 p-3">
-          <div className="text-[11px] text-ink-muted">每秒完成请求</div>
-          <div className="measured mt-1 text-sm font-semibold text-ink">
-            {rps} 次/秒（{elapsedMs} ms）
-          </div>
-        </div>
-        <div className="bg-paper-2 p-3">
-          <div className="text-[11px] text-ink-muted">P50 / P95 / P99 延迟</div>
-          <div className="mt-1 text-xs font-semibold text-ink">
-            <span className="measured">
-              {p50Ms} / {p95Ms} / {p99Ms}
-            </span>{" "}
-            ms
-          </div>
-          <div className="mt-0.5 text-[10px] text-ink-muted">
-            达标线：热缓存 300 ms，冷启动 1500 ms
-          </div>
-        </div>
-        <div className="bg-paper-2 p-3">
-          <div className="text-[11px] text-ink-muted">请求结果统计</div>
-          <div className="mt-1 flex flex-wrap gap-1 text-[11px]">
-            {Object.entries(statusDist).map(([code, cnt]) => (
-              <Badge key={code} variant={code === "200" ? "ok" : "destructive"}>
-                <span className="measured">
-                  {code === "200" ? `成功 ${cnt} 次` : `异常 ${code}：${cnt} 次`}
-                </span>
-              </Badge>
-            ))}
-          </div>
-        </div>
-        <div className="bg-paper-2 p-3">
-          <div className="text-[11px] text-ink-muted">音频缓存命中率</div>
-          <div className="measured mt-1 text-sm font-semibold text-cool">
-            {hitRatePct}%（{totalCacheHits}/{totalSlices}）
-          </div>
-        </div>
-        <div className="bg-paper-2 p-3">
-          <div className="text-[11px] text-ink-muted">累计实际支出</div>
-          <div className="measured mt-1 text-xs font-semibold text-ink">
-            {formatDualCurrencyFromCny(totalCostCny)}
-          </div>
-        </div>
-        <div className="bg-paper-2 p-3">
-          <div className="text-[11px] text-ink-muted">并发合并节省费用</div>
-          <div className="measured mt-1 text-xs font-semibold text-ok">
-            {formatDualCurrencyFromCny(totalSavedCny)}
-          </div>
-        </div>
-      </div>
-
-      <div className="max-h-[340px] overflow-y-auto border-t border-rule">
-        <Table className="text-xs">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-10 px-1.5">序号</TableHead>
-              <TableHead className="px-1.5">测试账号与区域档位</TableHead>
-              <TableHead className="px-1.5">测试场景</TableHead>
-              <TableHead className="px-1.5">请求结果</TableHead>
-              <TableHead className="px-1.5">耗时</TableHead>
-              <TableHead className="px-1.5">缓存命中</TableHead>
-              <TableHead className="px-1.5">扣减时长与剩余额度</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {outcomes.map((o) => (
-              <TableRow key={o.runSeq}>
-                <TableCell className="measured px-1.5 py-1.5 text-[11px]">{o.runSeq}</TableCell>
-                <TableCell className="max-w-[200px] px-1.5 py-1.5 text-xs whitespace-normal">
-                  <div className="font-medium text-ink break-all">{o.email}</div>
-                  <div className="text-[11px] text-ink-muted">
-                    {REGION_LABELS[o.regionCode]} · {TIER_LABELS[o.subscriptionTier]}
-                  </div>
-                </TableCell>
-                <TableCell className="px-1.5 py-1.5 text-xs text-ink">
-                  {WORKFLOW_HUMAN_LABELS[o.workflowKind]}
-                </TableCell>
-                <TableCell className="px-1.5 py-1.5 whitespace-normal">
-                  <Badge
-                    variant={o.httpStatus === 200 ? "ok" : "destructive"}
-                    className="text-[11px]"
-                  >
-                    <span className="measured">
-                      {o.httpStatus === 200 ? "成功" : `异常 ${o.httpStatus}`}
-                    </span>
-                  </Badge>
-                </TableCell>
-                <TableCell className="px-1.5 py-1.5 text-[11px]">
-                  <span className="measured">{o.latencyMs}</span> ms
-                </TableCell>
-                <TableCell className="measured px-1.5 py-1.5 text-[11px]">
-                  {o.cacheHits}/{o.totalSlices}
-                </TableCell>
-                <TableCell className="px-1.5 py-1.5 text-[11px] whitespace-normal">
-                  <div className="measured">扣减 {(o.billedDurationMs / 1000).toFixed(1)} 秒</div>
-                  <div className="measured text-ink-muted">
-                    {o.remainingQuotaMsAfter !== null
-                      ? `剩余 ${formatReadableDurationMs(o.remainingQuotaMsAfter)}`
-                      : "未扣减"}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-    </div>
   );
 }

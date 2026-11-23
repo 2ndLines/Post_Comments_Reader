@@ -171,6 +171,24 @@ export function TranslationTab({
           </Alert>
         )}
 
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-rule bg-paper-2/60 px-3.5 py-2 text-xs">
+          {sourceLang === targetLang ? (
+            <span className="text-ink-2">
+              当前原文与目标语种均为{" "}
+              <strong className="text-ink">{formatLanguageLabel(targetLang)}</strong>
+              ，正式编导将走同语种原样免译路径；如需单步测试跨语种翻译效果，请在下方选择不同的目标语种。
+            </span>
+          ) : (
+            <span className="text-ink-2">
+              跨语种调试路径：
+              <strong className="text-ink">
+                {formatLanguageLabel(sourceLang)} → {formatLanguageLabel(targetLang)}
+              </strong>
+              （支持逐条校订译文与核验数字/实体保真度）。
+            </span>
+          )}
+        </div>
+
         <div className="grid gap-3 sm:grid-cols-12">
           <div className="space-y-1.5 sm:col-span-5">
             <Label>选用大模型</Label>
@@ -329,8 +347,10 @@ export function TranslationTab({
               })}
               {!result && (
                 <TableRow>
-                  <TableCell colSpan={4} className="py-6 text-center text-xs text-ink-muted">
-                    请选择跨语种样本（如数据库高并发调优讨论），点击「开始跨语种译制」查看对照结果。
+                  <TableCell colSpan={4} className="py-8 text-center text-xs text-ink-muted">
+                    {activePost
+                      ? `当前调试贴文「${activePost.title}」，点击「开始跨语种译制」查看逐条对照与质量校验结果。`
+                      : "请先在顶部选择一篇调试贴文。"}
                   </TableCell>
                 </TableRow>
               )}

@@ -42,7 +42,6 @@ import {
 import {
   AlertTriangle,
   ArrowDown,
-  ArrowRight,
   ArrowUp,
   FileText,
   Lock,
@@ -117,15 +116,8 @@ export function ScriptLineEditor({
   onSelectedVendorChange,
   onOpenPromptSheet,
 }: ScriptLineEditorProps) {
-  const {
-    draft,
-    updateDraft,
-    activeAccount,
-    activePost,
-    upsertQueuedPost,
-    adoptGeneratedScript,
-    openQualityStep,
-  } = useWorkbench();
+  const { draft, updateDraft, activeAccount, activePost, upsertQueuedPost, adoptGeneratedScript } =
+    useWorkbench();
 
   const [generating, setGenerating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -399,32 +391,20 @@ export function ScriptLineEditor({
         )}
 
         {scriptMeta && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-paper-2 px-3 py-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="cool">模型 {formatVendorHumanName(scriptMeta.llm_vendor_used)}</Badge>
-              <Badge variant="outline">
-                提示词 {formatPromptVersionHumanLabel(scriptMeta.prompt_version_id)}
-              </Badge>
-              <Badge variant="secondary">
-                耗时 <span className="measured">{scriptMeta.latency_ms} ms</span>
-              </Badge>
-              <Badge variant="outline">
-                成本{" "}
-                <span className="measured">
-                  {scriptMeta.cost.currency} {scriptMeta.cost.amount.toFixed(5)}
-                </span>
-              </Badge>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                openQualityStep("tts");
-              }}
-            >
-              定稿并进入语音合成
-              <ArrowRight aria-hidden="true" className="size-3.5" />
-            </Button>
+          <div className="flex flex-wrap items-center gap-2 rounded-[8px] border border-rule bg-paper-2/60 px-3.5 py-2 text-xs">
+            <Badge variant="cool">模型 {formatVendorHumanName(scriptMeta.llm_vendor_used)}</Badge>
+            <Badge variant="outline">
+              提示词 {formatPromptVersionHumanLabel(scriptMeta.prompt_version_id)}
+            </Badge>
+            <Badge variant="secondary">
+              耗时 <span className="measured">{scriptMeta.latency_ms} ms</span>
+            </Badge>
+            <Badge variant="outline">
+              成本{" "}
+              <span className="measured">
+                {scriptMeta.cost.currency} {scriptMeta.cost.amount.toFixed(5)}
+              </span>
+            </Badge>
           </div>
         )}
 

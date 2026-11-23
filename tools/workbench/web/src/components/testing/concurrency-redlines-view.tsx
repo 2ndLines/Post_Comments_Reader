@@ -18,7 +18,7 @@ import { apiListReportRuns, apiRunSecurityRedlinesSuite } from "@/lib/api-client
 import { formatClientError } from "@/lib/formatters";
 import { VERDICT_LABELS } from "@/lib/report-recorder";
 import { formatCheckHumanLabel } from "@/lib/ui-labels";
-import type { GateVerdict, TestRunRecord } from "@/types/workbench";
+import type { GateCheckItem, GateVerdict, TestRunRecord } from "@/types/workbench";
 import { ArrowRight, Play, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -68,6 +68,85 @@ const VERDICT_BADGE_MAP: Readonly<Record<GateVerdict, "ok" | "warn" | "destructi
   FAIL: "destructive",
 };
 
+const VERDICT_SORT_WEIGHT: Readonly<Record<GateVerdict, number>> = {
+  FAIL: 0,
+  WARN: 1,
+  PASS: 2,
+};
+
+function sortChecksBySeverity(checks: readonly GateCheckItem[]): GateCheckItem[] {
+  return [...checks].sort((a, b) => VERDICT_SORT_WEIGHT[a.status] - VERDICT_SORT_WEIGHT[b.status]);
+}
+
+function getVerdictAccentBar(status: GateVerdict): string {
+  if (status === "FAIL") {
+    return "bg-bad";
+  }
+  if (status === "WARN") {
+    return "bg-warn";
+  }
+  return "bg-ok";
+}
+
+function getCheckRowTone(status: GateVerdict): string {
+  if (status === "FAIL") {
+    return "bg-bad-soft/45";
+  }
+  if (status === "WARN") {
+    return "bg-warn-soft/35";
+  }
+  return "";
+}
+
+function formatRunTimeMs(tsMs: number): string {
+  return new Date(tsMs).toLocaleString("zh-CN", {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function RedlineVerdictHero({ latestRun }: { latestRun: TestRunRecord }) {
+  const passedCount = latestRun.gate_checks.filter((c) => c.status === "PASS").length;
+  const totalCount = latestRun.gate_checks.length;
+  const failedCount = latestRun.gate_checks.filter((c) => c.status === "FAIL").length;
+
+  return (
+    <div className="overflow-hidden rounded-[8px] border border-rule bg-paper-2/70">
+      <div className={`h-1 w-full ${getVerdictAccentBar(latestRun.gate_status)}`} />
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={VERDICT_BADGE_MAP[latestRun.gate_status]}>
+              红线门禁：{VERDICT_LABELS[latestRun.gate_status]}
+            </Badge>
+            <span className="measured font-semibold text-ink">
+              {passedCount} / {totalCount} 项通过
+              {failedCount > 0 ? ` · ${failedCount} 项阻断` : ""}
+            </span>
+          </div>
+          <p className="text-ink-2">{latestRun.summary_note}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-4 text-[11px] text-ink-muted">
+          <div>
+            <span>P95 延迟 </span>
+            <span className="measured font-medium text-ink">
+              {latestRun.metrics.p95_latency_ms} ms
+            </span>
+          </div>
+          <div>
+            <span>最近运行 </span>
+            <span className="measured text-ink-2">{formatRunTimeMs(latestRun.created_at_ms)}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SecurityRedlinesSuitePanel() {
   const { activeAccount, openReportCenter, refreshUsers } = useWorkbench();
   const activeAccountId = activeAccount.accountId;
@@ -106,6 +185,8 @@ function SecurityRedlinesSuitePanel() {
     }
   };
 
+  const orderedChecks = latestRun ? sortChecksBySeverity(latestRun.gate_checks) : [];
+
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -116,7 +197,7 @@ function SecurityRedlinesSuitePanel() {
               安全与合规红线套件
             </CardTitle>
             <CardDescription>
-              使用独立临时测试账号自动验证私密音频隔离、跨区访问拦截、原文防改写、配额耗尽保护与账号注销清理。
+              使用独立临时测试账号自动核验私密音频隔离、跨区访问拦截、同语种原文保护、配额熔断与账号注销清理。
             </CardDescription>
           </div>
 
@@ -128,7 +209,7 @@ function SecurityRedlinesSuitePanel() {
                 size="sm"
                 onClick={() => openReportCenter(latestRun.run_id)}
               >
-                在报告中心打开
+                在报告中心查看
                 <ArrowRight aria-hidden="true" className="size-3.5" />
               </Button>
             )}
@@ -142,7 +223,7 @@ function SecurityRedlinesSuitePanel() {
               }}
             >
               <Play aria-hidden="true" className="size-3.5" />
-              {running ? "正在检查安全红线…" : "立即执行安全红线套件"}
+              {running ? "正在核验安全红线…" : "立即执行红线验证"}
             </Button>
           </div>
         </div>
@@ -158,17 +239,7 @@ function SecurityRedlinesSuitePanel() {
 
         {latestRun ? (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] bg-paper-2 px-4 py-3 text-xs">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <Badge variant={VERDICT_BADGE_MAP[latestRun.gate_status]}>
-                  验收结论：{VERDICT_LABELS[latestRun.gate_status]}
-                </Badge>
-                <span className="font-medium text-ink">{latestRun.summary_note}</span>
-              </div>
-              <div className="measured text-ink-muted">
-                P95 延迟 {latestRun.metrics.p95_latency_ms} ms
-              </div>
-            </div>
+            <RedlineVerdictHero latestRun={latestRun} />
 
             <Table className="text-xs">
               <TableHeader>
@@ -180,8 +251,8 @@ function SecurityRedlinesSuitePanel() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {latestRun.gate_checks.map((chk) => (
-                  <TableRow key={chk.check_id}>
+                {orderedChecks.map((chk) => (
+                  <TableRow key={chk.check_id} className={getCheckRowTone(chk.status)}>
                     <TableCell className="font-medium whitespace-normal text-ink">
                       {formatCheckHumanLabel(chk.check_id, chk.label)}
                     </TableCell>
@@ -203,16 +274,16 @@ function SecurityRedlinesSuitePanel() {
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="rounded-[8px] bg-paper-2 px-4 py-3 text-xs text-ink-2">
-              尚未执行安全红线套件。点击右上角「立即执行安全红线套件」开始自动验证。
+            <div className="rounded-[8px] border border-rule bg-paper-2/60 px-4 py-3 text-xs text-ink-2">
+              当前账号尚未执行安全红线套件。点击右上角「立即执行红线验证」开始全项自动核验。
             </div>
             <Table className="text-xs">
               <TableHeader>
                 <TableRow>
                   <TableHead>检查项</TableHead>
-                  <TableHead>实测结果</TableHead>
+                  <TableHead>验证内容</TableHead>
                   <TableHead>通过标准</TableHead>
-                  <TableHead className="text-right">裁决</TableHead>
+                  <TableHead className="text-right">状态</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -244,14 +315,14 @@ export function ConcurrencyRedlinesView() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-lg font-medium tracking-tight text-ink">并发压测与红线验证</h2>
-        <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-          选择一项测试方式执行验证，每次运行结果自动写入测试报告中心
-        </p>
-      </div>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-medium tracking-tight text-ink">并发压测与红线验证</h2>
+          <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+            批量并发压力测试、自动化安全合规门禁与多厂商成本仿真，所有执行结果自动归档至测试报告中心。
+          </p>
+        </div>
 
-      <div>
         <AppleSegmented
           layoutId="testing-subtab-switch"
           ariaLabel="并发压测与红线验证工具切换"
