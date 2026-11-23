@@ -1,4 +1,5 @@
 import type {
+  AiScriptSlot,
   AuthSessionCredentials,
   CurrencyCode,
   EditableScriptLine,
@@ -51,6 +52,8 @@ export interface ClientWorkspaceDraft {
   scriptPostId: string | null;
   generatedScript: GeneratedScriptResponse | null;
   editableLines: EditableScriptLine[];
+  scriptSlotsByPostId: Record<string, AiScriptSlot[]>;
+  selectedSynthSlotIdByPostId: Record<string, string>;
   scriptHumanScore: number;
   scriptCritiqueNotes: string;
   evolutionResult: PromptEvolutionResponse | null;
@@ -101,6 +104,8 @@ export function createDefaultWorkspaceDraft(): ClientWorkspaceDraft {
     scriptPostId: null,
     generatedScript: null,
     editableLines: [],
+    scriptSlotsByPostId: {},
+    selectedSynthSlotIdByPostId: {},
     scriptHumanScore: 4,
     scriptCritiqueNotes: "",
     evolutionResult: null,
@@ -122,6 +127,36 @@ export function createDefaultWorkspaceDraft(): ClientWorkspaceDraft {
   };
 }
 
+function mergeParsedWorkspaceDraft(
+  defaults: ClientWorkspaceDraft,
+  parsed: Record<string, unknown>,
+): ClientWorkspaceDraft {
+  const parsedStep = parseQualityStep(parsed.qualityStep);
+  const navAndStep = normalizeLegacyOrCurrentNav(parsed.activeNav, parsedStep);
+  const partial = parsed as Partial<ClientWorkspaceDraft>;
+  const resolvedActivePostId =
+    typeof partial.activePostId === "string" ? partial.activePostId : defaults.activePostId;
+  const scriptMatchesActivePost =
+    typeof partial.scriptPostId === "string" &&
+    partial.scriptPostId.length > 0 &&
+    partial.scriptPostId === resolvedActivePostId;
+  return {
+    ...defaults,
+    ...partial,
+    activeNav: navAndStep.activeNav,
+    qualityStep: navAndStep.qualityStep,
+    scriptPostId: scriptMatchesActivePost ? (partial.scriptPostId ?? null) : null,
+    generatedScript: scriptMatchesActivePost ? (partial.generatedScript ?? null) : null,
+    editableLines: scriptMatchesActivePost ? (partial.editableLines ?? []) : [],
+    scriptSlotsByPostId: partial.scriptSlotsByPostId ?? defaults.scriptSlotsByPostId,
+    selectedSynthSlotIdByPostId:
+      partial.selectedSynthSlotIdByPostId ?? defaults.selectedSynthSlotIdByPostId,
+    evolutionResult: scriptMatchesActivePost ? (partial.evolutionResult ?? null) : null,
+    ttsAcousticEval: { ...defaults.ttsAcousticEval, ...(partial.ttsAcousticEval ?? {}) },
+    concurrencyDraft: { ...defaults.concurrencyDraft, ...(partial.concurrencyDraft ?? {}) },
+  };
+}
+
 export function loadWorkspaceDraft(): ClientWorkspaceDraft {
   const defaults = createDefaultWorkspaceDraft();
   try {
@@ -129,34 +164,7 @@ export function loadWorkspaceDraft(): ClientWorkspaceDraft {
     if (!raw) {
       return defaults;
     }
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const parsedStep = parseQualityStep(parsed.qualityStep);
-    const navAndStep = normalizeLegacyOrCurrentNav(parsed.activeNav, parsedStep);
-    const partial = parsed as Partial<ClientWorkspaceDraft>;
-    const resolvedActivePostId =
-      typeof partial.activePostId === "string" ? partial.activePostId : defaults.activePostId;
-    const scriptMatchesActivePost =
-      typeof partial.scriptPostId === "string" &&
-      partial.scriptPostId.length > 0 &&
-      partial.scriptPostId === resolvedActivePostId;
-    return {
-      ...defaults,
-      ...partial,
-      activeNav: navAndStep.activeNav,
-      qualityStep: navAndStep.qualityStep,
-      scriptPostId: scriptMatchesActivePost ? (partial.scriptPostId ?? null) : null,
-      generatedScript: scriptMatchesActivePost ? (partial.generatedScript ?? null) : null,
-      editableLines: scriptMatchesActivePost ? (partial.editableLines ?? []) : [],
-      evolutionResult: scriptMatchesActivePost ? (partial.evolutionResult ?? null) : null,
-      ttsAcousticEval: {
-        ...defaults.ttsAcousticEval,
-        ...(partial.ttsAcousticEval ?? {}),
-      },
-      concurrencyDraft: {
-        ...defaults.concurrencyDraft,
-        ...(partial.concurrencyDraft ?? {}),
-      },
-    };
+    return mergeParsedWorkspaceDraft(defaults, JSON.parse(raw) as Record<string, unknown>);
   } catch {
     return defaults;
   }

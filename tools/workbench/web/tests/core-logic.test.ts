@@ -4,6 +4,12 @@ import {
   computePromptLineDiff,
   summarizePromptLineDiff,
 } from "@/components/director/prompt-manager-helpers";
+import {
+  buildInitialSlotsForPost,
+  createNextScriptSlot,
+  estimateScriptDurationMs,
+  toEditableLinesFromSlot,
+} from "@/components/director/script-slots-helpers";
 import { WorkbenchApiError } from "@/lib/api-client";
 import {
   defaultMountedTask,
@@ -40,7 +46,7 @@ import {
   updateUrlQueryParams,
   writeUrlQueryParam,
 } from "@/lib/url-state";
-import type { UserPostRecord } from "@/types/workbench";
+import type { PromptsStoreResponse, ScriptLine, UserPostRecord } from "@/types/workbench";
 
 function withMockWindow(initialHref: string, run: (calls: string[]) => void): void {
   const prevWindow = (globalThis as { window?: unknown }).window;
@@ -335,4 +341,67 @@ test("prompt diff: computes ordered LCS line diff and handles repeated lines", (
       "same:结尾",
     ],
   );
+});
+
+test("script slots: initializes two slots, appends rotated prompt slots, and converts read-only lines", () => {
+  const store: PromptsStoreResponse = {
+    director: {
+      active_version_id: "dir_v1",
+      versions: [
+        {
+          version_id: "dir_v1",
+          target: "director",
+          label: "默认版本",
+          source: "seed",
+          system_prompt_body: "p1",
+          change_summary: "",
+          created_at_ms: 1000,
+        },
+        {
+          version_id: "dir_v2",
+          target: "director",
+          label: "快节奏版",
+          source: "manual",
+          system_prompt_body: "p2",
+          change_summary: "",
+          created_at_ms: 2000,
+        },
+      ],
+      protocol_suffix_readonly: "",
+    },
+    translator: {
+      active_version_id: "tr_v1",
+      versions: [],
+      protocol_suffix_readonly: "",
+    },
+    benchmark_cases: [],
+  };
+
+  const sampleLine: ScriptLine = {
+    line_seq: 1,
+    utterance_id: "u_1",
+    chapter_id: "ch_1",
+    chapter_title: "主帖正文",
+    utterance_kind: "SAME_LANG_VERBATIM",
+    voice_slot: "OP_DEDICATED",
+    emotion: "NEUTRAL",
+    pause_before_ms: 350,
+    display_text: "原始正文内容测试句子",
+    editable_text: false,
+  };
+
+  const slots = buildInitialSlotsForPost(store, [sampleLine]);
+  assert.equal(slots.length, 2);
+  assert.equal(slots[0]?.prompt_version_id, "dir_v1");
+  assert.equal(slots[1]?.prompt_version_id, "dir_v2");
+  assert.equal(slots[0]?.lines.length, 1);
+
+  const slot3 = createNextScriptSlot(slots, store);
+  assert.equal(slot3.slot_name, "槽位 C");
+  assert.equal(slot3.prompt_version_id, "dir_v1");
+  assert.equal(estimateScriptDurationMs([sampleLine]) > 1500, true);
+
+  const editable = toEditableLinesFromSlot([sampleLine]);
+  assert.equal(editable[0]?.included, true);
+  assert.equal(editable[0]?.editable_text, false);
 });

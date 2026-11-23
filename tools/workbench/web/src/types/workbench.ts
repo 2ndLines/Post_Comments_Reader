@@ -491,6 +491,16 @@ export interface GeneratedScriptResponse {
   lines: ScriptLine[];
 }
 
+export interface AiScriptSlot {
+  slot_id: string;
+  slot_name: string;
+  prompt_version_id: string;
+  prompt_label: string;
+  generated_at_ms: number | null;
+  generated_script: GeneratedScriptResponse | null;
+  lines: ScriptLine[];
+}
+
 export interface PromptEvolutionResponse {
   analysis_summary: string;
   detected_deltas: string[];

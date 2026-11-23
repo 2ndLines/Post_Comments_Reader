@@ -44,13 +44,21 @@ export function SynthesizedSliceCard(props: {
   autoPlayTrigger: number;
   stopTrigger: number;
   resynthesizing: boolean;
+  isActivePlaying?: boolean;
+  onPlaybackStarted?: () => void;
+  onPlaybackPaused?: () => void;
+  onProgressRatioChange?: (ratio: number) => void;
   onEnded: () => void;
   onResynthesizeSingle: () => void;
 }) {
   const { slice } = props;
   const providerDisplay = resolveTtsProviderDisplayLabel(slice.provider_used, props.ttsVendors);
   return (
-    <div className="space-y-2.5 py-4">
+    <div
+      className={`space-y-2.5 px-2 py-4 transition-colors ${
+        props.isActivePlaying ? "rounded-lg bg-signal-soft/45 ring-1 ring-primary/35" : ""
+      }`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
           <span className="measured font-medium text-ink">#{slice.line_seq}</span>
@@ -104,6 +112,9 @@ export function SynthesizedSliceCard(props: {
         account={props.account}
         autoPlayTrigger={props.autoPlayTrigger}
         stopTrigger={props.stopTrigger}
+        onPlaybackStarted={props.onPlaybackStarted}
+        onPlaybackPaused={props.onPlaybackPaused}
+        onProgressRatioChange={props.onProgressRatioChange}
         onPlaybackEnded={props.onEnded}
       />
     </div>

@@ -255,7 +255,10 @@ export interface WaveformPlayerProps {
   account: WorkbenchUserAccount;
   autoPlayTrigger?: number;
   stopTrigger?: number;
+  onPlaybackStarted?: () => void;
+  onPlaybackPaused?: () => void;
   onPlaybackEnded?: () => void;
+  onProgressRatioChange?: (ratio: number) => void;
 }
 
 export function WaveformPlayer({
@@ -264,7 +267,10 @@ export function WaveformPlayer({
   account,
   autoPlayTrigger = 0,
   stopTrigger = 0,
+  onPlaybackStarted,
+  onPlaybackPaused,
   onPlaybackEnded,
+  onProgressRatioChange,
 }: WaveformPlayerProps) {
   const trackWrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -433,11 +439,21 @@ export function WaveformPlayer({
         ref={audioRef}
         preload="none"
         src={blobUrl || undefined}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPlay={() => {
+          setPlaying(true);
+          onPlaybackStarted?.();
+        }}
+        onPause={() => {
+          setPlaying(false);
+          onPlaybackPaused?.();
+        }}
         onTimeUpdate={(e) => {
           if (!scrubbingRef.current) {
-            setCurrentMs(Math.round(e.currentTarget.currentTime * 1000));
+            const nextMs = Math.round(e.currentTarget.currentTime * 1000);
+            setCurrentMs(nextMs);
+            if (totalDurationMs > 0) {
+              onProgressRatioChange?.(Math.min(1, Math.max(0, nextMs / totalDurationMs)));
+            }
           }
         }}
         onLoadedMetadata={(e) => {
@@ -449,6 +465,7 @@ export function WaveformPlayer({
         onEnded={() => {
           setPlaying(false);
           setCurrentMs(totalDurationMs);
+          onProgressRatioChange?.(1);
           onPlaybackEnded?.();
         }}
       >

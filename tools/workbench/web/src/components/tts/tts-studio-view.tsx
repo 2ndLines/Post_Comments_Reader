@@ -1,3 +1,4 @@
+import { TtsScriptFollowPanel, TtsSlotSourceSelector } from "@/components/tts/tts-follow-panel";
 import {
   SynthesizedSliceCard,
   TtsAcousticRatingCard,
@@ -28,6 +29,7 @@ import {
   resolveCommentSpeakerLabel,
 } from "@/lib/ui-labels";
 import {
+  type AiScriptSlot,
   CACHE_DOMAINS,
   type CacheDomain,
   type EditableScriptLine,
@@ -35,6 +37,7 @@ import {
   type ScriptLine,
   type SynthesizeScriptResponse,
   type TtsVendorInstance,
+  type WorkbenchUserAccount,
 } from "@/types/workbench";
 import {
   AlertTriangle,
@@ -76,10 +79,14 @@ function buildLinesFromQueuedPost(post: QueuedPostDraft | null): EditableScriptL
 }
 
 function selectActiveTtsScriptLines(
+  activeSlot: AiScriptSlot | null,
   activePostId: string | undefined,
   scriptPostId: string | null,
   editableLines: readonly EditableScriptLine[],
 ): ScriptLine[] {
+  if (activeSlot && activeSlot.lines.length > 0) {
+    return activeSlot.lines.map((line, i) => ({ ...line, line_seq: i + 1 }));
+  }
   if (!activePostId || scriptPostId !== activePostId) {
     return [];
   }
@@ -125,7 +132,7 @@ function TtsStudioHeaderActions(props: {
       {props.onBackToScript && (
         <Button type="button" variant="outline" size="sm" onClick={props.onBackToScript}>
           <ArrowLeft aria-hidden="true" className="size-3.5" />
-          返回脚本编导
+          返回脚本生成
         </Button>
       )}
 
@@ -168,12 +175,322 @@ function TtsStudioHeaderActions(props: {
   );
 }
 
+function TtsAcousticParamsGrid(props: {
+  cacheDomain: CacheDomain;
+  ttsMode: "auto_route" | "vendor" | "macos";
+  selectedVendorId: string;
+  voiceOverride: string;
+  ttsVendors: readonly TtsVendorInstance[];
+  onCacheDomainChange: (v: CacheDomain) => void;
+  onTtsModeChange: (v: "auto_route" | "vendor" | "macos") => void;
+  onVendorChange: (v: string) => void;
+  onVoiceOverrideChange: (v: string) => void;
+  onGoToInfra: () => void;
+}) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-4">
+      <div className="space-y-1.5">
+        <Label>音频缓存方式</Label>
+        <Select
+          value={props.cacheDomain}
+          onValueChange={(v) => props.onCacheDomainChange(v as CacheDomain)}
+        >
+          <SelectTrigger className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            {CACHE_DOMAINS.map((d) => (
+              <SelectItem key={d} value={d}>
+                {CACHE_DOMAIN_LABELS[d]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label>语音合成方式</Label>
+        <Select
+          value={props.ttsMode}
+          onValueChange={(v) => props.onTtsModeChange(v as "auto_route" | "vendor" | "macos")}
+        >
+          <SelectTrigger className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            <SelectItem value="auto_route">按区域与档位自动分配</SelectItem>
+            <SelectItem value="vendor">指定云端语音供应商</SelectItem>
+            <SelectItem value="macos">使用本机离线语音</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label>指定云端语音供应商</Label>
+        <Select
+          value={props.selectedVendorId}
+          onValueChange={props.onVendorChange}
+          disabled={props.ttsMode !== "vendor" || props.ttsVendors.length === 0}
+        >
+          <SelectTrigger className="w-full">
+            <SelectValue
+              placeholder={
+                props.ttsVendors.length === 0 ? "暂未接入云端语音供应商" : "选择已配置的语音供应商"
+              }
+            />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            {props.ttsVendors.map((v) => (
+              <SelectItem key={v.id} value={v.id}>
+                [{TTS_CATEGORY_LABELS[v.vendor_category]}] {v.display_name}（
+                {REGION_LABELS[v.region]}）
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {props.ttsMode === "vendor" && props.ttsVendors.length === 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink-muted">
+            <span>当前尚未配置云端语音服务</span>
+            <button
+              type="button"
+              className="font-medium text-primary underline-offset-2 hover:underline"
+              onClick={props.onGoToInfra}
+            >
+              前往基础设施管理添加
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="tts-voice-ov">统一指定音色（可选）</Label>
+        <Input
+          id="tts-voice-ov"
+          value={props.voiceOverride}
+          onChange={(e) => props.onVoiceOverrideChange(e.target.value)}
+          placeholder="留空则按播讲角色自动分配"
+          className="text-xs"
+        />
+      </div>
+    </div>
+  );
+}
+
+function TtsSynthSlicesColumn(props: {
+  synthResult: SynthesizeScriptResponse;
+  activeScriptLines: readonly ScriptLine[];
+  activePost: QueuedPostDraft | null;
+  ttsVendors: readonly TtsVendorInstance[];
+  activeAccount: WorkbenchUserAccount;
+  currencyDisplay: "CNY" | "USD";
+  activePlayingIdx: number | null;
+  autoPlayTriggers: Readonly<Record<number, number>>;
+  stopAllTrigger: number;
+  resynthSeq: number | null;
+  onSliceStarted: (idx: number) => void;
+  onSlicePaused: (idx: number) => void;
+  onSliceProgress: (idx: number, ratio: number) => void;
+  onSliceEnded: (idx: number) => void;
+  onResynthesizeSingle: (line: ScriptLine, lineSeq: number) => void;
+}) {
+  return (
+    <div className="divide-y divide-rule border-t border-rule">
+      {props.synthResult.slices.map((slice, idx) => {
+        const targetLine = props.activeScriptLines.find((l) => l.line_seq === slice.line_seq);
+        const speakerLabel = resolveCommentSpeakerLabel({
+          voiceSlot: slice.voice_slot,
+          utteranceKind: slice.utterance_kind,
+          utteranceId: slice.utterance_id,
+          unitId: targetLine?.unit_id,
+          authorLabel: targetLine?.author_id,
+          isOp: targetLine?.is_op,
+          displayText: slice.display_text,
+          parsedUnits: props.activePost?.cleanedUnits.map((u) => ({
+            unit_id: u.unit_id,
+            unit_kind: u.unit_kind,
+            author_label: u.author_id,
+            is_op: u.unit_kind === "POST_BODY",
+            clean_text: u.clean_text,
+            raw_text: u.clean_text,
+          })),
+        });
+        return (
+          <SynthesizedSliceCard
+            key={`${slice.utterance_id}-${slice.line_seq}`}
+            slice={slice}
+            speakerLabel={speakerLabel}
+            ttsVendors={props.ttsVendors}
+            account={props.activeAccount}
+            usdToCnyRate={props.synthResult.billing_summary.usd_to_cny_rate ?? 7.2}
+            currencyDisplay={props.currencyDisplay}
+            autoPlayTrigger={props.autoPlayTriggers[idx] ?? 0}
+            stopTrigger={props.stopAllTrigger}
+            resynthesizing={props.resynthSeq === slice.line_seq}
+            isActivePlaying={props.activePlayingIdx === idx}
+            onPlaybackStarted={() => props.onSliceStarted(idx)}
+            onPlaybackPaused={() => props.onSlicePaused(idx)}
+            onProgressRatioChange={(ratio) => props.onSliceProgress(idx, ratio)}
+            onEnded={() => props.onSliceEnded(idx)}
+            onResynthesizeSingle={() => {
+              if (targetLine) {
+                props.onResynthesizeSingle(targetLine, slice.line_seq);
+              }
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function TtsSecondaryDrawers(props: {
+  auditionOpen: boolean;
+  ratingOpen: boolean;
+  ttsVendors: readonly TtsVendorInstance[];
+  activeAccount: WorkbenchUserAccount;
+  onAuditionOpenChange: (open: boolean) => void;
+  onRatingOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <div className="grid gap-3 xl:grid-cols-2">
+      <Collapsible
+        open={props.auditionOpen}
+        onOpenChange={props.onAuditionOpenChange}
+        className="apple-card-surface overflow-hidden"
+      >
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-medium text-ink transition-colors hover:bg-paper-2/70"
+          >
+            <span>双角色音色交替试听（按需展开）</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={`size-4 text-ink-muted transition-transform duration-150 ${
+                props.auditionOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="border-t border-rule">
+          <TtsJointAuditionCard ttsVendors={props.ttsVendors} account={props.activeAccount} />
+        </CollapsibleContent>
+      </Collapsible>
+
+      <Collapsible
+        open={props.ratingOpen}
+        onOpenChange={props.onRatingOpenChange}
+        className="apple-card-surface overflow-hidden"
+      >
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-medium text-ink transition-colors hover:bg-paper-2/70"
+          >
+            <span>语音听感主观评分（随合成报告自动记录）</span>
+            <ChevronDown
+              aria-hidden="true"
+              className={`size-4 text-ink-muted transition-transform duration-150 ${
+                props.ratingOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="border-t border-rule">
+          <TtsAcousticRatingCard />
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  );
+}
+
+function TtsPlaybackWorkspaceSplit(props: {
+  synthResult: SynthesizeScriptResponse | null;
+  activeScriptLines: readonly ScriptLine[];
+  activeSlot: AiScriptSlot | null;
+  activePost: QueuedPostDraft | null;
+  ttsVendors: readonly TtsVendorInstance[];
+  activeAccount: WorkbenchUserAccount;
+  currencyDisplay: "CNY" | "USD";
+  activePlayingIdx: number | null;
+  activeProgressRatio: number;
+  autoPlayTriggers: Readonly<Record<number, number>>;
+  stopAllTrigger: number;
+  resynthSeq: number | null;
+  onSliceStarted: (idx: number) => void;
+  onSlicePaused: (idx: number) => void;
+  onSliceProgress: (idx: number, ratio: number) => void;
+  onSliceEnded: (idx: number) => void;
+  onResynthesizeSingle: (line: ScriptLine, lineSeq: number) => void;
+  onJumpToLine: (idx: number) => void;
+}) {
+  const hasSlices = Boolean(props.synthResult && props.synthResult.slices.length > 0);
+  if (props.activeScriptLines.length === 0 && !hasSlices) {
+    return null;
+  }
+
+  return (
+    <div className="grid gap-4 xl:grid-cols-12">
+      <div className="xl:col-span-7">
+        {props.synthResult && props.synthResult.slices.length > 0 ? (
+          <TtsSynthSlicesColumn
+            synthResult={props.synthResult}
+            activeScriptLines={props.activeScriptLines}
+            activePost={props.activePost}
+            ttsVendors={props.ttsVendors}
+            activeAccount={props.activeAccount}
+            currencyDisplay={props.currencyDisplay}
+            activePlayingIdx={props.activePlayingIdx}
+            autoPlayTriggers={props.autoPlayTriggers}
+            stopAllTrigger={props.stopAllTrigger}
+            resynthSeq={props.resynthSeq}
+            onSliceStarted={props.onSliceStarted}
+            onSlicePaused={props.onSlicePaused}
+            onSliceProgress={props.onSliceProgress}
+            onSliceEnded={props.onSliceEnded}
+            onResynthesizeSingle={props.onResynthesizeSingle}
+          />
+        ) : (
+          <div className="flex h-full min-h-[200px] items-center justify-center rounded-xl border border-dashed border-rule bg-paper-2/40 px-4 py-12 text-center text-xs text-ink-muted">
+            点击右上角「一键合成整篇朗读脚本」后，此处展示每段声学波形，点击「整篇顺序联播」可自动连续播报。
+          </div>
+        )}
+      </div>
+
+      <div className="xl:col-span-5">
+        <TtsScriptFollowPanel
+          lines={props.activeScriptLines}
+          activeSlotLabel={
+            props.activeSlot
+              ? `${props.activeSlot.slot_name} · ${props.activeSlot.prompt_label}`
+              : undefined
+          }
+          activePlayingIdx={props.activePlayingIdx}
+          progressRatio={props.activeProgressRatio}
+          canJumpPlay={hasSlices}
+          cleanedUnits={props.activePost?.cleanedUnits ?? []}
+          onJumpToLine={props.onJumpToLine}
+        />
+      </div>
+    </div>
+  );
+}
+
 export interface TtsStudioViewProps {
   embedded?: boolean;
   onBackToScript?: () => void;
+  scriptSlots?: readonly AiScriptSlot[];
+  selectedSlotId?: string;
+  onSelectSlot?: (slotId: string) => void;
 }
 
-export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioViewProps = {}) {
+export function TtsStudioView({
+  embedded = false,
+  onBackToScript,
+  scriptSlots,
+  selectedSlotId,
+  onSelectSlot,
+}: TtsStudioViewProps = {}) {
   const {
     draft,
     updateDraft,
@@ -203,6 +520,8 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
   const [ratingOpen, setRatingOpen] = useState(false);
 
   const [sequentialPlayingIdx, setSequentialPlayingIdx] = useState<number | null>(null);
+  const [manualPlayingIdx, setManualPlayingIdx] = useState<number | null>(null);
+  const [activeProgressRatio, setActiveProgressRatio] = useState<number>(0);
   const [autoPlayTriggers, setAutoPlayTriggers] = useState<Record<number, number>>({});
   const [stopAllTrigger, setStopAllTrigger] = useState(0);
   const seqTimerRef = useRef<number | null>(null);
@@ -236,11 +555,14 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
     void loadVendors();
   }, [loadVendors]);
 
+  const activeSlot = scriptSlots?.find((s) => s.slot_id === selectedSlotId) ?? null;
   const activeScriptLines = selectActiveTtsScriptLines(
+    activeSlot,
     activePost?.postId,
     draft.scriptPostId,
     draft.editableLines,
   );
+  const activePlayingIdx = sequentialPlayingIdx ?? manualPlayingIdx;
 
   const buildSynthesisPayload = (
     linesToSynth: ScriptLine[],
@@ -268,7 +590,7 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
 
   const runSynthesisForLines = async (linesToSynth: ScriptLine[], singleLineSeq?: number) => {
     if (linesToSynth.length === 0) {
-      setErrorMsg("当前没有可合成的朗读语句，请先返回脚本编导生成或载入默认示例脚本。");
+      setErrorMsg("当前没有可合成的朗读语句，请先选择上阶段已生成的脚本槽位或提取朗读句。");
       return;
     }
     setResynthSeq(singleLineSeq ?? null);
@@ -290,7 +612,7 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
         const recorded = await recordQualitySynthesisReport({
           account: activeAccount,
           postId: activePost?.postId ?? "pub_espresso_maintenance_01",
-          script: draft.generatedScript,
+          script: activeSlot?.generated_script ?? draft.generatedScript,
           synthResult: data,
           totalRequestLatencyMs: latencyMs,
           scriptHumanScore: draft.scriptHumanScore,
@@ -308,12 +630,10 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
     }
   };
 
-  const handleSynthesizeScript = () => {
-    void runSynthesisForLines(activeScriptLines);
-  };
-
   const triggerSliceAutoPlay = (idx: number) => {
     clearPendingSeqTimer();
+    setManualPlayingIdx(null);
+    setActiveProgressRatio(0);
     setSequentialPlayingIdx(idx);
     setAutoPlayTriggers((prev) => ({
       ...prev,
@@ -324,6 +644,8 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
   const handleStopSequentialPlay = () => {
     clearPendingSeqTimer();
     setSequentialPlayingIdx(null);
+    setManualPlayingIdx(null);
+    setActiveProgressRatio(0);
     setStopAllTrigger((prev) => prev + 1);
   };
 
@@ -335,7 +657,16 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
     setErrorMsg(null);
   };
 
+  const handleSelectSlotAndReset = (slotId: string) => {
+    handleClearSynthResult();
+    onSelectSlot?.(slotId);
+  };
+
   const handleSlicePlaybackEnded = (idx: number) => {
+    if (manualPlayingIdx === idx) {
+      setManualPlayingIdx(null);
+      setActiveProgressRatio(0);
+    }
     if (sequentialPlayingIdx !== idx || !synthResult) {
       return;
     }
@@ -343,6 +674,7 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
     const nextSlice = synthResult.slices[nextIdx];
     if (!nextSlice) {
       setSequentialPlayingIdx(null);
+      setActiveProgressRatio(0);
       return;
     }
     const pauseMs = Math.min(2000, Math.max(0, nextSlice.pause_before_ms));
@@ -387,7 +719,7 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
                 朗读脚本语音合成（待合成 {activeScriptLines.length} 句）
               </CardTitle>
               <CardDescription>
-                支持整篇顺序联播与任意单句重新合成，复用已缓存音频时自动标注「缓存命中」。
+                选定上阶段生成的朗读脚本即可一键合成，开启顺序联播时右侧脚本同步高亮对应句。
               </CardDescription>
             </div>
             <TtsStudioHeaderActions
@@ -411,12 +743,20 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
               onStartSequential={() => triggerSliceAutoPlay(0)}
               onStopSequential={handleStopSequentialPlay}
               onClearSynth={handleClearSynthResult}
-              onSynthesize={handleSynthesizeScript}
+              onSynthesize={() => void runSynthesisForLines(activeScriptLines)}
             />
           </div>
         </CardHeader>
 
         <CardContent className="space-y-4">
+          {scriptSlots && scriptSlots.length > 0 && selectedSlotId && (
+            <TtsSlotSourceSelector
+              slots={scriptSlots}
+              selectedSlotId={selectedSlotId}
+              onSelectSlot={handleSelectSlotAndReset}
+            />
+          )}
+
           {errorMsg && (
             <Alert variant="destructive">
               <AlertTitle>语音合成失败</AlertTitle>
@@ -424,88 +764,18 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
             </Alert>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-4">
-            <div className="space-y-1.5">
-              <Label>音频缓存方式</Label>
-              <Select value={cacheDomain} onValueChange={(v) => setCacheDomain(v as CacheDomain)}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent position="popper">
-                  {CACHE_DOMAINS.map((d) => (
-                    <SelectItem key={d} value={d}>
-                      {CACHE_DOMAIN_LABELS[d]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>语音合成方式</Label>
-              <Select
-                value={ttsMode}
-                onValueChange={(v) => setTtsMode(v as "auto_route" | "vendor" | "macos")}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent position="popper">
-                  <SelectItem value="auto_route">按区域与档位自动分配</SelectItem>
-                  <SelectItem value="vendor">指定云端语音供应商</SelectItem>
-                  <SelectItem value="macos">使用本机离线语音</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>指定云端语音供应商</Label>
-              <Select
-                value={selectedVendorId}
-                onValueChange={setSelectedVendorId}
-                disabled={ttsMode !== "vendor" || ttsVendors.length === 0}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue
-                    placeholder={
-                      ttsVendors.length === 0 ? "暂未接入云端语音供应商" : "选择已配置的语音供应商"
-                    }
-                  />
-                </SelectTrigger>
-                <SelectContent position="popper">
-                  {ttsVendors.map((v) => (
-                    <SelectItem key={v.id} value={v.id}>
-                      [{TTS_CATEGORY_LABELS[v.vendor_category]}] {v.display_name}（
-                      {REGION_LABELS[v.region]}）
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {ttsMode === "vendor" && ttsVendors.length === 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-ink-muted">
-                  <span>当前尚未配置云端语音服务</span>
-                  <button
-                    type="button"
-                    className="font-medium text-primary underline-offset-2 hover:underline"
-                    onClick={() => setActiveNav("infra")}
-                  >
-                    前往基础设施管理添加
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="tts-voice-ov">统一指定音色（可选）</Label>
-              <Input
-                id="tts-voice-ov"
-                value={voiceOverride}
-                onChange={(e) => setVoiceOverride(e.target.value)}
-                placeholder="留空则按播讲角色自动分配"
-                className="text-xs"
-              />
-            </div>
-          </div>
+          <TtsAcousticParamsGrid
+            cacheDomain={cacheDomain}
+            ttsMode={ttsMode}
+            selectedVendorId={selectedVendorId}
+            voiceOverride={voiceOverride}
+            ttsVendors={ttsVendors}
+            onCacheDomainChange={setCacheDomain}
+            onTtsModeChange={setTtsMode}
+            onVendorChange={setSelectedVendorId}
+            onVoiceOverrideChange={setVoiceOverride}
+            onGoToInfra={() => setActiveNav("infra")}
+          />
 
           {synthResult?.handover && (
             <Alert variant="destructive">
@@ -538,102 +808,51 @@ export function TtsStudioView({ embedded = false, onBackToScript }: TtsStudioVie
             />
           )}
 
-          {(synthResult?.slices ?? []).length > 0 && (
-            <div className="divide-y divide-rule border-t border-rule">
-              {(synthResult?.slices ?? []).map((slice, idx) => {
-                const targetLine = activeScriptLines.find((l) => l.line_seq === slice.line_seq);
-                const speakerLabel = resolveCommentSpeakerLabel({
-                  voiceSlot: slice.voice_slot,
-                  utteranceKind: slice.utterance_kind,
-                  utteranceId: slice.utterance_id,
-                  unitId: targetLine?.unit_id,
-                  authorLabel: targetLine?.author_id,
-                  isOp: targetLine?.is_op,
-                  displayText: slice.display_text,
-                  parsedUnits: activePost?.cleanedUnits.map((u) => ({
-                    unit_id: u.unit_id,
-                    unit_kind: u.unit_kind,
-                    author_label: u.author_id,
-                    is_op: u.unit_kind === "POST_BODY",
-                    clean_text: u.clean_text,
-                    raw_text: u.clean_text,
-                  })),
-                });
-                return (
-                  <SynthesizedSliceCard
-                    key={`${slice.utterance_id}-${slice.line_seq}`}
-                    slice={slice}
-                    speakerLabel={speakerLabel}
-                    ttsVendors={ttsVendors}
-                    account={activeAccount}
-                    usdToCnyRate={synthResult?.billing_summary.usd_to_cny_rate ?? 7.2}
-                    currencyDisplay={draft.ttsCurrencyDisplay}
-                    autoPlayTrigger={autoPlayTriggers[idx] ?? 0}
-                    stopTrigger={stopAllTrigger}
-                    resynthesizing={resynthSeq === slice.line_seq}
-                    onEnded={() => handleSlicePlaybackEnded(idx)}
-                    onResynthesizeSingle={() => {
-                      if (targetLine) {
-                        void runSynthesisForLines([targetLine], slice.line_seq);
-                      }
-                    }}
-                  />
-                );
-              })}
-            </div>
-          )}
+          <TtsPlaybackWorkspaceSplit
+            synthResult={synthResult}
+            activeScriptLines={activeScriptLines}
+            activeSlot={activeSlot}
+            activePost={activePost}
+            ttsVendors={ttsVendors}
+            activeAccount={activeAccount}
+            currencyDisplay={draft.ttsCurrencyDisplay}
+            activePlayingIdx={activePlayingIdx}
+            activeProgressRatio={activeProgressRatio}
+            autoPlayTriggers={autoPlayTriggers}
+            stopAllTrigger={stopAllTrigger}
+            resynthSeq={resynthSeq}
+            onSliceStarted={(idx) => {
+              if (sequentialPlayingIdx !== idx) {
+                setManualPlayingIdx(idx);
+              }
+            }}
+            onSlicePaused={(idx) => {
+              if (manualPlayingIdx === idx) {
+                setManualPlayingIdx(null);
+              }
+            }}
+            onSliceProgress={(idx, ratio) => {
+              if (activePlayingIdx === idx) {
+                setActiveProgressRatio(ratio);
+              }
+            }}
+            onSliceEnded={handleSlicePlaybackEnded}
+            onResynthesizeSingle={(line, lineSeq) => {
+              void runSynthesisForLines([line], lineSeq);
+            }}
+            onJumpToLine={(idx) => triggerSliceAutoPlay(idx)}
+          />
         </CardContent>
       </Card>
 
-      <div className="grid gap-3 xl:grid-cols-2">
-        <Collapsible
-          open={auditionOpen}
-          onOpenChange={setAuditionOpen}
-          className="apple-card-surface overflow-hidden"
-        >
-          <CollapsibleTrigger asChild>
-            <button
-              type="button"
-              className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-medium text-ink transition-colors hover:bg-paper-2/70"
-            >
-              <span>双角色音色交替试听（按需展开）</span>
-              <ChevronDown
-                aria-hidden="true"
-                className={`size-4 text-ink-muted transition-transform duration-150 ${
-                  auditionOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="border-t border-rule">
-            <TtsJointAuditionCard ttsVendors={ttsVendors} account={activeAccount} />
-          </CollapsibleContent>
-        </Collapsible>
-
-        <Collapsible
-          open={ratingOpen}
-          onOpenChange={setRatingOpen}
-          className="apple-card-surface overflow-hidden"
-        >
-          <CollapsibleTrigger asChild>
-            <button
-              type="button"
-              className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-medium text-ink transition-colors hover:bg-paper-2/70"
-            >
-              <span>语音听感主观评分（随合成报告自动记录）</span>
-              <ChevronDown
-                aria-hidden="true"
-                className={`size-4 text-ink-muted transition-transform duration-150 ${
-                  ratingOpen ? "rotate-180" : ""
-                }`}
-              />
-            </button>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="border-t border-rule">
-            <TtsAcousticRatingCard />
-          </CollapsibleContent>
-        </Collapsible>
-      </div>
+      <TtsSecondaryDrawers
+        auditionOpen={auditionOpen}
+        ratingOpen={ratingOpen}
+        ttsVendors={ttsVendors}
+        activeAccount={activeAccount}
+        onAuditionOpenChange={setAuditionOpen}
+        onRatingOpenChange={setRatingOpen}
+      />
     </div>
   );
 }
