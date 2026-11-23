@@ -70,7 +70,28 @@ export type PlaybackSessionKind =
   | 'PAUSED'
   | 'HALTED_INTEGRITY_VIOLATION';
 
-export type PrimaryTabId = 'QUEUE' | 'STARRED' | 'SETTINGS';
+/** Top-level screen. HOME holds the two home tabs; the others are pushed full-screen pages. */
+export type PrimaryTabId = 'HOME' | 'SETTINGS' | 'SEARCH' | 'NOTIFICATIONS';
+export type HomeTabId = 'FEED' | 'STARRED';
+export type FeedStatus = 'READY' | 'LOADING' | 'EMPTY' | 'ERROR' | 'OFFLINE';
+export type AddLinkSheetMode = 'CLOSED' | 'PASTE' | 'SCAN';
+export type AddLinkIssue =
+  | 'NONE'
+  | 'INVALID_LINK'
+  | 'EMPTY_CLIPBOARD'
+  | 'CAMERA_DENIED'
+  | 'NOT_POST_QR';
+export type AppNotificationKind = 'FETCH_READY' | 'SITE_LOGIN_EXPIRED' | 'SUBSCRIPTION';
+
+export interface AppNotification {
+  readonly notificationId: string;
+  readonly kind: AppNotificationKind;
+  readonly title: string;
+  readonly timeLabel: string;
+  readonly isRead: boolean;
+  readonly postId?: string;
+  readonly domain?: string;
+}
 export type ShareTriggerScenario = 'NONE' | 'PUBLIC_DIRECT_OK' | 'AUTH_SITE_DEFERRED';
 export type HighRiskDialogKind =
   | 'NONE'
@@ -222,6 +243,14 @@ export interface PrototypeAppState {
   readonly quotaUsedSec: number;
   readonly dailyCallsUsed: number;
   readonly activeTab: PrimaryTabId;
+  readonly homeTab: HomeTabId;
+  readonly feedStatus: FeedStatus;
+  /** Recommended posts not yet in the playlist. Cards never show counts, heat or rank. */
+  readonly recommendedPosts: readonly CanonicalPostItem[];
+  readonly notifications: readonly AppNotification[];
+  readonly addLinkMode: AddLinkSheetMode;
+  readonly addLinkIssue: AddLinkIssue;
+  readonly isPlaylistSheetOpen: boolean;
   readonly targetLang: TargetLanguageCode;
   readonly passthroughLangs: readonly TargetLanguageCode[];
   readonly perPostOverride: PerPostOverride;

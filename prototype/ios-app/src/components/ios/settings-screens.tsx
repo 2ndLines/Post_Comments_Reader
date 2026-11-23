@@ -1,6 +1,7 @@
 import { GroupedSection, ListRow } from '@/components/ios/grouped-list';
 import { SettingsPage } from '@/components/ios/settings-frame';
 import { SubscriptionPage } from '@/components/ios/subscription-page';
+import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/separator';
 import { Switch } from '@/components/ui/switch';
@@ -192,9 +193,12 @@ function RootPage({ state, store }: Props): ReactNode {
   const go = (page: SettingsPageId) => () => store.setSettingsPage(page);
 
   return (
-    <ScrollArea className="min-h-0 flex-1 px-4 pt-[58px] pb-[176px] space-y-5">
-      <div className="pt-1">
-        <h1 className="text-large-title text-foreground">设置</h1>
+    <ScrollArea className="settings-push min-h-0 flex-1 px-4 pt-[54px] pb-[56px] space-y-5">
+      <div>
+        <Button variant="glass" size="icon" aria-label="返回首页" onClick={() => store.goHome()}>
+          <ChevronLeft size={20} strokeWidth={1.85} />
+        </Button>
+        <h1 className="mt-2 text-large-title text-foreground">设置</h1>
       </div>
 
       <div className="space-y-2.5">

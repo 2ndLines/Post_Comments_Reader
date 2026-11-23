@@ -1,12 +1,15 @@
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { EmptyStatesBench } from '@/components/workbench/empty-states-bench';
 import { RUNTIME_PARAMS } from '@/data/fixtures';
 import { cn } from '@/lib/utils';
 import { type PrototypeStore, isQuotaExhausted } from '@/state/store';
 import type { PrototypeAppState, RegionCode, SubscriptionTier } from '@/types/contracts';
 import { Moon, Sun } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
+
+type BenchTab = 'AUTH_SHARE' | 'STREAM_STATES' | 'TIERS_CONTROLS' | 'EMPTY_STATES';
 
 export function ScenarioWorkbench({
   state,
@@ -15,9 +18,7 @@ export function ScenarioWorkbench({
   readonly state: PrototypeAppState;
   readonly store: PrototypeStore;
 }): ReactNode {
-  const [benchTab, setBenchTab] = useState<'AUTH_SHARE' | 'STREAM_STATES' | 'TIERS_CONTROLS'>(
-    'AUTH_SHARE'
-  );
+  const [benchTab, setBenchTab] = useState<BenchTab>('AUTH_SHARE');
   const isDark = state.theme === 'dark';
 
   return (
@@ -46,17 +47,17 @@ export function ScenarioWorkbench({
         </CardHeader>
 
         <CardContent>
-          <Tabs
-            value={benchTab}
-            onValueChange={(v) =>
-              setBenchTab(v as 'AUTH_SHARE' | 'STREAM_STATES' | 'TIERS_CONTROLS')
-            }
-          >
-            <TabsList className="grid-cols-3">
+          <Tabs value={benchTab} onValueChange={(v) => setBenchTab(v as BenchTab)}>
+            <TabsList className="grid-cols-4">
               <TabsTrigger value="AUTH_SHARE">认证与分享</TabsTrigger>
               <TabsTrigger value="STREAM_STATES">流式与回退</TabsTrigger>
               <TabsTrigger value="TIERS_CONTROLS">档位与盲操</TabsTrigger>
+              <TabsTrigger value="EMPTY_STATES">缺省与异常</TabsTrigger>
             </TabsList>
+
+            <TabsContent value="EMPTY_STATES" className="pt-2">
+              <EmptyStatesBench state={state} store={store} />
+            </TabsContent>
 
             <TabsContent value="AUTH_SHARE" className="pt-2">
               <div className="grid grid-cols-2 gap-2">

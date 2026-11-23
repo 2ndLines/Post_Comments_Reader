@@ -9,12 +9,17 @@ export function SettingsPage({
   title,
   store,
   bottom,
+  onBack,
+  backLabel = '返回设置',
   children
 }: {
   readonly title: string;
   readonly store: PrototypeStore;
   /** Actions pinned to the bottom of the page, outside the scrolling content. */
   readonly bottom?: ReactNode;
+  /** Defaults to the settings root. Pages outside settings pass their own. */
+  readonly onBack?: () => void;
+  readonly backLabel?: string;
   readonly children: ReactNode;
 }): ReactNode {
   return (
@@ -26,8 +31,8 @@ export function SettingsPage({
           <Button
             variant="glass"
             size="icon"
-            aria-label="返回设置"
-            onClick={() => store.setSettingsPage('ROOT')}
+            aria-label={backLabel}
+            onClick={onBack ?? (() => store.setSettingsPage('ROOT'))}
             className="absolute left-0"
           >
             <ChevronLeft size={20} strokeWidth={1.85} />

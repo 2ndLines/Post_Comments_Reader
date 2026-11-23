@@ -71,7 +71,7 @@ function createConfiguredStore(): PrototypeStore {
       store.selectTab('SETTINGS');
       break;
     case 'starred':
-      store.selectTab('STARRED');
+      store.selectHomeTab('STARRED');
       break;
     case 'halted':
       store.setPlaybackSimulationState('HALTED_INTEGRITY_VIOLATION');

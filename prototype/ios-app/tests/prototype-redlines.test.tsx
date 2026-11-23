@@ -10,6 +10,7 @@ import {
   NowPlayingSheet,
   PlaybackOptionsSheet
 } from '../src/components/ios/now-playing-sheets';
+import { PostCard } from '../src/components/ios/post-card';
 import {
   DENSITY_TIER_LABELS,
   DIRECTOR_MODE_LABELS,
@@ -17,7 +18,7 @@ import {
   TARGET_LANG_OPTIONS
 } from '../src/data/fixtures';
 import { FluidSpring, VelocityTracker, projectMomentum, rubberband } from '../src/lib/fluid-spring';
-import { PrototypeStore, getAdjacentPostId } from '../src/state/store';
+import { PrototypeStore, getAdjacentPostId, getPlaylistPosts } from '../src/state/store';
 
 const SETTINGS_SUBPAGES = [
   'ACCOUNT',
@@ -233,7 +234,12 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
 
   it('renders queue cards with platform name, highlight slice, max 1 image, and collapsed +N badge', () => {
     const store = new PrototypeStore();
-    const html = renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    const state = store.getState();
+    const html = state.posts
+      .map((post) =>
+        renderToStaticMarkup(<PostCard post={post} state={state} onSelect={() => undefined} />)
+      )
+      .join('');
 
     expect(html).toContain('Hacker News');
     expect(html).toContain('V2EX');
@@ -406,7 +412,7 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
         name: 'starred screen',
         build: () => {
           const s = new PrototypeStore();
-          s.selectTab('STARRED');
+          s.selectHomeTab('STARRED');
           return s;
         }
       },
@@ -469,6 +475,53 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
         }
       }
     ];
+    const extraBuilds: Array<[string, (s: PrototypeStore) => void]> = [
+      ['search', (s) => s.selectTab('SEARCH')],
+      ['notifications', (s) => s.selectTab('NOTIFICATIONS')],
+      [
+        'notifications empty',
+        (s) => {
+          s.clearNotificationsForDemo();
+          s.selectTab('NOTIFICATIONS');
+        }
+      ],
+      ['add link paste', (s) => s.openAddLinkSheet('PASTE')],
+      ['add link scan', (s) => s.openAddLinkSheet('SCAN')],
+      ['add link invalid', (s) => s.setAddLinkIssueForDemo('INVALID_LINK')],
+      ['add link empty clipboard', (s) => s.setAddLinkIssueForDemo('EMPTY_CLIPBOARD')],
+      ['scan camera denied', (s) => s.setAddLinkIssueForDemo('CAMERA_DENIED')],
+      ['scan not a post', (s) => s.setAddLinkIssueForDemo('NOT_POST_QR')],
+      [
+        'playlist sheet',
+        (s) => {
+          s.setNowPlayingExpanded(true);
+          s.setPlaylistSheetOpen(true);
+        }
+      ],
+      [
+        'playlist empty',
+        (s) => {
+          s.clearPlaylistForDemo();
+          s.setNowPlayingExpanded(true);
+          s.setPlaylistSheetOpen(true);
+        }
+      ],
+      ['feed loading', (s) => s.setFeedStatusForDemo('LOADING')],
+      ['feed empty', (s) => s.setFeedStatusForDemo('EMPTY')],
+      ['feed error', (s) => s.setFeedStatusForDemo('ERROR')],
+      ['feed offline', (s) => s.setFeedStatusForDemo('OFFLINE')]
+    ];
+    for (const [name, apply] of extraBuilds) {
+      scenarios.push({
+        name,
+        build: () => {
+          const s = new PrototypeStore();
+          apply(s);
+          return s;
+        }
+      });
+    }
+
     for (const page of SETTINGS_SUBPAGES) {
       scenarios.push({
         name: `settings page ${page}`,
@@ -832,24 +885,136 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(store.getState().isInAppBrowserOpen).toBe(false);
   });
 
-  it('hides the mini player and the tab bar on every settings subpage and keeps them on the root', () => {
-    const render = (page: 'ROOT' | (typeof SETTINGS_SUBPAGES)[number]) => {
-      const store = new PrototypeStore();
-      store.selectTab('SETTINGS');
-      store.setSettingsPage(page);
-      return renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
-    };
+  it('has no bottom tab bar; only home shows the mini player and add button, and settings opens from 更多 at its root', () => {
+    const renderStore = (s: PrototypeStore) =>
+      renderToStaticMarkup(<IosDeviceViewport state={s.getState()} store={s} />);
 
-    const root = render('ROOT');
-    expect(root).toContain('aria-label="主底部导航"');
-    expect(root).toContain('aria-label="下一篇"');
+    const home = new PrototypeStore();
+    const homeHtml = renderStore(home);
+    expect(homeHtml).not.toContain('主底部导航');
+    expect(homeHtml).toContain('aria-label="下一篇"');
+    expect(homeHtml).toContain('data-slot="add-link-fab"');
+    expect(homeHtml).toContain('aria-label="搜索"');
+    expect(homeHtml).toContain('aria-label="更多"');
+    expect(homeHtml).toContain('通知');
+    expect(homeHtml).toContain('>推荐<');
+    expect(homeHtml).toContain('>收藏<');
 
-    for (const page of SETTINGS_SUBPAGES) {
-      const html = render(page);
-      expect(html, `${page} still shows the tab bar`).not.toContain('aria-label="主底部导航"');
-      expect(html, `${page} still shows the mini player`).not.toContain('aria-label="下一篇"');
-      expect(html).toContain('data-slot="settings-subpage"');
+    const pages: Array<[string, (s: PrototypeStore) => void]> = [
+      ['settings root', (s) => s.selectTab('SETTINGS')],
+      ['search', (s) => s.selectTab('SEARCH')],
+      ['notifications', (s) => s.selectTab('NOTIFICATIONS')],
+      ...SETTINGS_SUBPAGES.map((page): [string, (s: PrototypeStore) => void] => [
+        `settings ${page}`,
+        (s) => {
+          s.selectTab('SETTINGS');
+          s.setSettingsPage(page);
+        }
+      ])
+    ];
+    for (const [name, apply] of pages) {
+      const s = new PrototypeStore();
+      apply(s);
+      const html = renderStore(s);
+      expect(html, `${name} shows the mini player`).not.toContain('aria-label="下一篇"');
+      expect(html, `${name} shows the add button`).not.toContain('data-slot="add-link-fab"');
     }
+
+    const nav = new PrototypeStore();
+    nav.selectTab('SETTINGS');
+    nav.setSettingsPage('STORAGE');
+    nav.goHome();
+    nav.selectTab('SETTINGS');
+    expect(nav.getState().settingsPage).toBe('ROOT');
+    nav.goHome();
+    expect(nav.getState().activeTab).toBe('HOME');
+  });
+
+  it('moves a recommended post into the playlist through the playback gates, and walks next and previous within the playlist only', () => {
+    const store = new PrototypeStore();
+    const recId = store.getState().recommendedPosts[0]?.postId ?? '';
+    store.addRecommendedToPlaylist(recId, false);
+    expect(store.getState().recommendedPosts.some((p) => p.postId === recId)).toBe(false);
+    expect(getPlaylistPosts(store.getState()).at(-1)?.postId).toBe(recId);
+    expect(store.getState().activePostId).toBe('post-sample-en-sqlite');
+
+    store.setQuotaExhaustedForDemo(true);
+    const second = store.getState().recommendedPosts[0]?.postId ?? '';
+    store.addRecommendedToPlaylist(second, true);
+    expect(store.getState().quotaGatePostId).toBe(second);
+    expect(store.getState().activePostId).toBe('post-sample-en-sqlite');
+
+    const playlist = getPlaylistPosts(store.getState());
+    expect(playlist.some((p) => p.isPresetSample)).toBe(false);
+    expect(getAdjacentPostId(store.getState(), 1)).toBe(playlist[0]?.postId);
+  });
+
+  it('adds a pasted or scanned link to the playlist without auto-playing, and reports bad links, empty clipboard and camera issues', () => {
+    const store = new PrototypeStore();
+    const before = getPlaylistPosts(store.getState()).length;
+    store.openAddLinkSheet('PASTE');
+    store.submitAddLink('not a link');
+    expect(store.getState().addLinkIssue).toBe('INVALID_LINK');
+    expect(store.getState().addLinkMode).toBe('PASTE');
+
+    store.setAddLinkIssueForDemo('EMPTY_CLIPBOARD');
+    expect(store.readClipboardForAddLink()).toBeNull();
+
+    store.openAddLinkSheet('PASTE');
+    const pasted = store.readClipboardForAddLink() ?? '';
+    store.submitAddLink(pasted);
+    expect(store.getState().addLinkMode).toBe('CLOSED');
+    expect(getPlaylistPosts(store.getState()).length).toBe(before + 1);
+    expect(store.getState().activePostId).toBe('post-sample-en-sqlite');
+
+    store.setAddLinkIssueForDemo('CAMERA_DENIED');
+    store.completeQrScanForDemo();
+    expect(store.getState().addLinkMode).toBe('SCAN');
+    store.setAddLinkIssueForDemo('NOT_POST_QR');
+    store.completeQrScanForDemo();
+    expect(getPlaylistPosts(store.getState()).length).toBe(before + 1);
+    store.openAddLinkSheet('SCAN');
+    store.completeQrScanForDemo();
+    expect(getPlaylistPosts(store.getState()).length).toBe(before + 2);
+
+    const sheetHtml = renderToStaticMarkup(
+      <IosDeviceViewport
+        state={{ ...store.getState(), addLinkMode: 'SCAN', addLinkIssue: 'NONE' }}
+        store={store}
+      />
+    );
+    expect(sheetHtml).not.toContain('相册');
+  });
+
+  it('marks notifications read on leaving, routes each kind, and clears notifications and recommendations on local wipe', () => {
+    const store = new PrototypeStore();
+    expect(store.getState().notifications.some((n) => !n.isRead)).toBe(true);
+    store.selectTab('NOTIFICATIONS');
+    store.goHome();
+    expect(store.getState().notifications.every((n) => n.isRead)).toBe(true);
+
+    store.openNotification('ntf-subscription-1');
+    expect(store.getState().activeTab).toBe('SETTINGS');
+    expect(store.getState().settingsPage).toBe('SUBSCRIPTION');
+
+    store.addRecommendedToPlaylist(store.getState().recommendedPosts[0]?.postId ?? '', false);
+    store.openHighRiskDialog('CRYPTO_WIPE_LOCAL');
+    store.confirmHighRiskAction();
+    expect(store.getState().notifications).toHaveLength(0);
+    expect(store.getState().recommendedPosts.length).toBe(3);
+    expect(getPlaylistPosts(store.getState())).toHaveLength(0);
+  });
+
+  it('uses text-only buttons in the player toolbar, including the playlist entry', () => {
+    const store = new PrototypeStore();
+    store.setNowPlayingExpanded(true);
+    const html = renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    const toolbar = html.slice(html.indexOf('data-slot="player-toolbar"'));
+    const toolbarEnd = toolbar.indexOf('</div>');
+    const toolbarHtml = toolbar.slice(0, toolbarEnd);
+    expect(toolbarHtml).toContain('播放列表');
+    expect(toolbarHtml).toContain('收藏');
+    expect(toolbarHtml).not.toContain('<svg');
   });
 
   it('upgrades straight to a chosen higher tier, never downward, and PRO sees no upgrade button', () => {
@@ -884,6 +1049,7 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
 
   it('omits playback status on queue cards, places platform name and duration in card footer, hides mini player on empty queue, and survives worst-case long-string stress states', () => {
     const store = new PrototypeStore();
+    store.selectHomeTab('STARRED');
     const queueHtml = renderToStaticMarkup(
       <IosDeviceViewport state={store.getState()} store={store} />
     );
@@ -899,8 +1065,7 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     const emptyQueueHtml = renderToStaticMarkup(
       <IosDeviceViewport state={emptyState} store={store} />
     );
-    expect(emptyQueueHtml).toContain('暂无待播帖子');
-    expect(emptyQueueHtml).toContain('粘贴帖子链接');
+    expect(emptyQueueHtml).toContain('aria-label="添加帖子链接"');
     expect(emptyQueueHtml).not.toContain('aria-label="下一篇"');
 
     const basePost = store.getState().posts[0];

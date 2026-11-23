@@ -1,5 +1,6 @@
 import rawDefaultParams from '../../../../contracts/runtime_params.default.json';
 import type {
+  AppNotification,
   CanonicalPostItem,
   DensityTier,
   DirectorMode,
@@ -501,3 +502,183 @@ export function formatTimeMmSs(totalSec: number): string {
   const secs = clampedSec % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
+
+interface SeedUtterance {
+  readonly speaker: string;
+  readonly role: 'OP' | 'COMMENTER_A' | 'COMMENTER_B';
+  readonly authorId: string;
+  readonly durationSec: number;
+  readonly text: string;
+  readonly translated?: string;
+}
+
+/** Builds a short utterance list for prototype posts; offsets follow durations. */
+function seedUtterances(
+  postId: string,
+  seeds: readonly SeedUtterance[]
+): CanonicalPostItem['utterances'] {
+  let offsetSec = 0;
+  return seeds.map((seed, idx) => {
+    const startOffsetSec = offsetSec;
+    offsetSec += seed.durationSec;
+    return {
+      utteranceId: `${postId}-u${idx + 1}`,
+      unitId: `${postId}-unit-${idx + 1}`,
+      chapterId: `${postId}-chap-1`,
+      chapterTitle: '原帖正文',
+      utteranceKind: seed.translated ? 'CROSS_LANG_TRANSLATED' : 'SAME_LANG_VERBATIM',
+      unitKind: idx === 0 ? 'POST_BODY' : 'COMMENT',
+      speakerSlotLabel: seed.speaker,
+      authorRoleTag: seed.role,
+      authorId: seed.authorId,
+      isAnonymous: false,
+      emotionTag: 'NEUTRAL',
+      mediaOnlyType: 'NONE',
+      isReplyIndented: false,
+      lineageDegraded: false,
+      startOffsetSec,
+      durationSec: seed.durationSec,
+      cleanSourceText: seed.text,
+      ...(seed.translated ? { translatedText: seed.translated } : {}),
+      textSha256Preview: `${postId.slice(-8)}...${String(idx).padStart(8, '0')}`
+    };
+  });
+}
+
+/** Prototype recommendations. Cards show title, summary and platform only. */
+export const RECOMMENDED_POSTS: readonly CanonicalPostItem[] = [
+  {
+    postId: 'post-rec-hn-sqlite-backup',
+    sourceUrl: 'https://news.ycombinator.com/item?id=41200518',
+    sourceDomain: 'news.ycombinator.com',
+    platformName: 'Hacker News',
+    postTitle: '在手机上做增量备份：Litestream 风格的 WAL 复制是否值得',
+    highlightOriginal:
+      'Streaming WAL frames to object storage gives point-in-time restore, but battery cost on mobile is the open question.',
+    highlightTranslated:
+      '把 WAL 帧流式写到对象存储可以按时间点恢复，但在手机上的耗电代价仍有争议。',
+    images: [],
+    isPresetSample: false,
+    requiresSiteCredential: false,
+    sourceLang: 'en-US',
+    languageTier: 'TIER_1',
+    cacheDomain: 'PUBLIC',
+    videoChapterMode: 'NONE',
+    isStarred: false,
+    utterances: seedUtterances('post-rec-hn-sqlite-backup', [
+      {
+        speaker: '原帖作者',
+        role: 'OP',
+        authorId: 'wal_shipper',
+        durationSec: 46,
+        text: 'Streaming WAL frames to object storage gives point-in-time restore, but battery cost on mobile is the open question.',
+        translated: '把 WAL 帧流式写到对象存储可以按时间点恢复，但在手机上的耗电代价仍有争议。'
+      },
+      {
+        speaker: '评论者 A',
+        role: 'COMMENTER_A',
+        authorId: 'radio_idle',
+        durationSec: 38,
+        text: 'Batch uploads while charging. Keeping the radio awake for every frame is what kills the battery.',
+        translated: '改成充电时批量上传。每一帧都唤醒射频，才是耗电的元凶。'
+      }
+    ])
+  },
+  {
+    postId: 'post-rec-v2ex-earbuds',
+    sourceUrl: 'https://www.v2ex.com/t/1051877',
+    sourceDomain: 'v2ex.com',
+    platformName: 'V2EX',
+    postTitle: '降噪耳机通透模式下听长内容，大家怎么避免漏听站名',
+    highlightOriginal: '通透模式加人声增强能兼顾，但音量要压低一档，不然报站还是会被盖住。',
+    images: [],
+    isPresetSample: false,
+    requiresSiteCredential: false,
+    sourceLang: 'zh-CN',
+    languageTier: 'TIER_1',
+    cacheDomain: 'PUBLIC',
+    videoChapterMode: 'NONE',
+    isStarred: false,
+    utterances: seedUtterances('post-rec-v2ex-earbuds', [
+      {
+        speaker: '原帖作者',
+        role: 'OP',
+        authorId: 'ditie_tingke',
+        durationSec: 40,
+        text: '每天地铁一小时，开降噪听长帖容易坐过站，开通透又嫌吵，大家怎么平衡？'
+      },
+      {
+        speaker: '评论者 A',
+        role: 'COMMENTER_A',
+        authorId: 'tongtou_pai',
+        durationSec: 34,
+        text: '通透模式加人声增强能兼顾，但音量要压低一档，不然报站还是会被盖住。'
+      }
+    ])
+  },
+  {
+    postId: 'post-rec-lobsters-rust-audio',
+    sourceUrl: 'https://lobste.rs/s/k2x9qa',
+    sourceDomain: 'lobste.rs',
+    platformName: 'Lobsters',
+    postTitle: '用 Rust 写实时音频回调：为什么不能在回调里分配内存',
+    highlightOriginal:
+      'Any allocation inside the audio callback can block on a lock, and one missed deadline is an audible click.',
+    highlightTranslated: '音频回调里的任何内存分配都可能卡在锁上，错过一次截止时间就是一声爆音。',
+    images: [],
+    isPresetSample: false,
+    requiresSiteCredential: false,
+    sourceLang: 'en-US',
+    languageTier: 'TIER_1',
+    cacheDomain: 'PUBLIC',
+    videoChapterMode: 'NONE',
+    isStarred: false,
+    utterances: seedUtterances('post-rec-lobsters-rust-audio', [
+      {
+        speaker: '原帖作者',
+        role: 'OP',
+        authorId: 'ringbuf_dev',
+        durationSec: 44,
+        text: 'Any allocation inside the audio callback can block on a lock, and one missed deadline is an audible click.',
+        translated: '音频回调里的任何内存分配都可能卡在锁上，错过一次截止时间就是一声爆音。'
+      },
+      {
+        speaker: '评论者 A',
+        role: 'COMMENTER_A',
+        authorId: 'lockfree_fan',
+        durationSec: 36,
+        text: 'Preallocate everything and pass buffers through a lock-free queue. The callback should only copy.',
+        translated: '所有内存都预先分配，通过无锁队列传递缓冲区，回调里只做拷贝。'
+      }
+    ])
+  }
+];
+
+export const INITIAL_NOTIFICATIONS: readonly AppNotification[] = [
+  {
+    notificationId: 'ntf-fetch-ready-1',
+    kind: 'FETCH_READY',
+    title: '帖子已准备好，可以收听',
+    timeLabel: '刚刚',
+    isRead: false,
+    postId: 'post-zh-commute-headphone'
+  },
+  {
+    notificationId: 'ntf-site-expired-1',
+    kind: 'SITE_LOGIN_EXPIRED',
+    title: 'linux.do 的登录已失效，需要重新登录',
+    timeLabel: '1 小时前',
+    isRead: false,
+    domain: 'linux.do'
+  },
+  {
+    notificationId: 'ntf-subscription-1',
+    kind: 'SUBSCRIPTION',
+    title: 'PLUS 方案将在 7 天后续费',
+    timeLabel: '昨天',
+    isRead: true
+  }
+];
+
+/** Demo link a successful paste or QR scan resolves to. */
+export const DEMO_LINK_URL = 'https://lwn.net/Articles/972815/';

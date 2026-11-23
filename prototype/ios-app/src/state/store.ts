@@ -1,16 +1,23 @@
 import {
+  DEMO_LINK_URL,
+  INITIAL_NOTIFICATIONS,
   INITIAL_POSTS,
   INITIAL_SITE_CREDENTIALS,
+  RECOMMENDED_POSTS,
   RUNTIME_PARAMS,
   platformNameForDomain
 } from '../data/fixtures';
 import type {
+  AddLinkIssue,
+  AddLinkSheetMode,
   AppPreferences,
   AppearanceMode,
   CanonicalPostItem,
   DensityTier,
   DirectorMode,
+  FeedStatus,
   HighRiskDialogKind,
+  HomeTabId,
   OfflineFallbackReason,
   PerPostOverride,
   PlaybackSessionKind,
@@ -45,7 +52,14 @@ export function createInitialPrototypeState(): PrototypeAppState {
     subscriptionTier: 'PLUS',
     quotaUsedSec: 8640,
     dailyCallsUsed: 9,
-    activeTab: 'QUEUE',
+    activeTab: 'HOME',
+    homeTab: 'FEED',
+    feedStatus: 'READY',
+    recommendedPosts: [...RECOMMENDED_POSTS],
+    notifications: [...INITIAL_NOTIFICATIONS],
+    addLinkMode: 'CLOSED',
+    addLinkIssue: 'NONE',
+    isPlaylistSheetOpen: false,
     targetLang: 'zh-CN',
     passthroughLangs: ['zh-CN', 'zh-TW'],
     perPostOverride: 'AUTO',
@@ -96,10 +110,71 @@ export function getActivePost(state: PrototypeAppState): CanonicalPostItem {
 function localDataWipePatch(): Partial<PrototypeAppState> {
   return {
     posts: INITIAL_POSTS.filter((p) => p.isPresetSample),
+    recommendedPosts: [...RECOMMENDED_POSTS],
+    notifications: [],
     siteCredentials: INITIAL_SITE_CREDENTIALS.map((c) => ({ ...c, isAuthorizedInKeychain: false })),
     audioCacheUsedMb: 0,
     totalDiskUsedMb: 0
   };
+}
+
+const LINK_PATTERN = /^https?:\/\/[^\s/]+\.[^\s/]+(\/\S*)?$/i;
+
+export function isPostLink(raw: string): boolean {
+  return LINK_PATTERN.test(raw.trim());
+}
+
+/** A post fetched from a pasted or scanned link. Same demo content, real domain from the link. */
+function buildLinkPost(postId: string, url: string): CanonicalPostItem {
+  const domain = new URL(url.trim()).hostname.replace(/^www\./, '');
+  const original =
+    'Explicit single-shot paste avoids background clipboard polling prompts on iOS 16 and newer.';
+  const translated = '单次点击粘贴避免了后台轮询剪贴板在 iOS 16 及更新系统上引发的反复弹窗干扰。';
+  return {
+    postId,
+    sourceUrl: url.trim(),
+    sourceDomain: domain,
+    platformName: platformNameForDomain(domain),
+    postTitle: '内核异步音频环形缓冲延迟调优纪要',
+    highlightOriginal: original,
+    highlightTranslated: translated,
+    images: [],
+    isPresetSample: false,
+    requiresSiteCredential: false,
+    sourceLang: 'en-US',
+    languageTier: 'TIER_1',
+    cacheDomain: 'PUBLIC',
+    videoChapterMode: 'NONE',
+    isStarred: false,
+    utterances: [
+      {
+        utteranceId: `${postId}-u1`,
+        unitId: `${postId}-body`,
+        chapterId: 'chap-link-1',
+        chapterTitle: '原帖正文',
+        utteranceKind: 'CROSS_LANG_TRANSLATED',
+        unitKind: 'POST_BODY',
+        speakerSlotLabel: '原帖作者',
+        authorRoleTag: 'OP',
+        authorId: 'link_author',
+        isAnonymous: false,
+        emotionTag: 'NEUTRAL',
+        mediaOnlyType: 'NONE',
+        isReplyIndented: false,
+        lineageDegraded: false,
+        startOffsetSec: 0,
+        durationSec: 49,
+        cleanSourceText: original,
+        translatedText: translated,
+        textSha256Preview: '91ab4402...cc0183fa'
+      }
+    ]
+  };
+}
+
+/** The playlist: every post the user added. Preset samples live in the 收藏 tab instead. */
+export function getPlaylistPosts(state: PrototypeAppState): readonly CanonicalPostItem[] {
+  return state.posts.filter((p) => !p.isPresetSample);
 }
 
 export function resolveAppearanceTheme(appearance: AppearanceMode): 'light' | 'dark' {
@@ -182,11 +257,15 @@ export function isSiteDomainAuthorized(state: PrototypeAppState, domain: string)
   return found ? found.isAuthorizedInKeychain : true;
 }
 
+/**
+ * Next and previous walk the playlist. From a post outside it (a sample), next starts the
+ * playlist and previous has nowhere to go.
+ */
 export function getAdjacentPostId(state: PrototypeAppState, direction: 1 | -1): string | null {
-  const currentIdx = state.posts.findIndex((p) => p.postId === state.activePostId);
-  if (currentIdx < 0) return null;
-  const candidate = state.posts[currentIdx + direction];
-  return candidate ? candidate.postId : null;
+  const playlist = getPlaylistPosts(state);
+  const currentIdx = playlist.findIndex((p) => p.postId === state.activePostId);
+  if (currentIdx < 0) return direction === 1 ? (playlist[0]?.postId ?? null) : null;
+  return playlist[currentIdx + direction]?.postId ?? null;
 }
 
 export class PrototypeStore {
@@ -427,7 +506,8 @@ export class PrototypeStore {
       isAuthenticated: true,
       signInMethod: method,
       settingsPage: 'ROOT',
-      activeTab: 'QUEUE',
+      activeTab: 'HOME',
+      homeTab: 'FEED',
       shareOverlayScenario: 'NONE',
       pendingShareIntent: null,
       posts: nextPosts,
@@ -535,7 +615,7 @@ export class PrototypeStore {
     const canAutoPlay = !isQuotaExhausted(this.state) || Boolean(newest?.isPresetSample);
     this.commit({
       shareOverlayScenario: 'NONE',
-      activeTab: 'QUEUE',
+      activeTab: 'HOME',
       ...(newest && canAutoPlay
         ? { activePostId: newest.postId, activeUtteranceIndex: 0, chapterElapsedSec: 0 }
         : {})
@@ -614,12 +694,145 @@ export class PrototypeStore {
     });
   }
 
+  /** Opens a top-level screen. Settings always opens at its root page. */
   selectTab(tab: PrimaryTabId): void {
     this.commit({
       activeTab: tab,
       deepTierUpgradeNoticeVisible: false,
-      ...(tab === 'SETTINGS' && this.state.activeTab === 'SETTINGS' ? { settingsPage: 'ROOT' } : {})
+      ...(tab === 'SETTINGS' ? { settingsPage: 'ROOT' as const } : {})
     });
+  }
+
+  /** Back to the home tabs. Leaving the notification list marks everything as read. */
+  goHome(): void {
+    const leavingNotifications = this.state.activeTab === 'NOTIFICATIONS';
+    this.commit({
+      activeTab: 'HOME',
+      settingsPage: 'ROOT',
+      ...(leavingNotifications
+        ? { notifications: this.state.notifications.map((n) => ({ ...n, isRead: true })) }
+        : {})
+    });
+  }
+
+  selectHomeTab(tab: HomeTabId): void {
+    this.commit({ activeTab: 'HOME', homeTab: tab });
+  }
+
+  /**
+   * Moves a recommended post to the end of the playlist. Playing it goes through
+   * selectPostForPlayback, so the quota and site-login gates still apply.
+   */
+  addRecommendedToPlaylist(postId: string, shouldPlay: boolean): void {
+    const target = this.state.recommendedPosts.find((p) => p.postId === postId);
+    if (!target) return;
+    this.commit({
+      recommendedPosts: this.state.recommendedPosts.filter((p) => p.postId !== postId),
+      posts: [...this.state.posts, target],
+      lastEarconBanner: shouldPlay ? null : '已加入播放列表'
+    });
+    if (shouldPlay) this.selectPostForPlayback(postId, true);
+  }
+
+  setFeedStatusForDemo(status: FeedStatus): void {
+    this.commit({
+      feedStatus: status,
+      ...(status === 'READY' && this.state.recommendedPosts.length === 0
+        ? {
+            recommendedPosts: [...RECOMMENDED_POSTS].filter(
+              (r) => !this.state.posts.some((p) => p.postId === r.postId)
+            )
+          }
+        : {})
+    });
+  }
+
+  retryFeed(): void {
+    this.commit({ feedStatus: 'READY' });
+  }
+
+  openNotification(notificationId: string): void {
+    const item = this.state.notifications.find((n) => n.notificationId === notificationId);
+    if (!item) return;
+    this.commit({
+      notifications: this.state.notifications.map((n) =>
+        n.notificationId === notificationId ? { ...n, isRead: true } : n
+      )
+    });
+    if (item.kind === 'FETCH_READY' && item.postId) {
+      this.selectPostForPlayback(item.postId, true);
+    } else if (item.kind === 'SITE_LOGIN_EXPIRED' && item.domain) {
+      this.openSiteAuthorizationSheet(item.domain);
+    } else if (item.kind === 'SUBSCRIPTION') {
+      this.commit({ activeTab: 'SETTINGS', settingsPage: 'SUBSCRIPTION' });
+    }
+  }
+
+  clearNotificationsForDemo(): void {
+    this.commit({ notifications: [] });
+  }
+
+  openAddLinkSheet(mode: Exclude<AddLinkSheetMode, 'CLOSED'> = 'PASTE'): void {
+    this.commit({ addLinkMode: mode, addLinkIssue: 'NONE' });
+  }
+
+  setAddLinkMode(mode: AddLinkSheetMode): void {
+    this.commit({ addLinkMode: mode, addLinkIssue: 'NONE' });
+  }
+
+  /** Workbench: forces an empty clipboard, denied camera or a QR code that is not a post link. */
+  setAddLinkIssueForDemo(issue: AddLinkIssue): void {
+    const mode: AddLinkSheetMode =
+      issue === 'CAMERA_DENIED' || issue === 'NOT_POST_QR' ? 'SCAN' : 'PASTE';
+    this.commit({ addLinkMode: mode, addLinkIssue: issue });
+  }
+
+  /** One explicit read of the clipboard. Returns null when there is nothing usable. */
+  readClipboardForAddLink(): string | null {
+    if (this.state.addLinkIssue === 'EMPTY_CLIPBOARD') return null;
+    this.commit({ addLinkIssue: 'NONE' });
+    return DEMO_LINK_URL;
+  }
+
+  /** Adds the linked post to the playlist without starting it (PRD 11.3: adding never auto-plays). */
+  submitAddLink(rawUrl: string): void {
+    if (!isPostLink(rawUrl)) {
+      this.commit({ addLinkIssue: 'INVALID_LINK' });
+      return;
+    }
+    this.appendLinkPost(rawUrl);
+  }
+
+  completeQrScanForDemo(): void {
+    if (this.state.addLinkIssue === 'CAMERA_DENIED' || this.state.addLinkIssue === 'NOT_POST_QR') {
+      return;
+    }
+    this.appendLinkPost(DEMO_LINK_URL);
+  }
+
+  private appendLinkPost(url: string): void {
+    const postId = `post-link-${this.state.posts.length + 1}`;
+    this.commit({
+      posts: [...this.state.posts, buildLinkPost(postId, url)],
+      addLinkMode: 'CLOSED',
+      addLinkIssue: 'NONE',
+      lastEarconBanner: '已加入播放列表'
+    });
+  }
+
+  /** Workbench: empties the playlist; the sample stays and becomes the active post. */
+  clearPlaylistForDemo(): void {
+    const samples = this.state.posts.filter((p) => p.isPresetSample);
+    this.commit({
+      posts: samples,
+      activePostId: samples[0]?.postId ?? this.state.activePostId,
+      activeUtteranceIndex: 0,
+      chapterElapsedSec: 0
+    });
+  }
+
+  setPlaylistSheetOpen(open: boolean): void {
+    this.commit({ isPlaylistSheetOpen: open });
   }
 
   selectPostForPlayback(postId: string, expandSheet: boolean): void {
@@ -990,6 +1203,8 @@ export class PrototypeStore {
         audioCacheUsedMb: 0,
         totalDiskUsedMb: 4,
         posts: INITIAL_POSTS.filter((p) => p.isPresetSample),
+        recommendedPosts: [...RECOMMENDED_POSTS],
+        notifications: [],
         activePostId: INITIAL_POSTS[0].postId,
         activeUtteranceIndex: 0,
         siteCredentials: wipedCreds,

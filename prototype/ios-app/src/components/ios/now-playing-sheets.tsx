@@ -53,7 +53,6 @@ import {
   Headphones,
   Image as ImageIcon,
   KeyRound,
-  Languages,
   LoaderCircle,
   Lock,
   Pause,
@@ -62,7 +61,6 @@ import {
   ShieldAlert,
   SkipBack,
   SkipForward,
-  Star,
   TriangleAlert,
   X
 } from 'lucide-react';
@@ -604,13 +602,13 @@ export function NowPlayingSheet({
           </Button>
         </div>
 
-        <div className="mt-1 flex items-center justify-around px-4">
+        <div data-slot="player-toolbar" className="mt-1 flex items-center justify-around px-2">
           <Button
             variant="ghost"
             size="sm"
             aria-label="切换播放倍速"
             onClick={() => store.cyclePlaybackRate()}
-            className="min-w-[64px] font-mono-metric text-muted-foreground"
+            className="min-w-[56px] font-mono-metric text-muted-foreground"
           >
             {formatPlaybackRate(state.playbackRate)}
           </Button>
@@ -629,25 +627,27 @@ export function NowPlayingSheet({
                   : 'text-muted-foreground'
               }
             >
-              <Languages size={18} strokeWidth={1.75} />
-              <span>{isOriginalModeLocked ? '当前为原文朗读' : '翻译'}</span>
+              {isOriginalModeLocked ? '当前为原文朗读' : '翻译'}
             </Button>
           ) : null}
           <Button
             variant="ghost"
-            size="icon"
+            size="sm"
             aria-pressed={post.isStarred}
             aria-label={post.isStarred ? '取消收藏' : '收藏这篇帖子'}
             onClick={() => store.toggleStarActivePost()}
-            className={
-              post.isStarred ? 'text-amber-500 dark:text-amber-400' : 'text-muted-foreground'
-            }
+            className={post.isStarred ? 'text-primary' : 'text-muted-foreground'}
           >
-            <Star
-              size={20}
-              strokeWidth={1.75}
-              className={post.isStarred ? 'fill-current' : undefined}
-            />
+            {post.isStarred ? '已收藏' : '收藏'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="打开播放列表"
+            onClick={() => store.setPlaylistSheetOpen(true)}
+            className="text-muted-foreground"
+          >
+            播放列表
           </Button>
         </div>
       </div>

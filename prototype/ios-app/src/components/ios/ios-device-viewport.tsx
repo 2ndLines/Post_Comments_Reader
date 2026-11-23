@@ -1,3 +1,6 @@
+import { AddLinkSheet } from '@/components/ios/add-link-sheet';
+import { AddLinkFab, HomeScreen } from '@/components/ios/home-screen';
+import { NotificationsScreen } from '@/components/ios/notifications-screen';
 import {
   DirectorPreferencesSheet,
   HighRiskConfirmDialog,
@@ -8,32 +11,22 @@ import {
   ShareExtensionSheet,
   SiteKeychainAuthSheet
 } from '@/components/ios/now-playing-sheets';
+import { PlaylistSheet } from '@/components/ios/playlist-sheet';
 import { QuotaGateSheet } from '@/components/ios/quota-gate';
+import { SearchScreen } from '@/components/ios/search-screen';
 import { SettingsScreen } from '@/components/ios/settings-screens';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
-import {
-  type PrototypeStore,
-  getActivePost,
-  getAdjacentPostId,
-  isSiteDomainAuthorized
-} from '@/state/store';
-import type { CanonicalPostItem, PrimaryTabId, PrototypeAppState } from '@/types/contracts';
+import { type PrototypeStore, getActivePost, getAdjacentPostId } from '@/state/store';
+import type { PrototypeAppState } from '@/types/contracts';
 import {
   BatteryFull,
-  ClipboardPaste,
   Headphones,
-  Images,
-  ListMusic,
   LoaderCircle,
-  Lock,
   Pause,
   Play,
-  Settings,
   Signal,
   SkipForward,
-  Star,
   Wifi
 } from 'lucide-react';
 import { type ReactNode, useRef } from 'react';
@@ -113,179 +106,6 @@ function AuthGateScreen({
   );
 }
 
-function PostCard({
-  post,
-  state,
-  store
-}: {
-  readonly post: CanonicalPostItem;
-  readonly state: PrototypeAppState;
-  readonly store: PrototypeStore;
-}): ReactNode {
-  const siteAuthorized =
-    !post.requiresSiteCredential || isSiteDomainAuthorized(state, post.sourceDomain);
-  const isCrossLang = post.sourceLang !== state.targetLang;
-  const highlightText = isCrossLang
-    ? (post.highlightTranslated ?? post.highlightOriginal)
-    : post.highlightOriginal;
-  const firstImage = post.images[0];
-  const extraImageCount = Math.max(0, post.images.length - 1);
-
-  return (
-    <button
-      type="button"
-      data-slot="post-card"
-      onClick={() => store.selectPostForPlayback(post.postId, true)}
-      className="w-full rounded-[24px] bg-card px-4 py-3.5 text-left shadow-[0_1px_2px_rgba(0,0,0,0.035)] touch-manipulation transition-[transform,background-color] duration-100 ease-out cursor-pointer hover:bg-card/90 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-    >
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="text-card-title text-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
-            {post.postTitle}
-          </div>
-
-          <p className="mt-1.5 text-[13.5px] leading-[19px] text-muted-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
-            {highlightText}
-          </p>
-        </div>
-
-        {firstImage ? (
-          <div className="relative h-[72px] w-[72px] shrink-0 overflow-hidden rounded-[16px] bg-secondary">
-            <img
-              data-slot="post-card-image"
-              src={firstImage.src}
-              alt={firstImage.alt}
-              className="h-full w-full object-cover"
-            />
-            {extraImageCount > 0 ? (
-              <span
-                aria-label={`还有 ${extraImageCount} 张图片`}
-                className="glass-chip pointer-events-none absolute right-1 bottom-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-micro-label font-semibold text-foreground"
-              >
-                <Images size={11} strokeWidth={2} aria-hidden="true" />
-                <span>+{extraImageCount}</span>
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-
-      <div
-        data-slot="post-card-footer"
-        className="mt-2.5 flex items-center justify-between gap-2 text-meta-caption"
-      >
-        <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-muted-foreground">
-          <span className="truncate">{post.platformName}</span>
-        </span>
-
-        {!siteAuthorized ? (
-          <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary">
-            <Lock size={12} strokeWidth={2} aria-hidden="true" />
-            <span>需要登录</span>
-          </span>
-        ) : null}
-      </div>
-    </button>
-  );
-}
-
-function QueueScreen({
-  state,
-  store
-}: {
-  readonly state: PrototypeAppState;
-  readonly store: PrototypeStore;
-}): ReactNode {
-  const samplePosts = state.posts.filter((p) => p.isPresetSample);
-  const queuedPosts = state.posts.filter((p) => !p.isPresetSample);
-  return (
-    <ScrollArea className="min-h-0 flex-1 px-4 pt-[58px] pb-[176px] space-y-5">
-      <div className="flex items-center justify-between pt-1">
-        <h1 className="text-large-title text-foreground">收听</h1>
-        <Button
-          variant="glass"
-          size="icon"
-          aria-label="粘贴帖子链接"
-          onClick={() => store.pasteClipboardLinkExplicitly()}
-          className="h-[44px] w-[44px]"
-        >
-          <ClipboardPaste size={19} strokeWidth={1.75} />
-        </Button>
-      </div>
-
-      {state.posts.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center">
-          <p className="text-[14px] text-muted-foreground">暂无待播帖子</p>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => store.pasteClipboardLinkExplicitly()}
-          >
-            <ClipboardPaste size={16} strokeWidth={1.75} />
-            <span>粘贴帖子链接</span>
-          </Button>
-        </div>
-      ) : (
-        <div className="space-y-5">
-          {samplePosts.length > 0 ? (
-            <section className="space-y-2">
-              <h2 className="px-1 text-[13px] leading-[18px] font-medium text-muted-foreground">
-                体验样帖
-              </h2>
-              <div className="space-y-3">
-                {samplePosts.map((post) => (
-                  <PostCard key={post.postId} post={post} state={state} store={store} />
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          {queuedPosts.length > 0 ? (
-            <section className="space-y-2">
-              <h2 className="px-1 text-[13px] leading-[18px] font-medium text-muted-foreground">
-                播放列表
-              </h2>
-              <div className="space-y-3">
-                {queuedPosts.map((post) => (
-                  <PostCard key={post.postId} post={post} state={state} store={store} />
-                ))}
-              </div>
-            </section>
-          ) : null}
-        </div>
-      )}
-    </ScrollArea>
-  );
-}
-
-function StarredScreen({
-  state,
-  store
-}: {
-  readonly state: PrototypeAppState;
-  readonly store: PrototypeStore;
-}): ReactNode {
-  const starredPosts = state.posts.filter((p) => p.isStarred);
-
-  return (
-    <ScrollArea className="min-h-0 flex-1 px-4 pt-[58px] pb-[176px] space-y-4">
-      <div className="pt-1">
-        <h1 className="text-large-title text-foreground">收藏</h1>
-      </div>
-
-      {starredPosts.length === 0 ? (
-        <p className="py-10 text-center text-[14px] text-muted-foreground">暂无收藏</p>
-      ) : (
-        <div className="space-y-3">
-          {starredPosts.map((post) => (
-            <PostCard key={post.postId} post={post} state={state} store={store} />
-          ))}
-        </div>
-      )}
-    </ScrollArea>
-  );
-}
-
 function MiniPlayerBar({
   state,
   store
@@ -305,7 +125,7 @@ function MiniPlayerBar({
   const swipeStartYRef = useRef<number | null>(null);
 
   return (
-    <div className="glass absolute inset-x-3 bottom-[92px] z-20 flex h-[56px] items-center gap-2 rounded-full pl-3.5 pr-1.5">
+    <div className="glass absolute inset-x-3 bottom-[24px] z-20 flex h-[56px] items-center gap-2 rounded-full pl-3.5 pr-1.5">
       <button
         type="button"
         onClick={() => store.setNowPlayingExpanded(true)}
@@ -380,48 +200,6 @@ function MiniPlayerBar({
   );
 }
 
-function BottomTabBar({
-  state,
-  store
-}: {
-  readonly state: PrototypeAppState;
-  readonly store: PrototypeStore;
-}): ReactNode {
-  const tabs: ReadonlyArray<{ id: PrimaryTabId; label: string; icon: ReactNode }> = [
-    { id: 'QUEUE', label: '收听', icon: <ListMusic size={20} strokeWidth={1.75} /> },
-    { id: 'STARRED', label: '收藏', icon: <Star size={20} strokeWidth={1.75} /> },
-    { id: 'SETTINGS', label: '设置', icon: <Settings size={20} strokeWidth={1.75} /> }
-  ];
-
-  return (
-    <nav
-      aria-label="主底部导航"
-      className="glass absolute inset-x-4 bottom-[22px] z-20 grid h-[62px] grid-cols-3 items-center rounded-full p-1"
-    >
-      {tabs.map((tab) => {
-        const active = state.activeTab === tab.id;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            aria-current={active ? 'page' : undefined}
-            onClick={() => store.selectTab(tab.id)}
-            className={cn(
-              'flex h-[52px] flex-col items-center justify-center gap-0.5 rounded-full text-micro-label font-semibold touch-manipulation transition-[transform,background-color,color] duration-120 ease-out active:scale-[0.95] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-              active
-                ? 'bg-[var(--tab-selected-bg)] text-primary'
-                : 'text-foreground/75 hover:text-foreground'
-            )}
-          >
-            {tab.icon}
-            <span>{tab.label}</span>
-          </button>
-        );
-      })}
-    </nav>
-  );
-}
-
 function IosStatusBarHeader({
   isLockScreen = false
 }: {
@@ -459,19 +237,26 @@ function PrimaryScreen({
   readonly store: PrototypeStore;
 }): ReactNode {
   if (!state.isAuthenticated) return <AuthGateScreen state={state} store={store} />;
-  if (state.activeTab === 'QUEUE') return <QueueScreen state={state} store={store} />;
-  if (state.activeTab === 'STARRED') return <StarredScreen state={state} store={store} />;
-  return <SettingsScreen state={state} store={store} />;
+  switch (state.activeTab) {
+    case 'SETTINGS':
+      return <SettingsScreen state={state} store={store} />;
+    case 'SEARCH':
+      return <SearchScreen state={state} store={store} />;
+    case 'NOTIFICATIONS':
+      return <NotificationsScreen state={state} store={store} />;
+    default:
+      return <HomeScreen state={state} store={store} />;
+  }
 }
 
 function bottomEdgeHeightClass(isSecondaryPage: boolean, showMiniPlayer: boolean): string {
   if (isSecondaryPage) return 'h-[40px]';
-  return showMiniPlayer ? 'h-[164px]' : 'h-[96px]';
+  return showMiniPlayer ? 'h-[160px]' : 'h-[96px]';
 }
 
 function bannerBottomClass(state: PrototypeAppState, isSecondaryPage: boolean): string {
   if (state.isNowPlayingExpanded) return 'bottom-[200px]';
-  return state.isAuthenticated && !isSecondaryPage ? 'bottom-[160px]' : 'bottom-[44px]';
+  return state.isAuthenticated && !isSecondaryPage ? 'bottom-[164px]' : 'bottom-[44px]';
 }
 
 export function IosDeviceViewport({
@@ -502,8 +287,8 @@ export function IosDeviceViewport({
     state.isInAppBrowserOpen ||
     state.shareOverlayScenario !== 'NONE' ||
     state.highRiskDialog !== 'NONE';
-  // Secondary pages are full-screen: no mini player and no tab bar.
-  const isSecondaryPage = state.activeTab === 'SETTINGS' && state.settingsPage !== 'ROOT';
+  // Every page other than home is full-screen: no mini player and no add button.
+  const isSecondaryPage = state.activeTab !== 'HOME';
   const showMiniPlayer = state.isAuthenticated && state.posts.length > 0 && !isSecondaryPage;
 
   return (
@@ -541,11 +326,13 @@ export function IosDeviceViewport({
 
           {showMiniPlayer ? <MiniPlayerBar state={state} store={store} /> : null}
           {state.isAuthenticated && !isSecondaryPage ? (
-            <BottomTabBar state={state} store={store} />
+            <AddLinkFab store={store} isAboveMiniPlayer={showMiniPlayer} />
           ) : null}
         </div>
 
         <NowPlayingSheet state={state} store={store} />
+        <PlaylistSheet state={state} store={store} />
+        <AddLinkSheet state={state} store={store} />
         <InAppBrowserSheet state={state} store={store} />
         <PlaybackOptionsSheet state={state} store={store} />
         <DirectorPreferencesSheet state={state} store={store} />
