@@ -131,6 +131,7 @@ function syncNavQueryParam(
     run: nav === "reports" ? (options?.reportRunId ?? undefined) : null,
     conc_tab: nav === "concurrency" ? undefined : null,
     infra_tab: nav === "infra" ? undefined : null,
+    prompt_mgr: nav === "quality" ? undefined : null,
   });
 }
 

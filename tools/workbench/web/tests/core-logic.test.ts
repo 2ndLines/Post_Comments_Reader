@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  computePromptLineDiff,
+  summarizePromptLineDiff,
+} from "@/components/director/prompt-manager-helpers";
 import { WorkbenchApiError } from "@/lib/api-client";
 import {
   defaultMountedTask,
@@ -304,4 +308,31 @@ test("ui-labels & concurrency-runner: speaker resolution, human labels, and post
     ["custom_parsed", "custom_raw_only"],
   );
   assert.equal(toUserPostSampleId("custom_parsed"), "user_post:custom_parsed");
+});
+
+test("prompt diff: computes ordered LCS line diff and handles repeated lines", () => {
+  const identical = computePromptLineDiff("line1\nline2", "line1\nline2");
+  assert.deepEqual(summarizePromptLineDiff(identical), { added: 0, removed: 0, changed: 0 });
+  assert.deepEqual(
+    identical.map((i) => i.kind),
+    ["same", "same"],
+  );
+
+  const edited = computePromptLineDiff(
+    "第一行规则\n\n旧约束\n\n结尾",
+    "第一行规则\n\n新约束A\n新约束B\n\n结尾",
+  );
+  assert.deepEqual(summarizePromptLineDiff(edited), { added: 2, removed: 1, changed: 3 });
+  assert.deepEqual(
+    edited.map((i) => `${i.kind}:${i.text}`),
+    [
+      "same:第一行规则",
+      "same:",
+      "removed:旧约束",
+      "added:新约束A",
+      "added:新约束B",
+      "same:",
+      "same:结尾",
+    ],
+  );
 });

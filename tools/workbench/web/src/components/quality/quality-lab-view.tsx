@@ -26,6 +26,7 @@ import {
   formatLanguageLabel,
   formatPostHumanTitle,
 } from "@/lib/ui-labels";
+import { readOptionalUrlParam, writeUrlQueryParam } from "@/lib/url-state";
 import type {
   EditableScriptLine,
   LlmVendorInstance,
@@ -185,10 +186,17 @@ export function QualityLabView() {
   const [llmVendors, setLlmVendors] = useState<LlmVendorInstance[]>([]);
   const [promptsStore, setPromptsStore] = useState<PromptsStoreResponse | null>(null);
   const [selectedVendorId, setSelectedVendorId] = useState<string>("AUTO");
-  const [promptSheetOpen, setPromptSheetOpen] = useState(false);
+  const [promptSheetOpen, setPromptSheetOpen] = useState(
+    () => readOptionalUrlParam("prompt_mgr") === "1",
+  );
   const [promptSheetTarget, setPromptSheetTarget] = useState<"director" | "translator">("director");
   const [evolutionDrawerOpen, setEvolutionDrawerOpen] = useState(false);
   const [advancedImportOpen, setAdvancedImportOpen] = useState(false);
+
+  const handlePromptSheetOpenChange = useCallback((nextOpen: boolean) => {
+    setPromptSheetOpen(nextOpen);
+    writeUrlQueryParam("prompt_mgr", nextOpen ? "1" : null);
+  }, []);
 
   const loadQualityDeps = useCallback(async () => {
     const [vendorsRes, promptsRes] = await Promise.allSettled([
@@ -312,7 +320,7 @@ export function QualityLabView() {
               activeTranslatorPrompt={activeTranslatorBody}
               onOpenPromptSheet={() => {
                 setPromptSheetTarget("translator");
-                setPromptSheetOpen(true);
+                handlePromptSheetOpenChange(true);
               }}
             />
           )}
@@ -376,7 +384,7 @@ export function QualityLabView() {
             onSelectedVendorChange={setSelectedVendorId}
             onOpenPromptSheet={() => {
               setPromptSheetTarget("director");
-              setPromptSheetOpen(true);
+              handlePromptSheetOpenChange(true);
             }}
           />
 
@@ -436,7 +444,7 @@ export function QualityLabView() {
 
       <PromptManagerSheet
         open={promptSheetOpen}
-        onOpenChange={setPromptSheetOpen}
+        onOpenChange={handlePromptSheetOpenChange}
         initialTarget={promptSheetTarget}
         promptsStore={promptsStore}
         onPromptsUpdated={setPromptsStore}

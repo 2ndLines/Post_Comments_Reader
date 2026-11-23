@@ -1,15 +1,20 @@
+import {
+  computePromptLineDiff,
+  summarizePromptLineDiff,
+} from "@/components/director/prompt-manager-helpers";
+import {
+  PROMPT_TARGET_LABELS,
+  PromptBenchmarkSidebar,
+  PromptDiffComparisonPane,
+  type PromptTargetKind,
+  PromptVersionTimelineSidebar,
+} from "@/components/director/prompt-manager-panels";
+import { AppleSegmented } from "@/components/shared/apple-segmented";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   WorkbenchApiError,
@@ -19,15 +24,31 @@ import {
   apiSavePromptBenchmark,
 } from "@/lib/api-client";
 import { PROMPT_SOURCE_LABELS, formatPostHumanTitle } from "@/lib/ui-labels";
-import type { CanonicalUnit, PromptsStoreResponse, ScriptLine } from "@/types/workbench";
-import { ArrowLeft, BookmarkPlus, History, Lock, RotateCcw, Save, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import type {
+  CanonicalUnit,
+  PromptDomainState,
+  PromptVersionEntry,
+  PromptsStoreResponse,
+  ScriptLine,
+} from "@/types/workbench";
+import {
+  ArrowLeft,
+  History,
+  Lock,
+  PanelRightClose,
+  PanelRightOpen,
+  RotateCcw,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
 export interface PromptManagerSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialTarget?: "director" | "translator";
+  initialTarget?: PromptTargetKind;
   promptsStore: PromptsStoreResponse | null;
   onPromptsUpdated: (next: PromptsStoreResponse) => void;
   currentPostId: string;
@@ -36,87 +57,312 @@ export interface PromptManagerSheetProps {
   currentHumanScore: number;
 }
 
-const PROMPT_TARGET_LABELS: Readonly<Record<"director" | "translator", string>> = {
-  director: "编导选片与串场",
-  translator: "跨语种译制",
-};
+type CenterEditorMode = "diff" | "edit";
 
-function BenchmarkCasesCard({
-  cases,
-  benchmarkTitle,
-  busy,
-  onBenchmarkTitleChange,
-  onSaveBenchmark,
-  onDeleteBenchmark,
-}: {
-  cases: PromptsStoreResponse["benchmark_cases"];
-  benchmarkTitle: string;
-  busy: boolean;
-  onBenchmarkTitleChange: (val: string) => void;
-  onSaveBenchmark: () => void;
-  onDeleteBenchmark: (caseId: string, title: string) => void;
-}) {
+const CENTER_MODE_OPTIONS: ReadonlyArray<{ value: CenterEditorMode; label: string }> = [
+  { value: "diff", label: "Diff 对照" },
+  { value: "edit", label: "专注编辑" },
+];
+
+function PromptManagerHeader(props: { onClose: () => void }) {
   return (
-    <section className="apple-card-surface min-w-0 space-y-3.5 p-5">
-      <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-ink">高分标杆样本集（{cases.length}）</h3>
+    <header className="shrink-0 border-b border-rule bg-surface/95 backdrop-blur-md">
+      <div className="flex items-center justify-between gap-4 px-5 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={props.onClose}
+          >
+            <ArrowLeft aria-hidden="true" className="mr-1.5 size-3.5" />
+            返回播客质量与声学调优
+          </Button>
+          <div className="h-5 w-px shrink-0 bg-rule" aria-hidden="true" />
+          <div className="min-w-0">
+            <h2 className="flex items-center gap-2 truncate text-base font-medium tracking-tight text-ink">
+              <History aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              提示词版本与标杆样本管理
+            </h2>
+            <p className="truncate text-xs text-ink-muted">
+              左侧切换历史版本时间线，中间编辑正文并实时对照行级差异，右侧管理高分标杆样本。
+            </p>
+          </div>
+        </div>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="关闭提示词版本管理"
+          onClick={props.onClose}
+        >
+          <X aria-hidden="true" className="size-4" />
+        </Button>
       </div>
-      <div className="flex gap-2">
-        <Input
-          value={benchmarkTitle}
-          onChange={(e) => onBenchmarkTitleChange(e.target.value)}
-          placeholder="标杆样本名称"
-          className="flex-1 text-xs"
+    </header>
+  );
+}
+
+function PromptEditorToolbar(props: {
+  selectedVersion: PromptVersionEntry | undefined;
+  isSelectedActive: boolean;
+  canDeleteSelectedVersion: boolean;
+  draftLength: number;
+  diffChangedCount: number;
+  diffAddedCount: number;
+  diffRemovedCount: number;
+  centerMode: CenterEditorMode;
+  showBenchmarkPane: boolean;
+  benchmarkCount: number;
+  busy: boolean;
+  onCenterModeChange: (mode: CenterEditorMode) => void;
+  onToggleBenchmarkPane: () => void;
+  onActivateRollback: () => void;
+  onDeleteSelectedVersion: () => void;
+}) {
+  const sourceText = props.selectedVersion
+    ? (PROMPT_SOURCE_LABELS[props.selectedVersion.source] ?? props.selectedVersion.source)
+    : "未选择版本";
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-rule bg-surface/75 px-4 py-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="truncate text-xs font-semibold text-ink">
+          {props.selectedVersion?.label ?? "当前草稿"}
+        </span>
+        <Badge variant={props.isSelectedActive ? "ok" : "outline"} className="text-[10px]">
+          {props.isSelectedActive ? "生效中" : sourceText}
+        </Badge>
+        <Badge variant="outline" className="measured text-[10px]">
+          {props.draftLength} 字
+        </Badge>
+        <Badge variant={props.diffChangedCount > 0 ? "warn" : "ok"} className="text-[10px]">
+          {props.diffChangedCount > 0
+            ? `+${props.diffAddedCount} / -${props.diffRemovedCount}`
+            : "与参照一致"}
+        </Badge>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <AppleSegmented
+          layoutId="prompt-manager-center-mode"
+          ariaLabel="切换编辑与对照模式"
+          value={props.centerMode}
+          options={CENTER_MODE_OPTIONS}
+          onValueChange={props.onCenterModeChange}
         />
         <Button
           type="button"
-          variant="secondary"
-          size="sm"
-          disabled={busy}
-          onClick={onSaveBenchmark}
+          variant="outline"
+          size="xs"
+          disabled={props.busy || !props.selectedVersion || props.isSelectedActive}
+          onClick={props.onActivateRollback}
         >
-          <BookmarkPlus className="mr-1.5 size-3.5" />
-          保存当前脚本为标杆
+          <RotateCcw aria-hidden="true" className="mr-1 size-3" />
+          切换启用
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          disabled={props.busy || !props.canDeleteSelectedVersion}
+          title={
+            props.canDeleteSelectedVersion
+              ? "删除所选提示词版本"
+              : "当前启用版本与系统默认版本不可删除"
+          }
+          onClick={props.onDeleteSelectedVersion}
+        >
+          <Trash2 aria-hidden="true" className="mr-1 size-3" />
+          删除所选版本
+        </Button>
+        <Button
+          type="button"
+          variant={props.showBenchmarkPane ? "secondary" : "outline"}
+          size="xs"
+          onClick={props.onToggleBenchmarkPane}
+        >
+          {props.showBenchmarkPane ? (
+            <PanelRightClose aria-hidden="true" className="mr-1 size-3" />
+          ) : (
+            <PanelRightOpen aria-hidden="true" className="mr-1 size-3" />
+          )}
+          标杆对照（{props.benchmarkCount}）
         </Button>
       </div>
+    </div>
+  );
+}
 
-      {cases.length === 0 ? (
-        <div className="rounded-[8px] bg-paper-2 py-8 text-center text-xs text-ink-muted">
-          暂未保存高分标杆样本
+function PromptProtocolSuffixSection(props: { readonlyText: string }) {
+  if (!props.readonlyText) {
+    return null;
+  }
+  return (
+    <details className="rounded-lg border border-rule bg-paper-2/50 px-3.5 py-2.5">
+      <summary className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-ink-muted select-none">
+        <Lock aria-hidden="true" className="size-3 shrink-0" />
+        <span>固定输出格式规则（只读，由服务端统一追加，不可编辑）</span>
+      </summary>
+      <div className="mt-2.5">
+        <Textarea
+          readOnly
+          rows={4}
+          value={props.readonlyText}
+          aria-label="固定输出格式规则（只读）"
+          className="bg-paper-3 font-mono text-[11px] text-ink-muted"
+        />
+      </div>
+    </details>
+  );
+}
+
+function PromptPublishBar(props: {
+  newLabel: string;
+  changeSummary: string;
+  busy: boolean;
+  canPublish: boolean;
+  onNewLabelChange: (val: string) => void;
+  onChangeSummaryChange: (val: string) => void;
+  onCreateNewVersion: () => void;
+}) {
+  return (
+    <div className="shrink-0 border-t border-rule bg-surface/90 px-4 py-3">
+      <div className="grid gap-2 sm:grid-cols-3">
+        <Input
+          value={props.newLabel}
+          onChange={(e) => props.onNewLabelChange(e.target.value)}
+          placeholder="新版本名称"
+          aria-label="新版本名称"
+          className="text-xs"
+        />
+        <Input
+          value={props.changeSummary}
+          onChange={(e) => props.onChangeSummaryChange(e.target.value)}
+          placeholder="本次修改说明"
+          aria-label="本次修改说明"
+          className="text-xs"
+        />
+        <Button
+          type="button"
+          size="sm"
+          disabled={props.busy || !props.canPublish}
+          onClick={props.onCreateNewVersion}
+        >
+          <Save aria-hidden="true" className="mr-1.5 size-3.5" />
+          保存并启用新版本
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function PromptEditorCenterPane(props: {
+  domainState: PromptDomainState | null;
+  selectedVersionId: string;
+  baselineVersionId: string;
+  bodyDraft: string;
+  centerMode: CenterEditorMode;
+  showBenchmarkPane: boolean;
+  benchmarkCount: number;
+  newLabel: string;
+  changeSummary: string;
+  busy: boolean;
+  onBodyDraftChange: (val: string) => void;
+  onSelectBaselineVersion: (versionId: string) => void;
+  onCenterModeChange: (mode: CenterEditorMode) => void;
+  onToggleBenchmarkPane: () => void;
+  onNewLabelChange: (val: string) => void;
+  onChangeSummaryChange: (val: string) => void;
+  onActivateRollback: () => void;
+  onDeleteSelectedVersion: () => void;
+  onCreateNewVersion: () => void;
+}) {
+  const versions = props.domainState?.versions ?? [];
+  const selectedVersion = versions.find((v) => v.version_id === props.selectedVersionId);
+  const isSelectedActive = Boolean(
+    props.selectedVersionId && props.selectedVersionId === props.domainState?.active_version_id,
+  );
+  const canDeleteSelectedVersion = Boolean(
+    props.selectedVersionId && !isSelectedActive && selectedVersion?.source !== "seed",
+  );
+  const baselineVer =
+    versions.find((v) => v.version_id === props.baselineVersionId) ?? versions[0] ?? null;
+
+  const diffSummary = useMemo(() => {
+    const items = computePromptLineDiff(baselineVer?.system_prompt_body ?? "", props.bodyDraft);
+    return summarizePromptLineDiff(items);
+  }, [baselineVer?.system_prompt_body, props.bodyDraft]);
+
+  return (
+    <main className="flex min-w-0 flex-1 flex-col bg-paper">
+      <PromptEditorToolbar
+        selectedVersion={selectedVersion}
+        isSelectedActive={isSelectedActive}
+        canDeleteSelectedVersion={canDeleteSelectedVersion}
+        draftLength={props.bodyDraft.length}
+        diffChangedCount={diffSummary.changed}
+        diffAddedCount={diffSummary.added}
+        diffRemovedCount={diffSummary.removed}
+        centerMode={props.centerMode}
+        showBenchmarkPane={props.showBenchmarkPane}
+        benchmarkCount={props.benchmarkCount}
+        busy={props.busy}
+        onCenterModeChange={props.onCenterModeChange}
+        onToggleBenchmarkPane={props.onToggleBenchmarkPane}
+        onActivateRollback={props.onActivateRollback}
+        onDeleteSelectedVersion={props.onDeleteSelectedVersion}
+      />
+
+      <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-4">
+        <div
+          className={
+            props.centerMode === "diff"
+              ? "grid min-h-0 gap-4 xl:grid-cols-2"
+              : "flex min-h-0 flex-col gap-3"
+          }
+        >
+          <div className="flex min-w-0 flex-col space-y-1.5">
+            <Label htmlFor="sp-body" className="text-xs font-semibold text-ink">
+              提示词正文（实时草稿）
+            </Label>
+            <Textarea
+              id="sp-body"
+              rows={props.centerMode === "diff" ? 18 : 20}
+              value={props.bodyDraft}
+              onChange={(e) => props.onBodyDraftChange(e.target.value)}
+              className="min-h-[340px] flex-1 font-mono text-xs leading-relaxed"
+              placeholder="输入编导选片或跨语种译制提示词正文…"
+            />
+          </div>
+
+          {props.centerMode === "diff" && (
+            <PromptDiffComparisonPane
+              domainState={props.domainState}
+              baselineVersionId={baselineVer?.version_id ?? ""}
+              draftBody={props.bodyDraft}
+              onSelectBaselineVersion={props.onSelectBaselineVersion}
+            />
+          )}
         </div>
-      ) : (
-        <div className="space-y-2">
-          {cases.map((b) => (
-            <div
-              key={b.case_id}
-              className="flex items-center justify-between gap-2 rounded-[8px] border border-rule bg-surface px-3 py-2.5 text-xs"
-            >
-              <div className="min-w-0">
-                <div className="truncate font-medium text-ink">{b.title}</div>
-                <div className="mt-0.5 text-[11px] text-ink-muted">
-                  {formatPostHumanTitle(b.post_id)} · {b.reference_script.length} 句
-                </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <Badge variant="outline">评分 {b.human_score}/5</Badge>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  disabled={busy}
-                  aria-label={`删除标杆 ${b.title}`}
-                  title="删除标杆"
-                  className="text-ink-muted hover:text-destructive"
-                  onClick={() => onDeleteBenchmark(b.case_id, b.title)}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
+
+        <PromptProtocolSuffixSection
+          readonlyText={props.domainState?.protocol_suffix_readonly ?? ""}
+        />
+      </div>
+
+      <PromptPublishBar
+        newLabel={props.newLabel}
+        changeSummary={props.changeSummary}
+        busy={props.busy}
+        canPublish={Boolean(props.bodyDraft.trim())}
+        onNewLabelChange={props.onNewLabelChange}
+        onChangeSummaryChange={props.onChangeSummaryChange}
+        onCreateNewVersion={props.onCreateNewVersion}
+      />
+    </main>
   );
 }
 
@@ -131,8 +377,12 @@ export function PromptManagerSheet({
   currentFinalLines,
   currentHumanScore,
 }: PromptManagerSheetProps) {
-  const [target, setTarget] = useState<"director" | "translator">(initialTarget);
+  const [target, setTarget] = useState<PromptTargetKind>(initialTarget);
   const [selectedVersionId, setSelectedVersionId] = useState("");
+  const [baselineVersionId, setBaselineVersionId] = useState("");
+  const [selectedBenchmarkId, setSelectedBenchmarkId] = useState("");
+  const [centerMode, setCenterMode] = useState<CenterEditorMode>("diff");
+  const [showBenchmarkPane, setShowBenchmarkPane] = useState(true);
   const [newLabel, setNewLabel] = useState("人工调优版本");
   const [bodyDraft, setBodyDraft] = useState("");
   const [changeSummary, setChangeSummary] = useState("");
@@ -145,9 +395,7 @@ export function PromptManagerSheet({
   }, [initialTarget]);
 
   const domainState = promptsStore ? promptsStore[target] : null;
-  const activeVersionLabel =
-    domainState?.versions.find((v) => v.version_id === domainState.active_version_id)?.label ??
-    "默认版本";
+  const benchmarkCases = promptsStore?.benchmark_cases ?? [];
   const selectedVersionRecord = domainState?.versions.find(
     (v) => v.version_id === selectedVersionId,
   );
@@ -164,11 +412,23 @@ export function PromptManagerSheet({
     }
     const activeId = domainState.active_version_id;
     setSelectedVersionId(activeId);
+    setBaselineVersionId(activeId);
     const activeVer = domainState.versions.find((v) => v.version_id === activeId);
     if (activeVer) {
       setBodyDraft(activeVer.system_prompt_body);
     }
   }, [domainState]);
+
+  useEffect(() => {
+    if (benchmarkCases.length === 0) {
+      setSelectedBenchmarkId("");
+      return;
+    }
+    const exists = benchmarkCases.some((c) => c.case_id === selectedBenchmarkId);
+    if (!exists) {
+      setSelectedBenchmarkId(benchmarkCases[0].case_id);
+    }
+  }, [benchmarkCases, selectedBenchmarkId]);
 
   const handleSelectVersion = (verId: string) => {
     setSelectedVersionId(verId);
@@ -337,187 +597,74 @@ export function PromptManagerSheet({
       aria-label="提示词版本与标杆样本管理"
       className="fixed inset-0 z-40 m-0 flex h-full max-h-none w-full max-w-none flex-col border-0 bg-paper p-0 text-ink"
     >
-      <header className="shrink-0 border-b border-rule bg-surface/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 px-6 py-3.5">
-          <div className="flex min-w-0 items-center gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              onClick={() => onOpenChange(false)}
-            >
-              <ArrowLeft aria-hidden="true" className="mr-1.5 size-3.5" />
-              返回播客质量与声学调优
-            </Button>
-            <div className="h-5 w-px shrink-0 bg-rule" aria-hidden="true" />
-            <div className="min-w-0">
-              <h2 className="flex items-center gap-2 truncate text-base font-medium tracking-tight text-ink">
-                <History aria-hidden="true" className="size-4 shrink-0 text-primary" />
-                提示词版本与标杆样本管理
-              </h2>
-              <p className="truncate text-xs text-ink-muted">
-                管理编导与译制提示词的历史版本、随时切换回滚，或将高分朗读脚本存为回归标杆样本。
-              </p>
-            </div>
-          </div>
+      <PromptManagerHeader onClose={() => onOpenChange(false)} />
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="关闭提示词版本管理"
-            onClick={() => onOpenChange(false)}
-          >
-            <X aria-hidden="true" className="size-4" />
-          </Button>
+      {msg && (
+        <div className="shrink-0 border-b border-rule bg-paper-2/60 px-5 py-2.5">
+          <Alert variant={msg.kind === "err" ? "destructive" : "default"}>
+            <AlertTitle>{msg.kind === "err" ? "操作失败" : "操作已生效"}</AlertTitle>
+            <AlertDescription>{msg.text}</AlertDescription>
+          </Alert>
         </div>
-      </header>
+      )}
 
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[1440px] space-y-5 px-6 py-6">
-          {msg && (
-            <Alert variant={msg.kind === "err" ? "destructive" : "default"}>
-              <AlertTitle>{msg.kind === "err" ? "操作提示" : "版本已更新"}</AlertTitle>
-              <AlertDescription>{msg.text}</AlertDescription>
-            </Alert>
-          )}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+        <PromptVersionTimelineSidebar
+          target={target}
+          versions={domainState?.versions ?? []}
+          activeVersionId={domainState?.active_version_id ?? ""}
+          selectedVersionId={selectedVersionId}
+          onChangeTarget={(nextTarget) => {
+            setTarget(nextTarget);
+            setMsg(null);
+          }}
+          onSelectVersion={handleSelectVersion}
+        />
 
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-            <section className="apple-card-surface min-w-0 space-y-4 p-5">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label>适用环节</Label>
-                  <Select
-                    value={target}
-                    onValueChange={(v) => setTarget(v as "director" | "translator")}
-                  >
-                    <SelectTrigger className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent position="popper">
-                      <SelectItem value="director">编导选片与串场</SelectItem>
-                      <SelectItem value="translator">跨语种译制</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+        <PromptEditorCenterPane
+          domainState={domainState}
+          selectedVersionId={selectedVersionId}
+          baselineVersionId={baselineVersionId}
+          bodyDraft={bodyDraft}
+          centerMode={centerMode}
+          showBenchmarkPane={showBenchmarkPane}
+          benchmarkCount={benchmarkCases.length}
+          newLabel={newLabel}
+          changeSummary={changeSummary}
+          busy={busy}
+          onBodyDraftChange={setBodyDraft}
+          onSelectBaselineVersion={setBaselineVersionId}
+          onCenterModeChange={setCenterMode}
+          onToggleBenchmarkPane={() => setShowBenchmarkPane((prev) => !prev)}
+          onNewLabelChange={setNewLabel}
+          onChangeSummaryChange={setChangeSummary}
+          onActivateRollback={() => {
+            void handleActivateRollback();
+          }}
+          onDeleteSelectedVersion={() => {
+            void handleDeleteSelectedVersion();
+          }}
+          onCreateNewVersion={() => {
+            void handleCreateNewVersion();
+          }}
+        />
 
-                <div className="space-y-1.5">
-                  <Label>历史版本（当前启用：{activeVersionLabel}）</Label>
-                  <div className="flex flex-wrap gap-2">
-                    <Select value={selectedVersionId} onValueChange={handleSelectVersion}>
-                      <SelectTrigger className="min-w-[160px] flex-1">
-                        <SelectValue placeholder="选择历史版本" />
-                      </SelectTrigger>
-                      <SelectContent position="popper">
-                        {(domainState?.versions ?? []).map((v) => (
-                          <SelectItem key={v.version_id} value={v.version_id}>
-                            [{PROMPT_SOURCE_LABELS[v.source] ?? v.source}] {v.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy || !selectedVersionId}
-                      onClick={() => {
-                        void handleActivateRollback();
-                      }}
-                    >
-                      <RotateCcw className="mr-1 size-3.5" />
-                      切换启用
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy || !canDeleteSelectedVersion}
-                      title={
-                        canDeleteSelectedVersion
-                          ? "删除所选提示词版本"
-                          : "当前启用版本与系统默认版本不可删除"
-                      }
-                      onClick={() => {
-                        void handleDeleteSelectedVersion();
-                      }}
-                    >
-                      <Trash2 className="mr-1 size-3.5" />
-                      删除所选版本
-                    </Button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="sp-body">提示词正文</Label>
-                <Textarea
-                  id="sp-body"
-                  rows={14}
-                  value={bodyDraft}
-                  onChange={(e) => setBodyDraft(e.target.value)}
-                  className="text-xs leading-relaxed"
-                  placeholder="输入编导选片或跨语种译制提示词正文…"
-                />
-              </div>
-
-              {domainState?.protocol_suffix_readonly && (
-                <div className="space-y-1.5">
-                  <Label className="flex items-center gap-1.5 text-xs text-ink-muted">
-                    <Lock aria-hidden="true" className="size-3" />
-                    固定输出格式规则（只读）
-                  </Label>
-                  <Textarea
-                    readOnly
-                    rows={4}
-                    value={domainState.protocol_suffix_readonly}
-                    className="bg-paper-3 font-mono text-[11px] text-ink-muted"
-                  />
-                </div>
-              )}
-
-              <div className="grid gap-2 sm:grid-cols-3">
-                <Input
-                  value={newLabel}
-                  onChange={(e) => setNewLabel(e.target.value)}
-                  placeholder="新版本名称"
-                  className="text-xs"
-                />
-                <Input
-                  value={changeSummary}
-                  onChange={(e) => setChangeSummary(e.target.value)}
-                  placeholder="本次修改说明"
-                  className="text-xs"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={busy || !bodyDraft.trim()}
-                  onClick={() => {
-                    void handleCreateNewVersion();
-                  }}
-                >
-                  <Save className="mr-1.5 size-3.5" />
-                  保存并启用新版本
-                </Button>
-              </div>
-            </section>
-
-            <BenchmarkCasesCard
-              cases={promptsStore?.benchmark_cases ?? []}
-              benchmarkTitle={benchmarkTitle}
-              busy={busy}
-              onBenchmarkTitleChange={setBenchmarkTitle}
-              onSaveBenchmark={() => {
-                void handleSaveBenchmark();
-              }}
-              onDeleteBenchmark={(caseId, title) => {
-                void handleDeleteBenchmark(caseId, title);
-              }}
-            />
-          </div>
-        </div>
+        {showBenchmarkPane && (
+          <PromptBenchmarkSidebar
+            cases={benchmarkCases}
+            selectedCaseId={selectedBenchmarkId}
+            benchmarkTitle={benchmarkTitle}
+            busy={busy}
+            onSelectCase={setSelectedBenchmarkId}
+            onBenchmarkTitleChange={setBenchmarkTitle}
+            onSaveBenchmark={() => {
+              void handleSaveBenchmark();
+            }}
+            onDeleteBenchmark={(caseId, title) => {
+              void handleDeleteBenchmark(caseId, title);
+            }}
+          />
+        )}
       </div>
     </dialog>,
     document.body,
