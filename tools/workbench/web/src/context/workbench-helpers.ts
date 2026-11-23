@@ -122,7 +122,10 @@ export function mergeAccountRealPostsIntoQueue(
   const existingById = new Map(prevQueue.map((p) => [p.postId, p]));
   const mergedReal = realQueuedPosts.map((rp) => {
     const prev = existingById.get(rp.postId);
-    const canReuseSession = prev?.sessionId && prev.cleanedUnits.length === rp.cleanedUnits.length;
+    const canReuseSession =
+      prev?.sessionId &&
+      prev.cleanedUnits.length === rp.cleanedUnits.length &&
+      prev.detectedSourceLang === rp.detectedSourceLang;
     return canReuseSession ? { ...rp, sessionId: prev.sessionId } : rp;
   });
   const realIds = new Set(mergedReal.map((p) => p.postId));

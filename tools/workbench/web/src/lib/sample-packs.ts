@@ -433,15 +433,48 @@ export function sortRealUserPosts(posts: readonly UserPostRecord[]): UserPostRec
     });
 }
 
+const SCRIPT_LANG_DETECTORS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/[\u3040-\u30ff\u31f0-\u31ff]/, "ja-JP"],
+  [/[\uac00-\ud7af\u1100-\u11ff]/, "ko-KR"],
+  [/[\u0e00-\u0e7f]/, "th-TH"],
+  [/[\u0400-\u04ff]/, "ru-RU"],
+  [/[\u0600-\u06ff]/, "ar-SA"],
+];
+
+const TRADITIONAL_CJK_MARKERS = /[這為來時個們說過還點開國會後見長發門間問學對於體萬與從]/g;
+
+/**
+ * Detects post/comment source language with non-Latin scripts checked before Hanzi
+ * so Japanese posts containing Kanji + Kana are classified as `ja-JP` rather than `zh-CN`.
+ */
 export function detectSourceLangFromText(text: string): string {
+  for (const [pattern, langCode] of SCRIPT_LANG_DETECTORS) {
+    if (pattern.test(text)) {
+      return langCode;
+    }
+  }
   const cjkCount = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
-  return cjkCount >= 6 || cjkCount * 5 >= text.length ? "zh-CN" : "en-US";
+  if (cjkCount >= 6 || (text.length > 0 && cjkCount * 5 >= text.length)) {
+    const tradCount = (text.match(TRADITIONAL_CJK_MARKERS) ?? []).length;
+    return tradCount >= 2 ? "zh-TW" : "zh-CN";
+  }
+  if (/[ñ¿¡]/.test(text)) {
+    return "es-ES";
+  }
+  if (/ß/.test(text)) {
+    return "de-DE";
+  }
+  return "en-US";
 }
 
-export function buildRawUnitsFromUserPost(post: UserPostRecord): RawInputUnitItem[] {
+export function buildRawUnitsFromUserPost(
+  post: UserPostRecord,
+  maxParsedUnits = 120,
+  maxScriptLines = 80,
+): RawInputUnitItem[] {
   const parsedUnits = post.parsed_units ?? [];
   if (parsedUnits.length > 0) {
-    return parsedUnits.slice(0, 120).map((u) => ({
+    return parsedUnits.slice(0, maxParsedUnits).map((u) => ({
       unit_id: u.unit_id,
       unit_kind: u.unit_kind,
       author_id: u.author_label || (u.is_op ? "op_author" : "commenter"),
@@ -456,7 +489,7 @@ export function buildRawUnitsFromUserPost(post: UserPostRecord): RawInputUnitIte
   }
 
   if (post.script_lines.length > 0) {
-    return post.script_lines.slice(0, 80).map((line, idx) => ({
+    return post.script_lines.slice(0, maxScriptLines).map((line, idx) => ({
       unit_id: line.utterance_id || `u_script_${idx + 1}`,
       unit_kind: idx === 0 || line.is_op ? "POST_BODY" : "COMMENT",
       author_id: line.is_op ? "op_author" : line.voice_slot,
@@ -493,9 +526,8 @@ export async function createQueuedPostFromUserPost(
   tauLineage = 0.85,
 ): Promise<QueuedPostDraft> {
   const rawBatch = buildRawUnitsFromUserPost(post);
-  const sampleText = rawBatch
-    .slice(0, 3)
-    .map((u) => u.raw_text)
+  const sampleText = [post.title, ...rawBatch.slice(0, 5).map((u) => u.raw_text)]
+    .filter(Boolean)
     .join(" ");
   const cleanedUnits = await buildCanonicalUnitsLocally(rawBatch, tauLineage);
   return {

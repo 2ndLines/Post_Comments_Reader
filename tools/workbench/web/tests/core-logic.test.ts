@@ -33,6 +33,7 @@ import {
   normalizeGateCheckItem,
   normalizeTestRunMetrics,
 } from "@/lib/report-normalizers";
+import { createQueuedPostFromUserPost, detectSourceLangFromText } from "@/lib/sample-packs";
 import {
   formatActorHumanName,
   formatCheckHumanLabel,
@@ -404,4 +405,47 @@ test("script slots: initializes two slots, appends rotated prompt slots, and con
   const editable = toEditableLinesFromSlot([sampleLine]);
   assert.equal(editable[0]?.included, true);
   assert.equal(editable[0]?.editable_text, false);
+});
+
+test("language detection: classifies Japanese with Kanji+Kana as ja-JP instead of zh-CN", async () => {
+  assert.equal(
+    detectSourceLangFromText(
+      "「生徒が外国人に連れ去られそうに」で閲覧200万回超 静岡市で誤情報が拡散した背景：中日新聞しずおかWeb",
+    ),
+    "ja-JP",
+  );
+  assert.equal(detectSourceLangFromText("商用半自动意式咖啡机七年维护复盘"), "zh-CN");
+  assert.equal(detectSourceLangFromText("這台商用咖啡機在台北門店運行穩定"), "zh-TW");
+  assert.equal(detectSourceLangFromText("한국 커뮤니티 실측 후기"), "ko-KR");
+  assert.equal(detectSourceLangFromText("SQLite WAL concurrency performance benchmark"), "en-US");
+
+  const jpPost: UserPostRecord = {
+    post_id: "jp_shizuoka_test_01",
+    owner_account_id: "usr_test_bench",
+    title: "「生徒が外国人に連れ去られそうに」で閲覧200万回超",
+    source_url: "https://example.jp/article",
+    source_lang: "zh-CN",
+    post_body: "静岡市で誤情報が拡散した背景",
+    comments: [],
+    parsed_units: [
+      {
+        unit_id: "u_jp_1",
+        unit_kind: "POST_BODY",
+        parent_id: null,
+        is_op: true,
+        author_label: "op",
+        has_image: false,
+        published_offset_hours: 0,
+        raw_text: "静岡市で誤情報が拡散した背景について",
+        clean_text: "静岡市で誤情報が拡散した背景について",
+        kept: true,
+        quality_score: 0.95,
+      },
+    ],
+    script_lines: [],
+    created_at_ms: 100,
+    updated_at_ms: 200,
+  };
+  const queued = await createQueuedPostFromUserPost(jpPost);
+  assert.equal(queued.detectedSourceLang, "ja-JP");
 });

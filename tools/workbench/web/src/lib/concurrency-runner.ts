@@ -8,7 +8,12 @@ import {
   apiSaveUserPostScript,
   apiSynthesizeScript,
 } from "@/lib/api-client";
-import { BENCHMARK_SAMPLE_PACKS, buildCanonicalUnitsLocally } from "@/lib/sample-packs";
+import {
+  BENCHMARK_SAMPLE_PACKS,
+  buildCanonicalUnitsLocally,
+  buildRawUnitsFromUserPost,
+  detectSourceLangFromText,
+} from "@/lib/sample-packs";
 import type {
   CacheDomain,
   CanonicalUnit,
@@ -53,64 +58,10 @@ export function sortRealPostsByPriority(posts: readonly UserPostRecord[]): UserP
     });
 }
 
-function detectLanguageFromText(text: string): string {
-  const cjkCount = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
-  return cjkCount >= 6 || cjkCount * 5 >= text.length ? "zh-CN" : "en-US";
-}
-
-function buildRawUnitsFromUserPost(post: UserPostRecord): RawInputUnitItem[] {
-  const parsedUnits = post.parsed_units ?? [];
-  if (parsedUnits.length > 0) {
-    return parsedUnits.slice(0, 60).map((u) => ({
-      unit_id: u.unit_id,
-      unit_kind: u.unit_kind,
-      author_id: u.author_label || (u.is_op ? "op_author" : "commenter"),
-      is_anonymous: false,
-      parent_id: u.parent_id,
-      dom_confidence: 0.99,
-      has_image: u.has_image,
-      upvotes: 0,
-      published_offset_hours: u.published_offset_hours,
-      raw_text: u.clean_text || u.raw_text || post.title,
-    }));
-  }
-
-  if (post.script_lines.length > 0) {
-    return post.script_lines.slice(0, 40).map((line, idx) => ({
-      unit_id: line.utterance_id || `u_script_${idx + 1}`,
-      unit_kind: idx === 0 || line.is_op ? "POST_BODY" : "COMMENT",
-      author_id: line.is_op ? "op_author" : line.voice_slot,
-      is_anonymous: false,
-      parent_id: idx === 0 ? null : (post.script_lines[0]?.utterance_id ?? "u_script_1"),
-      dom_confidence: 0.99,
-      has_image: false,
-      upvotes: 0,
-      published_offset_hours: idx * 0.2,
-      raw_text: line.display_text,
-    }));
-  }
-
-  return [
-    {
-      unit_id: `u_${post.post_id.slice(-8)}_body`,
-      unit_kind: "POST_BODY",
-      author_id: "op_author",
-      is_anonymous: false,
-      parent_id: null,
-      dom_confidence: 0.99,
-      has_image: false,
-      upvotes: 0,
-      published_offset_hours: 0,
-      raw_text: post.title || post.source_url || post.post_id,
-    },
-  ];
-}
-
 function buildSampleFromUserPost(post: UserPostRecord): ResolvedConcurrencySample {
-  const rawUnits = buildRawUnitsFromUserPost(post);
-  const sampleText = rawUnits
-    .slice(0, 3)
-    .map((u) => u.raw_text)
+  const rawUnits = buildRawUnitsFromUserPost(post, 60, 40);
+  const sampleText = [post.title, ...rawUnits.slice(0, 5).map((u) => u.raw_text)]
+    .filter(Boolean)
     .join(" ");
   return {
     sampleId: toUserPostSampleId(post.post_id),
@@ -118,7 +69,7 @@ function buildSampleFromUserPost(post: UserPostRecord): ResolvedConcurrencySampl
     postId: post.post_id,
     title: post.title || post.post_id,
     sourceDomain: post.source_domain || "workbench.local",
-    detectedSourceLang: detectLanguageFromText(sampleText),
+    detectedSourceLang: detectSourceLangFromText(sampleText),
     cacheDomain: post.cache_domain,
     rawUnits,
   };

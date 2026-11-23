@@ -1,3 +1,4 @@
+import { detectSourceLangFromText, isBuiltinMockPostId } from "@/lib/sample-packs";
 import type {
   AiScriptSlot,
   AuthSessionCredentials,
@@ -144,6 +145,29 @@ function pruneLegacyEmptySlotB(
   return next;
 }
 
+function refreshQueuedPostLanguages(
+  queue: readonly QueuedPostDraft[] | undefined,
+): QueuedPostDraft[] {
+  if (!queue) {
+    return [];
+  }
+  return queue.map((post) => {
+    if (isBuiltinMockPostId(post.postId)) {
+      return post;
+    }
+    const sampleText = [post.title, ...post.cleanedUnits.slice(0, 5).map((u) => u.clean_text)]
+      .filter(Boolean)
+      .join(" ");
+    if (!sampleText) {
+      return post;
+    }
+    const nextLang = detectSourceLangFromText(sampleText);
+    return nextLang === post.detectedSourceLang
+      ? post
+      : { ...post, detectedSourceLang: nextLang, sessionId: null };
+  });
+}
+
 function mergeParsedWorkspaceDraft(
   defaults: ClientWorkspaceDraft,
   parsed: Record<string, unknown>,
@@ -162,6 +186,7 @@ function mergeParsedWorkspaceDraft(
     ...partial,
     activeNav: navAndStep.activeNav,
     qualityStep: navAndStep.qualityStep,
+    postQueue: refreshQueuedPostLanguages(partial.postQueue),
     scriptPostId: scriptMatchesActivePost ? (partial.scriptPostId ?? null) : null,
     generatedScript: scriptMatchesActivePost ? (partial.generatedScript ?? null) : null,
     editableLines: scriptMatchesActivePost ? (partial.editableLines ?? []) : [],

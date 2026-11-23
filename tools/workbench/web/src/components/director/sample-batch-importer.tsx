@@ -10,7 +10,7 @@ import {
 import { useWorkbench } from "@/context/workbench-context";
 import { apiAppendDirectorBatch, apiCreateDirectorSession } from "@/lib/api-client";
 import { asBoolean, asNumber, asRecord, asString } from "@/lib/api-normalizers";
-import { buildCanonicalUnitsLocally } from "@/lib/sample-packs";
+import { buildCanonicalUnitsLocally, detectSourceLangFromText } from "@/lib/sample-packs";
 import { formatPostHumanTitle } from "@/lib/ui-labels";
 import type { QueuedPostDraft, RawInputUnitItem, UnitKind } from "@/types/workbench";
 import { FileUp, RotateCcw, Trash2, Undo2 } from "lucide-react";
@@ -159,11 +159,17 @@ export function SampleBatchImporter() {
     const postId = `imp_post_${Date.now().toString().slice(-6)}`;
     const humanTitle = formatPostHumanTitle(postId);
     const cleanedUnits = await buildCanonicalUnitsLocally(allRawBatches.flat(), tauLineage);
+    const detectedSourceLang = detectSourceLangFromText(
+      cleanedUnits
+        .slice(0, 5)
+        .map((u) => u.clean_text)
+        .join(" "),
+    );
     const createdPost = await syncPostToBackendSession({
       postId,
       title: humanTitle,
       sourceDomain: "www.reddit.com",
-      detectedSourceLang: "zh-CN",
+      detectedSourceLang,
       cacheDomain: activeAccount.iosPrefs.default_cache_domain,
       videoChapter: { ...activeAccount.iosPrefs.video_chapter },
       rawBatches: allRawBatches,
