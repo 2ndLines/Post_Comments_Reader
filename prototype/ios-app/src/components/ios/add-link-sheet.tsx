@@ -59,7 +59,7 @@ export function AddLinkSheet({ state, store }: Props): ReactNode {
       zIndexClass="z-50"
       aria-label="添加帖子"
     >
-      <SheetContent className="min-h-[300px] bg-background">
+      <SheetContent className="min-h-[340px] bg-background">
         <SheetHeader className="relative flex items-center justify-center bg-background">
           <SheetTitle>添加帖子</SheetTitle>
           <Button
@@ -76,23 +76,30 @@ export function AddLinkSheet({ state, store }: Props): ReactNode {
         <div className="flex flex-1 flex-col justify-between gap-12 px-6 pt-9 pb-9">
           <div className="space-y-2">
             <div
-              className={`flex items-center gap-2 rounded-[16px] bg-card pr-2 pl-4 ${
+              className={`flex items-end gap-2 rounded-[16px] bg-card py-2 pr-2 pl-4 ${
                 failed ? 'ring-1 ring-destructive' : ''
               }`}
             >
-              <input
-                type="url"
+              {/* Multi-line so a long link wraps inside the field; Return checks it instead of adding a line. */}
+              <textarea
+                rows={3}
                 inputMode="url"
                 enterKeyHint="go"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
                 value={state.linkDraft}
-                onChange={(e) => store.setLinkDraft(e.target.value)}
+                onChange={(e) => store.setLinkDraft(e.target.value.replace(/\n/g, ''))}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') store.submitLinkDraft();
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    store.submitLinkDraft();
+                  }
                 }}
                 placeholder="输入或粘贴帖子链接"
                 aria-label="帖子链接"
                 aria-invalid={failed}
-                className="h-[60px] min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none placeholder:text-muted-foreground"
+                className="h-[88px] min-w-0 flex-1 resize-none self-stretch bg-transparent py-1.5 text-[16px] leading-[22px] break-all text-foreground outline-none placeholder:text-muted-foreground"
               />
               <FieldAction state={state} store={store} />
             </div>
