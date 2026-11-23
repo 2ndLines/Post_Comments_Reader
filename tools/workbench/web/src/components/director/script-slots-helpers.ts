@@ -42,7 +42,7 @@ export function estimateScriptDurationMs(lines: readonly ScriptLine[]): number {
 }
 
 /**
- * Ensures a post always starts with 2 ready-to-configure AI generation slots.
+ * Initializes a post with a single default AI script generation slot (`槽位 A`).
  */
 export function buildInitialSlotsForPost(
   promptsStore: PromptsStoreResponse | null,
@@ -50,28 +50,16 @@ export function buildInitialSlotsForPost(
 ): AiScriptSlot[] {
   const versions = promptsStore?.director.versions ?? [];
   const activeId = promptsStore?.director.active_version_id ?? versions[0]?.version_id ?? "";
-  const secondVer = versions.find((v) => v.version_id !== activeId) ?? versions[0];
-  const slot1PromptId = activeId;
-  const slot2PromptId = secondVer?.version_id ?? activeId;
 
   return [
     {
       slot_id: "slot_a",
       slot_name: "槽位 A",
-      prompt_version_id: slot1PromptId,
-      prompt_label: resolvePromptVersionLabel(promptsStore, slot1PromptId),
+      prompt_version_id: activeId,
+      prompt_label: resolvePromptVersionLabel(promptsStore, activeId),
       generated_at_ms: initialLines.length > 0 ? Date.now() : null,
       generated_script: null,
       lines: [...initialLines],
-    },
-    {
-      slot_id: "slot_b",
-      slot_name: "槽位 B",
-      prompt_version_id: slot2PromptId,
-      prompt_label: resolvePromptVersionLabel(promptsStore, slot2PromptId),
-      generated_at_ms: null,
-      generated_script: null,
-      lines: [],
     },
   ];
 }

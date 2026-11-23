@@ -45,8 +45,8 @@ type IngestVerifyMode = "clean" | "translate";
 
 const QUALITY_STEP_OPTIONS: ReadonlyArray<{ value: QualityLabStep; label: string }> = [
   { value: "ingest", label: "1. 样本与清洗译制" },
-  { value: "script", label: "2. 多槽位 AI 脚本生成" },
-  { value: "tts", label: "3. 语音合成与声学波形" },
+  { value: "script", label: "2. 朗读脚本生成" },
+  { value: "tts", label: "3. 语音合成" },
 ];
 
 const INGEST_VERIFY_OPTIONS: ReadonlyArray<{ value: IngestVerifyMode; label: string }> = [
@@ -405,7 +405,7 @@ export function QualityLabView() {
             />
 
             <Button type="button" size="sm" onClick={() => setQualityStep("script")}>
-              下一步：多槽位脚本生成
+              下一步：朗读脚本生成
               <ArrowRight aria-hidden="true" className="size-3.5" />
             </Button>
           </div>

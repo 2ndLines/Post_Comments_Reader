@@ -391,14 +391,14 @@ test("script slots: initializes two slots, appends rotated prompt slots, and con
   };
 
   const slots = buildInitialSlotsForPost(store, [sampleLine]);
-  assert.equal(slots.length, 2);
+  assert.equal(slots.length, 1);
+  assert.equal(slots[0]?.slot_name, "槽位 A");
   assert.equal(slots[0]?.prompt_version_id, "dir_v1");
-  assert.equal(slots[1]?.prompt_version_id, "dir_v2");
   assert.equal(slots[0]?.lines.length, 1);
 
-  const slot3 = createNextScriptSlot(slots, store);
-  assert.equal(slot3.slot_name, "槽位 C");
-  assert.equal(slot3.prompt_version_id, "dir_v1");
+  const slot2 = createNextScriptSlot(slots, store);
+  assert.equal(slot2.slot_name, "槽位 B");
+  assert.equal(slot2.prompt_version_id, "dir_v2");
   assert.equal(estimateScriptDurationMs([sampleLine]) > 1500, true);
 
   const editable = toEditableLinesFromSlot([sampleLine]);

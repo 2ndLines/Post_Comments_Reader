@@ -127,6 +127,23 @@ export function createDefaultWorkspaceDraft(): ClientWorkspaceDraft {
   };
 }
 
+function pruneLegacyEmptySlotB(
+  rawMap: Record<string, AiScriptSlot[]> | undefined,
+): Record<string, AiScriptSlot[]> {
+  if (!rawMap) {
+    return {};
+  }
+  const next: Record<string, AiScriptSlot[]> = {};
+  for (const [postId, slots] of Object.entries(rawMap)) {
+    const filtered = slots.filter(
+      (slot) =>
+        !(slot.slot_id === "slot_b" && slot.generated_at_ms === null && slot.lines.length === 0),
+    );
+    next[postId] = filtered;
+  }
+  return next;
+}
+
 function mergeParsedWorkspaceDraft(
   defaults: ClientWorkspaceDraft,
   parsed: Record<string, unknown>,
@@ -148,7 +165,7 @@ function mergeParsedWorkspaceDraft(
     scriptPostId: scriptMatchesActivePost ? (partial.scriptPostId ?? null) : null,
     generatedScript: scriptMatchesActivePost ? (partial.generatedScript ?? null) : null,
     editableLines: scriptMatchesActivePost ? (partial.editableLines ?? []) : [],
-    scriptSlotsByPostId: partial.scriptSlotsByPostId ?? defaults.scriptSlotsByPostId,
+    scriptSlotsByPostId: pruneLegacyEmptySlotB(partial.scriptSlotsByPostId),
     selectedSynthSlotIdByPostId:
       partial.selectedSynthSlotIdByPostId ?? defaults.selectedSynthSlotIdByPostId,
     evolutionResult: scriptMatchesActivePost ? (partial.evolutionResult ?? null) : null,

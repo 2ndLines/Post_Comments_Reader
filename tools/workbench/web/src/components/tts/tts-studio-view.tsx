@@ -169,7 +169,7 @@ function TtsStudioHeaderActions(props: {
         onClick={props.onSynthesize}
       >
         <Play className="mr-1.5 size-3.5" />
-        {props.synthesizing ? "正在合成语音…" : "一键合成整篇朗读脚本"}
+        {props.synthesizing ? "正在合成语音…" : "合成语音"}
       </Button>
     </div>
   );
@@ -452,7 +452,7 @@ function TtsPlaybackWorkspaceSplit(props: {
           />
         ) : (
           <div className="flex h-full min-h-[200px] items-center justify-center rounded-xl border border-dashed border-rule bg-paper-2/40 px-4 py-12 text-center text-xs text-ink-muted">
-            点击右上角「一键合成整篇朗读脚本」后，此处展示每段声学波形，点击「整篇顺序联播」可自动连续播报。
+            点击右上角「合成语音」后，此处展示每段声学波形，点击「整篇顺序联播」可自动连续播报。
           </div>
         )}
       </div>

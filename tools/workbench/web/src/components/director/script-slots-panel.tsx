@@ -475,7 +475,7 @@ export function AiScriptSlotsPanel({
         </Button>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className={slots.length > 1 ? "grid gap-4 lg:grid-cols-2" : "grid gap-4"}>
         {slots.map((slot) => (
           <AiScriptSlotCard
             key={slot.slot_id}
