@@ -48,7 +48,6 @@ import type {
 import {
   Check,
   ChevronDown,
-  Ellipsis,
   EyeOff,
   FastForward,
   Headphones,
@@ -62,6 +61,7 @@ import {
   ShieldAlert,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   TriangleAlert,
   X
 } from 'lucide-react';
@@ -371,11 +371,11 @@ function NowPlayingHeader({
         <Button
           variant="glass"
           size="icon"
-          aria-label="更多播放选项"
+          aria-label="播放选项"
           onClick={onOpenOptions}
           className="shrink-0"
         >
-          <Ellipsis size={19} strokeWidth={1.85} />
+          <SlidersHorizontal size={19} strokeWidth={1.85} />
         </Button>
       </div>
 

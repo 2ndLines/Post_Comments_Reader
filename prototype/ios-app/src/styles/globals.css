@@ -323,11 +323,13 @@ body[data-workbench-dark="true"] {
   letter-spacing: -0.012em;
 }
 
+/* Same size and weight as idle lines: only the colour marks the line being read, so the text
+   never reflows as the highlight moves. */
 .text-transcript-active {
-  font-size: 21px;
-  line-height: 31px;
-  font-weight: 600;
-  letter-spacing: -0.014em;
+  font-size: 16px;
+  line-height: 25px;
+  font-weight: 400;
+  letter-spacing: 0;
 }
 
 .text-transcript-idle {
