@@ -76,7 +76,7 @@ export function AddLinkSheet({ state, store }: Props): ReactNode {
         <div className="flex flex-1 flex-col justify-between gap-12 px-6 pt-9 pb-9">
           <div className="space-y-2">
             <div
-              className={`flex items-center gap-2 rounded-[16px] bg-card pr-1.5 pl-3.5 ${
+              className={`flex items-center gap-2 rounded-[16px] bg-card pr-2 pl-4 ${
                 failed ? 'ring-1 ring-destructive' : ''
               }`}
             >
@@ -92,7 +92,7 @@ export function AddLinkSheet({ state, store }: Props): ReactNode {
                 placeholder="输入或粘贴帖子链接"
                 aria-label="帖子链接"
                 aria-invalid={failed}
-                className="h-[52px] min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none placeholder:text-muted-foreground"
+                className="h-[60px] min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none placeholder:text-muted-foreground"
               />
               <FieldAction state={state} store={store} />
             </div>
