@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/shell/app-shell";
+import { DashboardOverviewSkeleton } from "@/components/ui/skeleton";
 import { WorkbenchProvider, useWorkbench } from "@/context/workbench-context";
 import { MotionConfig, motion } from "motion/react";
 import { Suspense, lazy } from "react";
@@ -29,15 +30,7 @@ function WorkbenchWorkspaceRouter() {
 
   return (
     <AppShell>
-      <Suspense
-        fallback={
-          <div className="apple-card-surface space-y-3 p-6">
-            <div className="h-5 w-48 rounded-md bg-paper-2" />
-            <div className="h-3.5 w-80 rounded-md bg-paper-2" />
-            <div className="h-28 w-full rounded-lg bg-paper-2" />
-          </div>
-        }
-      >
+      <Suspense fallback={<DashboardOverviewSkeleton />}>
         <motion.div
           key={activeNav}
           initial={{ opacity: 0, y: 4 }}

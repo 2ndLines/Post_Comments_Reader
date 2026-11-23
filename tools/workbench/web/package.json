@@ -7,8 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "lint": "biome check src",
-    "typecheck": "tsc -b --noEmit"
+    "lint": "biome check src tests",
+    "typecheck": "tsc -b --noEmit",
+    "test": "node --experimental-transform-types --no-warnings --import ./tests/register-alias.mjs --test tests/*.test.ts"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",

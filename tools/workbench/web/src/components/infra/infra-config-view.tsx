@@ -1,37 +1,19 @@
+import {
+  DeleteVendorConfirmDialog,
+  type InfraCategoryTab,
+  InfraReadinessStrip,
+  type PendingDeleteVendor,
+  type VendorCheckRecord,
+} from "@/components/infra/infra-readiness";
 import { LlmVendorDialog } from "@/components/infra/llm-vendor-dialog";
 import { MacosAndCachePanel } from "@/components/infra/macos-and-cache-panel";
 import { TtsVendorDialog } from "@/components/infra/tts-vendor-dialog";
+import { LlmVendorsCard, TtsVendorSubTable } from "@/components/infra/vendor-tables";
 import { AppleSegmented, type SegmentedOption } from "@/components/shared/apple-segmented";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Switch } from "@/components/ui/switch";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableNumCell,
-  TableNumHead,
-  TableRow,
-} from "@/components/ui/table";
 import {
   WorkbenchApiError,
   apiAuditionTtsVoice,
@@ -46,14 +28,8 @@ import {
   apiSaveTtsVendor,
 } from "@/lib/api-client";
 import { FALLBACK_LLM_PRESETS, FALLBACK_TTS_PRESETS } from "@/lib/fallback-catalogs";
-import { formatBytes, resolveAuditionPlayableUrl } from "@/lib/formatters";
-import {
-  LLM_PROTOCOL_LABELS,
-  LLM_ROLE_LABELS,
-  REGION_LABELS,
-  TTS_BILLING_MODE_LABELS,
-  formatVendorHumanName,
-} from "@/lib/ui-labels";
+import { resolveAuditionPlayableUrl } from "@/lib/formatters";
+import { useUrlQueryParam } from "@/lib/url-state";
 import type {
   LlmCatalogPreset,
   LlmVendorInstance,
@@ -63,32 +39,8 @@ import type {
   TtsVendorCategory,
   TtsVendorInstance,
 } from "@/types/workbench";
-import {
-  Activity,
-  AlertTriangle,
-  CheckCircle2,
-  Edit3,
-  MoreHorizontal,
-  Plus,
-  RefreshCw,
-  Trash2,
-  Volume2,
-} from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-
-type InfraCategoryTab = "llm" | "neural_tts" | "llm_tts" | "macos_cache";
-
-interface VendorCheckRecord {
-  readonly ok: boolean;
-  readonly summary: string;
-}
-
-interface PendingDeleteVendor {
-  readonly kind: "llm" | "tts";
-  readonly id: string;
-  readonly displayName: string;
-  readonly modelId: string;
-}
 
 function mergeLlmCatalog(remote: LlmCatalogPreset[]): LlmCatalogPreset[] {
   if (remote.length === 0) {
@@ -121,612 +73,19 @@ function formatInfraError(err: unknown): string {
   return err instanceof Error ? err.message : "基础设施接口调用失败";
 }
 
-function resolveLinkedLlmDisplayName(
-  linkedId: string,
-  llmVendors: readonly LlmVendorInstance[],
-): string {
-  const matched = llmVendors.find((l) => l.id === linkedId);
-  return matched ? matched.display_name : formatVendorHumanName(linkedId);
-}
-
-function sortVendorsByActivePriority<T extends { enabled: boolean; priority: number }>(
-  items: readonly T[],
-): T[] {
-  return [...items].sort((a, b) => {
-    if (a.enabled !== b.enabled) {
-      return a.enabled ? -1 : 1;
-    }
-    return a.priority - b.priority;
-  });
-}
-
-function countReadyByRegion<
-  T extends {
-    enabled: boolean;
-    region: string;
-    has_api_key: boolean;
-    linked_llm_vendor_id?: string | null;
-  },
->(
-  items: readonly T[],
-): { enabled: number; cnReady: number; globalReady: number; missingKey: number } {
-  let enabled = 0;
-  let cnReady = 0;
-  let globalReady = 0;
-  let missingKey = 0;
-  for (const item of items) {
-    if (!item.enabled) {
-      continue;
-    }
-    enabled += 1;
-    const hasKey = item.has_api_key || Boolean(item.linked_llm_vendor_id);
-    if (!hasKey) {
-      missingKey += 1;
-    }
-    if (item.region === "CN-Region") {
-      cnReady += 1;
-    } else {
-      globalReady += 1;
-    }
-  }
-  return { enabled, cnReady, globalReady, missingKey };
-}
-
-function ReadinessBadge(props: {
-  missingKey: number;
-  enabled: number;
-  emptyLabel: string;
-}) {
-  if (props.missingKey > 0) {
-    return (
-      <Badge variant="warn" className="text-[10px]">
-        {props.missingKey} 项缺密钥
-      </Badge>
-    );
-  }
-  return (
-    <Badge variant={props.enabled > 0 ? "ok" : "secondary"} className="text-[10px]">
-      {props.enabled > 0 ? "已就绪" : props.emptyLabel}
-    </Badge>
-  );
-}
-
-function InfraReadinessStrip(props: {
-  llmVendors: readonly LlmVendorInstance[];
-  ttsVendors: readonly TtsVendorInstance[];
-  macosNative: MacosNativeStatus;
-  cacheStats: PublicAudioCacheStats;
-  activeCategory: InfraCategoryTab;
-  onSelectCategory: (tab: InfraCategoryTab) => void;
-}) {
-  const llmStat = countReadyByRegion(props.llmVendors);
-  const ttsStat = countReadyByRegion(props.ttsVendors);
-  const ttsActive = props.activeCategory === "neural_tts" || props.activeCategory === "llm_tts";
-
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-      <button
-        type="button"
-        onClick={() => props.onSelectCategory("llm")}
-        className={`rounded-[10px] border p-3.5 text-left transition-colors ${
-          props.activeCategory === "llm"
-            ? "border-cool/45 bg-cool-soft/35"
-            : "border-rule bg-surface hover:bg-paper-2/60"
-        }`}
-      >
-        <div className="flex items-center justify-between text-[11px] text-ink-muted">
-          <span>大模型可用状态</span>
-          <ReadinessBadge
-            missingKey={llmStat.missingKey}
-            enabled={llmStat.enabled}
-            emptyLabel="未配置"
-          />
-        </div>
-        <div className="measured mt-1.5 text-base font-semibold text-ink">
-          {llmStat.enabled} / {props.llmVendors.length} 已启用
-        </div>
-        <div className="measured mt-0.5 text-[11px] text-ink-muted">
-          中国内地 {llmStat.cnReady} · 海外通用 {llmStat.globalReady}
-        </div>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => props.onSelectCategory("neural_tts")}
-        className={`rounded-[10px] border p-3.5 text-left transition-colors ${
-          ttsActive
-            ? "border-cool/45 bg-cool-soft/35"
-            : "border-rule bg-surface hover:bg-paper-2/60"
-        }`}
-      >
-        <div className="flex items-center justify-between text-[11px] text-ink-muted">
-          <span>云端语音合成状态</span>
-          <ReadinessBadge
-            missingKey={ttsStat.missingKey}
-            enabled={ttsStat.enabled}
-            emptyLabel="仅本机兜底"
-          />
-        </div>
-        <div className="measured mt-1.5 text-base font-semibold text-ink">
-          {ttsStat.enabled} / {props.ttsVendors.length} 已启用
-        </div>
-        <div className="measured mt-0.5 text-[11px] text-ink-muted">
-          中国内地 {ttsStat.cnReady} · 海外通用 {ttsStat.globalReady}
-        </div>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => props.onSelectCategory("macos_cache")}
-        className={`rounded-[10px] border p-3.5 text-left transition-colors ${
-          props.activeCategory === "macos_cache"
-            ? "border-cool/45 bg-cool-soft/35"
-            : "border-rule bg-surface hover:bg-paper-2/60"
-        }`}
-      >
-        <div className="flex items-center justify-between text-[11px] text-ink-muted">
-          <span>本机离线语音</span>
-          <Badge variant={props.macosNative.available ? "ok" : "secondary"} className="text-[10px]">
-            {props.macosNative.available ? "可用" : "未启用"}
-          </Badge>
-        </div>
-        <div className="measured mt-1.5 text-base font-semibold text-ink">
-          {props.macosNative.total_voices} 种系统音色
-        </div>
-        <div className="mt-0.5 text-[11px] text-ink-muted">免费版与配额耗尽兜底</div>
-      </button>
-
-      <button
-        type="button"
-        onClick={() => props.onSelectCategory("macos_cache")}
-        className="rounded-[10px] border border-rule bg-surface p-3.5 text-left transition-colors hover:bg-paper-2/60"
-      >
-        <div className="flex items-center justify-between text-[11px] text-ink-muted">
-          <span>公开共享音频缓存</span>
-          <span className="measured font-medium text-cool">
-            命中 {props.cacheStats.hit_rate_pct.toFixed(1)}%
-          </span>
-        </div>
-        <div className="measured mt-1.5 text-base font-semibold text-ink">
-          {props.cacheStats.entry_count} 条片段
-        </div>
-        <div className="measured mt-0.5 text-[11px] text-ink-muted">
-          占用 {formatBytes(props.cacheStats.total_bytes)}
-        </div>
-      </button>
-    </div>
-  );
-}
-
-function DeleteVendorConfirmDialog(props: {
-  target: PendingDeleteVendor | null;
-  deleting: boolean;
-  onClose: () => void;
-  onConfirm: () => void;
-}) {
-  return (
-    <Dialog
-      open={props.target !== null}
-      onOpenChange={(open) => {
-        if (!open) {
-          props.onClose();
-        }
-      }}
-    >
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>确认删除供应商配置</DialogTitle>
-          <DialogDescription>
-            删除后将永久移除「{props.target?.displayName}」（模型 {props.target?.modelId}
-            ）及其存储密钥，且无法恢复。若仅需临时停用，建议使用列表行内的开关直接停用。
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={props.deleting} onClick={props.onClose}>
-            取消
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={props.deleting}
-            onClick={props.onConfirm}
-          >
-            {props.deleting ? "正在删除…" : "确认删除"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function VendorProbeStatusBadge({ check }: { check: VendorCheckRecord | undefined }) {
-  if (!check) {
-    return null;
-  }
-  return (
-    <div className="mt-1 flex items-center gap-1 text-[10px]">
-      {check.ok ? (
-        <span className="inline-flex items-center gap-1 text-ok">
-          <CheckCircle2 aria-hidden="true" className="size-3" />
-          <span className="measured">{check.summary}</span>
-        </span>
-      ) : (
-        <span className="inline-flex items-center gap-1 text-bad">
-          <AlertTriangle aria-hidden="true" className="size-3" />
-          <span>{check.summary}</span>
-        </span>
-      )}
-    </div>
-  );
-}
-
-function VendorKeyCell(props: {
-  enabled: boolean;
-  hasApiKey: boolean;
-  maskedKey: string;
-  linkedLabel?: string;
-}) {
-  if (props.enabled && !props.hasApiKey && !props.linkedLabel) {
-    return (
-      <Badge variant="warn" className="text-[10px]">
-        缺少密钥
-      </Badge>
-    );
-  }
-  if (props.linkedLabel) {
-    return (
-      <Badge variant="outline" className="text-[10px]">
-        共享 {props.linkedLabel}
-      </Badge>
-    );
-  }
-  if (props.hasApiKey) {
-    return <span className="measured text-ink-2">{props.maskedKey}</span>;
-  }
-  return <span className="text-ink-muted">未配置</span>;
-}
-
-function LlmVendorRow(props: {
-  vendor: LlmVendorInstance;
-  isProbing: boolean;
-  isToggling: boolean;
-  check: VendorCheckRecord | undefined;
-  onToggleEnabled: (enabled: boolean) => void;
-  onProbe: () => void;
-  onEdit: () => void;
-  onRequestDelete: () => void;
-}) {
-  const { vendor: v } = props;
-  const billingText =
-    v.billing.billing_mode === "PER_1M_TOKENS"
-      ? `${v.billing.currency} ${v.billing.input_price_per_1m_tokens} / ${v.billing.output_price_per_1m_tokens}（百万 Token）`
-      : `${v.billing.currency} ${v.billing.price_per_call} / 次`;
-
-  return (
-    <TableRow className={v.enabled ? "" : "opacity-60"}>
-      <TableCell className="px-1.5 py-2">
-        <div className="flex items-center gap-2">
-          <Switch
-            checked={v.enabled}
-            disabled={props.isToggling}
-            aria-label={`启用或停用 ${v.display_name}`}
-            onCheckedChange={props.onToggleEnabled}
-          />
-          <span className="measured text-[11px] text-ink-muted">
-            {v.enabled ? `P${v.priority}` : "停用"}
-          </span>
-        </div>
-      </TableCell>
-      <TableCell className="max-w-[230px] px-1.5 py-2 whitespace-normal">
-        <div className="font-medium leading-snug text-ink">{v.display_name}</div>
-        <div className="measured text-[11px] text-ink-muted break-all">
-          {v.model_id} · {LLM_PROTOCOL_LABELS[v.protocol]}
-        </div>
-        <VendorProbeStatusBadge check={props.check} />
-      </TableCell>
-      <TableCell className="px-1.5 py-2 text-[11px] whitespace-normal">
-        <div className="font-medium text-ink-2">{REGION_LABELS[v.region]}</div>
-        <div className="mt-1 flex flex-wrap gap-1">
-          {v.roles.map((role) => (
-            <Badge key={role} variant="outline" className="text-[10px]">
-              {LLM_ROLE_LABELS[role] ?? role}
-            </Badge>
-          ))}
-        </div>
-      </TableCell>
-      <TableNumCell className="px-1.5 py-2 text-[11px] whitespace-normal text-ink-2">
-        {billingText}
-      </TableNumCell>
-      <TableCell className="px-1.5 py-2 text-[11px]">
-        <VendorKeyCell
-          enabled={v.enabled}
-          hasApiKey={v.has_api_key}
-          maskedKey={v.masked_key_preview}
-        />
-      </TableCell>
-      <TableCell className="px-1.5 py-2 text-right">
-        <div className="inline-flex items-center gap-1">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            disabled={props.isProbing}
-            onClick={props.onProbe}
-          >
-            <Activity aria-hidden="true" className="size-3" />
-            {props.isProbing ? "检测中…" : "连通测试"}
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`更多操作 ${v.display_name}`}
-              >
-                <MoreHorizontal className="size-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem onSelect={props.onEdit}>
-                <Edit3 aria-hidden="true" />
-                编辑配置
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => props.onToggleEnabled(!v.enabled)}>
-                <RefreshCw aria-hidden="true" />
-                {v.enabled ? "停用该模型" : "启用该模型"}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={props.onRequestDelete}>
-                <Trash2 aria-hidden="true" />
-                删除配置
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </TableCell>
-    </TableRow>
-  );
-}
-
-function LlmVendorsCard(props: {
-  llmVendors: readonly LlmVendorInstance[];
-  probingIds: ReadonlySet<string>;
-  togglingId: string | null;
-  batchProbing: boolean;
-  checkMap: Readonly<Record<string, VendorCheckRecord>>;
-  onAdd: () => void;
-  onBatchProbe: () => void;
-  onToggleEnabled: (v: LlmVendorInstance, enabled: boolean) => void;
-  onProbe: (v: LlmVendorInstance) => void;
-  onEdit: (v: LlmVendorInstance) => void;
-  onRequestDelete: (v: LlmVendorInstance) => void;
-}) {
-  const ordered = sortVendorsByActivePriority(props.llmVendors);
-  const enabledCount = ordered.filter((v) => v.enabled).length;
-
-  return (
-    <Card>
-      <CardHeader className="pb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle className="text-base">大模型供应商</CardTitle>
-            <CardDescription>
-              用于选片编导、跨语种译制与提示词对比优化；行内可直接启停或检测连通性。
-            </CardDescription>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {enabledCount > 0 && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={props.batchProbing}
-                onClick={props.onBatchProbe}
-              >
-                <Activity aria-hidden="true" className="size-3.5" />
-                {props.batchProbing ? "正在批量检测…" : `批量检测已启用（${enabledCount}）`}
-              </Button>
-            )}
-            <Button type="button" size="sm" onClick={props.onAdd}>
-              <Plus aria-hidden="true" className="size-3.5" />
-              新增大模型
-            </Button>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {ordered.length === 0 ? (
-          <div className="rounded-md bg-paper-2 py-8 text-center text-xs text-ink-muted">
-            当前尚未添加大模型供应商，点击右上角「新增大模型」从预设模板或自定义配置添加。
-          </div>
-        ) : (
-          <Table className="text-xs">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-24 px-1.5">启用 / 顺序</TableHead>
-                <TableHead className="px-1.5">名称与模型</TableHead>
-                <TableHead className="px-1.5">区域与角色</TableHead>
-                <TableNumHead className="px-1.5">计费标准</TableNumHead>
-                <TableHead className="px-1.5">密钥状态</TableHead>
-                <TableHead className="px-1.5 text-right">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {ordered.map((v) => (
-                <LlmVendorRow
-                  key={v.id}
-                  vendor={v}
-                  isProbing={props.probingIds.has(v.id)}
-                  isToggling={props.togglingId === v.id}
-                  check={props.checkMap[v.id]}
-                  onToggleEnabled={(checked) => props.onToggleEnabled(v, checked)}
-                  onProbe={() => props.onProbe(v)}
-                  onEdit={() => props.onEdit(v)}
-                  onRequestDelete={() => props.onRequestDelete(v)}
-                />
-              ))}
-            </TableBody>
-          </Table>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function TtsVendorRow(props: {
-  vendor: TtsVendorInstance;
-  llmVendors: readonly LlmVendorInstance[];
-  isAuditioning: boolean;
-  isToggling: boolean;
-  check: VendorCheckRecord | undefined;
-  onToggleEnabled: (enabled: boolean) => void;
-  onAudition: () => void;
-  onEdit: () => void;
-  onRequestDelete: () => void;
-}) {
-  const { vendor: v } = props;
-  const linkedLabel = v.linked_llm_vendor_id
-    ? resolveLinkedLlmDisplayName(v.linked_llm_vendor_id, props.llmVendors)
-    : undefined;
-
-  return (
-    <TableRow className={v.enabled ? "" : "opacity-60"}>
-      <TableCell className="px-1.5 py-2">
-        <div className="flex items-center gap-2">
-          <Switch
-            checked={v.enabled}
-            disabled={props.isToggling}
-            aria-label={`启用或停用 ${v.display_name}`}
-            onCheckedChange={props.onToggleEnabled}
-          />
-          <span className="measured text-[11px] text-ink-muted">
-            {v.enabled ? `P${v.priority}` : "停用"}
-          </span>
-        </div>
-      </TableCell>
-      <TableCell className="max-w-[230px] px-1.5 py-2 whitespace-normal">
-        <div className="text-xs font-medium leading-snug text-ink">{v.display_name}</div>
-        <div className="measured text-[11px] text-ink-muted break-all">{v.model_id}</div>
-        <VendorProbeStatusBadge check={props.check} />
-      </TableCell>
-      <TableNumCell className="px-1.5 py-2 text-[11px] whitespace-normal">
-        <div className="font-sans font-medium text-ink-2">{REGION_LABELS[v.region]}</div>
-        <div className="text-ink-muted">
-          <span>
-            {v.billing.currency} {v.billing.price_rate}
-          </span>
-          （{TTS_BILLING_MODE_LABELS[v.billing.billing_mode]}）
-        </div>
-      </TableNumCell>
-      <TableCell className="px-1.5 py-2 text-[11px] whitespace-normal">
-        <VendorKeyCell
-          enabled={v.enabled}
-          hasApiKey={v.has_api_key}
-          maskedKey={v.masked_key_preview}
-          linkedLabel={linkedLabel}
-        />
-      </TableCell>
-      <TableCell className="px-1.5 py-2 text-right">
-        <div className="inline-flex items-center gap-1">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            disabled={props.isAuditioning}
-            onClick={props.onAudition}
-          >
-            <Volume2 aria-hidden="true" className="size-3" />
-            {props.isAuditioning ? "试听中…" : "试听"}
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`更多操作 ${v.display_name}`}
-              >
-                <MoreHorizontal className="size-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent>
-              <DropdownMenuItem onSelect={props.onEdit}>
-                <Edit3 aria-hidden="true" />
-                编辑配置
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => props.onToggleEnabled(!v.enabled)}>
-                <RefreshCw aria-hidden="true" />
-                {v.enabled ? "停用该供应商" : "启用该供应商"}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onSelect={props.onRequestDelete}>
-                <Trash2 aria-hidden="true" />
-                删除配置
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </TableCell>
-    </TableRow>
-  );
-}
-
-function TtsVendorSubTable(props: {
-  vendors: readonly TtsVendorInstance[];
-  llmVendors: readonly LlmVendorInstance[];
-  emptyText: string;
-  auditioningId: string | null;
-  togglingId: string | null;
-  checkMap: Readonly<Record<string, VendorCheckRecord>>;
-  onToggleEnabled: (v: TtsVendorInstance, enabled: boolean) => void;
-  onAudition: (v: TtsVendorInstance) => void;
-  onEdit: (v: TtsVendorInstance) => void;
-  onRequestDelete: (v: TtsVendorInstance) => void;
-}) {
-  const ordered = sortVendorsByActivePriority(props.vendors);
-
-  if (ordered.length === 0) {
-    return (
-      <div className="rounded-md bg-paper-2 py-8 text-center text-xs text-ink-muted">
-        {props.emptyText}
-      </div>
-    );
-  }
-
-  return (
-    <Table className="text-xs">
-      <TableHeader>
-        <TableRow>
-          <TableHead className="w-24 px-1.5">启用 / 顺序</TableHead>
-          <TableHead className="px-1.5">名称与模型</TableHead>
-          <TableNumHead className="px-1.5">区域与计费</TableNumHead>
-          <TableHead className="px-1.5">密钥状态</TableHead>
-          <TableHead className="px-1.5 text-right">操作</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {ordered.map((v) => (
-          <TtsVendorRow
-            key={v.id}
-            vendor={v}
-            llmVendors={props.llmVendors}
-            isAuditioning={props.auditioningId === v.id}
-            isToggling={props.togglingId === v.id}
-            check={props.checkMap[v.id]}
-            onToggleEnabled={(checked) => props.onToggleEnabled(v, checked)}
-            onAudition={() => props.onAudition(v)}
-            onEdit={() => props.onEdit(v)}
-            onRequestDelete={() => props.onRequestDelete(v)}
-          />
-        ))}
-      </TableBody>
-    </Table>
-  );
-}
+const VALID_INFRA_TABS: readonly InfraCategoryTab[] = [
+  "llm",
+  "neural_tts",
+  "llm_tts",
+  "macos_cache",
+];
 
 export function InfraConfigView() {
-  const [activeCategory, setActiveCategory] = useState<InfraCategoryTab>("llm");
+  const [activeCategory, setActiveCategory] = useUrlQueryParam(
+    "infra_tab",
+    VALID_INFRA_TABS,
+    "llm",
+  );
   const [llmCatalog, setLlmCatalog] = useState<LlmCatalogPreset[]>([...FALLBACK_LLM_PRESETS]);
   const [ttsCatalog, setTtsCatalog] = useState<TtsCatalogPreset[]>([...FALLBACK_TTS_PRESETS]);
   const [llmVendors, setLlmVendors] = useState<LlmVendorInstance[]>([]);
@@ -1052,6 +411,7 @@ export function InfraConfigView() {
       {activeCategory === "llm" && (
         <LlmVendorsCard
           llmVendors={llmVendors}
+          loading={loading}
           probingIds={probingIds}
           togglingId={togglingId}
           batchProbing={batchProbing}
@@ -1113,6 +473,7 @@ export function InfraConfigView() {
             <TtsVendorSubTable
               vendors={neuralTtsList}
               llmVendors={llmVendors}
+              loading={loading}
               emptyText="尚未添加神经语音供应商，点击右上角「新增神经语音」从模板或自定义配置添加。"
               auditioningId={auditioningId}
               togglingId={togglingId}
@@ -1169,6 +530,7 @@ export function InfraConfigView() {
             <TtsVendorSubTable
               vendors={llmTtsList}
               llmVendors={llmVendors}
+              loading={loading}
               emptyText="尚未添加大模型原生语音供应商，点击右上角「新增原生语音」添加。"
               auditioningId={auditioningId}
               togglingId={togglingId}

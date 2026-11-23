@@ -12,6 +12,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { SidebarListSkeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -37,6 +47,7 @@ import {
   formatPostHumanTitle,
   formatVendorHumanName,
 } from "@/lib/ui-labels";
+import { readOptionalUrlParam, useUrlQueryParam, writeUrlQueryParam } from "@/lib/url-state";
 import type {
   GateVerdict,
   TestRunKind,
@@ -45,12 +56,14 @@ import type {
 } from "@/types/workbench";
 import {
   CheckCircle2,
+  Code2,
   Database,
   Download,
   FileJson,
   Gauge,
   Play,
   RefreshCw,
+  Search,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -430,17 +443,85 @@ function RunListSidebarItem({
   );
 }
 
+const VALID_FILTER_KINDS: readonly FilterKind[] = [
+  "ALL",
+  "BASELINE_SUITE",
+  "QUALITY_PIPELINE",
+  "CONCURRENCY_LOAD",
+  "SECURITY_REDLINES",
+  "COST_SIMULATION",
+];
+
+const VALID_INSPECTOR_TABS: readonly InspectorTab[] = ["rd", "finops", "diff"];
+
+function filterReportRuns(
+  runs: readonly TestRunRecord[],
+  filterKind: FilterKind,
+  searchText: string,
+): TestRunRecord[] {
+  const byKind = filterKind === "ALL" ? runs : runs.filter((r) => r.run_kind === filterKind);
+  const needle = searchText.trim().toLowerCase();
+  if (!needle) {
+    return [...byKind];
+  }
+  return byKind.filter(
+    (r) =>
+      r.title.toLowerCase().includes(needle) ||
+      r.summary_note.toLowerCase().includes(needle) ||
+      r.run_id.toLowerCase().includes(needle) ||
+      r.post_id.toLowerCase().includes(needle),
+  );
+}
+
+function RunPayloadInspectorSheet({ run }: { run: TestRunRecord }) {
+  return (
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button type="button" variant="outline" size="sm">
+          <Code2 aria-hidden="true" className="size-3.5" />
+          检查明细 JSON
+        </Button>
+      </SheetTrigger>
+      <SheetContent side="right" className="w-full sm:max-w-xl">
+        <SheetHeader>
+          <SheetTitle>测试运行原始明细</SheetTitle>
+          <SheetDescription>
+            {run.title} · {formatTimestampMs(run.created_at_ms)}
+          </SheetDescription>
+        </SheetHeader>
+        <div className="flex-1 overflow-y-auto p-4">
+          <pre className="measured overflow-x-auto rounded-lg border border-rule bg-paper-2/70 p-3 text-[11px] leading-relaxed text-ink">
+            {JSON.stringify(run, null, 2)}
+          </pre>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 export function TestReportsView() {
   const { activeAccount, focusedReportRunId, users } = useWorkbench();
   const activeAccountId = activeAccount.accountId;
   const activeAccountLabel = formatActorHumanName(activeAccountId, users);
   const [runs, setRuns] = useState<TestRunRecord[]>([]);
-  const [filterKind, setFilterKind] = useState<FilterKind>("ALL");
-  const [selectedRunId, setSelectedRunId] = useState<string>("");
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>("rd");
+  const [filterKind, setFilterKind] = useUrlQueryParam("report_kind", VALID_FILTER_KINDS, "ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedRunId, setSelectedRunId] = useState<string>(
+    () => readOptionalUrlParam("run") ?? "",
+  );
+  const [inspectorTab, setInspectorTab] = useUrlQueryParam(
+    "report_tab",
+    VALID_INSPECTOR_TABS,
+    "rd",
+  );
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const selectRun = useCallback((runId: string) => {
+    setSelectedRunId(runId);
+    writeUrlQueryParam("run", runId || null);
+  }, []);
 
   const loadRuns = useCallback(async () => {
     setBusy(true);
@@ -474,7 +555,7 @@ export function TestReportsView() {
     }
   }, [focusedReportRunId, runs]);
 
-  const filteredRuns = filterKind === "ALL" ? runs : runs.filter((r) => r.run_kind === filterKind);
+  const filteredRuns = filterReportRuns(runs, filterKind, searchQuery);
   const activeRun = filteredRuns.find((r) => r.run_id === selectedRunId) ?? filteredRuns[0] ?? null;
   const passCount = runs.filter((r) => r.gate_status === "PASS").length;
   const warnCount = runs.filter((r) => r.gate_status === "WARN").length;
@@ -495,7 +576,7 @@ export function TestReportsView() {
       await apiClearReportRuns({ actorAccountId: activeAccountId });
       setClearDialogOpen(false);
       setRuns([]);
-      setSelectedRunId("");
+      selectRun("");
     } catch (err) {
       setErrorMsg(formatClientError(err, "清空测试报告失败"));
     } finally {
@@ -509,7 +590,7 @@ export function TestReportsView() {
     try {
       const res = await apiRunBaselineSuite({ actorAccountId: activeAccountId });
       await loadRuns();
-      setSelectedRunId(res.primary_run.run_id);
+      selectRun(res.primary_run.run_id);
     } catch (err) {
       setErrorMsg(formatClientError(err, "执行基线套件失败"));
     } finally {
@@ -588,6 +669,20 @@ export function TestReportsView() {
             </div>
           )}
 
+          <div className="relative">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted"
+            />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="筛选标题、摘要或贴文 ID…"
+              aria-label="筛选测试运行记录"
+              className="h-8 pl-8 text-xs"
+            />
+          </div>
+
           <div className="flex flex-wrap gap-1.5">
             {FILTER_OPTIONS.map((opt) => {
               const active = filterKind === opt.key;
@@ -608,7 +703,9 @@ export function TestReportsView() {
             })}
           </div>
 
-          {filteredRuns.length === 0 ? (
+          {busy && runs.length === 0 ? (
+            <SidebarListSkeleton rows={5} />
+          ) : filteredRuns.length === 0 ? (
             <div className="space-y-3 rounded-[8px] bg-paper-2 px-3 py-8 text-center text-xs text-ink-muted">
               <p>当前筛选条件下暂无测试运行记录</p>
               <Button
@@ -630,7 +727,7 @@ export function TestReportsView() {
                   key={item.run_id}
                   item={item}
                   selected={activeRun?.run_id === item.run_id}
-                  onSelect={() => setSelectedRunId(item.run_id)}
+                  onSelect={() => selectRun(item.run_id)}
                   onDelete={() => {
                     void handleDeleteOne(item.run_id);
                   }}
@@ -656,7 +753,8 @@ export function TestReportsView() {
                   onValueChange={setInspectorTab}
                 />
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <RunPayloadInspectorSheet run={activeRun} />
                   <Button
                     type="button"
                     variant="outline"

@@ -1,0 +1,286 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { WorkbenchApiError } from "@/lib/api-client";
+import {
+  defaultMountedTask,
+  defaultUserIosPrefs,
+  normalizeUserAccount,
+} from "@/lib/api-normalizers";
+import { sortRealPostsByPriority, toUserPostSampleId } from "@/lib/concurrency-runner";
+import {
+  computePercentileMs,
+  formatBytes,
+  formatClientError,
+  formatDualCurrencyFromCny,
+  formatDurationMs,
+  formatQuotaMs,
+  resolveAuditionPlayableUrl,
+} from "@/lib/formatters";
+import {
+  normalizeBaselineSuiteResponse,
+  normalizeDashboardAnalytics,
+  normalizeGateCheckItem,
+  normalizeTestRunMetrics,
+} from "@/lib/report-normalizers";
+import {
+  formatActorHumanName,
+  formatCheckHumanLabel,
+  formatPostHumanTitle,
+  formatUnitHumanLabel,
+  resolveCommentSpeakerLabel,
+} from "@/lib/ui-labels";
+import { readOptionalUrlParam, readUrlQueryParam, writeUrlQueryParam } from "@/lib/url-state";
+import type { UserPostRecord } from "@/types/workbench";
+
+function withMockWindow(initialHref: string, run: (calls: string[]) => void): void {
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const replaceCalls: string[] = [];
+  const locationObj = new URL(initialHref);
+  (globalThis as { window: unknown }).window = {
+    location: locationObj,
+    history: {
+      replaceState(_data: unknown, _unused: string, nextUrl: string) {
+        replaceCalls.push(nextUrl);
+        const parsed = new URL(nextUrl, locationObj.origin);
+        locationObj.href = parsed.href;
+      },
+    },
+  };
+  try {
+    run(replaceCalls);
+  } finally {
+    (globalThis as { window?: unknown }).window = prevWindow;
+  }
+}
+
+test("formatters: quota, duration, bytes, currency and percentiles", () => {
+  assert.equal(formatQuotaMs(0), "0 ms (已耗尽)");
+  assert.match(formatQuotaMs(45_000), /45\.0 s/);
+  assert.match(formatQuotaMs(3_600_000), /60\.0 min/);
+  assert.match(formatQuotaMs(144_000_000), /40\.0 h/);
+
+  assert.equal(formatDurationMs(420), "420 ms");
+  assert.equal(formatDurationMs(1520), "1.52 s (1520 ms)");
+
+  assert.equal(formatBytes(512), "512 B");
+  assert.equal(formatBytes(2048), "2.0 KB");
+  assert.equal(formatBytes(2 * 1024 * 1024), "2.00 MB");
+
+  assert.equal(formatDualCurrencyFromCny(0.72, 7.2, "CNY"), "¥0.7200 ($0.10000)");
+  assert.equal(formatDualCurrencyFromCny(0.72, 7.2, "USD"), "$0.10000 (¥0.7200)");
+
+  assert.equal(computePercentileMs([], 95), 0);
+  assert.equal(computePercentileMs([100, 200, 300, 400, 1000], 50), 300);
+  assert.equal(computePercentileMs([100, 200, 300, 400, 1000], 95), 1000);
+  assert.equal(computePercentileMs([100, 200, 300, 400, 1000], 0), 100);
+
+  assert.equal(
+    formatClientError(new WorkbenchApiError(422, "SAME_LANG_VERBATIM_VIOLATION", "原文不可改写")),
+    "[422 SAME_LANG_VERBATIM_VIOLATION] 原文不可改写",
+  );
+  assert.equal(formatClientError("unexpected", "fallback"), "fallback");
+
+  assert.equal(
+    resolveAuditionPlayableUrl({
+      audio_url: "https://cdn.example.com/a.mp3",
+      audio_base64: "AAAA",
+      mime_type: "audio/mpeg",
+      byte_length: 4,
+      duration_ms: 500,
+      cache_hit: false,
+      vendor_id: "tts_1",
+      model_id: "m1",
+    }),
+    "data:audio/mpeg;base64,AAAA",
+  );
+});
+
+test("api-normalizers: defaults and fallback handling on corrupted payloads", () => {
+  const prefs = defaultUserIosPrefs("CN-Region");
+  assert.equal(prefs.default_cache_domain, "PUBLIC");
+  assert.equal(prefs.director_prefs.mode, "ROUNDTABLE");
+  assert.equal(defaultMountedTask().target_cache_domain, "PUBLIC");
+
+  const account = normalizeUserAccount({
+    account_id: "usr_alice",
+    email: "alice@example.com",
+    username: "Alice",
+    home_region: "CN-Region",
+    subscription_tier: "PLUS",
+    remaining_quota_ms: 12_345,
+    erased: false,
+    ios_prefs: {
+      default_cache_domain: "PRIVATE",
+      director_prefs: { density_tier: "BRIEF", op_must_read: false },
+    },
+    mounted_task: {
+      workflow_kind: "SSE_ORCHESTRATE_CROSS_LANG",
+      target_cache_domain: "PRIVATE",
+    },
+  });
+
+  assert.equal(account.accountId, "usr_alice");
+  assert.equal(account.homeRegion, "CN-Region");
+  assert.equal(account.subscriptionTier, "PLUS");
+  assert.equal(account.remainingQuotaMs, 12_345);
+  assert.equal(account.iosPrefs.default_cache_domain, "PRIVATE");
+  assert.equal(account.iosPrefs.director_prefs.density_tier, "BRIEF");
+  assert.equal(account.iosPrefs.director_prefs.op_must_read, false);
+  assert.equal(account.mountedTask.workflow_kind, "SSE_ORCHESTRATE_CROSS_LANG");
+
+  const fallback = normalizeUserAccount(null);
+  assert.equal(fallback.accountId, "usr_unknown");
+  assert.equal(fallback.homeRegion, "Global-Region");
+  assert.equal(fallback.subscriptionTier, "PRO");
+  assert.equal(fallback.remainingQuotaMs, 144_000_000);
+});
+
+test("report-normalizers: strips fake charts when has_real_runs=false and normalizes real runs", () => {
+  const empty = normalizeDashboardAnalytics({
+    has_real_runs: false,
+    latency_trend_series: [{ run_id: "fake", p95_latency_ms: 120 }],
+  });
+  assert.equal(empty.has_real_runs, false);
+  assert.deepEqual(empty.latency_trend_series, []);
+  assert.deepEqual(empty.vendor_comparison_rows, []);
+
+  const valid = normalizeDashboardAnalytics({
+    has_real_runs: true,
+    kpis: {
+      latest_redline_status: "WARN",
+      latest_p95_latency_ms: 280,
+      avg_cache_hit_rate_pct: 66.7,
+    },
+    latency_trend_series: [{ run_id: "run_1", label: "Baseline", p95_latency_ms: 280 }],
+  });
+  assert.equal(valid.has_real_runs, true);
+  assert.equal(valid.kpis.latest_redline_status, "WARN");
+  assert.equal(valid.kpis.latest_p95_latency_ms, 280);
+  assert.equal(valid.latency_trend_series.length, 1);
+
+  const chk = normalizeGateCheckItem({
+    dimension: "SECURITY_REDLINES",
+    check_id: "region_token_isolation_403",
+    status: "FAIL",
+  });
+  assert.equal(chk.dimension, "SECURITY_REDLINES");
+  assert.equal(chk.status, "FAIL");
+
+  const metrics = normalizeTestRunMetrics({ p95_latency_ms: 240, cache_hit_rate_pct: 75 });
+  assert.equal(metrics.p95_latency_ms, 240);
+  assert.equal(metrics.cache_hit_rate_pct, 75);
+
+  const suite = normalizeBaselineSuiteResponse({
+    suite_runs: [{ run_id: "r1", title: "Run 1", gate_status: "PASS" }],
+  });
+  assert.equal(suite.suite_runs.length, 1);
+  assert.equal(suite.primary_run.run_id, "r1");
+});
+
+test("url-state: reads defaults cleanly and preserves existing query parameters", () => {
+  withMockWindow("http://127.0.0.1:5179/?tab=reports&report_tab=finops", (calls) => {
+    assert.equal(readUrlQueryParam("report_tab", ["rd", "finops", "diff"], "rd"), "finops");
+    assert.equal(readUrlQueryParam("report_tab", ["rd", "finops", "diff"], "rd"), "finops");
+    assert.equal(
+      readUrlQueryParam("conc_tab", ["concurrency", "redlines", "routing"], "concurrency"),
+      "concurrency",
+    );
+    assert.equal(readOptionalUrlParam("tab"), "reports");
+
+    writeUrlQueryParam("run", "run_123");
+    assert.equal(calls.length, 1);
+    assert.match(calls[0] ?? "", /tab=reports/);
+    assert.match(calls[0] ?? "", /report_tab=finops/);
+    assert.match(calls[0] ?? "", /run=run_123/);
+
+    writeUrlQueryParam("run", null);
+    assert.doesNotMatch(calls[1] ?? "", /run=/);
+  });
+});
+
+test("ui-labels & concurrency-runner: speaker resolution, human labels, and post priority sorting", () => {
+  assert.equal(formatActorHumanName("usr_test_bench"), "Test Bench");
+  assert.equal(formatPostHumanTitle("sim_600c_12s"), "仿真样本 · 600 字 12 句");
+  assert.equal(formatUnitHumanLabel("u_imp_3", "COMMENT"), "导入评论 #3");
+  assert.equal(
+    formatCheckHumanLabel("unknown_check", "PUBLIC Singleflight guard (observed)"),
+    "公开缓存 并发合并 guard",
+  );
+  assert.equal(
+    resolveCommentSpeakerLabel({
+      voiceSlot: "COMMENT_2",
+      authorLabel: "coffee_nerd",
+      isOp: false,
+    }),
+    "coffee_nerd",
+  );
+  assert.equal(
+    resolveCommentSpeakerLabel({
+      voiceSlot: "COMMENT_1",
+      authorLabel: "op_author",
+      isOp: true,
+    }),
+    "帖主",
+  );
+
+  const posts: UserPostRecord[] = [
+    {
+      post_id: "pub_espresso_maintenance_01",
+      owner_account_id: "usr_test_bench",
+      title: "内置样例",
+      source_url: "https://example.com/builtin",
+      source_lang: "zh-CN",
+      post_body: "built-in",
+      comments: [],
+      script_lines: [],
+      created_at_ms: 100,
+      updated_at_ms: 999,
+    },
+    {
+      post_id: "custom_raw_only",
+      owner_account_id: "usr_test_bench",
+      title: "纯原文帖子",
+      source_url: "https://example.com/raw",
+      source_lang: "zh-CN",
+      post_body: "body",
+      comments: [],
+      script_lines: [],
+      created_at_ms: 100,
+      updated_at_ms: 300,
+    },
+    {
+      post_id: "custom_parsed",
+      owner_account_id: "usr_test_bench",
+      title: "已解析贴文",
+      source_url: "https://example.com/parsed",
+      source_lang: "zh-CN",
+      post_body: "body",
+      comments: [],
+      parsed_units: [
+        {
+          unit_id: "u1",
+          unit_kind: "POST_BODY",
+          parent_id: null,
+          is_op: true,
+          author_label: "op",
+          has_image: false,
+          published_offset_hours: 0,
+          raw_text: "hello",
+          clean_text: "hello",
+          kept: true,
+          quality_score: 0.9,
+        },
+      ],
+      script_lines: [],
+      created_at_ms: 100,
+      updated_at_ms: 200,
+    },
+  ];
+
+  const sorted = sortRealPostsByPriority(posts);
+  assert.deepEqual(
+    sorted.map((p) => p.post_id),
+    ["custom_parsed", "custom_raw_only"],
+  );
+  assert.equal(toUserPostSampleId("custom_parsed"), "user_post:custom_parsed");
+});

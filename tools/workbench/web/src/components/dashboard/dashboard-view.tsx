@@ -7,6 +7,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DashboardOverviewSkeleton } from "@/components/ui/skeleton";
 import { useWorkbench } from "@/context/workbench-context";
 import {
   apiFetchDashboardAnalytics,
@@ -493,6 +494,7 @@ function DashboardHonestEmptyState({
 export function DashboardView() {
   const { activeAccount, openReportCenter, refreshUsers } = useWorkbench();
   const [analytics, setAnalytics] = useState<DashboardAnalyticsResponse>(EMPTY_ANALYTICS);
+  const [initialLoading, setInitialLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<"baseline" | "redlines" | "refresh" | null>(null);
   const [banner, setBanner] = useState<{
     kind: "ok" | "err";
@@ -512,6 +514,7 @@ export function DashboardView() {
         setBanner({ kind: "err", text: formatClientError(err, "拉取总览统计失败") });
       }
     } finally {
+      setInitialLoading(false);
       if (showSpinner) {
         setBusyAction(null);
       }
@@ -632,37 +635,43 @@ export function DashboardView() {
         </Alert>
       )}
 
-      <DashboardKpiOverview
-        hasRealRuns={analytics.has_real_runs}
-        kpis={analytics.kpis}
-        latencyTrendSeries={analytics.latency_trend_series}
-        onOpenReports={() => openReportCenter()}
-      />
-
-      {!analytics.has_real_runs ? (
-        <DashboardHonestEmptyState
-          busyAction={busyAction}
-          onRunBaseline={() => {
-            void handleRunBaseline();
-          }}
-          onRunRedlines={() => {
-            void handleRunRedlines();
-          }}
-        />
+      {initialLoading ? (
+        <DashboardOverviewSkeleton />
       ) : (
-        <div className="space-y-6">
-          <LatencyPercentileTrendChart series={analytics.latency_trend_series} />
-
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-            <CostVsSavingsBarChart series={analytics.cost_breakdown_series} />
-            <DimensionGateHealthChart series={analytics.dimension_health_series} />
-          </div>
-
-          <VendorPerformanceComparisonTable
-            rows={analytics.vendor_comparison_rows}
-            usdToCnyRate={analytics.kpis.usd_to_cny_rate}
+        <>
+          <DashboardKpiOverview
+            hasRealRuns={analytics.has_real_runs}
+            kpis={analytics.kpis}
+            latencyTrendSeries={analytics.latency_trend_series}
+            onOpenReports={() => openReportCenter()}
           />
-        </div>
+
+          {!analytics.has_real_runs ? (
+            <DashboardHonestEmptyState
+              busyAction={busyAction}
+              onRunBaseline={() => {
+                void handleRunBaseline();
+              }}
+              onRunRedlines={() => {
+                void handleRunRedlines();
+              }}
+            />
+          ) : (
+            <div className="space-y-6">
+              <LatencyPercentileTrendChart series={analytics.latency_trend_series} />
+
+              <div className="grid gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+                <CostVsSavingsBarChart series={analytics.cost_breakdown_series} />
+                <DimensionGateHealthChart series={analytics.dimension_health_series} />
+              </div>
+
+              <VendorPerformanceComparisonTable
+                rows={analytics.vendor_comparison_rows}
+                usdToCnyRate={analytics.kpis.usd_to_cny_rate}
+              />
+            </div>
+          )}
+        </>
       )}
     </div>
   );

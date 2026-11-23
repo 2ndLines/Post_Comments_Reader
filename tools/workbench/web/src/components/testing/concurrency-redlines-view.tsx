@@ -18,6 +18,7 @@ import { apiListReportRuns, apiRunSecurityRedlinesSuite } from "@/lib/api-client
 import { formatClientError } from "@/lib/formatters";
 import { VERDICT_LABELS } from "@/lib/report-recorder";
 import { formatCheckHumanLabel } from "@/lib/ui-labels";
+import { useUrlQueryParam } from "@/lib/url-state";
 import type { GateCheckItem, GateVerdict, TestRunRecord } from "@/types/workbench";
 import { ArrowRight, Play, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -310,8 +311,14 @@ function SecurityRedlinesSuitePanel() {
   );
 }
 
+const VALID_SUBTABS: readonly TestingSubTab[] = ["concurrency", "redlines", "routing"];
+
 export function ConcurrencyRedlinesView() {
-  const [activeSubTab, setActiveSubTab] = useState<TestingSubTab>("concurrency");
+  const [activeSubTab, setActiveSubTab] = useUrlQueryParam(
+    "conc_tab",
+    VALID_SUBTABS,
+    "concurrency",
+  );
 
   return (
     <div className="space-y-5">

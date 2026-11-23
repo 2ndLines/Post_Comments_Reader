@@ -42,7 +42,7 @@ workbench-web:
 	@cd tools/workbench/web && pnpm run dev
 
 lint-workbench-web:
-	@cd tools/workbench/web && pnpm run lint && pnpm run typecheck && pnpm run build
+	@cd tools/workbench/web && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build
 
 verify-anti-false-green:
 	@node scripts/harness/verify-anti-false-green.mjs
