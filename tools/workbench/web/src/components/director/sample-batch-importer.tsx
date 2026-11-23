@@ -186,7 +186,7 @@ export function SampleBatchImporter() {
       upsertQueuedPost(synced);
       setNotice({
         kind: "ok",
-        text: `已载入账号真实贴文「${target.title}」，共 ${synced.cleanedUnits.length} 条内容。`,
+        text: `已载入账号真实贴文「${target.title}」（共 ${synced.cleanedUnits.length} 条），已自动执行正文清洗与一致性校验。`,
       });
     } finally {
       setBusy(false);
