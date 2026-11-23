@@ -551,6 +551,11 @@ function verifyStaticFrontendRedlinesAndInvariants() {
     path.join(WEB_SRC_DIR, 'components/tts/tts-studio-view.tsx'),
     'utf8'
   );
+  const ttsPanelsSrc = fs.readFileSync(
+    path.join(WEB_SRC_DIR, 'components/tts/tts-panels.tsx'),
+    'utf8'
+  );
+  const ttsCombinedSrc = `${ttsStudioSrc}\n${ttsPanelsSrc}`;
   const ttsDialogSrc = fs.readFileSync(
     path.join(WEB_SRC_DIR, 'components/infra/tts-vendor-dialog.tsx'),
     'utf8'
@@ -574,11 +579,11 @@ function verifyStaticFrontendRedlinesAndInvariants() {
 
   // 1. Strict `cache_hit === true` badge rule across all TTS views
   assertCondition(
-    ttsStudioSrc.includes('slice.cache_hit === true && <Badge variant="default">缓存命中</Badge>'),
+    ttsCombinedSrc.includes('slice.cache_hit === true && <Badge variant="default">缓存命中</Badge>'),
     'tts-studio-view.tsx must guard slice "缓存命中" badge strictly behind `slice.cache_hit === true`'
   );
   assertCondition(
-    ttsStudioSrc.includes('r.cache_hit === true && <Badge variant="default">缓存命中</Badge>'),
+    ttsCombinedSrc.includes('r.cache_hit === true && <Badge variant="default">缓存命中</Badge>'),
     'tts-studio-view.tsx must guard audition "缓存命中" badge strictly behind `r.cache_hit === true`'
   );
   assertCondition(
@@ -586,12 +591,12 @@ function verifyStaticFrontendRedlinesAndInvariants() {
     'tts-vendor-dialog.tsx must guard "缓存命中" badge strictly behind `cache_hit === true`'
   );
   assertCondition(
-    macosPanelSrc.includes('auditionRes.cache_hit === true && <Badge variant="default">缓存命中</Badge>'),
+    (macosPanelSrc.includes('auditionRes.cache_hit === true && <Badge variant="default">缓存命中</Badge>') || macosPanelSrc.includes('auditionRes.cache_hit === true && <Badge variant="ok">缓存命中</Badge>')),
     'macos-and-cache-panel.tsx must guard "缓存命中" badge strictly behind `cache_hit === true`'
   );
   assertCondition(
     infraViewSrc.includes('cacheHit: res.cache_hit === true') &&
-      infraViewSrc.includes('{auditionAudioUrl.cacheHit && <Badge variant="default">缓存命中</Badge>}'),
+      (infraViewSrc.includes('{auditionAudioUrl.cacheHit && <Badge variant="default">缓存命中</Badge>}') || infraViewSrc.includes('{auditionAudioUrl.cacheHit && <Badge variant="ok">缓存命中</Badge>}')),
     'infra-config-view.tsx must guard "缓存命中" badge strictly behind `res.cache_hit === true`'
   );
 
