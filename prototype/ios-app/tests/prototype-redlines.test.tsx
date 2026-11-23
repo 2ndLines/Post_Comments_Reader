@@ -1240,6 +1240,26 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(pickRestingOffset(130, null, 120)).toBe('DISMISS');
   });
 
+  it('shows the total length instead of -00:00 once a post has finished, and no AI label line in the player header', () => {
+    const store = new PrototypeStore();
+    store.setNowPlayingExpanded(true);
+    const post = store.getState().posts[0];
+    const last = post?.utterances.at(-1);
+    const totalSec = (last?.startOffsetSec ?? 0) + (last?.durationSec ?? 0);
+    const finished = {
+      ...store.getState(),
+      activeUtteranceIndex: (post?.utterances.length ?? 1) - 1,
+      chapterElapsedSec: last?.durationSec ?? 0
+    };
+    const html = renderToStaticMarkup(<IosDeviceViewport state={finished} store={store} />);
+    const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const ss = String(totalSec % 60).padStart(2, '0');
+    expect(html).not.toContain('-00:00');
+    expect(html).toContain(`<span>${mm}:${ss}</span>`);
+    expect(html).not.toContain('人工智能生成合成内容');
+    expect(html).not.toContain('AI 合成音频');
+  });
+
   it('keeps the custom type styles when cn merges them with a colour', () => {
     expect(cn('text-section-title text-foreground')).toBe('text-section-title text-foreground');
     expect(cn('text-card-title', 'text-muted-foreground')).toContain('text-card-title');

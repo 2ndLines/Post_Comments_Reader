@@ -217,9 +217,9 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         startOffsetSec: 0,
         durationSec: 46,
         cleanSourceText:
-          'Holding an open SQLite descriptor across iOS app suspension triggers system termination 0xdead10cc when an extension shares the container.',
+          'Holding an open SQLite descriptor across iOS app suspension triggers system termination 0xdead10cc when an extension shares the container. We reproduced it on three devices: the share extension writes a row while the main app sits suspended with WAL mode on, and the next wake-up ends in a crash report with no stack in our code. Closing the database on willResignActive helped, but background audio keeps the app alive and the lock held. What finally worked was writing each shared item to an immutable temp file, renaming it atomically into an inbox folder, and letting the main app import the inbox on launch.',
         translatedText:
-          '在 iOS 应用挂起期间持有未释放的 SQLite 文件描述符，一旦扩展进程共享同一容器，就会触发系统 0xdead10cc 强制终止。',
+          '在 iOS 应用挂起期间持有未释放的 SQLite 文件描述符，一旦扩展进程共享同一容器，就会触发系统 0xdead10cc 强制终止。我们在三台设备上复现了这个问题：主应用开着 WAL 模式处于挂起状态，分享扩展此时写入一行数据，下次唤醒时就会崩溃，崩溃报告里看不到任何我们自己的调用栈。在 willResignActive 时关闭数据库有一定作用，但后台音频会让应用持续存活，锁也一直不释放。最终可行的做法是：把每条分享内容写成不可变的临时文件，原子重命名到收件箱目录，再由主应用启动时统一导入。',
         textSha256Preview: '8f4c2e91...d307a11b'
       },
       {

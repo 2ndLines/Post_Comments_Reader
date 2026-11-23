@@ -65,7 +65,7 @@ import {
   TriangleAlert,
   X
 } from 'lucide-react';
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 function PlaybackStatusAlert({ state }: { readonly state: PrototypeAppState }): ReactNode {
   switch (state.playbackKind) {
@@ -180,50 +180,96 @@ function PostBodyBlock({
 }): ReactNode {
   const authorName = speakerDisplayName(utt);
   const initial = utt.isAnonymous ? '匿' : (Array.from(authorName)[0]?.toUpperCase() ?? '#');
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [isLong, setIsLong] = useState(false);
+  const textRef = useRef<HTMLSpanElement | null>(null);
+
+  // Measured after every render while collapsed: long when the text overflows the clamp.
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (!el || isExpanded) return;
+    setIsLong(el.scrollHeight > el.clientHeight + 1);
+  });
+
+  const isClamped = isLong && !isExpanded;
   return (
-    <div data-slot="post-body">
-      <div className="relative">
-        <button
-          ref={(el) => registerRef(idx, el)}
-          data-active={isActive ? 'true' : 'false'}
-          type="button"
-          onClick={() => onSelect(idx)}
-          className={cn(TRANSCRIPT_CARD, 'px-4 pt-3.5 pb-4', activeRing(isActive))}
+    <div
+      data-slot="post-body"
+      className={cn(
+        'relative rounded-[24px] bg-card shadow-[0_1px_2px_rgba(0,0,0,0.035)]',
+        activeRing(isActive)
+      )}
+    >
+      <button
+        ref={(el) => registerRef(idx, el)}
+        data-active={isActive ? 'true' : 'false'}
+        type="button"
+        onClick={() => onSelect(idx)}
+        className={cn(
+          'block w-full rounded-[24px] px-4 pt-3.5 text-left touch-manipulation transition-opacity duration-150 ease-out cursor-pointer active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+          isLong ? 'pb-1' : 'pb-4'
+        )}
+      >
+        <span className="flex items-center gap-2.5 pr-[88px]">
+          <span
+            aria-hidden="true"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] leading-[18px] font-semibold text-foreground"
+          >
+            {initial}
+          </span>
+          <span
+            className={cn(
+              'truncate text-[15px] leading-[20px] font-semibold',
+              isActive ? 'text-primary' : 'text-foreground'
+            )}
+          >
+            {authorName}
+          </span>
+          {isSpeaking ? <SpeakingWave /> : null}
+        </span>
+        {/* Collapsed to five lines with a fade; the original text shows only when expanded. */}
+        <span
+          ref={textRef}
+          data-slot="post-body-text"
+          data-collapsed={isClamped ? 'true' : 'false'}
+          className={cn(
+            'mt-3 block break-words [overflow-wrap:anywhere]',
+            !isExpanded && 'max-h-[135px] overflow-hidden',
+            isClamped && '[mask-image:linear-gradient(to_bottom,black_70%,transparent)]'
+          )}
         >
-          <span className="flex items-center gap-2.5 pr-[88px]">
-            <span
-              aria-hidden="true"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] leading-[18px] font-semibold text-foreground"
-            >
-              {initial}
-            </span>
-            <span
-              className={cn(
-                'truncate text-[15px] leading-[20px] font-semibold',
-                isActive ? 'text-primary' : 'text-foreground'
-              )}
-            >
-              {authorName}
-            </span>
-            {isSpeaking ? <SpeakingWave /> : null}
-          </span>
-          <span className="mt-3 block break-words [overflow-wrap:anywhere] text-[17px] leading-[27px] text-foreground">
-            {mainText}
-          </span>
+          <span className="block text-[17px] leading-[27px] text-foreground">{mainText}</span>
           {sourceText ? (
-            <span className="mt-2.5 block break-words [overflow-wrap:anywhere] text-[14px] leading-[20px] text-muted-foreground">
+            <span className="mt-2.5 block text-[14px] leading-[20px] text-muted-foreground">
               {sourceText}
             </span>
           ) : null}
-        </button>
+        </span>
+      </button>
+      {isLong ? (
         <button
           type="button"
-          onClick={onOpenOriginal}
-          className="absolute top-3 right-3 inline-flex h-8 items-center rounded-full bg-primary/10 px-3 text-[13px] leading-[18px] font-medium text-primary touch-manipulation transition-opacity cursor-pointer hover:opacity-80 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          data-slot="post-body-toggle"
+          aria-expanded={isExpanded}
+          onClick={() => setIsExpanded((v) => !v)}
+          className="mb-1 ml-2 inline-flex min-h-[44px] items-center gap-0.5 rounded-full px-2 text-[14px] leading-[20px] font-medium text-primary touch-manipulation cursor-pointer active:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
         >
-          查看原帖
+          {isExpanded ? '收起' : '展开全文'}
+          <ChevronDown
+            size={16}
+            strokeWidth={2}
+            aria-hidden="true"
+            className={cn('transition-transform duration-200 ease-out', isExpanded && 'rotate-180')}
+          />
         </button>
-      </div>
+      ) : null}
+      <button
+        type="button"
+        onClick={onOpenOriginal}
+        className="absolute top-3 right-3 inline-flex h-8 items-center rounded-full bg-primary/10 px-3 text-[13px] leading-[18px] font-medium text-primary touch-manipulation transition-opacity cursor-pointer hover:opacity-80 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        查看原帖
+      </button>
     </div>
   );
 }
@@ -332,15 +378,11 @@ function TranscriptLineItem({
 function NowPlayingHeader({
   platformName,
   postTitle,
-  aiLabel,
-  chapterTitle,
   onCollapse,
   onOpenOptions
 }: {
   readonly platformName: string;
   readonly postTitle: string;
-  readonly aiLabel: string;
-  readonly chapterTitle: string | undefined;
   readonly onCollapse: () => void;
   readonly onOpenOptions: () => void;
 }): ReactNode {
@@ -381,10 +423,6 @@ function NowPlayingHeader({
       <h2 className="mt-3 text-[20px] leading-[25px] font-semibold tracking-[-0.012em] text-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
         {postTitle}
       </h2>
-      <div className="mt-1 truncate text-meta-caption text-muted-foreground">
-        {aiLabel}
-        {chapterTitle ? ` · ${chapterTitle}` : ''}
-      </div>
     </div>
   );
 }
@@ -408,7 +446,6 @@ export function NowPlayingSheet({
     state.playbackKind === 'PLAYING_CLOUD_HEDGED_SECONDARY' ||
     state.playbackKind === 'PLAYING_LOCAL_OFFLINE_FALLBACK';
 
-  const aiLabel = state.homeRegion === 'CN-Region' ? '人工智能生成合成内容' : 'AI 合成音频';
   const currentAbsSec = (currentUtt?.startOffsetSec ?? 0) + state.chapterElapsedSec;
   const readyCount = getReadyUtteranceCount(state);
   const isGenerating = readyCount < post.utterances.length;
@@ -474,8 +511,6 @@ export function NowPlayingSheet({
       <NowPlayingHeader
         platformName={post.platformName}
         postTitle={post.postTitle}
-        aiLabel={aiLabel}
-        chapterTitle={currentUtt?.chapterTitle}
         onCollapse={() => store.setNowPlayingExpanded(false)}
         onOpenOptions={() => store.setPlaybackOptionsOpen(true)}
       />
@@ -544,7 +579,11 @@ export function NowPlayingSheet({
           <div className="-mt-1 flex items-center justify-between text-meta-caption tabular-nums text-muted-foreground">
             <span>{formatTimeMmSs(currentAbsSec)}</span>
             <span>
-              {isGenerating ? `已准备 ${readyCount} 段` : `-${formatTimeMmSs(remainingSec)}`}
+              {isGenerating
+                ? `已准备 ${readyCount} 段`
+                : remainingSec > 0
+                  ? `-${formatTimeMmSs(remainingSec)}`
+                  : formatTimeMmSs(readySec)}
             </span>
           </div>
 
