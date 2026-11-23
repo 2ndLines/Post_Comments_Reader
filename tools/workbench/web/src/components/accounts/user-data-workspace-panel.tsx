@@ -9,6 +9,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -432,24 +433,16 @@ function UserPostItemCard(props: {
   );
 }
 
-function UserPostLinksTab(props: {
-  posts: readonly UserPostRecord[];
-  retentionHours: number;
+function AddUserPostLinkDialog(props: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   defaultCacheDomain: CacheDomain;
   busy: boolean;
-  parsingPostId: string | null;
-  onSavePolicy: (nextHours: number) => Promise<void>;
   onAddLink: (payload: {
     source_url: string;
     title?: string;
     cache_domain: CacheDomain;
   }) => Promise<boolean>;
-  onDeletePost: (postId: string) => void;
-  onOpenParsedDetail: (post: UserPostRecord) => void;
-  onParseAndOpen: (post: UserPostRecord) => void;
-  onInspectScript: (postId: string) => void;
-  onInspectAudio: (postId: string) => void;
-  onOpenInQualityLab: (post: UserPostRecord) => void;
 }) {
   const [sourceUrl, setSourceUrl] = useState("");
   const [title, setTitle] = useState("");
@@ -474,6 +467,7 @@ function UserPostLinksTab(props: {
       if (ok) {
         setSourceUrl("");
         setTitle("");
+        props.onOpenChange(false);
       }
     } finally {
       setSubmitting(false);
@@ -481,53 +475,42 @@ function UserPostLinksTab(props: {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="apple-card-surface space-y-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-            <Link2 aria-hidden="true" className="size-3.5 text-primary" />
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <Link2 aria-hidden="true" className="size-4 text-primary" />
             添加真实贴文链接
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <ExtensionCaptureGuideDialog />
-            <PostRetentionPolicyDialog
-              retentionHours={props.retentionHours}
-              busy={props.busy}
-              onSavePolicy={props.onSavePolicy}
-            />
-          </div>
-        </div>
+          </DialogTitle>
+          <DialogDescription>
+            将公开或已授权链接加入当前测试账号队列；登录态评论页也可直接用浏览器插件一键抓取同步。
+          </DialogDescription>
+        </DialogHeader>
 
-        <div className="grid gap-2.5 sm:grid-cols-12">
-          <div className="space-y-1 sm:col-span-5">
-            <Label htmlFor="user-post-url" className="text-[11px]">
-              贴文链接（必填）
-            </Label>
+        <div className="space-y-3 text-xs">
+          <div className="space-y-1.5">
+            <Label htmlFor="user-post-url">贴文链接（必填）</Label>
             <Input
               id="user-post-url"
               type="url"
               value={sourceUrl}
               onChange={(e) => setSourceUrl(e.target.value)}
               placeholder="https://www.reddit.com/r/..."
-              className="text-xs"
             />
           </div>
-          <div className="space-y-1 sm:col-span-3">
-            <Label htmlFor="user-post-title" className="text-[11px]">
-              标题（留空自动识别）
-            </Label>
+          <div className="space-y-1.5">
+            <Label htmlFor="user-post-title">自定义标题（留空自动识别）</Label>
             <Input
               id="user-post-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="可选自定义标题"
-              className="text-xs"
             />
           </div>
-          <div className="space-y-1 sm:col-span-2">
-            <Label className="text-[11px]">缓存域</Label>
+          <div className="space-y-1.5">
+            <Label>缓存作用域</Label>
             <Select value={cacheDomain} onValueChange={(v) => setCacheDomain(v as CacheDomain)}>
-              <SelectTrigger className="w-full text-xs">
+              <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent position="popper">
@@ -539,51 +522,106 @@ function UserPostLinksTab(props: {
               </SelectContent>
             </Select>
           </div>
-          <div className="flex items-end sm:col-span-2">
-            <Button
-              type="button"
-              size="sm"
-              className="w-full"
-              disabled={props.busy || submitting || !sourceUrl.trim()}
-              onClick={() => {
-                void handleSubmit();
-              }}
-            >
-              <Plus aria-hidden="true" className="mr-1 size-3.5" />
-              {submitting ? "添加中…" : "添加"}
-            </Button>
-          </div>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => props.onOpenChange(false)}>
+            取消
+          </Button>
+          <Button
+            type="button"
+            disabled={props.busy || submitting || !sourceUrl.trim()}
+            onClick={() => {
+              void handleSubmit();
+            }}
+          >
+            <Plus aria-hidden="true" className="mr-1 size-3.5" />
+            {submitting ? "添加中…" : "确认添加"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function UserPostLinksTab(props: {
+  posts: readonly UserPostRecord[];
+  retentionHours: number;
+  defaultCacheDomain: CacheDomain;
+  busy: boolean;
+  parsingPostId: string | null;
+  onSavePolicy: (nextHours: number) => Promise<void>;
+  onAddLink: (payload: {
+    source_url: string;
+    title?: string;
+    cache_domain: CacheDomain;
+  }) => Promise<boolean>;
+  onDeletePost: (postId: string) => void;
+  onOpenParsedDetail: (post: UserPostRecord) => void;
+  onParseAndOpen: (post: UserPostRecord) => void;
+  onInspectScript: (postId: string) => void;
+  onInspectAudio: (postId: string) => void;
+  onOpenInQualityLab: (post: UserPostRecord) => void;
+}) {
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+
+  return (
+    <div className="apple-card-surface space-y-4 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-3">
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-semibold text-ink">账号贴文列表</span>
+          <span className="measured text-xs text-ink-muted">共 {props.posts.length} 篇</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <ExtensionCaptureGuideDialog />
+          <PostRetentionPolicyDialog
+            retentionHours={props.retentionHours}
+            busy={props.busy}
+            onSavePolicy={props.onSavePolicy}
+          />
+          <Button type="button" size="xs" onClick={() => setAddDialogOpen(true)}>
+            <Plus aria-hidden="true" className="mr-1 size-3.5" />
+            添加贴文
+          </Button>
         </div>
       </div>
 
-      <div className="apple-card-surface space-y-3 p-4">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-ink">账号贴文列表</span>
-          <span className="measured text-[11px] text-ink-muted">共 {props.posts.length} 篇</span>
+      {props.posts.length === 0 ? (
+        <div className="space-y-3 rounded-[10px] bg-paper-2/70 py-10 text-center text-xs text-ink-muted">
+          <div>
+            当前账号暂无贴文记录。点击「添加贴文」填入链接、使用浏览器插件推送，或在「播客质量与声学调优」完成编导后同步至此。
+          </div>
+          <Button type="button" size="sm" onClick={() => setAddDialogOpen(true)}>
+            <Plus aria-hidden="true" className="mr-1 size-3.5" />
+            添加第一篇贴文
+          </Button>
         </div>
+      ) : (
+        <div className="space-y-3">
+          {props.posts.map((post) => (
+            <UserPostItemCard
+              key={post.post_id}
+              post={post}
+              parsing={props.parsingPostId === post.post_id}
+              onOpenParsedDetail={() => props.onOpenParsedDetail(post)}
+              onParseAndOpen={() => props.onParseAndOpen(post)}
+              onInspectScript={() => props.onInspectScript(post.post_id)}
+              onInspectAudio={() => props.onInspectAudio(post.post_id)}
+              onOpenInQualityLab={() => props.onOpenInQualityLab(post)}
+              onDeletePost={() => props.onDeletePost(post.post_id)}
+            />
+          ))}
+        </div>
+      )}
 
-        {props.posts.length === 0 ? (
-          <div className="rounded-[8px] bg-paper-2 py-8 text-center text-xs text-ink-muted">
-            当前账号暂无贴文记录。可在上方添加链接、通过浏览器插件推送，或在「播客质量与声学调优」完成编导后自动同步至此。
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {props.posts.map((post) => (
-              <UserPostItemCard
-                key={post.post_id}
-                post={post}
-                parsing={props.parsingPostId === post.post_id}
-                onOpenParsedDetail={() => props.onOpenParsedDetail(post)}
-                onParseAndOpen={() => props.onParseAndOpen(post)}
-                onInspectScript={() => props.onInspectScript(post.post_id)}
-                onInspectAudio={() => props.onInspectAudio(post.post_id)}
-                onOpenInQualityLab={() => props.onOpenInQualityLab(post)}
-                onDeletePost={() => props.onDeletePost(post.post_id)}
-              />
-            ))}
-          </div>
-        )}
-      </div>
+      <AddUserPostLinkDialog
+        open={addDialogOpen}
+        onOpenChange={setAddDialogOpen}
+        defaultCacheDomain={props.defaultCacheDomain}
+        busy={props.busy}
+        onAddLink={props.onAddLink}
+      />
     </div>
   );
 }

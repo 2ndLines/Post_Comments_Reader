@@ -16,6 +16,8 @@ import {
   FileCheck2,
   LayoutDashboard,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   ShieldCheck,
   Sun,
@@ -91,6 +93,7 @@ const NAV_SECTIONS: readonly NavSectionSpec[] = [
 ];
 
 const FLAT_NAV_ITEMS: readonly NavItemSpec[] = NAV_SECTIONS.flatMap((s) => s.items);
+const SIDEBAR_COLLAPSE_STORAGE_KEY = "workbench_sidebar_collapsed";
 
 function formatToolbarQuotaMs(quotaMs: number): string {
   if (quotaMs <= 0) {
@@ -123,6 +126,8 @@ function resolveServiceHealthStatus(
 }
 
 function TopUtilityToolbar(props: {
+  sidebarCollapsed: boolean;
+  onExpandSidebar: () => void;
   users: readonly WorkbenchUserAccount[];
   activeAccount: WorkbenchUserAccount;
   onSelectAccount: (accountId: string) => void;
@@ -145,7 +150,20 @@ function TopUtilityToolbar(props: {
   return (
     <div className="mx-auto flex h-12 max-w-[1400px] items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-2.5">
-        <div className="flex min-w-0 items-center rounded-[8px] border border-rule bg-surface/90 p-0.5 shadow-[0_1px_2px_oklch(0%_0_0/0.04)]">
+        {props.sidebarCollapsed && (
+          <button
+            type="button"
+            onClick={props.onExpandSidebar}
+            aria-label="展开左侧导航栏"
+            title="展开左侧导航栏"
+            className="relative hidden h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-rule bg-surface px-2.5 text-xs font-medium text-ink-2 transition-colors after:absolute after:-inset-1.5 hover:bg-paper-2 hover:text-ink md:inline-flex"
+          >
+            <PanelLeftOpen aria-hidden="true" strokeWidth={1.6} className="size-3.5" />
+            <span className="hidden sm:inline">导航</span>
+          </button>
+        )}
+
+        <div className="flex min-w-0 items-center rounded-[8px] border border-rule bg-surface/90 p-0.5 shadow-[0_1px_2px_oklch(0.23_0.012_255/0.04)]">
           <div className="flex min-w-0 items-center pl-2">
             <span
               aria-hidden="true"
@@ -176,8 +194,9 @@ function TopUtilityToolbar(props: {
             type="button"
             disabled={props.syncingLedger}
             onClick={props.onSyncLedger}
+            aria-label="同步账号配额账本"
             title="刷新全部测试账号的剩余时长与今日调用次数"
-            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] px-2 text-xs font-medium text-ink-2 transition-colors hover:bg-paper-2 hover:text-ink disabled:opacity-50"
+            className="relative inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] px-2 text-xs font-medium text-ink-2 transition-colors after:absolute after:-inset-y-2 after:-inset-x-1 hover:bg-paper-2 hover:text-ink disabled:opacity-50"
           >
             <RefreshCw
               aria-hidden="true"
@@ -232,8 +251,9 @@ function TopUtilityToolbar(props: {
           type="button"
           disabled={props.checkingHealth}
           onClick={props.onRefreshHealth}
+          aria-label="重新检测双服务连接状态"
           title={healthTooltip}
-          className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-transparent px-2.5 text-xs font-medium transition-colors hover:border-rule hover:bg-surface/80 disabled:opacity-60 ${healthMeta.toneClass}`}
+          className={`relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-transparent px-2.5 text-xs font-medium transition-colors after:absolute after:-inset-1.5 hover:border-rule hover:bg-surface/80 disabled:opacity-60 ${healthMeta.toneClass}`}
         >
           <span
             aria-hidden="true"
@@ -251,7 +271,7 @@ function TopUtilityToolbar(props: {
           onClick={props.onToggleTheme}
           aria-label="切换深浅色主题"
           title="切换深浅色主题（快捷键 D）"
-          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-transparent px-2.5 text-xs font-medium text-ink-2 transition-colors hover:border-rule hover:bg-surface/80 hover:text-ink"
+          className="relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-transparent px-2.5 text-xs font-medium text-ink-2 transition-colors after:absolute after:-inset-1.5 hover:border-rule hover:bg-surface/80 hover:text-ink"
         >
           {props.theme === "dark" ? (
             <Sun aria-hidden="true" strokeWidth={1.6} className="size-3.5 text-ink-muted" />
@@ -282,6 +302,22 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { theme, setTheme } = useTheme();
   const [syncingLedger, setSyncingLedger] = useState(false);
   const [checkingHealth, setCheckingHealth] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSE_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const updateSidebarCollapsed = (next: boolean) => {
+    setSidebarCollapsed(next);
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSE_STORAGE_KEY, next ? "1" : "0");
+    } catch {
+      // ignore storage failure
+    }
+  };
 
   const toggleTheme = () => {
     setTheme(theme === "dark" ? "light" : "dark");
@@ -309,98 +345,115 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-svh bg-paper text-ink">
-      <aside className="apple-sidebar-material sticky top-0 hidden h-svh w-64 shrink-0 flex-col overflow-y-auto text-ink md:flex">
-        <div className="px-4 pt-4 pb-3">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-primary text-xs font-semibold text-primary-foreground">
-              PC
-            </span>
-            <div className="min-w-0">
-              <div className="truncate text-sm font-medium text-ink">研发测试管理平台</div>
-              <p className="truncate text-xs text-ink-muted">Post&amp;Comments Reader</p>
-            </div>
-          </div>
-        </div>
-
-        <nav className="flex flex-1 flex-col px-3 pb-2" aria-label="主模块导航">
-          {NAV_SECTIONS.map((section, sectionIdx) => (
-            <div key={section.sectionTitle} className={sectionIdx === 0 ? "mt-1" : "mt-5"}>
-              <div className="mb-1.5 px-3 text-[11px] font-medium text-ink-muted">
-                {section.sectionTitle}
+      {!sidebarCollapsed && (
+        <aside className="apple-sidebar-material sticky top-0 hidden h-svh w-64 shrink-0 flex-col overflow-y-auto text-ink md:flex">
+          <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-[8px] bg-primary text-xs font-semibold text-primary-foreground">
+                PC
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-medium text-ink">研发测试管理平台</div>
+                <p className="truncate text-xs text-ink-muted">Post&amp;Comments Reader</p>
               </div>
-              <div className="flex flex-col gap-0.5">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeNav === item.key;
-                  return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => {
-                        setActiveNav(item.key);
-                      }}
-                      className={`relative flex items-start gap-2.5 rounded-[8px] px-3 py-2 text-left transition-[transform,color] duration-[90ms] ease-[var(--ease-press)] active:scale-[0.98] ${
-                        isActive ? "text-ink" : "text-ink-2 hover:bg-paper-3/60 hover:text-ink"
-                      }`}
-                    >
-                      {isActive && (
-                        <motion.span
-                          layoutId="apple-sidebar-active-pill"
-                          transition={{ type: "spring", bounce: 0, duration: 0.32 }}
-                          className="pointer-events-none absolute inset-0 rounded-[8px] bg-signal-soft"
-                        />
-                      )}
-                      <Icon
-                        aria-hidden="true"
-                        strokeWidth={1.5}
-                        className={`relative z-10 mt-0.5 size-4 shrink-0 ${
-                          isActive ? "text-signal" : "text-ink-muted"
+            </div>
+
+            <button
+              type="button"
+              onClick={() => updateSidebarCollapsed(true)}
+              aria-label="收起侧栏进入专注模式"
+              title="收起左侧导航栏"
+              className="relative inline-flex size-7 shrink-0 items-center justify-center rounded-[6px] text-ink-muted transition-colors after:absolute after:-inset-2 hover:bg-paper-3/60 hover:text-ink"
+            >
+              <PanelLeftClose aria-hidden="true" strokeWidth={1.6} className="size-4" />
+            </button>
+          </div>
+
+          <nav className="flex flex-1 flex-col px-3 pb-2" aria-label="主模块导航">
+            {NAV_SECTIONS.map((section, sectionIdx) => (
+              <div key={section.sectionTitle} className={sectionIdx === 0 ? "mt-1" : "mt-5"}>
+                <div className="mb-1.5 px-3 text-[11px] font-medium text-ink-muted">
+                  {section.sectionTitle}
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  {section.items.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeNav === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          setActiveNav(item.key);
+                        }}
+                        className={`relative flex items-start gap-2.5 rounded-[8px] px-3 py-2 text-left transition-[transform,color] duration-[90ms] ease-[var(--ease-press)] active:scale-[0.98] ${
+                          isActive ? "text-ink" : "text-ink-2 hover:bg-paper-3/60 hover:text-ink"
                         }`}
-                      />
-                      <div className="relative z-10 min-w-0">
-                        <div
-                          className={`truncate text-xs ${
-                            isActive ? "font-semibold" : "font-medium"
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="apple-sidebar-active-pill"
+                            transition={{ type: "spring", bounce: 0, duration: 0.32 }}
+                            className="pointer-events-none absolute inset-0 rounded-[8px] bg-signal-soft"
+                          />
+                        )}
+                        <Icon
+                          aria-hidden="true"
+                          strokeWidth={1.5}
+                          className={`relative z-10 mt-0.5 size-4 shrink-0 ${
+                            isActive ? "text-signal" : "text-ink-muted"
                           }`}
-                        >
-                          {item.title}
+                        />
+                        <div className="relative z-10 min-w-0">
+                          <div
+                            className={`truncate text-xs ${
+                              isActive ? "font-semibold" : "font-medium"
+                            }`}
+                          >
+                            {item.title}
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-ink-muted">
+                            {item.subtitle}
+                          </div>
                         </div>
-                        <div className="mt-0.5 truncate text-[11px] text-ink-muted">
-                          {item.subtitle}
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
+
+          <div className="p-3">
+            <div className="space-y-2 rounded-[10px] border border-rule bg-surface/80 px-3 py-2.5 text-xs text-ink-muted">
+              <div className="flex items-center justify-between">
+                <span className="text-ink-2">网关服务</span>
+                <Badge
+                  variant={health.bffOk ? "ok" : "destructive"}
+                  className="h-5 px-2 text-[11px]"
+                >
+                  {health.bffOk ? "在线" : "离线"}
+                </Badge>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-ink-2">智能编排服务</span>
+                <Badge
+                  variant={health.orchestratorOk ? "ok" : "secondary"}
+                  className="h-5 px-2 text-[11px]"
+                >
+                  {health.orchestratorOk ? "在线" : "待连接"}
+                </Badge>
               </div>
             </div>
-          ))}
-        </nav>
-
-        <div className="p-3">
-          <div className="space-y-2 rounded-[8px] border border-rule bg-surface/75 px-3 py-2.5 text-xs text-ink-muted">
-            <div className="flex items-center justify-between">
-              <span className="text-ink-2">网关服务</span>
-              <Badge variant={health.bffOk ? "ok" : "destructive"} className="h-5 px-2 text-[11px]">
-                {health.bffOk ? "在线" : "离线"}
-              </Badge>
-            </div>
-            <div className="flex items-center justify-between">
-              <span className="text-ink-2">智能编排服务</span>
-              <Badge
-                variant={health.orchestratorOk ? "ok" : "secondary"}
-                className="h-5 px-2 text-[11px]"
-              >
-                {health.orchestratorOk ? "在线" : "待连接"}
-              </Badge>
-            </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      )}
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="apple-toolbar-material sticky top-0 z-30 px-4 md:px-8">
           <TopUtilityToolbar
+            sidebarCollapsed={sidebarCollapsed}
+            onExpandSidebar={() => updateSidebarCollapsed(false)}
             users={users}
             activeAccount={activeAccount}
             onSelectAccount={setActiveAccountId}
@@ -431,7 +484,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   onClick={() => {
                     setActiveNav(item.key);
                   }}
-                  className={`shrink-0 rounded-[6px] px-3 py-1 text-xs font-medium whitespace-nowrap transition-[transform,background-color,color] duration-[90ms] active:scale-[0.97] ${
+                  className={`relative shrink-0 rounded-[8px] px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-[transform,background-color,color] duration-[90ms] after:absolute after:-inset-y-1.5 after:inset-x-0 active:scale-[0.97] ${
                     isActive
                       ? "bg-primary text-primary-foreground"
                       : "bg-paper-2 text-ink-2 hover:bg-paper-3"

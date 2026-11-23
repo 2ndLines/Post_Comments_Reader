@@ -59,7 +59,7 @@ export function AddLinkSheet({ state, store }: Props): ReactNode {
       zIndexClass="z-50"
       aria-label="添加帖子"
     >
-      <SheetContent className="min-h-[440px] bg-background">
+      <SheetContent className="min-h-[300px] bg-background">
         <SheetHeader className="relative flex items-center justify-center bg-background">
           <SheetTitle>添加帖子</SheetTitle>
           <Button

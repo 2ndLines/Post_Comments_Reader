@@ -219,9 +219,9 @@ function renderWaveformToCanvas(params: {
 
   const styles = getComputedStyle(document.documentElement);
   const palette = {
-    played: styles.getPropertyValue("--color-accent").trim() || "#0071e3",
-    idle: styles.getPropertyValue("--color-rule-2").trim() || "#c7c7cc",
-    hover: styles.getPropertyValue("--color-muted").trim() || "#86868b",
+    played: styles.getPropertyValue("--color-accent").trim() || "oklch(0.580 0.095 155)",
+    idle: styles.getPropertyValue("--color-rule-2").trim() || "oklch(0.840 0.010 85)",
+    hover: styles.getPropertyValue("--color-muted").trim() || "oklch(0.520 0.015 255)",
   };
 
   for (let i = 0; i < bars.length; i++) {

@@ -47,6 +47,7 @@ import {
   Lock,
   Plus,
   RotateCcw,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
@@ -124,6 +125,7 @@ export function ScriptLineEditor({
   const [generating, setGenerating] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [appendUnitId, setAppendUnitId] = useState<string>("");
+  const [expandAllParams, setExpandAllParams] = useState(false);
 
   const createFreshBackendSession = async (): Promise<string> => {
     if (!activePost) {
@@ -449,6 +451,17 @@ export function ScriptLineEditor({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {currentLines.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setExpandAllParams((prev) => !prev)}
+              >
+                <SlidersHorizontal aria-hidden="true" className="size-3.5" />
+                {expandAllParams ? "收起全部参数" : "展开全部参数"}
+              </Button>
+            )}
             <Button
               type="button"
               variant="outline"
@@ -496,6 +509,7 @@ export function ScriptLineEditor({
                 line={line}
                 index={idx}
                 total={currentLines.length}
+                forceExpand={expandAllParams}
                 onUpdate={(patch) => updateLineAt(idx, patch)}
                 onMove={(delta) => moveLine(idx, delta)}
                 onRemove={() => removeLineAt(idx)}
@@ -508,25 +522,109 @@ export function ScriptLineEditor({
   );
 }
 
+function ScriptLineParamsDrawer(props: {
+  line: EditableScriptLine;
+  onUpdate: (patch: Partial<EditableScriptLine>) => void;
+}) {
+  const { line, onUpdate } = props;
+  return (
+    <div className="grid items-end gap-3 rounded-[10px] border border-rule bg-paper-2/60 p-3 sm:grid-cols-4">
+      <div className="space-y-1">
+        <Label className="text-[11px] text-muted-foreground">章节名称</Label>
+        <Input
+          value={line.chapter_title}
+          onChange={(e) => onUpdate({ chapter_title: e.target.value })}
+          className="h-8 text-xs"
+        />
+      </div>
+
+      <div className="space-y-1">
+        <Label className="text-[11px] text-muted-foreground">播讲角色</Label>
+        <Select value={line.voice_slot} onValueChange={(v) => onUpdate({ voice_slot: v })}>
+          <SelectTrigger size="sm" className="w-full text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            {VOICE_SLOTS.map((slot) => (
+              <SelectItem key={slot} value={slot}>
+                {VOICE_SLOT_LABELS[slot]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="space-y-1">
+        <Label className="text-[11px] text-muted-foreground">语气情绪</Label>
+        <Select value={line.emotion} onValueChange={(v) => onUpdate({ emotion: v as EmotionTag })}>
+          <SelectTrigger size="sm" className="w-full text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            {EMOTION_TAGS.map((em) => (
+              <SelectItem key={em} value={em}>
+                {EMOTION_LABELS[em]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="space-y-1">
+        <Label className="text-[11px] text-muted-foreground">句前停顿（毫秒）</Label>
+        <div className="flex items-center gap-1">
+          <Input
+            type="number"
+            min={0}
+            max={2000}
+            value={line.pause_before_ms}
+            onChange={(e) =>
+              onUpdate({ pause_before_ms: Math.max(0, Number.parseInt(e.target.value, 10) || 0) })
+            }
+            className="h-8 w-20 font-mono text-xs"
+          />
+          {[200, 350, 550].map((presetMs) => (
+            <Button
+              key={presetMs}
+              type="button"
+              variant="outline"
+              size="xs"
+              className="font-mono text-[10px]"
+              onClick={() => onUpdate({ pause_before_ms: presetMs })}
+            >
+              {presetMs}
+            </Button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ScriptLineRowCard(props: {
   line: EditableScriptLine;
   index: number;
   total: number;
+  forceExpand: boolean;
   onUpdate: (patch: Partial<EditableScriptLine>) => void;
   onMove: (delta: -1 | 1) => void;
   onRemove: () => void;
 }) {
-  const { line, index, total, onUpdate, onMove, onRemove } = props;
+  const { line, index, total, forceExpand, onUpdate, onMove, onRemove } = props;
+  const [localExpanded, setLocalExpanded] = useState(false);
   const isVerbatimLocked =
     line.utterance_kind === "SAME_LANG_VERBATIM" || line.editable_text === false;
+  const showParams = forceExpand || localExpanded;
+  const voiceSlotText =
+    (VOICE_SLOT_LABELS as Readonly<Record<string, string>>)[line.voice_slot] ?? line.voice_slot;
 
   return (
     <div
-      className={`py-3.5 transition-opacity ${
+      className={`space-y-2.5 py-4 transition-opacity ${
         line.included ? "" : "bg-paper-2/60 px-2 opacity-60"
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <Switch
             checked={line.included}
@@ -542,6 +640,11 @@ function ScriptLineRowCard(props: {
               {formatUnitHumanLabel(line.unit_id, line.is_op ? "POST_BODY" : undefined)}
             </Badge>
           )}
+          <span className="text-[11px] text-ink-muted">
+            {voiceSlotText} · {EMOTION_LABELS[line.emotion]} ·{" "}
+            <span className="measured">{line.pause_before_ms} ms</span>
+            {line.chapter_title ? ` · ${line.chapter_title}` : ""}
+          </span>
           {isVerbatimLocked && (
             <Badge variant="warn" className="text-[11px]">
               <Lock aria-hidden="true" className="size-3" />
@@ -553,8 +656,18 @@ function ScriptLineRowCard(props: {
         <div className="flex items-center gap-1">
           <Button
             type="button"
+            variant={showParams ? "secondary" : "ghost"}
+            size="xs"
+            onClick={() => setLocalExpanded((prev) => !prev)}
+            aria-expanded={showParams}
+          >
+            <SlidersHorizontal aria-hidden="true" className="size-3" />
+            {showParams ? "收起" : "调整参数"}
+          </Button>
+          <Button
+            type="button"
             variant="ghost"
-            size="sm"
+            size="icon-xs"
             disabled={index === 0}
             onClick={() => onMove(-1)}
             aria-label="上移该句"
@@ -564,7 +677,7 @@ function ScriptLineRowCard(props: {
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="icon-xs"
             disabled={index === total - 1}
             onClick={() => onMove(1)}
             aria-label="下移该句"
@@ -574,7 +687,7 @@ function ScriptLineRowCard(props: {
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            size="icon-xs"
             onClick={onRemove}
             aria-label="删除该行"
             title="删除该行"
@@ -585,79 +698,7 @@ function ScriptLineRowCard(props: {
         </div>
       </div>
 
-      <div className="grid gap-2.5 sm:grid-cols-4 pb-2.5">
-        <div className="space-y-1">
-          <Label className="text-[11px] text-muted-foreground">章节名称</Label>
-          <Input
-            value={line.chapter_title}
-            onChange={(e) => onUpdate({ chapter_title: e.target.value })}
-            className="h-7 text-xs"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <Label className="text-[11px] text-muted-foreground">播讲角色</Label>
-          <Select value={line.voice_slot} onValueChange={(v) => onUpdate({ voice_slot: v })}>
-            <SelectTrigger size="sm" className="w-full text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper">
-              {VOICE_SLOTS.map((slot) => (
-                <SelectItem key={slot} value={slot}>
-                  {VOICE_SLOT_LABELS[slot]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-1">
-          <Label className="text-[11px] text-muted-foreground">语气情绪</Label>
-          <Select
-            value={line.emotion}
-            onValueChange={(v) => onUpdate({ emotion: v as EmotionTag })}
-          >
-            <SelectTrigger size="sm" className="w-full text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent position="popper">
-              {EMOTION_TAGS.map((em) => (
-                <SelectItem key={em} value={em}>
-                  {EMOTION_LABELS[em]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-1">
-          <Label className="text-[11px] text-muted-foreground">句前停顿（毫秒）</Label>
-          <div className="flex items-center gap-1">
-            <Input
-              type="number"
-              min={0}
-              max={2000}
-              value={line.pause_before_ms}
-              onChange={(e) =>
-                onUpdate({ pause_before_ms: Math.max(0, Number.parseInt(e.target.value, 10) || 0) })
-              }
-              className="h-7 w-20 font-mono text-xs"
-            />
-            {[200, 350, 550].map((presetMs) => (
-              <Button
-                key={presetMs}
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 px-1.5 font-mono text-[10px]"
-                onClick={() => onUpdate({ pause_before_ms: presetMs })}
-              >
-                {presetMs}
-              </Button>
-            ))}
-          </div>
-        </div>
-      </div>
+      {showParams && <ScriptLineParamsDrawer line={line} onUpdate={onUpdate} />}
 
       {isVerbatimLocked ? (
         <Textarea
@@ -665,7 +706,7 @@ function ScriptLineRowCard(props: {
           rows={2}
           value={line.display_text}
           aria-readonly="true"
-          className="cursor-not-allowed bg-paper-3 text-xs leading-relaxed select-text"
+          className="cursor-not-allowed bg-paper-2/75 text-xs leading-relaxed select-text"
         />
       ) : (
         <Textarea

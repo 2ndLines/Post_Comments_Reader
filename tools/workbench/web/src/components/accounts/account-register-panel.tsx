@@ -634,14 +634,14 @@ export function AccountRegisterPanel() {
           aria-label="筛选已注册账号"
         />
 
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1.5">
           {ACCOUNT_FILTERS.map((item) => (
             <Button
               key={item.key}
               type="button"
               variant={filterKey === item.key ? "secondary" : "ghost"}
               size="xs"
-              className="h-6 px-2 text-[11px]"
+              className="px-2.5 text-[11px]"
               onClick={() => setFilterKey(item.key)}
             >
               {item.label}
