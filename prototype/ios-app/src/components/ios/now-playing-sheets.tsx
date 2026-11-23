@@ -128,6 +128,13 @@ export function SpeakingWave(): ReactNode {
   );
 }
 
+const TRANSCRIPT_CARD =
+  'block w-full rounded-[24px] bg-card text-left shadow-[0_1px_2px_rgba(0,0,0,0.035)] touch-manipulation transition-[box-shadow,opacity] duration-150 ease-out cursor-pointer active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
+
+function activeRing(isActive: boolean): string {
+  return isActive ? 'ring-[1.5px] ring-inset ring-primary/45' : '';
+}
+
 function SpeakerLabel({
   utt,
   isActive,
@@ -140,7 +147,7 @@ function SpeakerLabel({
   return (
     <div
       className={cn(
-        'flex items-center gap-1 text-[12px] leading-[16px] font-medium',
+        'flex items-center gap-1.5 text-[13px] leading-[18px] font-medium',
         isActive ? 'text-primary' : 'text-muted-foreground'
       )}
     >
@@ -174,22 +181,19 @@ function PostBodyBlock({
   const authorName = speakerDisplayName(utt);
   const initial = utt.isAnonymous ? '匿' : (Array.from(authorName)[0]?.toUpperCase() ?? '#');
   return (
-    <div data-slot="post-body" className="pt-1 pb-5">
+    <div data-slot="post-body">
       <div className="relative">
         <button
           ref={(el) => registerRef(idx, el)}
           data-active={isActive ? 'true' : 'false'}
           type="button"
           onClick={() => onSelect(idx)}
-          className={cn(
-            '-ml-[15px] block w-[calc(100%+15px)] border-l-[3px] py-1 pl-3 text-left touch-manipulation transition-[border-color,opacity] duration-150 ease-out cursor-pointer active:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-            isActive ? 'border-primary' : 'border-transparent'
-          )}
+          className={cn(TRANSCRIPT_CARD, 'px-4 pt-3.5 pb-4', activeRing(isActive))}
         >
-          <span className="flex items-center gap-2 pr-[92px]">
+          <span className="flex items-center gap-2.5 pr-[88px]">
             <span
               aria-hidden="true"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/12 text-[13px] font-semibold text-primary"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-secondary text-[13px] leading-[18px] font-semibold text-foreground"
             >
               {initial}
             </span>
@@ -203,7 +207,7 @@ function PostBodyBlock({
             </span>
             {isSpeaking ? <SpeakingWave /> : null}
           </span>
-          <span className="mt-3 block break-words [overflow-wrap:anywhere] text-[19px] leading-[31px] tracking-[-0.011em] text-foreground">
+          <span className="mt-3 block break-words [overflow-wrap:anywhere] text-[17px] leading-[27px] text-foreground">
             {mainText}
           </span>
           {sourceText ? (
@@ -215,12 +219,11 @@ function PostBodyBlock({
         <button
           type="button"
           onClick={onOpenOriginal}
-          className="absolute top-0 right-0 inline-flex h-8 items-center rounded-full bg-primary/10 px-3 text-[13px] font-medium text-primary touch-manipulation transition-opacity cursor-pointer hover:opacity-80 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="absolute top-3 right-3 inline-flex h-8 items-center rounded-full bg-primary/10 px-3 text-[13px] leading-[18px] font-medium text-primary touch-manipulation transition-opacity cursor-pointer hover:opacity-80 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           查看原帖
         </button>
       </div>
-      <div className="mt-5 h-px bg-border" aria-hidden="true" />
     </div>
   );
 }
@@ -252,18 +255,18 @@ function TranscriptLineItem({
 
   if (isImageOnly) {
     return (
-      <div className="py-2">
+      <div className={cn(utt.isReplyIndented && 'ml-5')}>
         <button
           ref={(el) => registerRef(idx, el)}
           data-active={isActive ? 'true' : 'false'}
           type="button"
           onClick={() => onSelect(idx)}
-          className="w-full rounded-xl py-2 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className={cn(TRANSCRIPT_CARD, 'px-4 py-3', activeRing(isActive))}
         >
           <SpeakerLabel utt={utt} isActive={isActive} isSpeaking={isSpeaking} />
           <div
             className={cn(
-              'mt-1 inline-flex items-center gap-1.5',
+              'mt-1.5 inline-flex items-center gap-1.5',
               isActive ? 'text-transcript-active text-foreground' : 'text-transcript-idle'
             )}
           >
@@ -304,12 +307,12 @@ function TranscriptLineItem({
       data-active={isActive ? 'true' : 'false'}
       type="button"
       onClick={() => onSelect(idx)}
-      className="w-full rounded-xl py-1 text-left touch-manipulation transition-[color,opacity] duration-100 ease-out cursor-pointer active:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      className={cn(TRANSCRIPT_CARD, 'px-4 py-3', activeRing(isActive))}
     >
       <SpeakerLabel utt={utt} isActive={isActive} isSpeaking={isSpeaking} />
       <p
         className={cn(
-          'mt-1 break-words [overflow-wrap:anywhere]',
+          'mt-1.5 break-words [overflow-wrap:anywhere]',
           isActive ? 'text-transcript-active text-foreground' : 'text-transcript-idle'
         )}
       >
@@ -323,11 +326,7 @@ function TranscriptLineItem({
     </button>
   );
 
-  return (
-    <div className={cn('py-2', utt.isReplyIndented && 'ml-3 border-l-2 border-border pl-3')}>
-      {lineButton}
-    </div>
-  );
+  return <div className={cn(utt.isReplyIndented && 'ml-5')}>{lineButton}</div>;
 }
 
 function NowPlayingHeader({
@@ -379,10 +378,10 @@ function NowPlayingHeader({
         </Button>
       </div>
 
-      <h2 className="mt-2.5 text-section-title text-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
+      <h2 className="mt-3 text-[20px] leading-[25px] font-semibold tracking-[-0.012em] text-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
         {postTitle}
       </h2>
-      <div className="mt-1 text-meta-caption text-muted-foreground truncate">
+      <div className="mt-1 truncate text-meta-caption text-muted-foreground">
         {aiLabel}
         {chapterTitle ? ` · ${chapterTitle}` : ''}
       </div>
@@ -488,14 +487,14 @@ export function NowPlayingSheet({
           className="scroll-edge-top pointer-events-none absolute inset-x-0 top-0 z-10 h-6"
           aria-hidden="true"
         />
-        <ScrollArea className="min-h-0 flex-1 bg-background px-5 pt-4 pb-8 space-y-1">
+        <ScrollArea className="min-h-0 flex-1 bg-background px-4 pt-3 pb-6 space-y-2.5">
           {post.utterances.slice(0, readyCount).map((utt, idx) => {
             const prevChapterId = idx > 0 ? post.utterances[idx - 1]?.chapterId : '';
             const showHeader = utt.chapterId !== prevChapterId;
             return (
               <div key={utt.utteranceId}>
                 {showHeader ? (
-                  <div className="pt-3 pb-1 text-meta-caption font-medium text-muted-foreground break-words [overflow-wrap:anywhere]">
+                  <div className="px-1 pt-2 pb-2.5 text-[13px] leading-[18px] font-medium text-muted-foreground break-words [overflow-wrap:anywhere]">
                     {utt.chapterTitle}
                   </div>
                 ) : null}
@@ -529,127 +528,141 @@ export function NowPlayingSheet({
         />
       </div>
 
-      <div className="bg-background/90 backdrop-blur-xl px-5 pt-1 pb-[26px]">
-        <Slider
-          aria-label="全帖音频播放进度滑轨"
-          valueSec={currentAbsSec}
-          maxSec={readySec}
-          isOpenEnded={isGenerating}
-          disabled={isHalted}
-          onSeekSec={(sec) => store.seekToAbsolutePostSec(sec)}
-        />
-        <div className="-mt-1 flex items-center justify-between text-meta-caption font-mono-metric text-muted-foreground">
-          <span>{formatTimeMmSs(currentAbsSec)}</span>
-          <span>
-            {isGenerating ? `已准备 ${readyCount} 段` : `-${formatTimeMmSs(remainingSec)}`}
-          </span>
-        </div>
-
-        <div className="mt-2.5 flex items-center justify-between">
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={!prevPostId}
-            aria-label="上一篇"
-            onClick={() => store.skipToAdjacentPost(-1)}
-          >
-            <SkipBack size={20} strokeWidth={1.85} />
-          </Button>
-
-          <Button
-            variant="ghost"
-            size="icon"
+      <div className="bg-background px-3 pt-1 pb-[22px]">
+        <div
+          data-slot="player-controls"
+          className="rounded-[24px] bg-card px-4 pt-2 pb-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.035)]"
+        >
+          <Slider
+            aria-label="全帖音频播放进度滑轨"
+            valueSec={currentAbsSec}
+            maxSec={readySec}
+            isOpenEnded={isGenerating}
             disabled={isHalted}
-            aria-label="三击切换上一章或倒退 15 秒"
-            onClick={() => store.previousOrRewindByGuard()}
-          >
-            <Rewind size={22} strokeWidth={1.85} />
-          </Button>
+            onSeekSec={(sec) => store.seekToAbsolutePostSec(sec)}
+          />
+          <div className="-mt-1 flex items-center justify-between text-meta-caption tabular-nums text-muted-foreground">
+            <span>{formatTimeMmSs(currentAbsSec)}</span>
+            <span>
+              {isGenerating ? `已准备 ${readyCount} 段` : `-${formatTimeMmSs(remainingSec)}`}
+            </span>
+          </div>
 
-          <button
-            type="button"
-            disabled={isHalted}
-            aria-label={isBuffering ? '正在准备，点击暂停' : isPlaying ? '暂停播放' : '继续播放'}
-            onClick={() => store.togglePlayPause()}
-            className="inline-flex h-[70px] w-[70px] items-center justify-center rounded-full text-foreground touch-manipulation transition-[transform,background-color] duration-100 ease-out cursor-pointer hover:bg-secondary/60 active:scale-[0.92] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-45"
-          >
-            {isBuffering ? (
-              <LoaderCircle size={34} strokeWidth={2} className="animate-spin text-primary" />
-            ) : isPlaying ? (
-              <Pause size={38} fill="currentColor" strokeWidth={1.5} />
-            ) : (
-              <Play size={38} fill="currentColor" strokeWidth={1.5} className="translate-x-[2px]" />
-            )}
-          </button>
+          <div className="mt-1.5 flex items-center justify-between">
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={!prevPostId}
+              aria-label="上一篇"
+              onClick={() => store.skipToAdjacentPost(-1)}
+            >
+              <SkipBack size={20} strokeWidth={1.85} />
+            </Button>
 
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={isHalted}
-            aria-label="切换下一段落"
-            onClick={() => store.nextChapterOrUtterance()}
-          >
-            <FastForward size={22} strokeWidth={1.85} />
-          </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={isHalted}
+              aria-label="三击切换上一章或倒退 15 秒"
+              onClick={() => store.previousOrRewindByGuard()}
+            >
+              <Rewind size={22} strokeWidth={1.85} />
+            </Button>
 
-          <Button
-            variant="ghost"
-            size="icon"
-            disabled={!nextPostId}
-            aria-label="下一篇"
-            onClick={() => store.skipToAdjacentPost(1)}
-          >
-            <SkipForward size={20} strokeWidth={1.85} />
-          </Button>
-        </div>
+            <button
+              type="button"
+              disabled={isHalted}
+              aria-label={isBuffering ? '正在准备，点击暂停' : isPlaying ? '暂停播放' : '继续播放'}
+              onClick={() => store.togglePlayPause()}
+              className="inline-flex h-16 w-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_4px_14px_rgba(0,122,255,0.28)] touch-manipulation transition-transform duration-100 ease-out cursor-pointer hover:opacity-92 active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-45"
+            >
+              {isBuffering ? (
+                <LoaderCircle size={28} strokeWidth={2.2} className="animate-spin" />
+              ) : isPlaying ? (
+                <Pause size={28} fill="currentColor" strokeWidth={1.5} />
+              ) : (
+                <Play
+                  size={28}
+                  fill="currentColor"
+                  strokeWidth={1.5}
+                  className="translate-x-[2px]"
+                />
+              )}
+            </button>
 
-        <div data-slot="player-toolbar" className="mt-1 flex items-center justify-around px-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="切换播放倍速"
-            onClick={() => store.cyclePlaybackRate()}
-            className="min-w-[56px] font-mono-metric text-muted-foreground"
-          >
-            {formatPlaybackRate(state.playbackRate)}
-          </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={isHalted}
+              aria-label="切换下一段落"
+              onClick={() => store.nextChapterOrUtterance()}
+            >
+              <FastForward size={22} strokeWidth={1.85} />
+            </Button>
 
-          {hasCrossLangUtterances ? (
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={!nextPostId}
+              aria-label="下一篇"
+              onClick={() => store.skipToAdjacentPost(1)}
+            >
+              <SkipForward size={20} strokeWidth={1.85} />
+            </Button>
+          </div>
+
+          <div
+            data-slot="player-toolbar"
+            className="mt-1.5 flex items-center justify-between border-t border-border/70 pt-1"
+          >
             <Button
               variant="ghost"
               size="sm"
-              aria-pressed={state.isOriginalTextShown}
-              aria-label="显示原文"
-              disabled={isOriginalModeLocked}
-              onClick={() => store.setOriginalTextShown(!state.isOriginalTextShown)}
-              className={
-                state.isOriginalTextShown && !isOriginalModeLocked
-                  ? 'bg-primary/10 text-primary'
-                  : 'text-muted-foreground'
-              }
+              aria-label="切换播放倍速"
+              onClick={() => store.cyclePlaybackRate()}
+              className="min-w-[56px] flex-1 tabular-nums text-muted-foreground"
             >
-              {isOriginalModeLocked ? '当前为原文朗读' : '翻译'}
+              {formatPlaybackRate(state.playbackRate)}
             </Button>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={post.isStarred}
-            aria-label={post.isStarred ? '取消收藏' : '收藏这篇帖子'}
-            onClick={() => store.toggleStarActivePost()}
-            className={post.isStarred ? 'text-primary' : 'text-muted-foreground'}
-          >
-            {post.isStarred ? '已收藏' : '收藏'}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="打开播放列表"
-            onClick={() => store.setPlaylistSheetOpen(true)}
-            className="text-muted-foreground"
-          >
-            播放列表
-          </Button>
+
+            {hasCrossLangUtterances ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-pressed={state.isOriginalTextShown}
+                aria-label="显示原文"
+                disabled={isOriginalModeLocked}
+                onClick={() => store.setOriginalTextShown(!state.isOriginalTextShown)}
+                className={cn(
+                  'flex-1',
+                  state.isOriginalTextShown && !isOriginalModeLocked
+                    ? 'text-primary'
+                    : 'text-muted-foreground'
+                )}
+              >
+                {isOriginalModeLocked ? '当前为原文朗读' : '翻译'}
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={post.isStarred}
+              aria-label={post.isStarred ? '取消收藏' : '收藏这篇帖子'}
+              onClick={() => store.toggleStarActivePost()}
+              className={cn('flex-1', post.isStarred ? 'text-primary' : 'text-muted-foreground')}
+            >
+              {post.isStarred ? '已收藏' : '收藏'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="打开播放列表"
+              onClick={() => store.setPlaylistSheetOpen(true)}
+              className="flex-1 text-muted-foreground"
+            >
+              播放列表
+            </Button>
+          </div>
         </div>
       </div>
     </Sheet>
