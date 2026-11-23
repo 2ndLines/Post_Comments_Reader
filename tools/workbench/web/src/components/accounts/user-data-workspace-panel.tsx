@@ -36,6 +36,8 @@ import { createQueuedPostFromUserPost } from "@/lib/sample-packs";
 import {
   CACHE_DOMAIN_LABELS,
   EMOTION_LABELS,
+  REGION_LABELS,
+  TIER_LABELS,
   UTTERANCE_KIND_LABELS,
   VOICE_SLOT_LABELS,
   formatPostHumanTitle,
@@ -70,7 +72,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-type WorkspaceTabKey = "settings" | "posts" | "scripts" | "audio";
+type WorkspaceTabKey = "posts" | "settings" | "scripts" | "audio";
 
 const POST_STATUS_LABELS: Readonly<Record<UserPostStatus, string>> = {
   LINK_ADDED: "仅贴文链接",
@@ -86,6 +88,15 @@ const POST_STATUS_VARIANT: Readonly<Record<UserPostStatus, "secondary" | "outlin
   AUDIO_READY: "ok",
 };
 
+const RETENTION_PRESETS: ReadonlyArray<{ label: string; hours: number }> = [
+  { label: "1 天", hours: 24 },
+  { label: "3 天", hours: 72 },
+  { label: "7 天（默认）", hours: 168 },
+  { label: "30 天", hours: 720 },
+];
+
+const EXTENSION_REL_PATH = "tools/workbench/extension";
+
 function formatTimeShort(tsMs: number): string {
   return new Date(tsMs).toLocaleString("zh-CN", {
     month: "2-digit",
@@ -94,6 +105,19 @@ function formatTimeShort(tsMs: number): string {
     minute: "2-digit",
     hour12: false,
   });
+}
+
+function formatReadableQuotaShort(quotaMs: number): string {
+  if (quotaMs <= 0) {
+    return "0 秒（已耗尽）";
+  }
+  if (quotaMs >= 3_600_000) {
+    return `${(quotaMs / 3_600_000).toFixed(1)} 小时`;
+  }
+  if (quotaMs >= 60_000) {
+    return `${(quotaMs / 60_000).toFixed(1)} 分钟`;
+  }
+  return `${(quotaMs / 1000).toFixed(1)} 秒`;
 }
 
 function formatVoiceSlotText(slot: string): string {
@@ -115,25 +139,19 @@ async function buildQueuedDraftFromUserPost(post: UserPostRecord): Promise<Queue
   };
 }
 
-const RETENTION_PRESETS: ReadonlyArray<{ label: string; hours: number }> = [
-  { label: "1 天", hours: 24 },
-  { label: "3 天", hours: 72 },
-  { label: "7 天（默认）", hours: 168 },
-  { label: "30 天", hours: 720 },
-];
-
 function formatRetentionLabel(hours: number): string {
   if (hours % 24 === 0) {
-    return `${hours / 24} 天（${hours} 小时）`;
+    return `${hours / 24} 天`;
   }
   return `${hours} 小时`;
 }
 
-function PostRetentionPolicyBar(props: {
+function PostRetentionPolicyDialog(props: {
   retentionHours: number;
   busy: boolean;
   onSavePolicy: (nextHours: number) => Promise<void>;
 }) {
+  const [open, setOpen] = useState(false);
   const [hoursInput, setHoursInput] = useState(String(props.retentionHours));
   const [saving, setSaving] = useState(false);
 
@@ -148,68 +166,77 @@ function PostRetentionPolicyBar(props: {
     setSaving(true);
     try {
       await props.onSavePolicy(targetHours);
+      setOpen(false);
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="apple-card-surface flex flex-wrap items-center justify-between gap-3 p-3.5 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <Clock aria-hidden="true" className="size-3.5 text-primary" />
-        <span className="font-medium text-ink">贴文数据有效期策略</span>
-        <Badge variant="secondary" className="measured">
-          当前 {formatRetentionLabel(props.retentionHours)}
-        </Badge>
-        <span className="text-[11px] text-ink-muted">到期后自动清理贴文、脚本与合成语音</span>
-      </div>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" size="xs" className="text-ink-2">
+          <Clock aria-hidden="true" className="mr-1 size-3" />
+          保留期：{formatRetentionLabel(props.retentionHours)}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>贴文数据有效期策略</DialogTitle>
+          <DialogDescription>
+            全局配置账号工作区贴文、朗读脚本与合成语音的自动保留时长，到期后自动清理。
+          </DialogDescription>
+        </DialogHeader>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        {RETENTION_PRESETS.map((preset) => (
-          <Button
-            key={preset.hours}
-            type="button"
-            variant={props.retentionHours === preset.hours ? "secondary" : "outline"}
-            size="xs"
-            disabled={props.busy || saving}
-            onClick={() => {
-              setHoursInput(String(preset.hours));
-              void handleSave(preset.hours);
-            }}
-          >
-            {preset.label}
-          </Button>
-        ))}
+        <div className="space-y-4 text-xs">
+          <div className="flex flex-wrap gap-1.5">
+            {RETENTION_PRESETS.map((preset) => (
+              <Button
+                key={preset.hours}
+                type="button"
+                variant={props.retentionHours === preset.hours ? "secondary" : "outline"}
+                size="sm"
+                disabled={props.busy || saving}
+                onClick={() => {
+                  setHoursInput(String(preset.hours));
+                  void handleSave(preset.hours);
+                }}
+              >
+                {preset.label}
+              </Button>
+            ))}
+          </div>
 
-        <div className="flex items-center gap-1.5 pl-1">
-          <Input
-            type="number"
-            min={1}
-            max={8760}
-            aria-label="自定义有效期小时数"
-            value={hoursInput}
-            onChange={(e) => setHoursInput(e.target.value)}
-            className="measured h-7 w-20 text-xs"
-          />
-          <span className="text-[11px] text-ink-muted">小时</span>
-          <Button
-            type="button"
-            size="xs"
-            disabled={props.busy || saving}
-            onClick={() => {
-              void handleSave(Number.parseInt(hoursInput, 10));
-            }}
-          >
-            <Save aria-hidden="true" className="mr-1 size-3" />
-            保存
-          </Button>
+          <div className="flex items-center gap-2 border-t border-rule pt-3">
+            <Label htmlFor="retention-hours-input" className="shrink-0 text-xs">
+              自定义时长（小时）
+            </Label>
+            <Input
+              id="retention-hours-input"
+              type="number"
+              min={1}
+              max={8760}
+              value={hoursInput}
+              onChange={(e) => setHoursInput(e.target.value)}
+              className="measured h-8 w-24 text-xs"
+            />
+            <Button
+              type="button"
+              size="sm"
+              disabled={props.busy || saving}
+              onClick={() => {
+                void handleSave(Number.parseInt(hoursInput, 10));
+              }}
+            >
+              <Save aria-hidden="true" className="mr-1 size-3.5" />
+              保存策略
+            </Button>
+          </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
-
-const EXTENSION_REL_PATH = "tools/workbench/extension";
 
 function ExtensionCaptureGuideDialog() {
   const [copied, setCopied] = useState(false);
@@ -308,6 +335,106 @@ function ExtensionCaptureGuideDialog() {
   );
 }
 
+function UserPostItemCard(props: {
+  post: UserPostRecord;
+  parsing: boolean;
+  onOpenParsedDetail: () => void;
+  onParseAndOpen: () => void;
+  onInspectScript: () => void;
+  onInspectAudio: () => void;
+  onOpenInQualityLab: () => void;
+  onDeletePost: () => void;
+}) {
+  const { post, parsing } = props;
+  const parsedCount = (post.parsed_units ?? []).length;
+
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 rounded-[10px] border border-rule bg-surface p-3.5 transition-colors hover:border-rule-2">
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge variant={POST_STATUS_VARIANT[post.status]}>
+            {POST_STATUS_LABELS[post.status]}
+          </Badge>
+          <Badge variant="outline">{CACHE_DOMAIN_LABELS[post.cache_domain]}</Badge>
+          <span className="text-[11px] text-ink-muted">{post.source_domain}</span>
+        </div>
+
+        <div className="truncate text-sm font-medium text-ink">{formatUserPostTitle(post)}</div>
+
+        {post.source_url && (
+          <a
+            href={post.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex max-w-full items-center gap-1 truncate text-[11px] text-primary hover:underline"
+          >
+            <span className="truncate">{post.source_url}</span>
+            <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
+          </a>
+        )}
+
+        <div className="measured flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-muted">
+          <span>正文与评论 {parsedCount} 条</span>
+          <span>脚本 {post.script_lines.length} 句</span>
+          <span>语音 {post.audio_slices.length} 段</span>
+          <span>更新 {formatTimeShort(post.updated_at_ms)}</span>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button type="button" size="xs" onClick={props.onOpenInQualityLab}>
+          去调优台架
+          <ArrowRight aria-hidden="true" className="ml-1 size-3" />
+        </Button>
+
+        {parsedCount > 0 ? (
+          <Button type="button" variant="outline" size="xs" onClick={props.onOpenParsedDetail}>
+            <FileSearch aria-hidden="true" className="mr-1 size-3" />
+            查看解析
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            disabled={parsing}
+            onClick={props.onParseAndOpen}
+          >
+            <FileSearch aria-hidden="true" className="mr-1 size-3" />
+            {parsing ? "解析中…" : "解析贴文"}
+          </Button>
+        )}
+
+        {post.script_lines.length > 0 && (
+          <Button type="button" variant="ghost" size="xs" onClick={props.onInspectScript}>
+            <FileText aria-hidden="true" className="mr-1 size-3" />
+            脚本
+          </Button>
+        )}
+
+        {post.audio_slices.length > 0 && (
+          <Button type="button" variant="ghost" size="xs" onClick={props.onInspectAudio}>
+            <FileAudio aria-hidden="true" className="mr-1 size-3" />
+            试听
+          </Button>
+        )}
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`删除贴文 ${post.title}`}
+          title="删除贴文"
+          className="text-ink-muted hover:text-bad"
+          onClick={props.onDeletePost}
+        >
+          <Trash2 aria-hidden="true" className="size-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function UserPostLinksTab(props: {
   posts: readonly UserPostRecord[];
   retentionHours: number;
@@ -358,20 +485,22 @@ function UserPostLinksTab(props: {
 
   return (
     <div className="space-y-4">
-      <PostRetentionPolicyBar
-        retentionHours={props.retentionHours}
-        busy={props.busy}
-        onSavePolicy={props.onSavePolicy}
-      />
-
       <div className="apple-card-surface space-y-3 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-semibold text-ink">
             <Link2 aria-hidden="true" className="size-3.5 text-primary" />
-            添加贴文链接至当前账号
+            添加真实贴文链接
           </div>
-          <ExtensionCaptureGuideDialog />
+          <div className="flex flex-wrap items-center gap-1.5">
+            <ExtensionCaptureGuideDialog />
+            <PostRetentionPolicyDialog
+              retentionHours={props.retentionHours}
+              busy={props.busy}
+              onSavePolicy={props.onSavePolicy}
+            />
+          </div>
         </div>
+
         <div className="grid gap-2.5 sm:grid-cols-12">
           <div className="space-y-1 sm:col-span-5">
             <Label htmlFor="user-post-url" className="text-[11px]">
@@ -386,19 +515,19 @@ function UserPostLinksTab(props: {
               className="text-xs"
             />
           </div>
-          <div className="space-y-1 sm:col-span-4">
+          <div className="space-y-1 sm:col-span-3">
             <Label htmlFor="user-post-title" className="text-[11px]">
-              贴文标题（可选，留空自动识别）
+              标题（留空自动识别）
             </Label>
             <Input
               id="user-post-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="如：意式咖啡机长期维护讨论"
+              placeholder="可选自定义标题"
               className="text-xs"
             />
           </div>
-          <div className="space-y-1 sm:col-span-3">
+          <div className="space-y-1 sm:col-span-2">
             <Label className="text-[11px]">缓存域</Label>
             <Select value={cacheDomain} onValueChange={(v) => setCacheDomain(v as CacheDomain)}>
               <SelectTrigger className="w-full text-xs">
@@ -413,19 +542,20 @@ function UserPostLinksTab(props: {
               </SelectContent>
             </Select>
           </div>
-        </div>
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            size="sm"
-            disabled={props.busy || submitting || !sourceUrl.trim()}
-            onClick={() => {
-              void handleSubmit();
-            }}
-          >
-            <Plus aria-hidden="true" className="mr-1.5 size-3.5" />
-            {submitting ? "正在添加…" : "添加贴文链接"}
-          </Button>
+          <div className="flex items-end sm:col-span-2">
+            <Button
+              type="button"
+              size="sm"
+              className="w-full"
+              disabled={props.busy || submitting || !sourceUrl.trim()}
+              onClick={() => {
+                void handleSubmit();
+              }}
+            >
+              <Plus aria-hidden="true" className="mr-1 size-3.5" />
+              {submitting ? "添加中…" : "添加"}
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -437,121 +567,22 @@ function UserPostLinksTab(props: {
 
         {props.posts.length === 0 ? (
           <div className="rounded-[8px] bg-paper-2 py-8 text-center text-xs text-ink-muted">
-            当前账号暂无贴文记录。可在上方添加贴文链接，或在「播客质量与声学调优」完成编导与合成后自动同步至此。
+            当前账号暂无贴文记录。可在上方添加链接、通过浏览器插件推送，或在「播客质量与声学调优」完成编导后自动同步至此。
           </div>
         ) : (
           <div className="space-y-2.5">
             {props.posts.map((post) => (
-              <div
+              <UserPostItemCard
                 key={post.post_id}
-                className="flex flex-wrap items-start justify-between gap-3 rounded-[10px] border border-rule bg-surface p-3.5"
-              >
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant={POST_STATUS_VARIANT[post.status]}>
-                      {POST_STATUS_LABELS[post.status]}
-                    </Badge>
-                    <Badge variant="outline">{CACHE_DOMAIN_LABELS[post.cache_domain]}</Badge>
-                    <span className="text-[11px] text-ink-muted">{post.source_domain}</span>
-                  </div>
-                  <div className="truncate text-sm font-medium text-ink">
-                    {formatUserPostTitle(post)}
-                  </div>
-                  {post.source_url && (
-                    <a
-                      href={post.source_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex max-w-full items-center gap-1 truncate text-[11px] text-primary hover:underline"
-                    >
-                      <span className="truncate">{post.source_url}</span>
-                      <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
-                    </a>
-                  )}
-                  <div className="measured flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-muted">
-                    <span>已解析 {(post.parsed_units ?? []).length} 条</span>
-                    <span>朗读脚本 {post.script_lines.length} 句</span>
-                    <span>合成语音 {post.audio_slices.length} 段</span>
-                    <span>更新于 {formatTimeShort(post.updated_at_ms)}</span>
-                    {post.expires_at_ms > 0 && (
-                      <span>有效期至 {formatTimeShort(post.expires_at_ms)}</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(post.parsed_units ?? []).length > 0 ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      onClick={() => props.onOpenParsedDetail(post)}
-                    >
-                      <FileSearch aria-hidden="true" className="mr-1 size-3" />
-                      查看解析
-                    </Button>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      disabled={props.parsingPostId === post.post_id}
-                      onClick={() => props.onParseAndOpen(post)}
-                    >
-                      <FileSearch aria-hidden="true" className="mr-1 size-3" />
-                      {props.parsingPostId === post.post_id ? "正在解析…" : "解析贴文"}
-                    </Button>
-                  )}
-                  {post.source_url && (
-                    <Button type="button" variant="outline" size="xs" asChild>
-                      <a href={post.source_url} target="_blank" rel="noopener noreferrer">
-                        <ExternalLink aria-hidden="true" className="mr-1 size-3" />
-                        查看原文
-                      </a>
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    disabled={post.script_lines.length === 0}
-                    onClick={() => props.onInspectScript(post.post_id)}
-                  >
-                    <FileText aria-hidden="true" className="mr-1 size-3" />
-                    查看脚本
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    disabled={post.audio_slices.length === 0}
-                    onClick={() => props.onInspectAudio(post.post_id)}
-                  >
-                    <FileAudio aria-hidden="true" className="mr-1 size-3" />
-                    试听语音
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="xs"
-                    onClick={() => props.onOpenInQualityLab(post)}
-                  >
-                    去调优台架
-                    <ArrowRight aria-hidden="true" className="ml-1 size-3" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={`删除贴文 ${post.title}`}
-                    title="删除贴文"
-                    className="text-ink-muted hover:text-bad"
-                    onClick={() => props.onDeletePost(post.post_id)}
-                  >
-                    <Trash2 aria-hidden="true" className="size-3.5" />
-                  </Button>
-                </div>
-              </div>
+                post={post}
+                parsing={props.parsingPostId === post.post_id}
+                onOpenParsedDetail={() => props.onOpenParsedDetail(post)}
+                onParseAndOpen={() => props.onParseAndOpen(post)}
+                onInspectScript={() => props.onInspectScript(post.post_id)}
+                onInspectAudio={() => props.onInspectAudio(post.post_id)}
+                onOpenInQualityLab={() => props.onOpenInQualityLab(post)}
+                onDeletePost={() => props.onDeletePost(post.post_id)}
+              />
             ))}
           </div>
         )}
@@ -758,7 +789,7 @@ function UserAudioPreviewTab(props: {
                       <span>{formatBytes(slice.audio_bytes)}</span>
                     </div>
                   </div>
-                  {lineText && <p className="text-ink-2 leading-relaxed">{lineText}</p>}
+                  {lineText && <p className="leading-relaxed text-ink-2">{lineText}</p>}
                   <WaveformPlayer
                     audioUrl={buildUserAudioSliceUrl(props.account.accountId, slice.audio_file_key)}
                     fallbackDurationMs={slice.duration_ms}
@@ -779,7 +810,7 @@ function UserAudioPreviewTab(props: {
 
 export function UserDataWorkspacePanel() {
   const { activeAccount, upsertQueuedPost, setQualityStep } = useWorkbench();
-  const [activeTab, setActiveTab] = useState<WorkspaceTabKey>("settings");
+  const [activeTab, setActiveTab] = useState<WorkspaceTabKey>("posts");
   const [posts, setPosts] = useState<UserPostRecord[]>([]);
   const [retentionHours, setRetentionHours] = useState<number>(168);
   const [selectedPostId, setSelectedPostId] = useState<string>("");
@@ -881,16 +912,47 @@ export function UserDataWorkspacePanel() {
 
   const scriptReadyCount = posts.filter((p) => p.script_lines.length > 0).length;
   const audioReadyCount = posts.filter((p) => p.audio_slices.length > 0).length;
+  const isLoggedIn = Boolean(activeAccount.session);
 
   const tabOptions: ReadonlyArray<{ value: WorkspaceTabKey; label: string }> = [
-    { value: "settings", label: "设置信息" },
     { value: "posts", label: `贴文列表 (${posts.length})` },
+    { value: "settings", label: "设置信息" },
     { value: "scripts", label: `朗读脚本 (${scriptReadyCount})` },
     { value: "audio", label: `合成语音 (${audioReadyCount})` },
   ];
 
   return (
     <div className="min-w-0 space-y-4">
+      <div className="apple-card-surface flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`size-2 rounded-full ${isLoggedIn ? "bg-ok" : "bg-rule-2"}`}
+          />
+          <span className="font-semibold text-ink">{activeAccount.username}</span>
+          <span className="measured text-ink-muted">{activeAccount.email}</span>
+          <Badge variant="outline" className="text-[11px]">
+            {REGION_LABELS[activeAccount.homeRegion]} ·{" "}
+            {TIER_LABELS[activeAccount.subscriptionTier]}
+          </Badge>
+        </div>
+
+        <div className="measured flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
+          <span>
+            剩余时长{" "}
+            <strong className={activeAccount.remainingQuotaMs <= 0 ? "text-bad" : "text-ink"}>
+              {formatReadableQuotaShort(activeAccount.remainingQuotaMs)}
+            </strong>
+          </span>
+          <span>
+            今日调用{" "}
+            <strong className="text-ink">
+              {activeAccount.dailyCallsUsed}/{activeAccount.dailyLimit}
+            </strong>
+          </span>
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <AppleSegmented
           layoutId="user-ios-workspace-tab"
@@ -926,8 +988,6 @@ export function UserDataWorkspacePanel() {
         </Alert>
       )}
 
-      {activeTab === "settings" && <IosPrefsEditor />}
-
       {activeTab === "posts" && (
         <UserPostLinksTab
           posts={posts}
@@ -957,6 +1017,8 @@ export function UserDataWorkspacePanel() {
           onOpenInQualityLab={handleOpenInQualityLab}
         />
       )}
+
+      {activeTab === "settings" && <IosPrefsEditor />}
 
       {activeTab === "scripts" && (
         <UserScriptsPreviewTab

@@ -26,8 +26,7 @@ import {
   apiLoginAccount,
   apiRegisterAccount,
 } from "@/lib/api-client";
-import { formatQuotaMs } from "@/lib/formatters";
-import { CACHE_DOMAIN_LABELS, REGION_LABELS, TIER_LABELS } from "@/lib/ui-labels";
+import { REGION_LABELS, TIER_LABELS } from "@/lib/ui-labels";
 import {
   REGION_CODES,
   type RegionCode,
@@ -39,12 +38,58 @@ import { KeyRound, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 
 type AccountDialogKind = "register" | "batch" | "login" | null;
+type AccountFilterKey = "all" | "CN-Region" | "Global-Region" | "logged_in";
+
+const ACCOUNT_FILTERS: ReadonlyArray<{ key: AccountFilterKey; label: string }> = [
+  { key: "all", label: "全部" },
+  { key: "CN-Region", label: "中国内地" },
+  { key: "Global-Region", label: "海外通用" },
+  { key: "logged_in", label: "已登录" },
+];
 
 function formatAuthError(err: unknown): string {
   if (err instanceof WorkbenchApiError) {
     return `[${err.httpStatus} ${err.errorCode}] ${err.message}`;
   }
   return err instanceof Error ? err.message : "请求执行失败";
+}
+
+function formatCompactQuota(quotaMs: number): string {
+  if (quotaMs <= 0) {
+    return "0 秒（已耗尽）";
+  }
+  if (quotaMs >= 3_600_000) {
+    return `${(quotaMs / 3_600_000).toFixed(1)} 小时`;
+  }
+  if (quotaMs >= 60_000) {
+    return `${(quotaMs / 60_000).toFixed(1)} 分钟`;
+  }
+  return `${(quotaMs / 1000).toFixed(1)} 秒`;
+}
+
+function matchesAccountFilter(
+  user: WorkbenchUserAccount,
+  filterKey: AccountFilterKey,
+  keyword: string,
+): boolean {
+  if (filterKey === "logged_in" && !user.session) {
+    return false;
+  }
+  if (
+    (filterKey === "CN-Region" || filterKey === "Global-Region") &&
+    user.homeRegion !== filterKey
+  ) {
+    return false;
+  }
+  if (!keyword) {
+    return true;
+  }
+  return (
+    user.email.toLowerCase().includes(keyword) ||
+    user.username.toLowerCase().includes(keyword) ||
+    REGION_LABELS[user.homeRegion].includes(keyword) ||
+    TIER_LABELS[user.subscriptionTier].includes(keyword)
+  );
 }
 
 function RegisterAccountDialog({
@@ -249,7 +294,7 @@ function BatchSeedAccountsDialog({
         <DialogHeader>
           <DialogTitle>批量创建跨区域测试账号</DialogTitle>
           <DialogDescription>
-            一次生成 4 个覆盖不同区域与会员档位的测试账号，初始密码统一为 test123456。
+            一次生成覆盖中国内地与海外通用各档位的测试账号，初始密码统一为 test123456。
           </DialogDescription>
         </DialogHeader>
 
@@ -280,7 +325,7 @@ function BatchSeedAccountsDialog({
               void handleBatchSeed();
             }}
           >
-            {submitting ? "正在批量创建…" : "确认创建 4 个测试账号"}
+            {submitting ? "正在批量创建…" : "确认批量创建"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -467,32 +512,99 @@ function DeleteAccountConfirmDialog({
   );
 }
 
+function AccountListItem(props: {
+  user: WorkbenchUserAccount;
+  isSelected: boolean;
+  onSelect: () => void;
+  onRequestDelete: () => void;
+}) {
+  const { user, isSelected } = props;
+  const isLoggedIn = Boolean(user.session);
+  const isDefaultBench = user.accountId === "usr_test_bench";
+  const isQuotaEmpty = user.remainingQuotaMs <= 0;
+
+  return (
+    <div
+      className={`flex items-start gap-1.5 rounded-[8px] border p-2.5 transition-colors ${
+        isSelected
+          ? "border-signal/40 bg-signal-soft/75"
+          : "border-rule bg-surface hover:bg-paper-2/75"
+      }`}
+    >
+      <button type="button" onClick={props.onSelect} className="min-w-0 flex-1 space-y-1 text-left">
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              title={isLoggedIn ? "已登录" : "未登录"}
+              className={`size-2 shrink-0 rounded-full ${isLoggedIn ? "bg-ok" : "bg-rule-2"}`}
+            />
+            <span className="truncate text-xs font-semibold text-ink">{user.username}</span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {isSelected && (
+              <Badge variant="default" className="text-[10px]">
+                当前
+              </Badge>
+            )}
+            {user.erased && (
+              <Badge variant="destructive" className="text-[10px]">
+                已注销
+              </Badge>
+            )}
+          </div>
+        </div>
+
+        <div className="measured truncate text-[11px] text-ink-2">{user.email}</div>
+
+        <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
+          <span className="truncate">
+            {REGION_LABELS[user.homeRegion]} · {TIER_LABELS[user.subscriptionTier]}
+          </span>
+          <span
+            className={`measured shrink-0 ${isQuotaEmpty ? "font-medium text-bad" : "text-ink-2"}`}
+          >
+            {formatCompactQuota(user.remainingQuotaMs)}
+          </span>
+        </div>
+      </button>
+
+      {!isDefaultBench && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={`删除账号 ${user.username}`}
+          title="删除该测试账号"
+          className="shrink-0 text-ink-muted hover:text-destructive"
+          onClick={props.onRequestDelete}
+        >
+          <Trash2 className="size-3.5" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function AccountRegisterPanel() {
   const { users, activeAccount, setActiveAccountId } = useWorkbench();
   const [dialogKind, setDialogKind] = useState<AccountDialogKind>(null);
   const [pendingDeleteUser, setPendingDeleteUser] = useState<WorkbenchUserAccount | null>(null);
   const [searchText, setSearchText] = useState("");
+  const [filterKey, setFilterKey] = useState<AccountFilterKey>("all");
   const [feedbackText, setFeedbackText] = useState<string | null>(null);
 
   const keyword = searchText.trim().toLowerCase();
-  const visibleUsers = keyword
-    ? users.filter(
-        (u) =>
-          u.email.toLowerCase().includes(keyword) ||
-          u.username.toLowerCase().includes(keyword) ||
-          REGION_LABELS[u.homeRegion].includes(keyword) ||
-          TIER_LABELS[u.subscriptionTier].includes(keyword),
-      )
-    : users;
+  const visibleUsers = users.filter((u) => matchesAccountFilter(u, filterKey, keyword));
 
   return (
-    <aside className="apple-card-surface min-w-0 space-y-3.5 p-4">
+    <aside className="apple-card-surface min-w-0 space-y-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-ink">
-            已注册账号 (<span className="measured">{users.length}</span>)
+            测试账号列表（<span className="measured">{users.length}</span>）
           </h3>
-          <p className="text-[11px] text-ink-muted">点击任意账号即设为当前测试身份</p>
+          <p className="text-[11px] text-ink-muted">点击切换当前全局执行身份</p>
         </div>
 
         <Button
@@ -507,12 +619,64 @@ export function AccountRegisterPanel() {
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      {feedbackText && (
+        <div className="rounded-[8px] border border-ok/25 bg-ok-soft px-3 py-2 text-xs text-ink">
+          {feedbackText}
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <Input
+          value={searchText}
+          onChange={(e) => setSearchText(e.target.value)}
+          placeholder="搜索邮箱、昵称或档位…"
+          className="h-8 text-xs"
+          aria-label="筛选已注册账号"
+        />
+
+        <div className="flex flex-wrap items-center gap-1">
+          {ACCOUNT_FILTERS.map((item) => (
+            <Button
+              key={item.key}
+              type="button"
+              variant={filterKey === item.key ? "secondary" : "ghost"}
+              size="xs"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => setFilterKey(item.key)}
+            >
+              {item.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      <div className="max-h-[520px] space-y-1.5 overflow-y-auto pr-0.5">
+        {visibleUsers.length === 0 ? (
+          <div className="rounded-[8px] bg-paper-2 py-6 text-center text-xs text-ink-muted">
+            没有符合筛选条件的测试账号。
+          </div>
+        ) : (
+          visibleUsers.map((u) => (
+            <AccountListItem
+              key={u.accountId}
+              user={u}
+              isSelected={u.accountId === activeAccount.accountId}
+              onSelect={() => setActiveAccountId(u.accountId)}
+              onRequestDelete={() => {
+                setFeedbackText(null);
+                setPendingDeleteUser(u);
+              }}
+            />
+          ))
+        )}
+      </div>
+
+      <div className="flex items-center gap-2 border-t border-rule pt-2.5">
         <Button
           type="button"
           variant="outline"
           size="xs"
-          className="flex-1"
+          className="flex-1 text-ink-2"
           onClick={() => {
             setFeedbackText(null);
             setDialogKind("batch");
@@ -526,7 +690,7 @@ export function AccountRegisterPanel() {
           type="button"
           variant="outline"
           size="xs"
-          className="flex-1"
+          className="flex-1 text-ink-2"
           onClick={() => {
             setFeedbackText(null);
             setDialogKind("login");
@@ -535,92 +699,6 @@ export function AccountRegisterPanel() {
           <KeyRound aria-hidden="true" className="size-3" />
           登录核验
         </Button>
-      </div>
-
-      {feedbackText && (
-        <div className="rounded-[8px] border border-ok/25 bg-ok-soft px-3 py-2 text-xs text-ink">
-          {feedbackText}
-        </div>
-      )}
-
-      <Input
-        value={searchText}
-        onChange={(e) => setSearchText(e.target.value)}
-        placeholder="筛选邮箱、昵称、区域或会员档位…"
-        className="h-8 text-xs"
-        aria-label="筛选已注册账号"
-      />
-
-      <div className="max-h-[580px] space-y-1.5 overflow-y-auto pr-0.5">
-        {visibleUsers.map((u) => {
-          const isSelected = u.accountId === activeAccount.accountId;
-          const isLoggedIn = Boolean(u.session);
-          const isDefaultBench = u.accountId === "usr_test_bench";
-          return (
-            <div
-              key={u.accountId}
-              className={`flex items-start gap-1.5 rounded-[8px] border p-3 transition-colors ${
-                isSelected
-                  ? "border-signal/35 bg-signal-soft/75"
-                  : "border-rule bg-surface hover:bg-paper-2/75"
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => setActiveAccountId(u.accountId)}
-                className="min-w-0 flex-1 text-left"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="truncate text-xs font-semibold text-ink">{u.username}</span>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Badge variant="secondary" className="text-[10px]">
-                      {TIER_LABELS[u.subscriptionTier]}
-                    </Badge>
-                    <Badge variant={isLoggedIn ? "ok" : "outline"} className="text-[10px]">
-                      {isLoggedIn ? "已登录" : "未登录"}
-                    </Badge>
-                    {isSelected ? (
-                      <Badge variant="default" className="text-[10px]">
-                        当前使用
-                      </Badge>
-                    ) : u.erased ? (
-                      <Badge variant="destructive" className="text-[10px]">
-                        已注销
-                      </Badge>
-                    ) : null}
-                  </div>
-                </div>
-
-                <div className="measured mt-0.5 truncate text-[11px] text-ink-2">{u.email}</div>
-
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-ink-muted">
-                  <span>
-                    {REGION_LABELS[u.homeRegion]} ·{" "}
-                    {CACHE_DOMAIN_LABELS[u.iosPrefs.default_cache_domain]}
-                  </span>
-                  <span className="measured">{formatQuotaMs(u.remainingQuotaMs)}</span>
-                </div>
-              </button>
-
-              {!isDefaultBench && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`删除账号 ${u.username}`}
-                  title="删除该测试账号"
-                  className="shrink-0 text-ink-muted hover:text-destructive"
-                  onClick={() => {
-                    setFeedbackText(null);
-                    setPendingDeleteUser(u);
-                  }}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              )}
-            </div>
-          );
-        })}
       </div>
 
       <DeleteAccountConfirmDialog

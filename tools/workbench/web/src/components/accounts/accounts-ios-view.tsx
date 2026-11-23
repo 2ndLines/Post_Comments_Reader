@@ -1,19 +1,33 @@
 import { AccountRegisterPanel } from "@/components/accounts/account-register-panel";
 import { UserDataWorkspacePanel } from "@/components/accounts/user-data-workspace-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { useWorkbench } from "@/context/workbench-context";
+import { REGION_LABELS, TIER_LABELS } from "@/lib/ui-labels";
 
 export function AccountsIosView() {
-  const { authError, bootstrappingAuth } = useWorkbench();
+  const { users, activeAccount, authError, bootstrappingAuth } = useWorkbench();
+  const loggedInCount = users.filter((u) => Boolean(u.session)).length;
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-lg font-medium tracking-tight text-ink">用户注册管理</h2>
-        <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-          左侧管理测试账号、新建注册与密码登录核验，右侧预览并管理选中账号的 iOS
-          端设置信息、贴文列表、朗读脚本与合成语音。
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight text-ink">用户注册管理</h2>
+          <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+            左侧切换或注册测试身份，右侧管理当前账号的真实贴文、高频导播/配额设置及已持久化的脚本与语音资产。
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant="outline" className="measured">
+            已注册 {users.length} 个 · 已登录 {loggedInCount} 个
+          </Badge>
+          <Badge variant="cool">
+            当前身份：{activeAccount.username}（{REGION_LABELS[activeAccount.homeRegion]} ·{" "}
+            {TIER_LABELS[activeAccount.subscriptionTier]}）
+          </Badge>
+        </div>
       </div>
 
       {bootstrappingAuth && (

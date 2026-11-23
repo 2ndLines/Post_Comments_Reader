@@ -2,6 +2,14 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -39,6 +47,7 @@ export function MacosAndCachePanel({
   );
   const [auditionRes, setAuditionRes] = useState<TtsAuditionResponse | null>(null);
   const [busy, setBusy] = useState<"audition" | "clear" | null>(null);
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -86,6 +95,7 @@ export function MacosAndCachePanel({
     try {
       const nextStats = await apiClearPublicAudioCache();
       onCacheStatsUpdated(nextStats);
+      setClearDialogOpen(false);
     } catch (err) {
       setErrMsg(err instanceof Error ? err.message : "清空公开共享音频缓存失败");
     } finally {
@@ -93,23 +103,90 @@ export function MacosAndCachePanel({
     }
   };
 
+  const clampedHitRate = Math.min(100, Math.max(0, cacheStats.hit_rate_pct));
+
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card>
         <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-base">
-              <Laptop className="size-4 text-primary" />
+              <Database aria-hidden="true" className="size-4 text-cool" />
+              公开共享音频缓存池
+            </CardTitle>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={busy !== null || cacheStats.entry_count === 0}
+              onClick={() => setClearDialogOpen(true)}
+            >
+              <Trash2 aria-hidden="true" className="size-3.5" />
+              清空公开缓存
+            </Button>
+          </div>
+          <CardDescription>
+            缓存公开帖子的已合成语音片段，相同语句直接复用音频并合并并发重复请求。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="rounded-[8px] border border-rule bg-paper-2/60 p-3">
+              <div className="text-[11px] text-ink-muted">已缓存音频数</div>
+              <div className="measured mt-1 text-base font-semibold text-ink">
+                {cacheStats.entry_count}
+              </div>
+            </div>
+            <div className="rounded-[8px] border border-rule bg-paper-2/60 p-3">
+              <div className="text-[11px] text-ink-muted">存储占用空间</div>
+              <div className="measured mt-1 text-base font-semibold text-ink">
+                {formatBytes(cacheStats.total_bytes)}
+              </div>
+            </div>
+            <div className="rounded-[8px] border border-rule bg-paper-2/60 p-3">
+              <div className="text-[11px] text-ink-muted">命中 / 回源</div>
+              <div className="measured mt-1 text-base font-semibold text-ink">
+                {cacheStats.hit_count} / {cacheStats.miss_count}
+              </div>
+            </div>
+            <div className="rounded-[8px] border border-rule bg-paper-2/60 p-3">
+              <div className="text-[11px] text-ink-muted">公开命中率</div>
+              <div className="measured mt-1 text-base font-semibold text-cool">
+                {cacheStats.hit_rate_pct.toFixed(1)}%
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px] text-ink-muted">
+              <span>缓存复用效率</span>
+              <span className="measured text-ink-2">{clampedHitRate.toFixed(1)}%</span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-paper-3">
+              <div
+                className="h-full rounded-full bg-cool transition-[width] duration-300"
+                style={{ width: `${clampedHitRate}%` }}
+              />
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Laptop aria-hidden="true" className="size-4 text-primary" />
               本机离线语音（macOS 系统语音）
             </CardTitle>
-            <Badge variant={macosNative.available ? "default" : "secondary"}>
+            <Badge variant={macosNative.available ? "ok" : "secondary"}>
               {macosNative.available
-                ? `已就绪（${macosNative.total_voices} 种系统音色）`
+                ? `已就绪（${macosNative.total_voices} 种音色）`
                 : "当前设备未启用"}
             </Badge>
           </div>
           <CardDescription>
-            用于免费版离线朗读、云端服务超时兜底及配额用尽后的端侧无缝续播。
+            用于免费版离线朗读、云端服务超时兜底及配额耗尽后的端侧无缝续播。
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -122,7 +199,7 @@ export function MacosAndCachePanel({
           <div className="flex flex-wrap gap-2">
             {macosNative.featured_voices.length > 0 ? (
               <Select value={selectedVoice} onValueChange={setSelectedVoice}>
-                <SelectTrigger className="w-56">
+                <SelectTrigger className="w-52">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent position="popper">
@@ -138,13 +215,13 @@ export function MacosAndCachePanel({
                 value={selectedVoice}
                 onChange={(e) => setSelectedVoice(e.target.value)}
                 placeholder="系统音色名称（如 Tingting / Samantha）"
-                className="w-56 text-xs"
+                className="w-52 text-xs"
               />
             )}
             <Input
               value={sampleText}
               onChange={(e) => setSampleText(e.target.value)}
-              className="min-w-[220px] flex-1 text-xs"
+              className="min-w-[180px] flex-1 text-xs"
             />
             <Button
               type="button"
@@ -155,13 +232,13 @@ export function MacosAndCachePanel({
                 void handleMacAudition();
               }}
             >
-              <Volume2 className="mr-1.5 size-3.5" />
+              <Volume2 aria-hidden="true" className="mr-1.5 size-3.5" />
               {busy === "audition" ? "合成中…" : "离线试听"}
             </Button>
           </div>
 
           {auditionRes?.ok && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-paper-2 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-rule bg-paper-2/60 px-3 py-2 text-xs">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-2">
                 <span>
                   音色 <span className="font-medium text-ink">{auditionRes.voice_used}</span>
@@ -172,7 +249,7 @@ export function MacosAndCachePanel({
                 <span>
                   耗时 <span className="measured text-ink">{auditionRes.tts_latency_ms} ms</span>
                 </span>
-                {auditionRes.cache_hit === true && <Badge variant="default">缓存命中</Badge>}
+                {auditionRes.cache_hit === true && <Badge variant="ok">缓存命中</Badge>}
               </div>
               {(auditionRes.audio_base64 || auditionRes.audio_url) && (
                 <audio
@@ -188,59 +265,37 @@ export function MacosAndCachePanel({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Database aria-hidden="true" className="size-4 text-cool" />
-              公开共享音频缓存池
-            </CardTitle>
+      <Dialog open={clearDialogOpen} onOpenChange={setClearDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>确认清空公开共享音频缓存</DialogTitle>
+            <DialogDescription>
+              将清除当前缓存池中的 {cacheStats.entry_count} 条公开语音片段（共{" "}
+              {formatBytes(cacheStats.total_bytes)}），后续相同公开贴文将重新触发语音合成。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
             <Button
               type="button"
               variant="outline"
-              size="sm"
-              disabled={busy !== null}
+              disabled={busy === "clear"}
+              onClick={() => setClearDialogOpen(false)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy === "clear"}
               onClick={() => {
                 void handleClearPublicCache();
               }}
             >
-              <Trash2 aria-hidden="true" className="size-3.5" />
-              清空公开缓存
+              {busy === "clear" ? "正在清空…" : "确认清空缓存"}
             </Button>
-          </div>
-          <CardDescription>
-            缓存公开帖子的已合成语音片段，相同语句直接复用音频并合并同时发起的重复请求。
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 divide-y divide-rule rounded-md bg-paper-2 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-            <div className="p-3">
-              <div className="text-[11px] text-ink-muted">已缓存音频数</div>
-              <div className="measured mt-1 text-base font-medium text-ink">
-                {cacheStats.entry_count}
-              </div>
-            </div>
-            <div className="p-3">
-              <div className="text-[11px] text-ink-muted">存储占用空间</div>
-              <div className="measured mt-1 text-base font-medium text-ink">
-                {formatBytes(cacheStats.total_bytes)}
-              </div>
-            </div>
-            <div className="p-3">
-              <div className="text-[11px] text-ink-muted">累计命中 / 回源次数</div>
-              <div className="measured mt-1 text-base font-medium text-ink">
-                {cacheStats.hit_count} / {cacheStats.miss_count}
-              </div>
-            </div>
-            <div className="p-3">
-              <div className="text-[11px] text-ink-muted">公开缓存命中率</div>
-              <div className="measured mt-1 text-base font-medium text-cool">
-                {cacheStats.hit_rate_pct.toFixed(1)}%
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

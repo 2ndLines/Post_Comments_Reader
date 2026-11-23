@@ -3,6 +3,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -54,7 +55,7 @@ import {
   VIDEO_CHAPTER_MODES,
   type VideoChapterMode,
 } from "@/types/workbench";
-import { LogOut, RotateCcw, Save, Trash2 } from "lucide-react";
+import { ChevronDown, LogOut, RotateCcw, Save, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 type PrefsSectionKey = "quota" | "lang_director" | "video_cursor" | "erasure";
@@ -67,11 +68,11 @@ const PREFS_SECTION_OPTIONS: ReadonlyArray<{ value: PrefsSectionKey; label: stri
 ];
 
 const QUOTA_QUICK_PRESETS: ReadonlyArray<{ label: string; quotaMs: number }> = [
-  { label: "0 秒（测配额耗尽拦截）", quotaMs: 0 },
-  { label: "5 秒（测播报中途转离线）", quotaMs: 5_000 },
-  { label: "30 分钟（免费版默认）", quotaMs: 1_800_000 },
-  { label: "10 小时（进阶版默认）", quotaMs: 36_000_000 },
-  { label: "40 小时（专业版默认）", quotaMs: 144_000_000 },
+  { label: "0 秒（测耗尽拦截）", quotaMs: 0 },
+  { label: "5 秒（测中途转离线）", quotaMs: 5_000 },
+  { label: "30 分钟（免费版）", quotaMs: 1_800_000 },
+  { label: "10 小时（进阶版）", quotaMs: 36_000_000 },
+  { label: "40 小时（专业版）", quotaMs: 144_000_000 },
 ];
 
 function formatUserPatchError(err: unknown, fallback: string): string {
@@ -94,7 +95,7 @@ function DeleteCurrentAccountDialog(props: {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>确认删除当前测试账号</DialogTitle>
+          <DialogTitle>确认永久删除测试账号</DialogTitle>
           <DialogDescription>
             将永久移除账号 {props.username}（{props.email}
             ）及其配额记录与私有隔离数据，默认预置测试账号不受影响。
@@ -120,6 +121,71 @@ function DeleteCurrentAccountDialog(props: {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function PassthroughLangCollapsible(props: {
+  selectedLangs: readonly TargetLanguageCode[];
+  onToggle: (lang: TargetLanguageCode, checked: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      className="overflow-hidden rounded-[8px] border border-rule bg-paper-2/50"
+    >
+      <CollapsibleTrigger asChild>
+        <button
+          type="button"
+          className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors hover:bg-paper-2"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium text-ink-2">同语种免译直读白名单</span>
+            {props.selectedLangs.length === 0 ? (
+              <span className="text-[11px] text-ink-muted">未选择额外语种</span>
+            ) : (
+              props.selectedLangs.map((lang) => (
+                <Badge key={lang} variant="secondary" className="text-[10px]">
+                  {LANGUAGE_LABELS[lang]}
+                </Badge>
+              ))
+            )}
+          </div>
+          <span className="inline-flex items-center gap-1 text-[11px] text-ink-muted">
+            {open ? "收起" : "展开编辑"}
+            <ChevronDown
+              aria-hidden="true"
+              className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`}
+            />
+          </span>
+        </button>
+      </CollapsibleTrigger>
+
+      <CollapsibleContent className="border-t border-rule p-3">
+        <div className="flex flex-wrap gap-3">
+          {TARGET_LANGUAGES.map((lang) => {
+            const isChecked = props.selectedLangs.includes(lang);
+            const checkboxId = `pt-lang-${lang}`;
+            return (
+              <div key={lang} className="flex items-center gap-1.5 text-xs">
+                <Checkbox
+                  id={checkboxId}
+                  checked={isChecked}
+                  onCheckedChange={(checked) => {
+                    props.onToggle(lang, checked === true);
+                  }}
+                />
+                <Label htmlFor={checkboxId} className="cursor-pointer text-xs">
+                  {LANGUAGE_LABELS[lang]}
+                </Label>
+              </div>
+            );
+          })}
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -235,27 +301,14 @@ export function IosPrefsEditor() {
 
   return (
     <section className="apple-card-surface min-w-0 space-y-5 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-rule pb-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-base font-semibold text-ink">{activeAccount.username}</h3>
-            <span className="measured text-xs text-ink-muted">{activeAccount.email}</span>
-            <Badge variant={isLoggedIn ? "ok" : "outline"} className="text-[11px]">
-              {isLoggedIn ? "已登录" : "未登录"}
-            </Badge>
-          </div>
-          <p className="text-xs text-ink-muted">
-            当前剩余配额{" "}
-            <span className="measured text-ink">
-              {formatQuotaMs(activeAccount.remainingQuotaMs)}
-            </span>{" "}
-            · 今日已调用{" "}
-            <span className="measured text-ink">
-              {activeAccount.dailyCallsUsed}/{activeAccount.dailyLimit}
-            </span>{" "}
-            次
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3.5">
+        <AppleSegmented
+          layoutId="accounts-inspector-tab"
+          ariaLabel="选中用户属性与偏好分段切换"
+          value={activeTab}
+          options={PREFS_SECTION_OPTIONS}
+          onValueChange={setActiveTab}
+        />
 
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -274,18 +327,6 @@ export function IosPrefsEditor() {
 
           <Button
             type="button"
-            variant="outline"
-            size="sm"
-            disabled={saving || isDefaultBench}
-            title={isDefaultBench ? "默认预置测试账号受保护，不支持删除" : "永久删除当前测试账号"}
-            onClick={() => setDeleteDialogOpen(true)}
-          >
-            <Trash2 aria-hidden="true" className="size-3.5" />
-            删除账号
-          </Button>
-
-          <Button
-            type="button"
             size="sm"
             disabled={saving}
             onClick={() => {
@@ -300,18 +341,10 @@ export function IosPrefsEditor() {
             }}
           >
             <Save aria-hidden="true" className="size-3.5" />
-            保存当前账号设置
+            保存设置
           </Button>
         </div>
       </div>
-
-      <AppleSegmented
-        layoutId="accounts-inspector-tab"
-        ariaLabel="选中用户属性与偏好分段切换"
-        value={activeTab}
-        options={PREFS_SECTION_OPTIONS}
-        onValueChange={setActiveTab}
-      />
 
       {statusMsg && (
         <Alert variant={statusMsg.kind === "err" ? "destructive" : "default"}>
@@ -384,8 +417,8 @@ export function IosPrefsEditor() {
             </div>
           </div>
 
-          <div className="space-y-2 rounded-[8px] bg-paper-2 p-3.5">
-            <div className="text-xs font-medium text-ink-2">快捷配额与每日调用上限测试预设</div>
+          <div className="space-y-2 rounded-[8px] border border-rule bg-paper-2/60 p-3.5">
+            <div className="text-xs font-medium text-ink-2">快捷配额与调用上限调试预设</div>
             <div className="flex flex-wrap items-center gap-2">
               {QUOTA_QUICK_PRESETS.map((preset) => (
                 <Button
@@ -416,7 +449,7 @@ export function IosPrefsEditor() {
                 }}
               >
                 <RotateCcw aria-hidden="true" className="size-3.5" />
-                重置今日调用次数（{activeAccount.dailyCallsUsed}/{activeAccount.dailyLimit}）
+                重置今日调用（{activeAccount.dailyCallsUsed}/{activeAccount.dailyLimit}）
               </Button>
             </div>
           </div>
@@ -426,92 +459,7 @@ export function IosPrefsEditor() {
       {activeTab === "lang_director" && (
         <div className="space-y-5">
           <div className="space-y-3">
-            <div className="text-xs font-semibold text-ink">语言与译制偏好</div>
-            <div className="grid gap-3 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label>目标播报语种</Label>
-                <Select
-                  value={prefs.language_prefs.target_lang}
-                  onValueChange={(v) =>
-                    setPrefs((p) => ({
-                      ...p,
-                      language_prefs: {
-                        ...p.language_prefs,
-                        target_lang: v as TargetLanguageCode,
-                      },
-                    }))
-                  }
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent position="popper">
-                    {TARGET_LANGUAGES.map((lang) => (
-                      <SelectItem key={lang} value={lang}>
-                        {LANGUAGE_LABELS[lang]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>单帖播报方式</Label>
-                <Select
-                  value={prefs.language_prefs.per_post_override}
-                  onValueChange={(v) =>
-                    setPrefs((p) => ({
-                      ...p,
-                      language_prefs: {
-                        ...p.language_prefs,
-                        per_post_override: v as PerPostOverride,
-                      },
-                    }))
-                  }
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent position="popper">
-                    {PER_POST_OVERRIDES.map((ov) => (
-                      <SelectItem key={ov} value={ov}>
-                        {PER_POST_OVERRIDE_LABELS[ov]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label>同语种免译直读白名单</Label>
-              <div className="flex flex-wrap gap-3 rounded-[8px] bg-paper-2 p-3">
-                {TARGET_LANGUAGES.map((lang) => {
-                  const isChecked = prefs.language_prefs.passthrough_langs.includes(lang);
-                  const checkboxId = `pt-lang-${lang}`;
-                  return (
-                    <div key={lang} className="flex items-center gap-1.5 text-xs">
-                      <Checkbox
-                        id={checkboxId}
-                        checked={isChecked}
-                        onCheckedChange={(checked) => {
-                          togglePassthroughLang(lang, checked === true);
-                        }}
-                      />
-                      <Label htmlFor={checkboxId} className="cursor-pointer text-xs">
-                        {LANGUAGE_LABELS[lang]}
-                      </Label>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-
-          <Separator />
-
-          <div className="space-y-3">
-            <div className="text-xs font-semibold text-ink">播客导播偏好</div>
+            <div className="text-xs font-semibold text-ink">播客导播偏好（高频）</div>
             <div className="grid gap-3 md:grid-cols-3">
               <div className="space-y-1.5">
                 <Label>节目播讲模式</Label>
@@ -624,6 +572,72 @@ export function IosPrefsEditor() {
                 />
               </div>
             </div>
+          </div>
+
+          <Separator />
+
+          <div className="space-y-3">
+            <div className="text-xs font-semibold text-ink">语言与译制偏好</div>
+            <div className="grid gap-3 md:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>目标播报语种</Label>
+                <Select
+                  value={prefs.language_prefs.target_lang}
+                  onValueChange={(v) =>
+                    setPrefs((p) => ({
+                      ...p,
+                      language_prefs: {
+                        ...p.language_prefs,
+                        target_lang: v as TargetLanguageCode,
+                      },
+                    }))
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    {TARGET_LANGUAGES.map((lang) => (
+                      <SelectItem key={lang} value={lang}>
+                        {LANGUAGE_LABELS[lang]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>单帖播报方式</Label>
+                <Select
+                  value={prefs.language_prefs.per_post_override}
+                  onValueChange={(v) =>
+                    setPrefs((p) => ({
+                      ...p,
+                      language_prefs: {
+                        ...p.language_prefs,
+                        per_post_override: v as PerPostOverride,
+                      },
+                    }))
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    {PER_POST_OVERRIDES.map((ov) => (
+                      <SelectItem key={ov} value={ov}>
+                        {PER_POST_OVERRIDE_LABELS[ov]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <PassthroughLangCollapsible
+              selectedLangs={prefs.language_prefs.passthrough_langs}
+              onToggle={togglePassthroughLang}
+            />
           </div>
         </div>
       )}
@@ -774,28 +788,56 @@ export function IosPrefsEditor() {
       )}
 
       {activeTab === "erasure" && (
-        <div className="space-y-3 rounded-[10px] border border-bad/25 bg-bad-soft p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="text-sm font-medium text-bad">注销账号（清空配额与私密数据）</div>
-              <p className="text-xs leading-relaxed text-ink-2">
-                模拟用户发起账号注销，立即清空当前账号（{activeAccount.email}
-                ）的配额记录、登录状态与全部私有隔离音频缓存。
-              </p>
-            </div>
+        <div className="space-y-3">
+          <div className="rounded-[10px] border border-bad/25 bg-bad-soft/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-sm font-medium text-bad">
+                  合规擦除：注销并清空配额与私密数据
+                </div>
+                <p className="text-xs leading-relaxed text-ink-2">
+                  模拟终端用户发起合规注销，立即清空账号（{activeAccount.email}
+                  ）的配额记录、登录态与全部私有隔离音频缓存（账号标记为已注销）。
+                </p>
+              </div>
 
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              disabled={saving}
-              onClick={() => {
-                void handleErase();
-              }}
-            >
-              <Trash2 aria-hidden="true" className="size-3.5" />
-              注销账号（清空配额与私密数据）
-            </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={saving}
+                onClick={() => {
+                  void handleErase();
+                }}
+              >
+                <Trash2 aria-hidden="true" className="size-3.5" />
+                执行合规注销擦除
+              </Button>
+            </div>
+          </div>
+
+          <div className="rounded-[10px] border border-rule bg-paper-2/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="text-sm font-medium text-ink">永久移除测试账号</div>
+                <p className="text-xs leading-relaxed text-ink-muted">
+                  {isDefaultBench
+                    ? "默认预置测试账号受系统保护，不支持永久移除。"
+                    : `从本地测试台架彻底删除账号 ${activeAccount.email} 及其全部关联记录。`}
+                </p>
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={saving || isDefaultBench}
+                onClick={() => setDeleteDialogOpen(true)}
+              >
+                <Trash2 aria-hidden="true" className="size-3.5" />
+                永久删除账号
+              </Button>
+            </div>
           </div>
         </div>
       )}
