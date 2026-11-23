@@ -20,7 +20,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useWorkbench } from "@/context/workbench-context";
-import { apiFetchPromptsStore, apiListLlmVendors } from "@/lib/api-client";
+import { apiFetchPromptsStore, apiListLlmVendors, apiRunTranslationTest } from "@/lib/api-client";
+import { formatClientError } from "@/lib/formatters";
 import { isBuiltinMockPostId } from "@/lib/sample-packs";
 import {
   CACHE_DOMAIN_LABELS,
@@ -173,6 +174,88 @@ function QualityAccountPrefsBar(props: {
   );
 }
 
+function QualityIngestTabSection(props: {
+  ingestMode: IngestVerifyMode;
+  llmVendors: readonly LlmVendorInstance[];
+  activeTranslatorBody: string;
+  activePostId: string;
+  postQueueLength: number;
+  translating: boolean;
+  translationError: string | null;
+  advancedImportOpen: boolean;
+  onIngestModeChange: (mode: IngestVerifyMode) => void;
+  onGoToScript: () => void;
+  onExecuteTranslate: (
+    postId: string,
+    payload: Parameters<typeof apiRunTranslationTest>[0],
+  ) => Promise<void>;
+  onClearTranslationError: (postId: string) => void;
+  onOpenTranslatorPrompt: () => void;
+  onAdvancedImportOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <AppleSegmented
+          layoutId="quality-ingest-submode"
+          ariaLabel="清洗与跨语种译制核验切换"
+          value={props.ingestMode}
+          options={INGEST_VERIFY_OPTIONS}
+          onValueChange={props.onIngestModeChange}
+        />
+
+        <Button type="button" size="sm" onClick={props.onGoToScript}>
+          下一步：朗读脚本生成
+          <ArrowRight aria-hidden="true" className="size-3.5" />
+        </Button>
+      </div>
+
+      <div className={props.ingestMode === "clean" ? "" : "hidden"}>
+        <CleaningTab />
+      </div>
+      <div className={props.ingestMode === "translate" ? "" : "hidden"}>
+        <TranslationTab
+          llmVendors={props.llmVendors}
+          activeTranslatorPrompt={props.activeTranslatorBody}
+          running={props.translating}
+          externalErrMsg={props.translationError}
+          onExecuteTranslate={props.onExecuteTranslate}
+          onClearExternalError={props.onClearTranslationError}
+          onOpenPromptSheet={props.onOpenTranslatorPrompt}
+        />
+      </div>
+
+      <Collapsible
+        open={props.advancedImportOpen}
+        onOpenChange={props.onAdvancedImportOpenChange}
+        className="apple-card-surface overflow-hidden"
+      >
+        <CollapsibleTrigger asChild>
+          <button
+            type="button"
+            className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-medium text-ink-2 transition-colors hover:bg-paper-2/70"
+          >
+            <span className="inline-flex items-center gap-2">
+              <FileUp aria-hidden="true" className="size-3.5 text-ink-muted" />
+              高级样本工具：导入本地文件 / 追加评论批次 / 队列维护（当前共{" "}
+              <span className="measured">{props.postQueueLength}</span> 篇）
+            </span>
+            <ChevronDown
+              aria-hidden="true"
+              className={`size-4 text-ink-muted transition-transform duration-150 ${
+                props.advancedImportOpen ? "rotate-180" : ""
+              }`}
+            />
+          </button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="border-t border-rule p-4">
+          <SampleBatchImporter />
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  );
+}
+
 export function QualityLabView() {
   const {
     draft,
@@ -196,6 +279,35 @@ export function QualityLabView() {
   );
   const [promptSheetTarget, setPromptSheetTarget] = useState<"director" | "translator">("director");
   const [advancedImportOpen, setAdvancedImportOpen] = useState(false);
+  const [translatingByPostId, setTranslatingByPostId] = useState<Record<string, boolean>>({});
+  const [translationErrorByPostId, setTranslationErrorByPostId] = useState<
+    Record<string, string | null>
+  >({});
+
+  const executeTranslateForPost = useCallback(
+    async (postId: string, payload: Parameters<typeof apiRunTranslationTest>[0]) => {
+      setTranslatingByPostId((prev) => ({ ...prev, [postId]: true }));
+      setTranslationErrorByPostId((prev) => ({ ...prev, [postId]: null }));
+      try {
+        const res = await apiRunTranslationTest(payload);
+        updateDraft((prev) => ({
+          ...prev,
+          translationResultsByPostId: {
+            ...prev.translationResultsByPostId,
+            [postId]: res,
+          },
+        }));
+      } catch (err) {
+        setTranslationErrorByPostId((prev) => ({
+          ...prev,
+          [postId]: formatClientError(err, "跨语种译制请求失败"),
+        }));
+      } finally {
+        setTranslatingByPostId((prev) => ({ ...prev, [postId]: false }));
+      }
+    },
+    [updateDraft],
+  );
 
   const handlePromptSheetOpenChange = useCallback((nextOpen: boolean) => {
     setPromptSheetOpen(nextOpen);
@@ -394,63 +506,27 @@ export function QualityLabView() {
       </div>
 
       {qualityStep === "ingest" && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <AppleSegmented
-              layoutId="quality-ingest-submode"
-              ariaLabel="清洗与跨语种译制核验切换"
-              value={ingestMode}
-              options={INGEST_VERIFY_OPTIONS}
-              onValueChange={setIngestMode}
-            />
-
-            <Button type="button" size="sm" onClick={() => setQualityStep("script")}>
-              下一步：朗读脚本生成
-              <ArrowRight aria-hidden="true" className="size-3.5" />
-            </Button>
-          </div>
-
-          {ingestMode === "clean" ? (
-            <CleaningTab />
-          ) : (
-            <TranslationTab
-              llmVendors={llmVendors}
-              activeTranslatorPrompt={activeTranslatorBody}
-              onOpenPromptSheet={() => {
-                setPromptSheetTarget("translator");
-                handlePromptSheetOpenChange(true);
-              }}
-            />
-          )}
-
-          <Collapsible
-            open={advancedImportOpen}
-            onOpenChange={setAdvancedImportOpen}
-            className="apple-card-surface overflow-hidden"
-          >
-            <CollapsibleTrigger asChild>
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-medium text-ink-2 transition-colors hover:bg-paper-2/70"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <FileUp aria-hidden="true" className="size-3.5 text-ink-muted" />
-                  高级样本工具：导入本地文件 / 追加评论批次 / 队列维护（当前共{" "}
-                  <span className="measured">{draft.postQueue.length}</span> 篇）
-                </span>
-                <ChevronDown
-                  aria-hidden="true"
-                  className={`size-4 text-ink-muted transition-transform duration-150 ${
-                    advancedImportOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="border-t border-rule p-4">
-              <SampleBatchImporter />
-            </CollapsibleContent>
-          </Collapsible>
-        </div>
+        <QualityIngestTabSection
+          ingestMode={ingestMode}
+          llmVendors={llmVendors}
+          activeTranslatorBody={activeTranslatorBody}
+          activePostId={activePostId}
+          postQueueLength={draft.postQueue.length}
+          translating={activePostId ? Boolean(translatingByPostId[activePostId]) : false}
+          translationError={activePostId ? (translationErrorByPostId[activePostId] ?? null) : null}
+          advancedImportOpen={advancedImportOpen}
+          onIngestModeChange={setIngestMode}
+          onGoToScript={() => setQualityStep("script")}
+          onExecuteTranslate={executeTranslateForPost}
+          onClearTranslationError={(postId) => {
+            setTranslationErrorByPostId((prev) => ({ ...prev, [postId]: null }));
+          }}
+          onOpenTranslatorPrompt={() => {
+            setPromptSheetTarget("translator");
+            handlePromptSheetOpenChange(true);
+          }}
+          onAdvancedImportOpenChange={setAdvancedImportOpen}
+        />
       )}
 
       {qualityStep === "script" && (

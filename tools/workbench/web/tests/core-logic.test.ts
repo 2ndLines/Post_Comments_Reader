@@ -38,6 +38,7 @@ import {
   formatActorHumanName,
   formatCheckHumanLabel,
   formatPostHumanTitle,
+  formatTranslationGuardReasonMessage,
   formatUnitHumanLabel,
   resolveCommentSpeakerLabel,
 } from "@/lib/ui-labels";
@@ -448,4 +449,16 @@ test("language detection: classifies Japanese with Kanji+Kana as ja-JP instead o
   };
   const queued = await createQueuedPostFromUserPost(jpPost);
   assert.equal(queued.detectedSourceLang, "ja-JP");
+});
+
+test("ui-labels: translates raw guard reason codes into readable Chinese messages", () => {
+  assert.match(
+    formatTranslationGuardReasonMessage("TRANSLATION_POLARITY_OR_SPAM_RISK"),
+    /语义与原文不一致|营销引流/,
+  );
+  assert.equal(
+    formatTranslationGuardReasonMessage("UNKNOWN_GUARD_CODE_XYZ"),
+    "未通过播前语义保真与合规校验",
+  );
+  assert.equal(formatTranslationGuardReasonMessage(""), "");
 });

@@ -27,28 +27,131 @@ import {
   LANGUAGE_LABELS,
   REGION_LABELS,
   formatLanguageLabel,
+  formatTranslationGuardReasonMessage,
   formatUnitHumanLabel,
   formatVendorHumanName,
 } from "@/lib/ui-labels";
 import {
+  type CanonicalUnit,
   type LlmVendorInstance,
   TARGET_LANGUAGES,
   type TargetLanguageCode,
   type TranslationTestResponse,
 } from "@/types/workbench";
-import { Languages, Play, RotateCcw, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Languages, Play, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export interface TranslationTabProps {
   llmVendors: readonly LlmVendorInstance[];
   activeTranslatorPrompt: string;
   onOpenPromptSheet: () => void;
+  running?: boolean;
+  externalErrMsg?: string | null;
+  onExecuteTranslate?: (
+    postId: string,
+    payload: Parameters<typeof apiRunTranslationTest>[0],
+  ) => Promise<void>;
+  onClearExternalError?: (postId: string) => void;
+}
+
+function TranslationResultSummaryBar(props: {
+  result: TranslationTestResponse;
+  onClear: () => void;
+}) {
+  const { result } = props;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-paper-2 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <Badge variant="cool">使用模型 {formatVendorHumanName(result.vendor_used)}</Badge>
+        <Badge variant="secondary">
+          耗时 <span className="measured">{result.latency_ms} ms</span>
+        </Badge>
+        <Badge variant="outline">
+          Token 用量{" "}
+          <span className="measured">
+            {result.usage.input_tokens} / {result.usage.output_tokens}
+          </span>
+        </Badge>
+        <Badge variant="outline">
+          成本{" "}
+          <span className="measured">
+            {result.cost.currency} {result.cost.amount.toFixed(5)}
+          </span>
+        </Badge>
+      </div>
+      <Button type="button" variant="outline" size="xs" onClick={props.onClear}>
+        <Trash2 aria-hidden="true" className="size-3" />
+        清空译文
+      </Button>
+    </div>
+  );
+}
+
+function TranslationResultTable(props: {
+  result: TranslationTestResponse | null;
+  activePostTitle?: string;
+  cleanedUnits: readonly CanonicalUnit[];
+}) {
+  return (
+    <div className="max-h-[420px] overflow-auto border-t border-rule">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="w-32">内容位置</TableHead>
+            <TableHead>原文</TableHead>
+            <TableHead>译制结果</TableHead>
+            <TableHead className="w-56">译文质量校验</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {(props.result?.results ?? []).map((row, idx) => {
+            const matchedUnit = props.cleanedUnits.find((u) => u.unit_id === row.unit_id);
+            const guardMessage = row.guard_reason
+              ? formatTranslationGuardReasonMessage(row.guard_reason)
+              : "";
+            return (
+              <TableRow key={row.unit_id}>
+                <TableCell className="align-top text-xs font-medium text-ink">
+                  {formatUnitHumanLabel(row.unit_id, matchedUnit?.unit_kind, idx)}
+                </TableCell>
+                <TableCell className="max-w-[300px] align-top text-xs whitespace-pre-wrap text-ink-2">
+                  {row.source_text}
+                </TableCell>
+                <TableCell className="max-w-[360px] align-top text-xs whitespace-pre-wrap text-ink">
+                  {row.translated_text}
+                </TableCell>
+                <TableCell className="align-top text-xs">
+                  <Badge variant={row.sanity_passed ? "ok" : "destructive"}>
+                    {row.sanity_passed ? "数字与语义正常" : "校验未通过"}
+                  </Badge>
+                  {guardMessage && <div className="mt-1 text-[11px] text-bad">{guardMessage}</div>}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+          {!props.result && (
+            <TableRow>
+              <TableCell colSpan={4} className="py-8 text-center text-xs text-ink-muted">
+                {props.activePostTitle
+                  ? `当前调试贴文「${props.activePostTitle}」，点击「开始译制」查看逐条对照与质量校验结果。`
+                  : "请先在顶部选择一篇调试贴文。"}
+              </TableCell>
+            </TableRow>
+          )}
+        </TableBody>
+      </Table>
+    </div>
+  );
 }
 
 export function TranslationTab({
   llmVendors,
   activeTranslatorPrompt,
   onOpenPromptSheet,
+  running: externalRunning,
+  externalErrMsg,
+  onExecuteTranslate,
+  onClearExternalError,
 }: TranslationTabProps) {
   const { draft, updateDraft, activeAccount, activePost } = useWorkbench();
   const [selectedVendorId, setSelectedVendorId] = useState<string>("AUTO");
@@ -56,21 +159,24 @@ export function TranslationTab({
   const [targetLang, setTargetLang] = useState<TargetLanguageCode>(
     activeAccount.iosPrefs.language_prefs.target_lang,
   );
-  const [result, setResult] = useState<TranslationTestResponse | null>(null);
-  const [running, setRunning] = useState(false);
-  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const [localRunning, setLocalRunning] = useState(false);
+  const [localErrMsg, setLocalErrMsg] = useState<string | null>(null);
 
-  const activePostId = activePost?.postId;
+  const activePostId = activePost?.postId ?? "";
   const detectedSourceLang = activePost?.detectedSourceLang;
   useEffect(() => {
     if (!activePostId) {
       return;
     }
-    setResult(null);
+    setLocalErrMsg(null);
     if (detectedSourceLang) {
       setSourceLang(detectedSourceLang);
     }
   }, [activePostId, detectedSourceLang]);
+
+  const result = activePostId ? (draft.translationResultsByPostId[activePostId] ?? null) : null;
+  const running = externalRunning ?? localRunning;
+  const errMsg = externalErrMsg ?? localErrMsg;
 
   const sourceLangOptions: readonly string[] = TARGET_LANGUAGES.includes(
     sourceLang as TargetLanguageCode,
@@ -89,62 +195,52 @@ export function TranslationTab({
     if (items.length === 0) {
       return;
     }
-    setRunning(true);
-    setErrMsg(null);
-    try {
-      const payload: Parameters<typeof apiRunTranslationTest>[0] = {
-        region_code: activeAccount.homeRegion,
-        source_lang: sourceLang,
-        target_lang: targetLang,
-        items,
-      };
-      if (selectedVendorId !== "AUTO") {
-        payload.vendor_id = selectedVendorId;
-      }
-      if (activeTranslatorPrompt.trim()) {
-        payload.custom_system_prompt = activeTranslatorPrompt;
-      }
-      const res = await apiRunTranslationTest(payload);
-      setResult(res);
-      const addedEdits = Object.fromEntries(
-        res.results.map((item) => [item.unit_id, item.translated_text]),
-      );
-      updateDraft((prev) => ({
-        ...prev,
-        translationEditsByUnitId: { ...prev.translationEditsByUnitId, ...addedEdits },
-      }));
-    } catch (err) {
-      setErrMsg(formatClientError(err, "跨语种译制请求失败"));
-    } finally {
-      setRunning(false);
+    const payload: Parameters<typeof apiRunTranslationTest>[0] = {
+      region_code: activeAccount.homeRegion,
+      source_lang: sourceLang,
+      target_lang: targetLang,
+      items,
+    };
+    if (selectedVendorId !== "AUTO") {
+      payload.vendor_id = selectedVendorId;
     }
-  };
-
-  const handleRestoreOriginalTranslations = () => {
-    if (!result) {
+    if (activeTranslatorPrompt.trim()) {
+      payload.custom_system_prompt = activeTranslatorPrompt;
+    }
+    if (onExecuteTranslate) {
+      await onExecuteTranslate(activePost.postId, payload);
       return;
     }
-    const restored = Object.fromEntries(
-      result.results.map((item) => [item.unit_id, item.translated_text]),
-    );
-    updateDraft((prev) => ({
-      ...prev,
-      translationEditsByUnitId: { ...prev.translationEditsByUnitId, ...restored },
-    }));
+    setLocalRunning(true);
+    setLocalErrMsg(null);
+    try {
+      const res = await apiRunTranslationTest(payload);
+      updateDraft((prev) => ({
+        ...prev,
+        translationResultsByPostId: {
+          ...prev.translationResultsByPostId,
+          [activePost.postId]: res,
+        },
+      }));
+    } catch (err) {
+      setLocalErrMsg(formatClientError(err, "跨语种译制请求失败"));
+    } finally {
+      setLocalRunning(false);
+    }
   };
 
   const handleClearTranslations = () => {
-    const unitIdsToClear = new Set((result?.results ?? []).map((item) => item.unit_id));
-    setResult(null);
-    setErrMsg(null);
+    setLocalErrMsg(null);
+    if (activePostId) {
+      onClearExternalError?.(activePostId);
+    }
     updateDraft((prev) => {
-      const nextEdits: Record<string, string> = {};
-      for (const [k, v] of Object.entries(prev.translationEditsByUnitId)) {
-        if (!unitIdsToClear.has(k)) {
-          nextEdits[k] = v;
-        }
+      if (!activePostId) {
+        return prev;
       }
-      return { ...prev, translationEditsByUnitId: nextEdits };
+      const nextMap = { ...prev.translationResultsByPostId };
+      delete nextMap[activePostId];
+      return { ...prev, translationResultsByPostId: nextMap };
     });
   };
 
@@ -154,7 +250,7 @@ export function TranslationTab({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle className="flex items-center gap-2 text-base">
             <Languages className="size-4 text-primary" />
-            跨语种口语译制与人工校订
+            跨语种口语译制
           </CardTitle>
           <Button type="button" variant="outline" size="sm" onClick={onOpenPromptSheet}>
             <SlidersHorizontal className="mr-1.5 size-3.5" />
@@ -176,7 +272,7 @@ export function TranslationTab({
             <span className="text-ink-2">
               当前原文与目标语种均为{" "}
               <strong className="text-ink">{formatLanguageLabel(targetLang)}</strong>
-              ，正式编导将走同语种原样免译路径；如需单步测试跨语种翻译效果，请在下方选择不同的目标语种。
+              ，正式生成时将走同语种原样免译路径；如需测试跨语种翻译效果，请在下方切换不同的原文或目标语种。
             </span>
           ) : (
             <span className="text-ink-2">
@@ -184,7 +280,7 @@ export function TranslationTab({
               <strong className="text-ink">
                 {formatLanguageLabel(sourceLang)} → {formatLanguageLabel(targetLang)}
               </strong>
-              （支持逐条校订译文与核验数字/实体保真度）。
+              （自动执行译制并核验语义极性与合规性）。
             </span>
           )}
         </div>
@@ -254,109 +350,20 @@ export function TranslationTab({
               }}
             >
               <Play aria-hidden="true" className="size-3.5" />
-              {running ? "译制中…" : "开始跨语种译制"}
+              {running ? "译制中…" : "开始译制"}
             </Button>
           </div>
         </div>
 
         {result && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-paper-2 px-3 py-2 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="cool">使用模型 {formatVendorHumanName(result.vendor_used)}</Badge>
-              <Badge variant="secondary">
-                耗时 <span className="measured">{result.latency_ms} ms</span>
-              </Badge>
-              <Badge variant="outline">
-                Token 用量{" "}
-                <span className="measured">
-                  {result.usage.input_tokens} / {result.usage.output_tokens}
-                </span>
-              </Badge>
-              <Badge variant="outline">
-                成本{" "}
-                <span className="measured">
-                  {result.cost.currency} {result.cost.amount.toFixed(5)}
-                </span>
-              </Badge>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="xs"
-                onClick={handleRestoreOriginalTranslations}
-              >
-                <RotateCcw aria-hidden="true" className="size-3" />
-                还原原始译文
-              </Button>
-              <Button type="button" variant="outline" size="xs" onClick={handleClearTranslations}>
-                <Trash2 aria-hidden="true" className="size-3" />
-                清空译文
-              </Button>
-            </div>
-          </div>
+          <TranslationResultSummaryBar result={result} onClear={handleClearTranslations} />
         )}
 
-        <div className="max-h-[420px] overflow-auto border-t border-rule">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-32">内容位置</TableHead>
-                <TableHead>原文</TableHead>
-                <TableHead>译文与人工修订</TableHead>
-                <TableHead className="w-36">译文质量校验</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(result?.results ?? []).map((row, idx) => {
-                const matchedUnit = activePost?.cleanedUnits.find((u) => u.unit_id === row.unit_id);
-                return (
-                  <TableRow key={row.unit_id}>
-                    <TableCell className="align-top text-xs font-medium text-ink">
-                      {formatUnitHumanLabel(row.unit_id, matchedUnit?.unit_kind, idx)}
-                    </TableCell>
-                    <TableCell className="max-w-[300px] align-top text-xs whitespace-pre-wrap text-ink-2">
-                      {row.source_text}
-                    </TableCell>
-                    <TableCell className="align-top">
-                      <Textarea
-                        rows={2}
-                        className="text-xs"
-                        value={draft.translationEditsByUnitId[row.unit_id] ?? row.translated_text}
-                        onChange={(e) =>
-                          updateDraft((prev) => ({
-                            ...prev,
-                            translationEditsByUnitId: {
-                              ...prev.translationEditsByUnitId,
-                              [row.unit_id]: e.target.value,
-                            },
-                          }))
-                        }
-                      />
-                    </TableCell>
-                    <TableCell className="align-top text-xs">
-                      <Badge variant={row.sanity_passed ? "ok" : "destructive"}>
-                        {row.sanity_passed ? "数字与语义正常" : "校验未通过"}
-                      </Badge>
-                      {row.guard_reason && (
-                        <div className="measured mt-1 text-[11px] text-bad">{row.guard_reason}</div>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-              {!result && (
-                <TableRow>
-                  <TableCell colSpan={4} className="py-8 text-center text-xs text-ink-muted">
-                    {activePost
-                      ? `当前调试贴文「${activePost.title}」，点击「开始跨语种译制」查看逐条对照与质量校验结果。`
-                      : "请先在顶部选择一篇调试贴文。"}
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </div>
+        <TranslationResultTable
+          result={result}
+          activePostTitle={activePost?.title}
+          cleanedUnits={activePost?.cleanedUnits ?? []}
+        />
 
         <div className="grid gap-3 rounded-md bg-paper-2 p-3.5 sm:grid-cols-4">
           <div className="space-y-1.5">
@@ -376,7 +383,7 @@ export function TranslationTab({
             />
           </div>
           <div className="space-y-1.5 sm:col-span-3">
-            <Label htmlFor="trans-notes">人工译制评审意见</Label>
+            <Label htmlFor="trans-notes">译制质量评估备注</Label>
             <Textarea
               id="trans-notes"
               rows={2}
@@ -384,7 +391,7 @@ export function TranslationTab({
               onChange={(e) =>
                 updateDraft((prev) => ({ ...prev, translationNotes: e.target.value }))
               }
-              placeholder="记录专业术语口语化表现、数字还原准确度或句式节奏问题…"
+              placeholder="记录专业术语口语化表现、数字还原准确度或句式节奏观察…"
             />
           </div>
         </div>

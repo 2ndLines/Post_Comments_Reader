@@ -8,6 +8,7 @@ import type {
   PromptEvolutionResponse,
   QualityLabStep,
   QueuedPostDraft,
+  TranslationTestResponse,
   WorkbenchNavKey,
 } from "@/types/workbench";
 
@@ -48,6 +49,7 @@ export interface ClientWorkspaceDraft {
   cleaningHumanScore: number;
   cleaningNotes: string;
   translationEditsByUnitId: Record<string, string>;
+  translationResultsByPostId: Record<string, TranslationTestResponse>;
   translationHumanScore: number;
   translationNotes: string;
   scriptPostId: string | null;
@@ -100,6 +102,7 @@ export function createDefaultWorkspaceDraft(): ClientWorkspaceDraft {
     cleaningHumanScore: 5,
     cleaningNotes: "",
     translationEditsByUnitId: {},
+    translationResultsByPostId: {},
     translationHumanScore: 4,
     translationNotes: "",
     scriptPostId: null,
@@ -187,6 +190,8 @@ function mergeParsedWorkspaceDraft(
     activeNav: navAndStep.activeNav,
     qualityStep: navAndStep.qualityStep,
     postQueue: refreshQueuedPostLanguages(partial.postQueue),
+    translationResultsByPostId:
+      partial.translationResultsByPostId ?? defaults.translationResultsByPostId,
     scriptPostId: scriptMatchesActivePost ? (partial.scriptPostId ?? null) : null,
     generatedScript: scriptMatchesActivePost ? (partial.generatedScript ?? null) : null,
     editableLines: scriptMatchesActivePost ? (partial.editableLines ?? []) : [],

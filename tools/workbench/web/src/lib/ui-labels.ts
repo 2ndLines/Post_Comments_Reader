@@ -523,6 +523,29 @@ const KNOWN_CHECK_LABELS: Readonly<Record<string, string>> = {
   simulated_single_post_cost: "预期缓存命中率下单帖成本核验",
 };
 
+const KNOWN_TRANSLATION_GUARD_MESSAGES: Readonly<Record<string, string>> = {
+  TRANSLATION_POLARITY_OR_SPAM_RISK: "译文语义与原文不一致（如否定极性反转）或存在营销引流风险",
+  REGIONAL_COMPLIANCE_BLOCKED: "译文命中当前服务区域合规规则，未通过播前合规校验",
+  NUMBER_OR_ENTITY_MISMATCH: "译文中的数字、时间或关键实体与原文不一致",
+  EMPTY_TRANSLATION: "译文输出为空，未通过完整性校验",
+  SAME_LANG_VERBATIM_VIOLATION: "同语种原文保护触发拦截，禁止改写原帖或评论正文",
+};
+
+export function formatTranslationGuardReasonMessage(reason: string): string {
+  const trimmed = reason.trim();
+  if (!trimmed) {
+    return "";
+  }
+  const mapped = KNOWN_TRANSLATION_GUARD_MESSAGES[trimmed];
+  if (mapped) {
+    return mapped;
+  }
+  if (/^[A-Z0-9_]+$/.test(trimmed)) {
+    return "未通过播前语义保真与合规校验";
+  }
+  return trimmed;
+}
+
 export function formatCheckHumanLabel(checkId: string, fallbackLabel: string): string {
   const mapped = KNOWN_CHECK_LABELS[checkId];
   if (mapped) {
