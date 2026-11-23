@@ -761,35 +761,45 @@ function UserAudioPreviewTab(props: {
             <span>缓存命中 {cacheHits} 段</span>
           </div>
 
-          <div className="max-h-[520px] space-y-2.5 overflow-y-auto pr-1">
+          <div className="max-h-[540px] space-y-2.5 overflow-y-auto pr-1">
             {slices.map((slice, idx) => {
               const isPlaying = seqPlayingIdx === idx;
               const lineText = lineTextBySeq.get(slice.line_seq) ?? "";
+              const vendorLabel = formatVendorHumanName(slice.provider_used);
+              const showVendorLabel = vendorLabel !== slice.provider_used;
               return (
                 <div
                   key={`${slice.audio_file_key}`}
-                  className={`space-y-2 rounded-[8px] border p-3 text-xs ${
-                    isPlaying ? "border-signal/50 bg-signal-soft/60" : "border-rule bg-surface"
+                  className={`min-w-0 space-y-2.5 overflow-hidden rounded-[10px] border p-3.5 text-xs transition-colors ${
+                    isPlaying
+                      ? "border-signal/45 bg-signal-soft/40"
+                      : "border-rule bg-surface hover:border-rule-2"
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <span className="measured font-semibold text-ink-muted">
                         #{slice.line_seq}
                       </span>
-                      <Badge variant="secondary">{formatVoiceSlotText(slice.voice_slot)}</Badge>
-                      <Badge variant="outline">{formatVendorHumanName(slice.provider_used)}</Badge>
-                      <Badge variant={slice.cache_hit ? "ok" : "outline"}>
+                      <Badge variant="secondary" className="text-[11px]">
+                        {formatVoiceSlotText(slice.voice_slot)}
+                      </Badge>
+                      <Badge variant={slice.cache_hit ? "ok" : "outline"} className="text-[11px]">
                         {slice.cache_hit ? "缓存命中" : "新合成"}
                       </Badge>
+                      {showVendorLabel && (
+                        <span className="text-[11px] text-ink-muted">{vendorLabel}</span>
+                      )}
                     </div>
-                    <div className="measured flex items-center gap-2 text-[11px] text-ink-muted">
+                    <div className="measured flex shrink-0 items-center gap-1.5 text-[11px] text-ink-muted">
                       <span>音色 {slice.voice_used}</span>
-                      <span>{(slice.duration_ms / 1000).toFixed(1)}s</span>
+                      <span aria-hidden="true" className="text-rule-2">
+                        ·
+                      </span>
                       <span>{formatBytes(slice.audio_bytes)}</span>
                     </div>
                   </div>
-                  {lineText && <p className="leading-relaxed text-ink-2">{lineText}</p>}
+                  {lineText && <p className="leading-relaxed text-ink">{lineText}</p>}
                   <WaveformPlayer
                     audioUrl={buildUserAudioSliceUrl(props.account.accountId, slice.audio_file_key)}
                     fallbackDurationMs={slice.duration_ms}

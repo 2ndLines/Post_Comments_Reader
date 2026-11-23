@@ -1,12 +1,13 @@
 import { Button } from "@/components/ui/button";
-import { Slider } from "@/components/ui/slider";
 import { signFallbackBearerToken } from "@/lib/crypto-signer";
-import { formatDurationMs } from "@/lib/formatters";
 import type { WorkbenchUserAccount } from "@/types/workbench";
 import { Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const BAR_COUNT = 68;
+const PEAK_SAMPLE_COUNT = 96;
+const BAR_WIDTH_PX = 2.5;
+const BAR_GAP_PX = 2.5;
+const CANVAS_HEIGHT_PX = 34;
 
 function matchesFourCc(view: DataView, offsetBytes: number, tag: string): boolean {
   if (offsetBytes + 4 > view.byteLength) {
@@ -62,7 +63,7 @@ export function normalizeStreamingWavHeaderBytes(rawBuffer: ArrayBuffer): ArrayB
 function extractWaveformPeaks(audioBuffer: AudioBuffer, bucketCount: number): number[] {
   const channelData = audioBuffer.getChannelData(0);
   if (channelData.length === 0) {
-    return Array.from({ length: bucketCount }, () => 0.08);
+    return Array.from({ length: bucketCount }, () => 0.1);
   }
   const samplesPerBucket = Math.max(1, Math.floor(channelData.length / bucketCount));
   const rawPeaks: number[] = [];
@@ -83,7 +84,42 @@ function extractWaveformPeaks(audioBuffer: AudioBuffer, bucketCount: number): nu
       maxPeak = peak;
     }
   }
-  return rawPeaks.map((p) => Math.max(0.08, Math.min(1, p / maxPeak)));
+  return rawPeaks.map((p) => Math.max(0.1, Math.min(1, p / maxPeak)));
+}
+
+function resamplePeaks(peaks: readonly number[], targetCount: number): number[] {
+  if (peaks.length === 0 || targetCount <= 0) {
+    return [];
+  }
+  if (peaks.length === targetCount) {
+    return [...peaks];
+  }
+  const out: number[] = [];
+  const step = peaks.length / targetCount;
+  for (let i = 0; i < targetCount; i++) {
+    const start = Math.floor(i * step);
+    const end = Math.max(start + 1, Math.floor((i + 1) * step));
+    let maxVal = 0.1;
+    for (let j = start; j < end && j < peaks.length; j++) {
+      const val = peaks[j] ?? 0.1;
+      if (val > maxVal) {
+        maxVal = val;
+      }
+    }
+    out.push(maxVal);
+  }
+  return out;
+}
+
+function formatCompactAudioClock(ms: number, useMinuteFormat: boolean): string {
+  const safeMs = Math.max(0, ms);
+  if (useMinuteFormat) {
+    const totalSec = Math.floor(safeMs / 1000);
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    return `${mins}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${(safeMs / 1000).toFixed(1)}s`;
 }
 
 async function fetchAudioBytesWithAuth(
@@ -133,9 +169,84 @@ async function fetchAndDecodeWaveform(
       : 0;
   return {
     objectUrl,
-    peaks: extractWaveformPeaks(decoded, BAR_COUNT),
+    peaks: extractWaveformPeaks(decoded, PEAK_SAMPLE_COUNT),
     durationMs,
   };
+}
+
+function resolveBarFillColor(
+  barCenterRatio: number,
+  progressRatio: number,
+  hoverRatio: number | null,
+  palette: { played: string; hover: string; idle: string },
+): string {
+  if (barCenterRatio <= progressRatio) {
+    return palette.played;
+  }
+  if (hoverRatio !== null && barCenterRatio <= hoverRatio) {
+    return palette.hover;
+  }
+  return palette.idle;
+}
+
+function renderWaveformToCanvas(params: {
+  canvas: HTMLCanvasElement;
+  cssWidth: number;
+  cssHeight: number;
+  peaks: readonly number[];
+  progressRatio: number;
+  hoverRatio: number | null;
+}): void {
+  const ctx = params.canvas.getContext("2d");
+  if (!ctx || params.cssWidth <= 0 || params.cssHeight <= 0) {
+    return;
+  }
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const pixelW = Math.max(1, Math.round(params.cssWidth * dpr));
+  const pixelH = Math.max(1, Math.round(params.cssHeight * dpr));
+  if (params.canvas.width !== pixelW || params.canvas.height !== pixelH) {
+    params.canvas.width = pixelW;
+    params.canvas.height = pixelH;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, params.cssWidth, params.cssHeight);
+
+  const pitch = BAR_WIDTH_PX + BAR_GAP_PX;
+  const barCount = Math.max(12, Math.floor((params.cssWidth + BAR_GAP_PX) / pitch));
+  const bars = resamplePeaks(params.peaks, barCount);
+  const totalDrawWidth = barCount * BAR_WIDTH_PX + (barCount - 1) * BAR_GAP_PX;
+  const startX = Math.max(0, (params.cssWidth - totalDrawWidth) / 2);
+
+  const styles = getComputedStyle(document.documentElement);
+  const palette = {
+    played: styles.getPropertyValue("--color-accent").trim() || "#0071e3",
+    idle: styles.getPropertyValue("--color-rule-2").trim() || "#c7c7cc",
+    hover: styles.getPropertyValue("--color-muted").trim() || "#86868b",
+  };
+
+  for (let i = 0; i < bars.length; i++) {
+    const amp = bars[i] ?? 0.1;
+    const barHeight = Math.max(4, Math.round(amp * (params.cssHeight - 6)));
+    const x = startX + i * pitch;
+    const y = (params.cssHeight - barHeight) / 2;
+    ctx.fillStyle = resolveBarFillColor(
+      (i + 0.5) / bars.length,
+      params.progressRatio,
+      params.hoverRatio,
+      palette,
+    );
+    ctx.beginPath();
+    ctx.roundRect(x, y, BAR_WIDTH_PX, barHeight, BAR_WIDTH_PX / 2);
+    ctx.fill();
+  }
+
+  if (params.hoverRatio !== null) {
+    const hoverX = Math.min(params.cssWidth - 1, Math.max(1, params.hoverRatio * params.cssWidth));
+    ctx.fillStyle = palette.played;
+    ctx.globalAlpha = 0.45;
+    ctx.fillRect(hoverX - 0.5, 2, 1, params.cssHeight - 4);
+    ctx.globalAlpha = 1;
+  }
 }
 
 export interface WaveformPlayerProps {
@@ -147,13 +258,6 @@ export interface WaveformPlayerProps {
   onPlaybackEnded?: () => void;
 }
 
-function appleRubberband(overshootPx: number, dimensionPx: number, constant = 0.55): number {
-  if (dimensionPx <= 0 || overshootPx === 0) {
-    return 0;
-  }
-  return (overshootPx * dimensionPx * constant) / (dimensionPx + constant * Math.abs(overshootPx));
-}
-
 export function WaveformPlayer({
   audioUrl,
   fallbackDurationMs,
@@ -162,14 +266,18 @@ export function WaveformPlayer({
   stopTrigger = 0,
   onPlaybackEnded,
 }: WaveformPlayerProps) {
+  const trackWrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const scrubbingRef = useRef(false);
+
+  const [trackWidthPx, setTrackWidthPx] = useState(0);
   const [blobUrl, setBlobUrl] = useState<string>("");
-  const [peaks, setPeaks] = useState<number[]>(() => Array.from({ length: BAR_COUNT }, () => 0.12));
+  const [peaks, setPeaks] = useState<number[]>(() =>
+    Array.from({ length: PEAK_SAMPLE_COUNT }, () => 0.14),
+  );
   const [playing, setPlaying] = useState(false);
-  const [scrubbing, setScrubbing] = useState(false);
-  const [rubberOffsetPx, setRubberOffsetPx] = useState(0);
+  const [hoverRatio, setHoverRatio] = useState<number | null>(null);
   const [currentMs, setCurrentMs] = useState(0);
   const [totalDurationMs, setTotalDurationMs] = useState(fallbackDurationMs);
   const [decodeErr, setDecodeErr] = useState<string | null>(null);
@@ -177,6 +285,23 @@ export function WaveformPlayer({
   useEffect(() => {
     setTotalDurationMs(fallbackDurationMs);
   }, [fallbackDurationMs]);
+
+  useEffect(() => {
+    const wrap = trackWrapRef.current;
+    if (!wrap) {
+      return;
+    }
+    const updateWidth = () => {
+      const nextWidth = Math.floor(wrap.getBoundingClientRect().width);
+      setTrackWidthPx((prev) => (prev === nextWidth ? prev : nextWidth));
+    };
+    updateWidth();
+    const ro = new ResizeObserver(updateWidth);
+    ro.observe(wrap);
+    return () => {
+      ro.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     if (!audioUrl) {
@@ -188,6 +313,7 @@ export function WaveformPlayer({
 
     setBlobUrl("");
     setDecodeErr(null);
+    setCurrentMs(0);
     void fetchAndDecodeWaveform(audioUrl, account)
       .then((res) => {
         if (cancelled) {
@@ -215,41 +341,27 @@ export function WaveformPlayer({
     };
   }, [audioUrl, account]);
 
+  const progressRatio =
+    totalDurationMs > 0 ? Math.min(1, Math.max(0, currentMs / totalDurationMs)) : 0;
+
   const drawWaveform = useCallback(() => {
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx) {
+    if (!canvas || trackWidthPx <= 0) {
       return;
     }
-    const width = canvas.width;
-    const height = canvas.height;
-    ctx.clearRect(0, 0, width, height);
-
-    const progressRatio =
-      totalDurationMs > 0 ? Math.min(1, Math.max(0, currentMs / totalDurationMs)) : 0;
-    const barGap = 2;
-    const barWidth = Math.max(2, (width - barGap * (peaks.length - 1)) / peaks.length);
-
-    const styles = getComputedStyle(document.documentElement);
-    const playedFill = styles.getPropertyValue("--color-accent").trim() || "currentColor";
-    const idleFill = styles.getPropertyValue("--color-rule-2").trim() || "currentColor";
-
-    peaks.forEach((amp, idx) => {
-      const barHeight = Math.max(4, Math.round(amp * (height - 6)));
-      const x = idx * (barWidth + barGap);
-      const y = Math.round((height - barHeight) / 2);
-      ctx.fillStyle = idx / peaks.length <= progressRatio ? playedFill : idleFill;
-      ctx.beginPath();
-      ctx.roundRect(x, y, barWidth, barHeight, Math.min(2, barWidth / 2));
-      ctx.fill();
+    renderWaveformToCanvas({
+      canvas,
+      cssWidth: trackWidthPx,
+      cssHeight: CANVAS_HEIGHT_PX,
+      peaks,
+      progressRatio,
+      hoverRatio,
     });
-  }, [peaks, currentMs, totalDurationMs]);
+  }, [trackWidthPx, peaks, progressRatio, hoverRatio]);
 
   useEffect(() => {
     drawWaveform();
-    const observer = new MutationObserver(() => {
-      drawWaveform();
-    });
+    const observer = new MutationObserver(drawWaveform);
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ["class", "data-mode"],
@@ -282,7 +394,7 @@ export function WaveformPlayer({
 
   const togglePlay = () => {
     const el = audioRef.current;
-    if (!el) {
+    if (!el || !blobUrl) {
       return;
     }
     if (playing) {
@@ -300,22 +412,23 @@ export function WaveformPlayer({
     }
   };
 
-  const trackPointerScrub = (clientX: number, rect: DOMRect) => {
-    const rawX = clientX - rect.left;
+  const computeRatioFromClientX = (clientX: number, rect: DOMRect): number => {
     const width = Math.max(1, rect.width);
-    const ratio = Math.min(1, Math.max(0, rawX / width));
-    handleSeekMs(Math.round(ratio * totalDurationMs));
-    if (rawX < 0) {
-      setRubberOffsetPx(Math.max(-14, appleRubberband(rawX, width * 0.35)));
-    } else if (rawX > width) {
-      setRubberOffsetPx(Math.min(14, appleRubberband(rawX - width, width * 0.35)));
-    } else {
-      setRubberOffsetPx(0);
-    }
+    return Math.min(1, Math.max(0, (clientX - rect.left) / width));
   };
 
+  const useMinuteFormat = totalDurationMs >= 60_000;
+  const currentClock = formatCompactAudioClock(currentMs, useMinuteFormat);
+  const totalClock = formatCompactAudioClock(totalDurationMs, useMinuteFormat);
+
   return (
-    <div className="space-y-2 rounded-[8px] bg-paper-2/80 px-3 py-2.5">
+    <div
+      className={`w-full min-w-0 overflow-hidden rounded-[10px] border px-2.5 py-2 transition-colors ${
+        playing
+          ? "border-signal/35 bg-signal-soft/35"
+          : "border-rule bg-paper-2/70 hover:border-rule-2"
+      }`}
+    >
       <audio
         ref={audioRef}
         preload="none"
@@ -342,81 +455,94 @@ export function WaveformPlayer({
         <track kind="captions" />
       </audio>
 
-      <div className="flex items-center gap-3">
+      <div className="flex w-full min-w-0 items-center gap-2.5">
         <Button
           type="button"
-          variant="outline"
+          variant={playing ? "default" : "outline"}
           size="icon-sm"
-          className="shrink-0 rounded-full"
+          disabled={!blobUrl}
+          className="size-8 shrink-0 rounded-full"
           onClick={togglePlay}
           aria-label={playing ? "暂停播放" : "开始播放"}
         >
-          {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+          {playing ? (
+            <Pause aria-hidden="true" className="size-3.5" />
+          ) : (
+            <Play aria-hidden="true" className="ml-0.5 size-3.5" />
+          )}
         </Button>
 
-        <canvas
-          ref={canvasRef}
-          width={420}
-          height={36}
-          tabIndex={0}
-          aria-label="真实解码音频振幅波形（支持 1:1 拖拽、点击或方向键快进快退）"
-          style={{
-            transform:
-              rubberOffsetPx !== 0 ? `translateX(${rubberOffsetPx.toFixed(1)}px)` : undefined,
-            transition: scrubbing ? "none" : "transform 280ms var(--ease-out)",
-          }}
-          className="h-9 flex-1 touch-none cursor-grab rounded-md active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId);
-            scrubbingRef.current = true;
-            setScrubbing(true);
-            trackPointerScrub(e.clientX, e.currentTarget.getBoundingClientRect());
-          }}
-          onPointerMove={(e) => {
-            if (!scrubbingRef.current) {
-              return;
-            }
-            trackPointerScrub(e.clientX, e.currentTarget.getBoundingClientRect());
-          }}
-          onPointerUp={(e) => {
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              e.currentTarget.releasePointerCapture(e.pointerId);
-            }
-            scrubbingRef.current = false;
-            setScrubbing(false);
-            setRubberOffsetPx(0);
-          }}
-          onPointerCancel={() => {
-            scrubbingRef.current = false;
-            setScrubbing(false);
-            setRubberOffsetPx(0);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowRight") {
-              handleSeekMs(currentMs + 1000);
-            } else if (e.key === "ArrowLeft") {
-              handleSeekMs(currentMs - 1000);
-            }
-          }}
-        />
+        <div ref={trackWrapRef} className="relative h-[34px] min-w-0 flex-1 overflow-hidden">
+          <canvas
+            ref={canvasRef}
+            role="slider"
+            tabIndex={0}
+            aria-label="真实解码音频振幅波形（点击、拖拽或按左右方向键调整播放位置）"
+            aria-valuemin={0}
+            aria-valuemax={Math.max(1, totalDurationMs)}
+            aria-valuenow={currentMs}
+            aria-valuetext={`${currentClock} / ${totalClock}`}
+            className="block h-full w-full touch-none cursor-pointer rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              scrubbingRef.current = true;
+              const ratio = computeRatioFromClientX(
+                e.clientX,
+                e.currentTarget.getBoundingClientRect(),
+              );
+              setHoverRatio(ratio);
+              handleSeekMs(Math.round(ratio * totalDurationMs));
+            }}
+            onPointerMove={(e) => {
+              const ratio = computeRatioFromClientX(
+                e.clientX,
+                e.currentTarget.getBoundingClientRect(),
+              );
+              setHoverRatio(ratio);
+              if (scrubbingRef.current) {
+                handleSeekMs(Math.round(ratio * totalDurationMs));
+              }
+            }}
+            onPointerUp={(e) => {
+              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              }
+              scrubbingRef.current = false;
+            }}
+            onPointerLeave={() => {
+              if (!scrubbingRef.current) {
+                setHoverRatio(null);
+              }
+            }}
+            onPointerCancel={() => {
+              scrubbingRef.current = false;
+              setHoverRatio(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowRight") {
+                e.preventDefault();
+                handleSeekMs(currentMs + 1000);
+              } else if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                handleSeekMs(currentMs - 1000);
+              }
+            }}
+          />
+        </div>
 
-        <span className="measured w-28 shrink-0 text-right text-[11px] text-ink-muted">
-          {formatDurationMs(currentMs)} / {formatDurationMs(totalDurationMs)}
+        <span
+          className="measured shrink-0 whitespace-nowrap text-right text-[11px] text-ink-muted"
+          title={`${currentMs} ms / ${totalDurationMs} ms`}
+        >
+          <span className={playing ? "font-medium text-ink" : "text-ink-2"}>{currentClock}</span>
+          <span aria-hidden="true" className="mx-0.5 text-rule-2">
+            /
+          </span>
+          <span>{totalClock}</span>
         </span>
       </div>
 
-      <Slider
-        aria-label="音频播放进度控制条"
-        min={0}
-        max={Math.max(100, totalDurationMs)}
-        step={50}
-        value={[Math.min(currentMs, Math.max(100, totalDurationMs))]}
-        onValueChange={(vals) => {
-          handleSeekMs(vals[0] ?? 0);
-        }}
-      />
-
-      {decodeErr && <div className="text-[11px] text-destructive">{decodeErr}</div>}
+      {decodeErr && <div className="mt-1.5 text-[11px] text-destructive">{decodeErr}</div>}
     </div>
   );
 }
