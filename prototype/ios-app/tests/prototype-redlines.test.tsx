@@ -11,6 +11,7 @@ import {
   PlaybackOptionsSheet
 } from '../src/components/ios/now-playing-sheets';
 import { PostCard } from '../src/components/ios/post-card';
+import { pickRestingOffset } from '../src/components/ui/sheet';
 import {
   DENSITY_TIER_LABELS,
   DIRECTOR_MODE_LABELS,
@@ -1226,6 +1227,17 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     store.playPostNow('post-rec-v2ex-earbuds');
     expect(store.getState().activePostId).toBe('post-rec-v2ex-earbuds');
     expect(getPlaylistPosts(store.getState()).at(-1)?.postId).toBe('post-rec-v2ex-earbuds');
+  });
+
+  it('settles a half-height sheet at large, medium or dismissed from the projected drag end', () => {
+    const medium = 324;
+    expect(pickRestingOffset(-40, medium, 120)).toBe(0);
+    expect(pickRestingOffset(100, medium, 120)).toBe(0);
+    expect(pickRestingOffset(200, medium, 120)).toBe(medium);
+    expect(pickRestingOffset(medium + 100, medium, 120)).toBe(medium);
+    expect(pickRestingOffset(medium + 130, medium, 120)).toBe('DISMISS');
+    expect(pickRestingOffset(80, null, 120)).toBe(0);
+    expect(pickRestingOffset(130, null, 120)).toBe('DISMISS');
   });
 
   it('keeps the custom type styles when cn merges them with a colour', () => {

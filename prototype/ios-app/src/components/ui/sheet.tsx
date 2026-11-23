@@ -30,12 +30,58 @@ export function useSheetDragHandle(): SheetDragHandlers | null {
   return useContext(SheetDragContext);
 }
 
+interface SheetDetentState {
+  /** Expands a medium-large sheet to large; does nothing for other sheets or when already large. */
+  readonly expand: () => void;
+  /** How much of a medium-large sheet sits below the screen edge; 0 when large. */
+  readonly hiddenBottomPx: number;
+}
+
+const SheetDetentContext = createContext<SheetDetentState>({
+  expand: () => undefined,
+  hiddenBottomPx: 0
+});
+
+export function useSheetDetent(): SheetDetentState {
+  return useContext(SheetDetentContext);
+}
+
+/** Screen height used before the sheet has been measured (device screen inside the bezel). */
+const FALLBACK_SCREEN_HEIGHT_PX = 832;
+
+/**
+ * A medium-large sheet is laid out at its large height (89% of the screen) and pushed down so
+ * half the screen shows. This is that push.
+ */
+function mediumOffsetFor(screenHeightPx: number): number {
+  return Math.round(screenHeightPx * 0.39);
+}
+
+/** Backdrop opacity: full at the resting detent, fading to zero as the sheet leaves. */
+function opacityFor(valuePx: number, restPx: number, travelPx: number): number {
+  return 1 - Math.max(0, Math.min(1, (valuePx - restPx) / (travelPx - restPx)));
+}
+
+/** Where a released drag settles, from the momentum-projected end position. */
+export function pickRestingOffset(
+  projectedEndY: number,
+  mediumOffsetPx: number | null,
+  dismissThresholdPx: number
+): number | 'DISMISS' {
+  if (mediumOffsetPx === null) return projectedEndY > dismissThresholdPx ? 'DISMISS' : 0;
+  if (projectedEndY > mediumOffsetPx + dismissThresholdPx) return 'DISMISS';
+  return projectedEndY < mediumOffsetPx / 2 ? 0 : mediumOffsetPx;
+}
+
 export interface SheetProps {
   readonly open: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly variant?: 'bottom' | 'full';
-  /** Bottom sheets only. 'fit' sizes to content; 'large' always fills 89% of the screen. */
-  readonly detent?: 'fit' | 'large';
+  /**
+   * Bottom sheets only. 'fit' sizes to content; 'large' always fills 89% of the screen;
+   * 'medium-large' opens at half the screen and drags up to large.
+   */
+  readonly detent?: 'fit' | 'large' | 'medium-large';
   readonly isRecessed?: boolean;
   readonly 'aria-label': string;
   readonly zIndexClass?: string;
@@ -43,6 +89,44 @@ export interface SheetProps {
 }
 
 const DRAG_HYSTERESIS_PX = 10;
+
+function sheetGeometry(
+  variant: 'bottom' | 'full',
+  detent: 'fit' | 'large' | 'medium-large'
+): {
+  isTall: boolean;
+  isTwoStage: boolean;
+  travelDistancePx: number;
+  dismissThresholdPx: number;
+} {
+  const isTall = detent !== 'fit';
+  // Tall sheets travel the full screen height so they leave the screen before unmounting.
+  return {
+    isTall,
+    isTwoStage: variant === 'bottom' && detent === 'medium-large',
+    travelDistancePx: variant === 'full' || isTall ? 852 : 520,
+    dismissThresholdPx: variant === 'full' ? 160 : 120
+  };
+}
+
+/** Transform for a full-screen sheet; a recessed one is pushed back and scaled down. */
+function fullSheetStyle(offsetYPx: number, isRecessed: boolean, isDragging: boolean) {
+  if (isRecessed) {
+    return {
+      transform: `translateY(${offsetYPx + 8}px) scale(0.955)`,
+      borderTopLeftRadius: '26px',
+      borderTopRightRadius: '26px',
+      transition: isDragging
+        ? 'none'
+        : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 320ms ease'
+    };
+  }
+  return {
+    transform: offsetYPx !== 0 ? `translateY(${offsetYPx.toFixed(2)}px)` : undefined,
+    transition:
+      !isDragging && offsetYPx === 0 ? 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)' : undefined
+  };
+}
 
 export function Sheet({
   open,
@@ -55,8 +139,10 @@ export function Sheet({
   children
 }: SheetProps): ReactNode {
   // Tall sheets travel the full screen height so they leave the screen before unmounting.
-  const travelDistancePx = variant === 'full' || detent === 'large' ? 852 : 520;
-  const dismissThresholdPx = variant === 'full' ? 160 : 120;
+  const { isTall, isTwoStage, travelDistancePx, dismissThresholdPx } = sheetGeometry(
+    variant,
+    detent
+  );
 
   const [isMounted, setIsMounted] = useState(open);
   const [offsetYPx, setOffsetYPx] = useState(0);
@@ -68,6 +154,9 @@ export function Sheet({
     springRef.current = new FluidSpring(open ? 0 : travelDistancePx);
   }
   const prevOpenRef = useRef(open);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  /** Where the sheet rests while open: 0 is large (or the only detent), more is medium. */
+  const restOffsetRef = useRef(0);
   const velocityRef = useRef(new VelocityTracker(100));
   const pointerStateRef = useRef<{
     pointerId: number | null;
@@ -90,12 +179,16 @@ export function Sheet({
     if (wasOpen === open) return;
 
     const reduced = prefersReducedMotion();
+    const restPx = isTwoStage
+      ? mediumOffsetFor(sectionRef.current?.clientHeight ?? FALLBACK_SCREEN_HEIGHT_PX)
+      : 0;
 
     if (open) {
       setIsMounted(true);
+      restOffsetRef.current = restPx;
       if (reduced) {
-        spring.jumpTo(0);
-        setOffsetYPx(0);
+        spring.jumpTo(restPx);
+        setOffsetYPx(restPx);
         setOpacity(1);
         return;
       }
@@ -104,13 +197,12 @@ export function Sheet({
         setOffsetYPx(travelDistancePx);
         setOpacity(0);
       }
-      spring.animateTo(0, {
+      spring.animateTo(restPx, {
         dampingRatio: 1.0,
         responseSec: 0.34,
         onUpdate: (val) => {
           setOffsetYPx(val);
-          const progress = 1 - Math.max(0, Math.min(1, val / travelDistancePx));
-          setOpacity(progress);
+          setOpacity(opacityFor(val, restPx, travelDistancePx));
         }
       });
     } else if (isMounted) {
@@ -127,15 +219,14 @@ export function Sheet({
         responseSec: 0.3,
         onUpdate: (val) => {
           setOffsetYPx(val);
-          const progress = 1 - Math.max(0, Math.min(1, val / travelDistancePx));
-          setOpacity(progress);
+          setOpacity(opacityFor(val, restPx, travelDistancePx));
         },
         onComplete: () => {
           setIsMounted(false);
         }
       });
     }
-  }, [open, isMounted, travelDistancePx]);
+  }, [open, isMounted, travelDistancePx, isTwoStage]);
 
   useEffect(() => {
     return () => {
@@ -153,6 +244,28 @@ export function Sheet({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onOpenChange]);
+
+  const mediumOffsetPx = (): number | null =>
+    isTwoStage
+      ? mediumOffsetFor(sectionRef.current?.clientHeight ?? FALLBACK_SCREEN_HEIGHT_PX)
+      : null;
+  const settleTo = (targetPx: number, velocityPerSec: number, dampingRatio: number): void => {
+    restOffsetRef.current = targetPx;
+    const restPx = mediumOffsetPx() ?? 0;
+    springRef.current?.animateTo(targetPx, {
+      dampingRatio,
+      responseSec: 0.32,
+      velocityPerSec,
+      onUpdate: (val) => {
+        setOffsetYPx(val);
+        setOpacity(opacityFor(val, restPx, travelDistancePx));
+      }
+    });
+  };
+  const expand = (): void => {
+    if (!isTwoStage || restOffsetRef.current === 0) return;
+    settleTo(0, 0, 1.0);
+  };
 
   const isInteractiveTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof Element)) return false;
@@ -194,8 +307,7 @@ export function Sheet({
 
       springRef.current?.jumpTo(clampedY);
       setOffsetYPx(clampedY);
-      const progress = 1 - Math.max(0, Math.min(1, clampedY / travelDistancePx));
-      setOpacity(progress);
+      setOpacity(opacityFor(clampedY, mediumOffsetPx() ?? 0, travelDistancePx));
       velocityRef.current.addSample(clampedY, e.timeStamp);
     },
     onPointerUp: (e) => {
@@ -220,16 +332,17 @@ export function Sheet({
       const releaseVelocity = velocityRef.current.getVelocityPxPerSec();
       const currentY = springRef.current?.getValue() ?? offsetYPx;
       const projectedEndY = currentY + projectMomentum(releaseVelocity, 0.992);
-      const shouldDismiss = projectedEndY > dismissThresholdPx;
+      const resting = pickRestingOffset(projectedEndY, mediumOffsetPx(), dismissThresholdPx);
+      const restPx = mediumOffsetPx() ?? 0;
 
-      if (shouldDismiss && onOpenChange) {
+      if (resting === 'DISMISS' && onOpenChange) {
         springRef.current?.animateTo(travelDistancePx, {
           dampingRatio: 1.0,
           responseSec: 0.28,
           velocityPerSec: Math.max(0, releaseVelocity),
           onUpdate: (val) => {
             setOffsetYPx(val);
-            setOpacity(1 - Math.max(0, Math.min(1, val / travelDistancePx)));
+            setOpacity(opacityFor(val, restPx, travelDistancePx));
           },
           onComplete: () => {
             setIsMounted(false);
@@ -238,15 +351,7 @@ export function Sheet({
         prevOpenRef.current = false;
         onOpenChange(false);
       } else {
-        springRef.current?.animateTo(0, {
-          dampingRatio: 0.85,
-          responseSec: 0.32,
-          velocityPerSec: releaseVelocity,
-          onUpdate: (val) => {
-            setOffsetYPx(val);
-            setOpacity(1 - Math.max(0, Math.min(1, val / travelDistancePx)));
-          }
-        });
+        settleTo(resting === 'DISMISS' ? restOffsetRef.current : resting, releaseVelocity, 0.85);
       }
     },
     onPointerCancel: (e) => {
@@ -255,35 +360,13 @@ export function Sheet({
       pointerStateRef.current.pointerId = null;
       pointerStateRef.current.committed = false;
       setIsDragging(false);
-      springRef.current?.animateTo(0, {
-        dampingRatio: 1.0,
-        responseSec: 0.3,
-        onUpdate: (val) => {
-          setOffsetYPx(val);
-          setOpacity(1 - Math.max(0, Math.min(1, val / travelDistancePx)));
-        }
-      });
+      settleTo(restOffsetRef.current, 0, 1.0);
     }
   };
 
   if (!isMounted && !open) return null;
 
-  const recessedStyle = isRecessed
-    ? {
-        transform: `translateY(${offsetYPx + 8}px) scale(0.955)`,
-        borderTopLeftRadius: '26px',
-        borderTopRightRadius: '26px',
-        transition: isDragging
-          ? 'none'
-          : 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 320ms ease'
-      }
-    : {
-        transform: offsetYPx !== 0 ? `translateY(${offsetYPx.toFixed(2)}px)` : undefined,
-        transition:
-          !isDragging && offsetYPx === 0
-            ? 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1)'
-            : undefined
-      };
+  const recessedStyle = fullSheetStyle(offsetYPx, isRecessed, isDragging);
 
   if (variant === 'full') {
     return (
@@ -308,36 +391,42 @@ export function Sheet({
 
   return (
     <SheetDragContext.Provider value={dragHandlers}>
-      <section
-        aria-label={ariaLabel}
-        data-slot="sheet-overlay"
-        className={cn('absolute inset-0 flex flex-col justify-end', zIndexClass)}
+      <SheetDetentContext.Provider
+        value={{ expand, hiddenBottomPx: isTwoStage ? Math.max(0, offsetYPx) : 0 }}
       >
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="点击遮罩收起面板"
-          onClick={() => onOpenChange?.(false)}
-          className="absolute inset-0 cursor-default"
-          style={{
-            backgroundColor: 'var(--sheet-backdrop)',
-            opacity: Math.max(0, Math.min(1, opacity)),
-            transition: isDragging ? 'none' : 'opacity 180ms ease'
-          }}
-        />
-        <div
-          className={cn(
-            'relative z-10 flex flex-col justify-end',
-            detent === 'large' ? 'h-[89%] [&>[data-slot=sheet-content]]:h-full' : 'max-h-[89%]'
-          )}
-          style={{
-            transform: offsetYPx !== 0 ? `translateY(${offsetYPx.toFixed(2)}px)` : undefined,
-            opacity: prefersReducedMotion() ? opacity : 1
-          }}
+        <section
+          ref={sectionRef}
+          aria-label={ariaLabel}
+          data-slot="sheet-overlay"
+          data-detent={isTwoStage ? (offsetYPx < 1 ? 'large' : 'medium') : undefined}
+          className={cn('absolute inset-0 flex flex-col justify-end', zIndexClass)}
         >
-          {children}
-        </div>
-      </section>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="点击遮罩收起面板"
+            onClick={() => onOpenChange?.(false)}
+            className="absolute inset-0 cursor-default"
+            style={{
+              backgroundColor: 'var(--sheet-backdrop)',
+              opacity: Math.max(0, Math.min(1, opacity)),
+              transition: isDragging ? 'none' : 'opacity 180ms ease'
+            }}
+          />
+          <div
+            className={cn(
+              'relative z-10 flex flex-col justify-end',
+              isTall ? 'h-[89%] [&>[data-slot=sheet-content]]:h-full' : 'max-h-[89%]'
+            )}
+            style={{
+              transform: offsetYPx !== 0 ? `translateY(${offsetYPx.toFixed(2)}px)` : undefined,
+              opacity: prefersReducedMotion() ? opacity : 1
+            }}
+          >
+            {children}
+          </div>
+        </section>
+      </SheetDetentContext.Provider>
     </SheetDragContext.Provider>
   );
 }
