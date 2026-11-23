@@ -80,10 +80,10 @@ export function PostCard({
       className={cn(CARD_CLASS, 'relative overflow-hidden px-4 py-3.5')}
     >
       {post.isPresetSample ? (
-        // Diagonal ribbon across the bottom-right corner, the one corner with no content.
+        // Diagonal ribbon across the top-right corner, above the thumbnail.
         <span
           data-slot="sample-ribbon"
-          className="pointer-events-none absolute right-[-34px] bottom-[14px] w-[124px] -rotate-45 bg-primary py-[3px] text-center text-[11px] leading-[14px] font-semibold tracking-[0.04em] text-primary-foreground shadow-[0_1px_3px_rgba(0,0,0,0.18)]"
+          className="pointer-events-none absolute top-[14px] right-[-34px] z-10 w-[124px] rotate-45 border-y border-white/85 bg-primary py-[2px] text-center text-[11px] leading-[14px] font-semibold tracking-[0.04em] text-primary-foreground shadow-[0_1px_3px_rgba(0,0,0,0.18)]"
         >
           样帖试听
         </span>

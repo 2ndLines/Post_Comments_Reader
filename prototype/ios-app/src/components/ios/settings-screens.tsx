@@ -194,11 +194,18 @@ function RootPage({ state, store }: Props): ReactNode {
 
   return (
     <ScrollArea className="settings-push min-h-0 flex-1 px-4 pt-[54px] pb-[56px] space-y-5">
-      <div>
-        <Button variant="glass" size="icon" aria-label="返回首页" onClick={() => store.goHome()}>
+      {/* Title sits in the bar with the back button, matching every settings subpage. */}
+      <div className="relative flex min-h-[44px] items-center justify-center">
+        <Button
+          variant="glass"
+          size="icon"
+          aria-label="返回首页"
+          onClick={() => store.goHome()}
+          className="absolute left-0"
+        >
           <ChevronLeft size={20} strokeWidth={1.85} />
         </Button>
-        <h1 className="mt-2 text-large-title text-foreground">设置</h1>
+        <h1 className="text-section-title text-foreground">设置</h1>
       </div>
 
       <div className="space-y-2.5">

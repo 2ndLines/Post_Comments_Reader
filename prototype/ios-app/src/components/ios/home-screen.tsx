@@ -88,7 +88,7 @@ function HomeHeader({ state, store }: Props): ReactNode {
               aria-selected={active}
               onClick={() => store.selectHomeTab(tab.id)}
               className={cn(
-                'min-h-[44px] text-[28px] leading-[34px] font-bold tracking-tight touch-manipulation cursor-pointer transition-colors duration-150 ease-out focus-visible:outline-2 focus-visible:outline-ring rounded-lg',
+                'min-h-[44px] text-[22px] leading-[28px] font-bold tracking-tight touch-manipulation cursor-pointer transition-colors duration-150 ease-out focus-visible:outline-2 focus-visible:outline-ring rounded-lg',
                 active ? 'text-foreground' : 'text-muted-foreground/60 hover:text-muted-foreground'
               )}
             >
