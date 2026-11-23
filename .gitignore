@@ -78,3 +78,5 @@ backend-orchestrator/.runtime-data/
 **/.impeccable/live/deferred-svelte-component-accepts.json
 **/.impeccable/live/*.png
 # impeccable-ignore-end
+# local issue tracker (specs and tickets stay local)
+.scratch/
