@@ -191,7 +191,7 @@ function SectionTitle({ children }: { readonly children: ReactNode }): ReactNode
 
 function StarredTab({ state, store }: Props): ReactNode {
   const samples = state.posts.filter((p) => p.isPresetSample);
-  const starred = state.posts.filter((p) => p.isStarred && !p.isPresetSample);
+  const starred = state.posts.filter((p) => p.isStarred);
   const play = (postId: string) => () => store.selectPostForPlayback(postId, true);
   return (
     <div className="space-y-5">

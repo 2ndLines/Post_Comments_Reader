@@ -4,7 +4,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { PrototypeStore } from '@/state/store';
 import type { AddLinkSheetMode, PrototypeAppState } from '@/types/contracts';
 import { CameraOff, ClipboardPaste, X } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 
 interface Props {
   readonly state: PrototypeAppState;
@@ -109,6 +109,12 @@ function ScanPanel({ state, store }: Props): ReactNode {
 /** Bottom sheet from the add button: paste a link, or scan a page's QR code with the live camera. */
 export function AddLinkSheet({ state, store }: Props): ReactNode {
   const open = state.addLinkMode !== 'CLOSED';
+  // Keep the last open mode so the content does not flip while the sheet animates out.
+  const [shownMode, setShownMode] = useState<'PASTE' | 'SCAN'>('PASTE');
+  useEffect(() => {
+    if (state.addLinkMode !== 'CLOSED') setShownMode(state.addLinkMode);
+  }, [state.addLinkMode]);
+  const mode = open ? state.addLinkMode : shownMode;
   return (
     <Sheet
       open={open}
@@ -132,15 +138,17 @@ export function AddLinkSheet({ state, store }: Props): ReactNode {
         </SheetHeader>
         <div className="space-y-4 px-4 pt-3 pb-9">
           <Tabs
-            value={state.addLinkMode === 'SCAN' ? 'SCAN' : 'PASTE'}
-            onValueChange={(val) => store.setAddLinkMode(val as AddLinkSheetMode)}
+            value={mode}
+            onValueChange={(val) => {
+              if (open) store.setAddLinkMode(val as AddLinkSheetMode);
+            }}
           >
             <TabsList className="grid-cols-2">
               <TabsTrigger value="PASTE">粘贴链接</TabsTrigger>
               <TabsTrigger value="SCAN">扫描二维码</TabsTrigger>
             </TabsList>
           </Tabs>
-          {state.addLinkMode === 'SCAN' ? (
+          {mode === 'SCAN' ? (
             <ScanPanel state={state} store={store} />
           ) : (
             <PastePanel state={state} store={store} />

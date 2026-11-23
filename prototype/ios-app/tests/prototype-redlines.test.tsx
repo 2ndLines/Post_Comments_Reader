@@ -1005,6 +1005,24 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(getPlaylistPosts(store.getState())).toHaveLength(0);
   });
 
+  it('lists every starred post under 我的收藏, including a starred sample, and closes new sheets on the sign-in gate', () => {
+    const store = new PrototypeStore();
+    store.selectHomeTab('STARRED');
+    const render = () =>
+      renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    expect(render()).toContain('data-state="starred-empty"');
+    store.toggleStarActivePost();
+    expect(render()).not.toContain('data-state="starred-empty"');
+    store.toggleStarActivePost();
+    expect(render()).toContain('data-state="starred-empty"');
+
+    store.openAddLinkSheet('SCAN');
+    store.setPlaylistSheetOpen(true);
+    store.enterUnauthenticatedGate();
+    expect(store.getState().addLinkMode).toBe('CLOSED');
+    expect(store.getState().isPlaylistSheetOpen).toBe(false);
+  });
+
   it('uses text-only buttons in the player toolbar, including the playlist entry', () => {
     const store = new PrototypeStore();
     store.setNowPlayingExpanded(true);

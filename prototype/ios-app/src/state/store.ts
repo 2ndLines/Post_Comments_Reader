@@ -440,7 +440,10 @@ export class PrototypeStore {
       settingsPage: 'ROOT',
       shareOverlayScenario: 'NONE',
       pendingShareIntent: null,
-      highRiskDialog: 'NONE'
+      highRiskDialog: 'NONE',
+      addLinkMode: 'CLOSED',
+      addLinkIssue: 'NONE',
+      isPlaylistSheetOpen: false
     });
   }
 

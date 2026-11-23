@@ -196,7 +196,7 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
     languageTier: 'TIER_1',
     cacheDomain: 'PUBLIC',
     videoChapterMode: 'LOCAL_ASR_TRANSLATE',
-    isStarred: true,
+    isStarred: false,
     utterances: [
       {
         utteranceId: 'utt-101',
