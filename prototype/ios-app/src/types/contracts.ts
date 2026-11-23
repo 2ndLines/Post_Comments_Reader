@@ -74,13 +74,22 @@ export type PlaybackSessionKind =
 export type PrimaryTabId = 'HOME' | 'SETTINGS' | 'SEARCH' | 'NOTIFICATIONS';
 export type HomeTabId = 'FEED' | 'STARRED';
 export type FeedStatus = 'READY' | 'LOADING' | 'EMPTY' | 'ERROR' | 'OFFLINE';
-export type AddLinkSheetMode = 'CLOSED' | 'PASTE' | 'SCAN';
-export type AddLinkIssue =
-  | 'NONE'
-  | 'INVALID_LINK'
-  | 'EMPTY_CLIPBOARD'
-  | 'CAMERA_DENIED'
-  | 'NOT_POST_QR';
+/** INPUT: link field and scan button. SCAN: camera. SCAN_RESULT: what the scan resolved to. */
+export type AddLinkSheetMode = 'CLOSED' | 'INPUT' | 'SCAN' | 'SCAN_RESULT';
+/** Demo-only conditions the workbench can force. */
+export type AddLinkIssue = 'NONE' | 'EMPTY_CLIPBOARD' | 'CAMERA_DENIED' | 'NOT_POST_QR';
+export type LinkCheckStatus = 'IDLE' | 'CHECKING' | 'PASSED' | 'FAILED';
+export type LinkCheckFailure = 'INVALID_LINK' | 'NOT_POST_QR';
+
+/** Result of checking a typed, pasted or scanned link before it can be added. */
+export interface LinkCheckState {
+  readonly status: LinkCheckStatus;
+  readonly url: string;
+  readonly source: 'INPUT' | 'SCAN';
+  readonly failure: LinkCheckFailure | null;
+  readonly previewTitle: string | null;
+  readonly previewPlatform: string | null;
+}
 export type AppNotificationKind = 'FETCH_READY' | 'SITE_LOGIN_EXPIRED' | 'SUBSCRIPTION';
 
 export interface AppNotification {
@@ -250,6 +259,9 @@ export interface PrototypeAppState {
   readonly notifications: readonly AppNotification[];
   readonly addLinkMode: AddLinkSheetMode;
   readonly addLinkIssue: AddLinkIssue;
+  /** Text in the link field. */
+  readonly linkDraft: string;
+  readonly linkCheck: LinkCheckState;
   readonly isPlaylistSheetOpen: boolean;
   readonly targetLang: TargetLanguageCode;
   readonly passthroughLangs: readonly TargetLanguageCode[];

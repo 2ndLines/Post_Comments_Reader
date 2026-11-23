@@ -18,6 +18,7 @@ import type {
   FeedStatus,
   HighRiskDialogKind,
   HomeTabId,
+  LinkCheckState,
   OfflineFallbackReason,
   PerPostOverride,
   PlaybackSessionKind,
@@ -30,6 +31,21 @@ import type {
   SubscriptionTier,
   TargetLanguageCode
 } from '../types/contracts';
+
+export const IDLE_LINK_CHECK: LinkCheckState = {
+  status: 'IDLE',
+  url: '',
+  source: 'INPUT',
+  failure: null,
+  previewTitle: null,
+  previewPlatform: null
+};
+
+/** How long the simulated link check takes. */
+export const LINK_CHECK_MS = 700;
+
+/** What a scanned QR code holds when it is not a post link (demo). */
+const NON_POST_QR_TEXT = 'WIFI:S=Office;T=WPA;;';
 
 export function createInitialPrototypeState(): PrototypeAppState {
   return {
@@ -59,6 +75,8 @@ export function createInitialPrototypeState(): PrototypeAppState {
     notifications: [...INITIAL_NOTIFICATIONS],
     addLinkMode: 'CLOSED',
     addLinkIssue: 'NONE',
+    linkDraft: '',
+    linkCheck: IDLE_LINK_CHECK,
     isPlaylistSheetOpen: false,
     targetLang: 'zh-CN',
     passthroughLangs: ['zh-CN', 'zh-TW'],
@@ -443,6 +461,8 @@ export class PrototypeStore {
       highRiskDialog: 'NONE',
       addLinkMode: 'CLOSED',
       addLinkIssue: 'NONE',
+      linkDraft: '',
+      linkCheck: IDLE_LINK_CHECK,
       isPlaylistSheetOpen: false
     });
   }
@@ -775,52 +795,130 @@ export class PrototypeStore {
     this.commit({ notifications: [] });
   }
 
-  openAddLinkSheet(mode: Exclude<AddLinkSheetMode, 'CLOSED'> = 'PASTE'): void {
-    this.commit({ addLinkMode: mode, addLinkIssue: 'NONE' });
+  openAddLinkSheet(): void {
+    this.clearLinkCheckTimer();
+    this.commit({
+      addLinkMode: 'INPUT',
+      addLinkIssue: 'NONE',
+      linkDraft: '',
+      linkCheck: IDLE_LINK_CHECK
+    });
   }
 
+  /** Moves between the sheet's pages. Closing discards the draft and any check. */
   setAddLinkMode(mode: AddLinkSheetMode): void {
-    this.commit({ addLinkMode: mode, addLinkIssue: 'NONE' });
+    this.clearLinkCheckTimer();
+    this.commit({
+      addLinkMode: mode,
+      ...(mode === 'CLOSED' || mode === 'SCAN'
+        ? {
+            linkCheck: IDLE_LINK_CHECK,
+            ...(mode === 'CLOSED' ? { linkDraft: '', addLinkIssue: 'NONE' as const } : {})
+          }
+        : {})
+    });
   }
 
   /** Workbench: forces an empty clipboard, denied camera or a QR code that is not a post link. */
   setAddLinkIssueForDemo(issue: AddLinkIssue): void {
-    const mode: AddLinkSheetMode =
-      issue === 'CAMERA_DENIED' || issue === 'NOT_POST_QR' ? 'SCAN' : 'PASTE';
-    this.commit({ addLinkMode: mode, addLinkIssue: issue });
+    this.clearLinkCheckTimer();
+    const mode: AddLinkSheetMode = issue === 'EMPTY_CLIPBOARD' ? 'INPUT' : 'SCAN';
+    this.commit({ addLinkMode: mode, addLinkIssue: issue, linkCheck: IDLE_LINK_CHECK });
   }
 
-  /** One explicit read of the clipboard. Returns null when there is nothing usable. */
-  readClipboardForAddLink(): string | null {
-    if (this.state.addLinkIssue === 'EMPTY_CLIPBOARD') return null;
-    this.commit({ addLinkIssue: 'NONE' });
-    return DEMO_LINK_URL;
+  setLinkDraft(text: string): void {
+    this.commit({ linkDraft: text });
+    if (text.trim() === '') {
+      this.clearLinkCheckTimer();
+      this.commit({ linkCheck: IDLE_LINK_CHECK });
+    }
   }
 
-  /** Adds the linked post to the playlist without starting it (PRD 11.3: adding never auto-plays). */
-  submitAddLink(rawUrl: string): void {
-    if (!isPostLink(rawUrl)) {
-      this.commit({ addLinkIssue: 'INVALID_LINK' });
+  /** One explicit read of the clipboard; fills the field and checks it. Returns false when empty. */
+  pasteLinkFromClipboard(): boolean {
+    if (this.state.addLinkIssue === 'EMPTY_CLIPBOARD') return false;
+    this.commit({ addLinkIssue: 'NONE', linkDraft: DEMO_LINK_URL });
+    this.checkLink(DEMO_LINK_URL, 'INPUT');
+    return true;
+  }
+
+  /**
+   * Checks a link before it can be added. A malformed link fails at once; a well-formed one
+   * resolves after LINK_CHECK_MS with the post's title and platform.
+   */
+  checkLink(rawUrl: string, source: 'INPUT' | 'SCAN'): void {
+    this.clearLinkCheckTimer();
+    const url = rawUrl.trim();
+    if (!isPostLink(url)) {
+      this.commit({
+        linkCheck: { ...IDLE_LINK_CHECK, status: 'FAILED', url, source, failure: 'INVALID_LINK' }
+      });
       return;
     }
-    this.appendLinkPost(rawUrl);
+    this.commit({ linkCheck: { ...IDLE_LINK_CHECK, status: 'CHECKING', url, source } });
+    this.linkCheckTimerId = setTimeout(() => {
+      this.linkCheckTimerId = null;
+      const current = this.state.linkCheck;
+      if (current.status !== 'CHECKING' || current.url !== url) return;
+      const preview = buildLinkPost('preview', url);
+      this.commit({
+        linkCheck: {
+          ...current,
+          status: 'PASSED',
+          previewTitle: preview.postTitle,
+          previewPlatform: preview.platformName
+        }
+      });
+    }, LINK_CHECK_MS);
   }
 
+  /** The camera recognised a code. Opens the result page and checks what it holds. */
   completeQrScanForDemo(): void {
-    if (this.state.addLinkIssue === 'CAMERA_DENIED' || this.state.addLinkIssue === 'NOT_POST_QR') {
+    if (this.state.addLinkIssue === 'CAMERA_DENIED') return;
+    this.clearLinkCheckTimer();
+    if (this.state.addLinkIssue === 'NOT_POST_QR') {
+      this.commit({
+        addLinkMode: 'SCAN_RESULT',
+        linkCheck: {
+          ...IDLE_LINK_CHECK,
+          status: 'FAILED',
+          url: NON_POST_QR_TEXT,
+          source: 'SCAN',
+          failure: 'NOT_POST_QR'
+        }
+      });
       return;
     }
-    this.appendLinkPost(DEMO_LINK_URL);
+    this.commit({ addLinkMode: 'SCAN_RESULT' });
+    this.checkLink(DEMO_LINK_URL, 'SCAN');
   }
 
-  private appendLinkPost(url: string): void {
+  /**
+   * Acts on a passed check. 加入播放 only adds to the playlist; 立即播放 adds it and starts it
+   * through selectPostForPlayback, so the quota and site-login gates still apply.
+   */
+  confirmCheckedLink(shouldPlay: boolean): void {
+    const check = this.state.linkCheck;
+    if (check.status !== 'PASSED') return;
     const postId = `post-link-${this.state.posts.length + 1}`;
     this.commit({
-      posts: [...this.state.posts, buildLinkPost(postId, url)],
+      posts: [...this.state.posts, buildLinkPost(postId, check.url)],
       addLinkMode: 'CLOSED',
       addLinkIssue: 'NONE',
-      lastEarconBanner: '已加入播放列表'
+      linkDraft: '',
+      linkCheck: IDLE_LINK_CHECK,
+      lastEarconBanner: shouldPlay ? null : '已加入播放列表'
     });
+    if (shouldPlay) this.selectPostForPlayback(postId, true);
+  }
+
+  private linkCheckTimerId: ReturnType<typeof setTimeout> | null = null;
+
+  private clearLinkCheckTimer(): void {
+    if (this.linkCheckTimerId !== null) {
+      clearTimeout(this.linkCheckTimerId);
+      this.linkCheckTimerId = null;
+    }
   }
 
   /** Workbench: empties the playlist; the sample stays and becomes the active post. */

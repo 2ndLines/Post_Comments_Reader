@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { IosDeviceViewport } from '../src/components/ios/ios-device-viewport';
 import {
   DirectorPreferencesSheet,
@@ -18,7 +18,12 @@ import {
   TARGET_LANG_OPTIONS
 } from '../src/data/fixtures';
 import { FluidSpring, VelocityTracker, projectMomentum, rubberband } from '../src/lib/fluid-spring';
-import { PrototypeStore, getAdjacentPostId, getPlaylistPosts } from '../src/state/store';
+import {
+  LINK_CHECK_MS,
+  PrototypeStore,
+  getAdjacentPostId,
+  getPlaylistPosts
+} from '../src/state/store';
 
 const SETTINGS_SUBPAGES = [
   'ACCOUNT',
@@ -485,12 +490,37 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
           s.selectTab('NOTIFICATIONS');
         }
       ],
-      ['add link paste', (s) => s.openAddLinkSheet('PASTE')],
-      ['add link scan', (s) => s.openAddLinkSheet('SCAN')],
-      ['add link invalid', (s) => s.setAddLinkIssueForDemo('INVALID_LINK')],
+      ['add link input', (s) => s.openAddLinkSheet()],
+      [
+        'add link checking',
+        (s) => {
+          s.openAddLinkSheet();
+          s.pasteLinkFromClipboard();
+        }
+      ],
+      [
+        'add link invalid',
+        (s) => {
+          s.openAddLinkSheet();
+          s.checkLink('not a link', 'INPUT');
+        }
+      ],
       ['add link empty clipboard', (s) => s.setAddLinkIssueForDemo('EMPTY_CLIPBOARD')],
+      [
+        'add link scan',
+        (s) => {
+          s.openAddLinkSheet();
+          s.setAddLinkMode('SCAN');
+        }
+      ],
       ['scan camera denied', (s) => s.setAddLinkIssueForDemo('CAMERA_DENIED')],
-      ['scan not a post', (s) => s.setAddLinkIssueForDemo('NOT_POST_QR')],
+      [
+        'scan not a post',
+        (s) => {
+          s.setAddLinkIssueForDemo('NOT_POST_QR');
+          s.completeQrScanForDemo();
+        }
+      ],
       [
         'playlist sheet',
         (s) => {
@@ -949,34 +979,73 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(getAdjacentPostId(store.getState(), 1)).toBe(playlist[0]?.postId);
   });
 
-  it('adds a pasted or scanned link to the playlist without auto-playing, and reports bad links, empty clipboard and camera issues', () => {
+  it('checks typed, pasted and scanned links before offering 加入播放 and 立即播放, and reports bad links, empty clipboard and camera issues', () => {
+    vi.useFakeTimers();
+    try {
+      const store = new PrototypeStore();
+      const before = getPlaylistPosts(store.getState()).length;
+      const renderSheet = () =>
+        renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+
+      store.openAddLinkSheet();
+      expect(store.getState().addLinkMode).toBe('INPUT');
+      expect(renderSheet()).toContain('扫描二维码');
+
+      store.checkLink('not a link', 'INPUT');
+      expect(store.getState().linkCheck.status).toBe('FAILED');
+      expect(renderSheet()).toContain('这不是有效的帖子链接');
+
+      store.setAddLinkIssueForDemo('EMPTY_CLIPBOARD');
+      expect(store.pasteLinkFromClipboard()).toBe(false);
+
+      store.openAddLinkSheet();
+      expect(store.pasteLinkFromClipboard()).toBe(true);
+      expect(store.getState().linkCheck.status).toBe('CHECKING');
+      expect(renderSheet()).not.toContain('立即播放');
+      vi.advanceTimersByTime(LINK_CHECK_MS);
+      expect(store.getState().linkCheck.status).toBe('PASSED');
+      const passedHtml = renderSheet();
+      expect(passedHtml).toContain('加入播放');
+      expect(passedHtml).toContain('立即播放');
+
+      store.confirmCheckedLink(false);
+      expect(store.getState().addLinkMode).toBe('CLOSED');
+      expect(getPlaylistPosts(store.getState()).length).toBe(before + 1);
+      expect(store.getState().activePostId).toBe('post-sample-en-sqlite');
+
+      store.setAddLinkIssueForDemo('CAMERA_DENIED');
+      store.completeQrScanForDemo();
+      expect(store.getState().addLinkMode).toBe('SCAN');
+
+      store.setAddLinkIssueForDemo('NOT_POST_QR');
+      store.completeQrScanForDemo();
+      expect(store.getState().addLinkMode).toBe('SCAN_RESULT');
+      expect(store.getState().linkCheck.failure).toBe('NOT_POST_QR');
+      expect(renderSheet()).toContain('重新扫描');
+
+      store.openAddLinkSheet();
+      store.setAddLinkMode('SCAN');
+      store.completeQrScanForDemo();
+      expect(store.getState().addLinkMode).toBe('SCAN_RESULT');
+      vi.advanceTimersByTime(LINK_CHECK_MS);
+      store.confirmCheckedLink(true);
+      const playlist = getPlaylistPosts(store.getState());
+      expect(playlist.length).toBe(before + 2);
+      expect(store.getState().activePostId).toBe(playlist.at(-1)?.postId);
+
+      store.setQuotaExhaustedForDemo(true);
+      store.openAddLinkSheet();
+      store.pasteLinkFromClipboard();
+      vi.advanceTimersByTime(LINK_CHECK_MS);
+      store.confirmCheckedLink(true);
+      expect(store.getState().quotaGatePostId).toBe(
+        getPlaylistPosts(store.getState()).at(-1)?.postId
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+
     const store = new PrototypeStore();
-    const before = getPlaylistPosts(store.getState()).length;
-    store.openAddLinkSheet('PASTE');
-    store.submitAddLink('not a link');
-    expect(store.getState().addLinkIssue).toBe('INVALID_LINK');
-    expect(store.getState().addLinkMode).toBe('PASTE');
-
-    store.setAddLinkIssueForDemo('EMPTY_CLIPBOARD');
-    expect(store.readClipboardForAddLink()).toBeNull();
-
-    store.openAddLinkSheet('PASTE');
-    const pasted = store.readClipboardForAddLink() ?? '';
-    store.submitAddLink(pasted);
-    expect(store.getState().addLinkMode).toBe('CLOSED');
-    expect(getPlaylistPosts(store.getState()).length).toBe(before + 1);
-    expect(store.getState().activePostId).toBe('post-sample-en-sqlite');
-
-    store.setAddLinkIssueForDemo('CAMERA_DENIED');
-    store.completeQrScanForDemo();
-    expect(store.getState().addLinkMode).toBe('SCAN');
-    store.setAddLinkIssueForDemo('NOT_POST_QR');
-    store.completeQrScanForDemo();
-    expect(getPlaylistPosts(store.getState()).length).toBe(before + 1);
-    store.openAddLinkSheet('SCAN');
-    store.completeQrScanForDemo();
-    expect(getPlaylistPosts(store.getState()).length).toBe(before + 2);
-
     const sheetHtml = renderToStaticMarkup(
       <IosDeviceViewport
         state={{ ...store.getState(), addLinkMode: 'SCAN', addLinkIssue: 'NONE' }}
@@ -1016,7 +1085,7 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     store.toggleStarActivePost();
     expect(render()).toContain('data-state="starred-empty"');
 
-    store.openAddLinkSheet('SCAN');
+    store.setAddLinkMode('SCAN');
     store.setPlaylistSheetOpen(true);
     store.enterUnauthenticatedGate();
     expect(store.getState().addLinkMode).toBe('CLOSED');

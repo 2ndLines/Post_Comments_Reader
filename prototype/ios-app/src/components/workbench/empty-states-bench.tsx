@@ -94,7 +94,11 @@ export function EmptyStatesBench({
         <div className="grid grid-cols-2 gap-2">
           <BenchButton
             label="链接无效"
-            onClick={() => store.setAddLinkIssueForDemo('INVALID_LINK')}
+            onClick={() => {
+              store.openAddLinkSheet();
+              store.setLinkDraft('lwn.net 文章');
+              store.checkLink('lwn.net 文章', 'INPUT');
+            }}
           />
           <BenchButton
             label="剪贴板为空"
@@ -106,7 +110,10 @@ export function EmptyStatesBench({
           />
           <BenchButton
             label="非帖子二维码"
-            onClick={() => store.setAddLinkIssueForDemo('NOT_POST_QR')}
+            onClick={() => {
+              store.setAddLinkIssueForDemo('NOT_POST_QR');
+              store.completeQrScanForDemo();
+            }}
           />
         </div>
       </div>
