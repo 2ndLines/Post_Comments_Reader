@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { synthesizeDeterministicPcmWav } from "../../domain/audio-format";
+import { synthesizeDeterministicPcmWav, synthesizeSilentPcmWav } from "../../domain/audio-format";
 import { bytesToHex, sha256BytesSync } from "../../domain/sha256";
 import { sanitizeTtsInputText } from "../../domain/tts-sanitizer";
 import type { TtsProviderPort, TtsSynthesisChunk } from "../../ports";
@@ -200,7 +200,11 @@ function scanWavByteRateAndDataBytes(
     if (tag === "fmt " && offsetBytes + 20 <= wavBytes.byteLength) {
       byteRate = view.getUint32(offsetBytes + 16, true);
     } else if (tag === "data") {
-      return { byteRate, dataBytes: Math.min(chunkBytes, remainingBytes) };
+      const resolvedDataBytes =
+        chunkBytes === 0 || chunkBytes === 0xffffffff || chunkBytes > remainingBytes
+          ? remainingBytes
+          : chunkBytes;
+      return { byteRate, dataBytes: resolvedDataBytes };
     }
     if (chunkBytes > remainingBytes) {
       break;
@@ -276,11 +280,19 @@ export class MacOsSayTtsAdapter implements TtsProviderPort {
     );
     this.lastVoiceUsed = chosenVoice;
 
-    if (!probed.status.available || cleanText.length === 0) {
-      const durationMs =
-        cleanText.length === 0 ? 300 : Math.min(45_000, Math.max(800, cleanText.length * 125));
+    if (cleanText.length === 0) {
+      const silentBytes = synthesizeSilentPcmWav({ durationMs: 300 });
+      return {
+        audioBytes: silentBytes,
+        durationMs: 300,
+        audioSha256: bytesToHex(sha256BytesSync(silentBytes)),
+      };
+    }
+
+    if (!probed.status.available) {
+      const durationMs = Math.min(45_000, Math.max(800, cleanText.length * 125));
       const wavBytes = synthesizeDeterministicPcmWav({
-        seedText: `${chosenVoice}|${params.emotion}|${cleanText || "silent"}`,
+        seedText: `${chosenVoice}|${params.emotion}|${cleanText}`,
         durationMs,
       });
       return {
@@ -354,6 +366,14 @@ export class DeterministicWavTtsProvider implements TtsProviderPort {
       throw new Error("TTS synthesis aborted");
     }
     const cleanText = sanitizeTtsInputText(params.text);
+    if (cleanText.length === 0) {
+      const silentBytes = synthesizeSilentPcmWav({ durationMs: 300 });
+      return {
+        audioBytes: silentBytes,
+        durationMs: 300,
+        audioSha256: bytesToHex(sha256BytesSync(silentBytes)),
+      };
+    }
     const durationMs = Math.min(45_000, Math.max(800, cleanText.length * 120));
     const audioBytes = synthesizeDeterministicPcmWav({
       seedText: `${this.providerName}|${params.targetLang}|${params.voiceSlot}|${params.emotion}|${cleanText}`,

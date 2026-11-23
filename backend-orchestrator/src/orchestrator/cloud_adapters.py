@@ -400,33 +400,31 @@ def _extract_gemini_interaction_text(payload: dict[str, Any]) -> str:
     return "".join(chunks).strip()
 
 
+def _first_int(raw: dict[str, Any], *keys: str) -> int | None:
+    for key in keys:
+        val = _safe_int(raw.get(key))
+        if val is not None:
+            return val
+    return None
+
+
 def _parse_gemini_usage(
     payload: dict[str, Any], system_prompt: str, user_prompt: str, reply_text: str
 ) -> LlmUsageMetrics:
     raw = payload.get("usage") or payload.get("usage_metadata") or payload.get("usageMetadata")
     if not isinstance(raw, dict):
         return _estimate_token_usage(system_prompt, user_prompt, reply_text)
-    in_tok = (
-        _safe_int(raw.get("input_tokens"))
-        or _safe_int(raw.get("prompt_token_count"))
-        or _safe_int(raw.get("promptTokenCount"))
-    )
-    out_tok = (
-        _safe_int(raw.get("output_tokens"))
-        or _safe_int(raw.get("candidates_token_count"))
-        or _safe_int(raw.get("candidatesTokenCount"))
-    )
+    in_tok = _first_int(raw, "input_tokens", "prompt_token_count", "promptTokenCount")
+    out_tok = _first_int(raw, "output_tokens", "candidates_token_count", "candidatesTokenCount")
     if in_tok is None or out_tok is None:
         return _estimate_token_usage(system_prompt, user_prompt, reply_text)
-    cached_tok = (
-        _safe_int(raw.get("cached_tokens"))
-        or _safe_int(raw.get("cached_content_token_count"))
-        or _safe_int(raw.get("cachedContentTokenCount"))
-        or 0
+    cached_tok = _first_int(
+        raw, "cached_tokens", "cached_content_token_count", "cachedContentTokenCount"
     )
+    resolved_cached = cached_tok if cached_tok is not None else 0
     return LlmUsageMetrics(
         input_tokens=in_tok,
-        cached_input_tokens=min(in_tok, cached_tok),
+        cached_input_tokens=min(in_tok, resolved_cached),
         output_tokens=out_tok,
         is_estimated=False,
     )
@@ -991,9 +989,12 @@ class MultiVendorLlmRouter:
         try:
             raw = await self._run_completion(picked, system_prompt, text, expect_json=True)
             parsed = extract_json_object(raw)
-            return bool(parsed.get("compliant", True))
+            compliant_val = parsed.get("compliant")
+            if isinstance(compliant_val, bool):
+                return compliant_val
+            return False if region_code == "CN-Region" else det_ok
         except Exception:
-            return det_ok
+            return False if region_code == "CN-Region" else det_ok
 
     async def select_ordered_units(
         self,
@@ -1068,4 +1069,5 @@ class RegionScopedLlmFacade:
         region_code: RegionCode,
         text: str,
     ) -> bool:
-        return await self._router.check_pre_tts_compliance(region_code, text)
+        _ = region_code
+        return await self._router.check_pre_tts_compliance(self._region_code, text)

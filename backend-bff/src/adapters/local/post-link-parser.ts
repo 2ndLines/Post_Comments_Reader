@@ -8,6 +8,8 @@ import type {
 
 const PARSE_TIMEOUT_MS = 10_000;
 const MAX_HTML_BYTES = 1_500_000;
+const MAX_JSON_BYTES = 2_000_000;
+const MAX_REDIRECT_HOPS = 3;
 const MAX_COMMENTS = 30;
 const DEFAULT_USER_AGENT = "PostCommentsReaderWorkbench/4.0 (+https://localhost/workbench)";
 const ZERO_WIDTH_RE = /\u200B|\u200C|\u200D|\uFEFF/g;
@@ -19,6 +21,13 @@ export interface ParsedPostPayload {
   readonly summary: UserParsedSummary;
 }
 
+function safeFromCodePoint(codePoint: number): string {
+  if (!Number.isFinite(codePoint) || codePoint < 0 || codePoint > 0x10ffff) {
+    return "";
+  }
+  return String.fromCodePoint(codePoint);
+}
+
 function decodeHtmlEntities(raw: string): string {
   return raw
     .replace(/&nbsp;/gi, " ")
@@ -27,14 +36,8 @@ function decodeHtmlEntities(raw: string): string {
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&#x27;/gi, "'")
-    .replace(/&#(\d+);/g, (_, code: string) => {
-      const n = Number.parseInt(code, 10);
-      return Number.isFinite(n) ? String.fromCodePoint(n) : "";
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => {
-      const n = Number.parseInt(hex, 16);
-      return Number.isFinite(n) ? String.fromCodePoint(n) : "";
-    });
+    .replace(/&#(\d+);/g, (_, code: string) => safeFromCodePoint(Number.parseInt(code, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => safeFromCodePoint(Number.parseInt(hex, 16)));
 }
 
 function cleanTextPreserveSemantics(raw: string): string {
@@ -62,20 +65,44 @@ function isPrivateIpv4(lower: string): boolean {
   if (a === 169 && b === 254) {
     return true;
   }
+  if (a === 100 && b >= 64 && b <= 127) {
+    return true;
+  }
   if (a === 172 && b >= 16 && b <= 31) {
     return true;
   }
   return a === 192 && b === 168;
 }
 
-function isPrivateOrBlockedHost(hostname: string): boolean {
+function extractMappedIpv4FromIpv6(lower: string): string | null {
+  if (!lower.startsWith("::ffff:")) {
+    return null;
+  }
+  const rest = lower.slice("::ffff:".length);
+  if (net.isIP(rest) === 4) {
+    return rest;
+  }
+  const hexParts = rest.split(":");
+  if (hexParts.length !== 2) {
+    return null;
+  }
+  const hi = Number.parseInt(hexParts[0] ?? "", 16);
+  const lo = Number.parseInt(hexParts[1] ?? "", 16);
+  if (!Number.isFinite(hi) || !Number.isFinite(lo)) {
+    return null;
+  }
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
+export function isPrivateOrBlockedHost(hostname: string): boolean {
   const lower = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (
     lower === "localhost" ||
     lower.endsWith(".localhost") ||
     lower.endsWith(".local") ||
     lower === "0.0.0.0" ||
-    lower === "::1"
+    lower === "::1" ||
+    lower === "::"
   ) {
     return true;
   }
@@ -84,6 +111,10 @@ function isPrivateOrBlockedHost(hostname: string): boolean {
     return isPrivateIpv4(lower);
   }
   if (ipVersion === 6) {
+    const mappedV4 = extractMappedIpv4FromIpv6(lower);
+    if (mappedV4) {
+      return isPrivateIpv4(mappedV4);
+    }
     return lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80");
   }
   return false;
@@ -142,16 +173,120 @@ interface HnItemJson {
   readonly dead?: boolean;
 }
 
-async function fetchJsonSafe<T>(url: string, fetchImpl: typeof fetch): Promise<T | null> {
+function isRedirectStatus(status: number): boolean {
+  return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;
+}
+
+function resolveNextRedirectUrl(currentUrl: string, location: string): URL | null {
   try {
-    const resp = await fetchImpl(url, {
-      headers: { "User-Agent": DEFAULT_USER_AGENT, Accept: "application/json" },
-      signal: AbortSignal.timeout(PARSE_TIMEOUT_MS),
-    });
-    if (!resp.ok) {
+    const nextUrl = new URL(location, currentUrl);
+    if (nextUrl.protocol !== "http:" && nextUrl.protocol !== "https:") {
       return null;
     }
-    return (await resp.json()) as T;
+    return nextUrl;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchWithSafeRedirects(params: {
+  readonly url: string;
+  readonly acceptHeader: string;
+  readonly fetchImpl: typeof fetch;
+  readonly allowPrivateHosts: boolean;
+  readonly traceId: string;
+}): Promise<Result<Response, BffError>> {
+  let currentUrl = params.url;
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
+    const resp = await params.fetchImpl(currentUrl, {
+      headers: { "User-Agent": DEFAULT_USER_AGENT, Accept: params.acceptHeader },
+      redirect: "manual",
+      signal: AbortSignal.timeout(PARSE_TIMEOUT_MS),
+    });
+    if (!isRedirectStatus(resp.status)) {
+      return { ok: true, value: resp };
+    }
+    const location = resp.headers.get("location");
+    if (!location || hop === MAX_REDIRECT_HOPS) {
+      break;
+    }
+    const nextUrl = resolveNextRedirectUrl(currentUrl, location);
+    if (!nextUrl || (!params.allowPrivateHosts && isPrivateOrBlockedHost(nextUrl.hostname))) {
+      return {
+        ok: false,
+        error: {
+          status: 403,
+          error_code: "BLOCKED_PRIVATE_HOST",
+          message: "出于安全隔离限制，禁止重定向到内网、本机或非法协议目标。",
+          trace_id: params.traceId,
+        },
+      };
+    }
+    currentUrl = nextUrl.toString();
+  }
+  return {
+    ok: false,
+    error: {
+      status: 502,
+      error_code: "UPSTREAM_FETCH_FAILED",
+      message: "目标网页重定向次数过多或无效。",
+      trace_id: params.traceId,
+    },
+  };
+}
+
+async function readResponseTextWithLimit(resp: Response, maxBytes: number): Promise<string> {
+  if (!resp.body) {
+    return (await resp.text()).slice(0, maxBytes);
+  }
+  const reader = resp.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let collectedBytes = 0;
+  try {
+    while (collectedBytes < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) {
+        break;
+      }
+      const remainingBytes = maxBytes - collectedBytes;
+      const slice = value.byteLength > remainingBytes ? value.subarray(0, remainingBytes) : value;
+      chunks.push(slice);
+      collectedBytes += slice.byteLength;
+      if (collectedBytes >= maxBytes) {
+        await reader.cancel();
+        break;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const merged = new Uint8Array(collectedBytes);
+  let offsetBytes = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offsetBytes);
+    offsetBytes += chunk.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: false }).decode(merged);
+}
+
+async function fetchJsonSafe<T>(
+  url: string,
+  fetchImpl: typeof fetch,
+  allowPrivateHosts = false,
+): Promise<T | null> {
+  try {
+    const fetchRes = await fetchWithSafeRedirects({
+      url,
+      acceptHeader: "application/json",
+      fetchImpl,
+      allowPrivateHosts,
+      traceId: "trc_json_fetch",
+    });
+    if (!fetchRes.ok || !fetchRes.value.ok) {
+      return null;
+    }
+    const rawText = await readResponseTextWithLimit(fetchRes.value, MAX_JSON_BYTES);
+    return JSON.parse(rawText) as T;
   } catch {
     return null;
   }
@@ -574,13 +709,21 @@ async function parseGenericHtmlPost(
   fetchImpl: typeof fetch,
   nowMs: number,
   traceId: string,
+  allowPrivateHosts = false,
 ): Promise<Result<ParsedPostPayload, BffError>> {
   let html = "";
   try {
-    const resp = await fetchImpl(url.toString(), {
-      headers: { "User-Agent": DEFAULT_USER_AGENT, Accept: "text/html,application/xhtml+xml,*/*" },
-      signal: AbortSignal.timeout(PARSE_TIMEOUT_MS),
+    const fetchRes = await fetchWithSafeRedirects({
+      url: url.toString(),
+      acceptHeader: "text/html,application/xhtml+xml,*/*",
+      fetchImpl,
+      allowPrivateHosts,
+      traceId,
     });
+    if (!fetchRes.ok) {
+      return fetchRes;
+    }
+    const resp = fetchRes.value;
     if (!resp.ok) {
       return {
         ok: false,
@@ -592,7 +735,7 @@ async function parseGenericHtmlPost(
         },
       };
     }
-    html = (await resp.text()).slice(0, MAX_HTML_BYTES);
+    html = await readResponseTextWithLimit(resp, MAX_HTML_BYTES);
   } catch {
     return {
       ok: false,
@@ -836,6 +979,7 @@ export async function parseUserPostSource(params: {
     return urlCheck;
   }
   const parsedUrl = urlCheck.value;
+  const allowPrivate = Boolean(params.allowPrivateHostsForTest);
   const host = parsedUrl.hostname.toLowerCase();
   if (host === "news.ycombinator.com") {
     return parseHackerNewsPost(parsedUrl, params.fetchImpl, params.nowMs, params.traceId);
@@ -846,5 +990,11 @@ export async function parseUserPostSource(params: {
   if (host === "github.com" || host === "www.github.com") {
     return parseGithubIssuePost(parsedUrl, params.fetchImpl, params.nowMs, params.traceId);
   }
-  return parseGenericHtmlPost(parsedUrl, params.fetchImpl, params.nowMs, params.traceId);
+  return parseGenericHtmlPost(
+    parsedUrl,
+    params.fetchImpl,
+    params.nowMs,
+    params.traceId,
+    allowPrivate,
+  );
 }

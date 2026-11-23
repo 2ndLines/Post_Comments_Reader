@@ -154,12 +154,18 @@ function isAllowedLocalOrigin(origin: string | undefined): origin is string {
   if (!origin) {
     return false;
   }
-  return (
-    origin.startsWith("http://127.0.0.1") ||
-    origin.startsWith("http://localhost") ||
-    origin.startsWith("chrome-extension://") ||
-    origin.startsWith("edge-extension://")
-  );
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol === "chrome-extension:" || parsed.protocol === "edge-extension:") {
+      return true;
+    }
+    return (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
+    );
+  } catch {
+    return false;
+  }
 }
 
 function applyLocalCorsHeaders(req: http.IncomingMessage, res: http.ServerResponse): boolean {

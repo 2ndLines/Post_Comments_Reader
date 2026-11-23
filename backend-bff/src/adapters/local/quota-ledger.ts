@@ -1,6 +1,7 @@
 import type { SubscriptionTier } from "../../domain/contracts";
 import { resolveMonthlyQuotaMsForTier } from "../../domain/metering";
 import type { RuntimeParams } from "../../domain/runtime-params";
+import { sha256HexSync } from "../../domain/sha256";
 import type { BillingReceiptRecord, QuotaCheckOutcome, QuotaLedgerPort } from "../../ports";
 
 interface AccountLedgerState {
@@ -16,6 +17,7 @@ function getUtcDateKey(epochMs: number): string {
 export class InMemoryQuotaLedger implements QuotaLedgerPort {
   private readonly accounts = new Map<string, AccountLedgerState>();
   private readonly receipts = new Map<string, BillingReceiptRecord>();
+  private readonly erasedAccountHashes = new Set<string>();
 
   constructor(
     private readonly runtimeParams: RuntimeParams,
@@ -45,6 +47,14 @@ export class InMemoryQuotaLedger implements QuotaLedgerPort {
     userId: string,
     tier: SubscriptionTier,
   ): Promise<QuotaCheckOutcome> {
+    if (this.erasedAccountHashes.has(sha256HexSync(userId))) {
+      return {
+        allowed: false,
+        remainingQuotaMs: 0,
+        dailyRemainingCalls: 0,
+        rejectCode: "QUOTA_EXHAUSTED",
+      };
+    }
     const state = this.ensureAccount(userId, tier);
     const limit = this.runtimeParams.commercial.r_daily_fup;
 
@@ -88,6 +98,9 @@ export class InMemoryQuotaLedger implements QuotaLedgerPort {
   }
 
   public async getRemainingQuotaMs(userId: string, tier: SubscriptionTier): Promise<number> {
+    if (this.erasedAccountHashes.has(sha256HexSync(userId))) {
+      return 0;
+    }
     return this.ensureAccount(userId, tier).remainingQuotaMs;
   }
 
@@ -110,6 +123,7 @@ export class InMemoryQuotaLedger implements QuotaLedgerPort {
         erased += 1;
       }
     }
+    this.erasedAccountHashes.add(sha256HexSync(userId));
     return erased;
   }
 
@@ -118,6 +132,7 @@ export class InMemoryQuotaLedger implements QuotaLedgerPort {
     remainingQuotaMs: number,
     tier: SubscriptionTier = "FREE",
   ): Promise<void> {
+    this.erasedAccountHashes.delete(sha256HexSync(userId));
     const state = this.ensureAccount(userId, tier);
     state.remainingQuotaMs = Math.max(0, Math.round(remainingQuotaMs));
   }

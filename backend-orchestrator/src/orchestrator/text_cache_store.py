@@ -101,31 +101,31 @@ def apply_policy_update(
     now_ms: int | None = None,
 ) -> tuple[PersistentTextCacheState, UpdateTextCachePolicyResponse]:
     current_ms = _now_ms() if now_ms is None else now_ms
-    next_trans_ttl = (
+    next_trans_ttl_hours = (
         req.translation_ttl_hours
         if req.translation_ttl_hours is not None
         else state.translation_ttl_hours
     )
-    next_script_ttl = (
+    next_script_ttl_hours = (
         req.script_ttl_hours if req.script_ttl_hours is not None else state.script_ttl_hours
     )
 
     recomputed_trans = {
         k: v.model_copy(
-            update={"expires_at_ms": v.created_at_ms + next_trans_ttl * MS_PER_HOUR}
+            update={"expires_at_ms": v.created_at_ms + next_trans_ttl_hours * MS_PER_HOUR}
         )
         for k, v in state.translations.items()
     }
     recomputed_scripts = {
         k: v.model_copy(
-            update={"expires_at_ms": v.created_at_ms + next_script_ttl * MS_PER_HOUR}
+            update={"expires_at_ms": v.created_at_ms + next_script_ttl_hours * MS_PER_HOUR}
         )
         for k, v in state.scripts.items()
     }
     updated_state = state.model_copy(
         update={
-            "translation_ttl_hours": next_trans_ttl,
-            "script_ttl_hours": next_script_ttl,
+            "translation_ttl_hours": next_trans_ttl_hours,
+            "script_ttl_hours": next_script_ttl_hours,
             "updated_at_ms": current_ms,
             "translations": recomputed_trans,
             "scripts": recomputed_scripts,

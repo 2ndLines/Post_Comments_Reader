@@ -78,6 +78,21 @@ function writeWavPcm16MonoHeader(
   view.setUint32(40, dataBytes, true);
 }
 
+export function synthesizeSilentPcmWav(params: {
+  readonly durationMs: number;
+  readonly sampleRateHz?: number;
+}): Uint8Array {
+  const clampedDurationMs = Math.min(45_000, Math.max(100, Math.round(params.durationMs)));
+  const sampleRateHz = params.sampleRateHz ?? 16_000;
+  const sampleCount = Math.max(160, Math.round((clampedDurationMs / 1000) * sampleRateHz));
+  const dataBytes = sampleCount * 2;
+  const buffer = new ArrayBuffer(44 + dataBytes);
+  const out = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  writeWavPcm16MonoHeader(out, view, sampleRateHz, dataBytes);
+  return out;
+}
+
 export function synthesizeDeterministicPcmWav(params: {
   readonly seedText: string;
   readonly durationMs: number;

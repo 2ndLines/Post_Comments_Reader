@@ -127,6 +127,10 @@ export function sha256HexSync(input: string): string {
   return bytesToHex(sha256BytesSync(encoder.encode(input)));
 }
 
+export function computeUnitSha256(unitId: string, authorId: string, cleanText: string): string {
+  return sha256HexSync(`${unitId}||${authorId}||${cleanText}`);
+}
+
 export function sha256Uint32Sync(input: string): number {
   const digest = sha256BytesSync(encoder.encode(input));
   const view = new DataView(digest.buffer);

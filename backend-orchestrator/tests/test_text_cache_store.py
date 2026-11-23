@@ -248,3 +248,153 @@ def test_translation_and_script_cache_persistence_and_target_lang_isolation(
     assert upd.status_code == 200
     assert upd.json()["policy"]["translation_ttl_hours"] == 48
     assert upd.json()["policy"]["script_ttl_hours"] == 72
+
+
+def test_partial_translation_fallback_not_cached_and_voice_slot_consistency(
+    tmp_path: Path,
+) -> None:
+    from orchestrator.director_engine import _VoiceSlotAssigner
+    from orchestrator.runtime_store import OrchestratorRuntimeStore
+
+    assigner = _VoiceSlotAssigner()
+    first_slot_a = assigner.assign(
+        utterance_kind="COMMENT_TRANSLATED",
+        author_id="alice",
+        is_op=False,
+        is_anon=False,
+        uid="u1",
+    )
+    bob_slot = assigner.assign(
+        utterance_kind="COMMENT_TRANSLATED",
+        author_id="bob",
+        is_op=False,
+        is_anon=False,
+        uid="u2",
+    )
+    second_slot_a = assigner.assign(
+        utterance_kind="COMMENT_TRANSLATED",
+        author_id="alice",
+        is_op=False,
+        is_anon=False,
+        uid="u3",
+    )
+    assert first_slot_a == second_slot_a
+    assert bob_slot != first_slot_a
+
+    # 1. Partial offline fallback during batch translation must NOT populate 7-day cache
+    def partial_fail_llm(request: httpx.Request) -> httpx.Response:
+        body_text = request.content.decode("utf-8", errors="replace")
+        if "Evaluate pre-TTS regional compliance" in body_text:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [{"message": {"content": '{"compliant": true}'}}],
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 3},
+                },
+            )
+        if "Second sentence." in body_text:
+            return httpx.Response(500, json={"error": "transient"})
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "测试译文"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    data_dir = tmp_path / "partial-cache"
+    client = TestClient(
+        create_app(data_dir=data_dir, llm_transport=httpx.MockTransport(partial_fail_llm))
+    )
+    client.post(
+        "/internal/v2/vendors/llm",
+        json={
+            "id": "ds_partial",
+            "preset_vendor_key": "deepseek",
+            "display_name": "DeepSeek Partial",
+            "region": "CN-Region",
+            "protocol": "openai_compatible",
+            "base_url": "https://api.deepseek.com",
+            "api_key": "sk-partial-001",
+            "model_id": "deepseek-chat",
+            "billing": _billing_cny(),
+        },
+    )
+    vendors_mode = (data_dir / "llm_vendors.json").stat().st_mode & 0o777
+    assert vendors_mode == 0o600
+    assert isinstance(OrchestratorRuntimeStore(data_dir=data_dir).list_vendor_records(), list)
+
+    partial_res = client.post(
+        "/internal/v2/testing/translate",
+        json={
+            "post_id": "post_partial_01",
+            "region_code": "CN-Region",
+            "vendor_id": "ds_partial",
+            "source_lang": "en-US",
+            "target_lang": "zh-CN",
+            "items": [
+                {"unit_id": "u1", "clean_text": "First sentence."},
+                {"unit_id": "u2", "clean_text": "Second sentence."},
+            ],
+        },
+    )
+    assert partial_res.status_code == 200
+    assert partial_res.json()["vendor_used"] == "deterministic-offline"
+    assert client.get("/internal/v2/cache/policy").json()["translation_entry_count"] == 0
+
+    # 2. Inference params difference must bust cache key instead of colliding
+    def ok_llm(request: httpx.Request) -> httpx.Response:
+        _ = request
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "稳定译文"}}],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 5},
+            },
+        )
+
+    clean_client = TestClient(
+        create_app(data_dir=tmp_path / "param-cache", llm_transport=httpx.MockTransport(ok_llm))
+    )
+    clean_client.post(
+        "/internal/v2/vendors/llm",
+        json={
+            "id": "ds_param",
+            "preset_vendor_key": "deepseek",
+            "display_name": "DeepSeek Param",
+            "region": "CN-Region",
+            "protocol": "openai_compatible",
+            "base_url": "https://api.deepseek.com",
+            "api_key": "sk-param-001",
+            "model_id": "deepseek-chat",
+            "billing": _billing_cny(),
+        },
+    )
+    r_low = clean_client.post(
+        "/internal/v2/testing/translate",
+        json={
+            "post_id": "post_param_01",
+            "region_code": "CN-Region",
+            "vendor_id": "ds_param",
+            "source_lang": "en-US",
+            "target_lang": "zh-CN",
+            "inference_params": {"temperature": 0.1},
+            "items": [{"unit_id": "u1", "clean_text": "Param test sentence"}],
+        },
+    )
+    r_high = clean_client.post(
+        "/internal/v2/testing/translate",
+        json={
+            "post_id": "post_param_01",
+            "region_code": "CN-Region",
+            "vendor_id": "ds_param",
+            "source_lang": "en-US",
+            "target_lang": "zh-CN",
+            "inference_params": {"temperature": 0.9},
+            "items": [{"unit_id": "u1", "clean_text": "Param test sentence"}],
+        },
+    )
+    assert r_low.status_code == 200 and r_low.json()["cache_hit"] is False
+    assert r_high.status_code == 200 and r_high.json()["cache_hit"] is False
+    assert clean_client.get("/internal/v2/cache/policy").json()["translation_entry_count"] == 2
+

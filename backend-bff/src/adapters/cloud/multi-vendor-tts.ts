@@ -1,4 +1,4 @@
-import { synthesizeDeterministicPcmWav } from "../../domain/audio-format";
+import { synthesizeDeterministicPcmWav, synthesizeSilentPcmWav } from "../../domain/audio-format";
 import type { RegionCode, SubscriptionTier } from "../../domain/contracts";
 import { bytesToHex, hexToBytes, sha256BytesSync } from "../../domain/sha256";
 import { sanitizeTtsInputText } from "../../domain/tts-sanitizer";
@@ -401,12 +401,12 @@ function extractGeminiInteractionsAudioBytes(payload: unknown, providerId: strin
   return decodeBase64ToBytes(latestAudioB64);
 }
 
-function readAsciiTag(bytes: Uint8Array, offset: number): string {
+function readAsciiTag(bytes: Uint8Array, offsetBytes: number): string {
   return String.fromCharCode(
-    bytes[offset] ?? 0,
-    bytes[offset + 1] ?? 0,
-    bytes[offset + 2] ?? 0,
-    bytes[offset + 3] ?? 0,
+    bytes[offsetBytes] ?? 0,
+    bytes[offsetBytes + 1] ?? 0,
+    bytes[offsetBytes + 2] ?? 0,
+    bytes[offsetBytes + 3] ?? 0,
   );
 }
 
@@ -431,7 +431,7 @@ function patchWavDataChunkBytes(view: DataView, totalBytes: number): boolean {
     const chunkBytes = view.getUint32(offsetBytes + 4, true);
     const remainingBytes = Math.max(0, totalBytes - (offsetBytes + 8));
     if (tag === "data") {
-      if (chunkBytes === 0xffffffff || chunkBytes > remainingBytes) {
+      if (chunkBytes === 0 || chunkBytes === 0xffffffff || chunkBytes > remainingBytes) {
         view.setUint32(offsetBytes + 4, remainingBytes, true);
         return true;
       }
@@ -452,8 +452,10 @@ function normalizeStreamingWavHeader(audioBytes: Uint8Array): Uint8Array {
   const patchedBytes = new Uint8Array(audioBytes);
   const view = new DataView(patchedBytes.buffer, patchedBytes.byteOffset, patchedBytes.byteLength);
   let mutated = false;
-  if (view.getUint32(4, true) === 0xffffffff) {
-    view.setUint32(4, patchedBytes.byteLength - 8, true);
+  const riffBytes = view.getUint32(4, true);
+  const expectedRiffBytes = patchedBytes.byteLength - 8;
+  if (riffBytes === 0 || riffBytes === 0xffffffff || riffBytes > expectedRiffBytes) {
+    view.setUint32(4, expectedRiffBytes, true);
     mutated = true;
   }
   if (patchWavDataChunkBytes(view, patchedBytes.byteLength)) {
@@ -557,8 +559,7 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
 
     const sanitizedText = sanitizeTtsInputText(params.text);
     if (sanitizedText.length === 0) {
-      const silentWav = synthesizeDeterministicPcmWav({
-        seedText: `${this.providerName}|silent`,
+      const silentWav = synthesizeSilentPcmWav({
         durationMs: 300,
       });
       return {

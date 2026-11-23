@@ -23,7 +23,7 @@ export function stripEmojiForTts(text: string): string {
 export function sanitizeTtsInputText(
   rawText: string,
   maxAllowedChars = 1200,
-  maxSilenceMs = 1200,
+  _maxSilenceMs = 1200,
 ): string {
   const withoutTagsAndEmoji = stripEmojiForTts(
     rawText
@@ -39,8 +39,8 @@ export function sanitizeTtsInputText(
     .replace(WHITESPACE_RUN_REGEX, " ")
     .trim();
 
-  if (maxSilenceMs <= 0 || collapsedRepeats.length === 0) {
-    return collapsedRepeats;
+  if (collapsedRepeats.length === 0) {
+    return "";
   }
   return collapsedRepeats.slice(0, maxAllowedChars);
 }

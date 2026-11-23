@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import threading
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -92,12 +93,16 @@ def _write_json_atomic(target: Path, payload: object, *, secret_mode: bool = Fal
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = target.with_suffix(f"{target.suffix}.tmp.{secrets.token_hex(4)}")
     serialized = json.dumps(payload, ensure_ascii=False, indent=2)
-    tmp_path.write_text(serialized, encoding="utf-8")
-    if secret_mode:
-        os.chmod(tmp_path, 0o600)
-    os.replace(tmp_path, target)
-    if secret_mode:
-        os.chmod(target, 0o600)
+    file_mode = 0o600 if secret_mode else 0o644
+    try:
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, file_mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(serialized)
+        os.replace(tmp_path, target)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _create_default_prompts_state() -> PromptsStoreState:
@@ -165,6 +170,7 @@ class OrchestratorRuntimeStore:
         data_dir: Path | None = None,
         legacy_secrets_path: Path | None = None,
     ) -> None:
+        self._lock = threading.RLock()
         self._data_dir = data_dir
         self._legacy_secrets_path = legacy_secrets_path
         self._vendors: list[LlmVendorRecord] = []
@@ -270,63 +276,69 @@ class OrchestratorRuntimeStore:
             )
 
     def list_vendor_records(self) -> list[LlmVendorRecord]:
-        return sorted(self._vendors, key=lambda v: (v.priority, v.id))
+        with self._lock:
+            return sorted(self._vendors, key=lambda v: (v.priority, v.id))
 
     def list_vendor_instances(self) -> list[LlmVendorInstance]:
-        return [to_vendor_instance(v) for v in self.list_vendor_records()]
+        with self._lock:
+            return [to_vendor_instance(v) for v in self.list_vendor_records()]
 
     def get_vendor_record(self, vendor_id: str) -> LlmVendorRecord | None:
-        return next((v for v in self._vendors if v.id == vendor_id), None)
+        with self._lock:
+            return next((v for v in self._vendors if v.id == vendor_id), None)
 
     def upsert_vendor(self, req: UpsertLlmVendorRequest) -> LlmVendorInstance:
-        vid = (req.id or "").strip() or f"llm_{req.preset_vendor_key}_{secrets.token_hex(3)}"
-        existing = self.get_vendor_record(vid)
-        incoming_key = (req.api_key or "").strip()
-        resolved_key = (
-            incoming_key
-            if incoming_key
-            else (existing.api_key if existing is not None else "")
-        )
-        record = LlmVendorRecord(
-            id=vid,
-            preset_vendor_key=req.preset_vendor_key,
-            display_name=req.display_name.strip(),
-            region=req.region,
-            protocol=req.protocol,
-            base_url=req.base_url.strip().rstrip("/"),
-            api_key=resolved_key,
-            model_id=req.model_id.strip(),
-            enabled=req.enabled,
-            priority=req.priority,
-            roles=req.roles,
-            timeout_ms=req.timeout_ms,
-            billing=req.billing,
-            inference_params=req.inference_params,
-        )
-        replaced = False
-        updated: list[LlmVendorRecord] = []
-        for item in self._vendors:
-            if item.id == vid:
+        with self._lock:
+            vid = (req.id or "").strip() or f"llm_{req.preset_vendor_key}_{secrets.token_hex(3)}"
+            existing = self.get_vendor_record(vid)
+            incoming_key = (req.api_key or "").strip()
+            resolved_key = (
+                incoming_key
+                if incoming_key
+                else (existing.api_key if existing is not None else "")
+            )
+            record = LlmVendorRecord(
+                id=vid,
+                preset_vendor_key=req.preset_vendor_key,
+                display_name=req.display_name.strip(),
+                region=req.region,
+                protocol=req.protocol,
+                base_url=req.base_url.strip().rstrip("/"),
+                api_key=resolved_key,
+                model_id=req.model_id.strip(),
+                enabled=req.enabled,
+                priority=req.priority,
+                roles=req.roles,
+                timeout_ms=req.timeout_ms,
+                billing=req.billing,
+                inference_params=req.inference_params,
+            )
+            replaced = False
+            updated: list[LlmVendorRecord] = []
+            for item in self._vendors:
+                if item.id == vid:
+                    updated.append(record)
+                    replaced = True
+                else:
+                    updated.append(item)
+            if not replaced:
                 updated.append(record)
-                replaced = True
-            else:
-                updated.append(item)
-        if not replaced:
-            updated.append(record)
-        self._vendors = updated
-        self._persist_vendors()
-        return to_vendor_instance(record)
+            self._vendors = updated
+            self._persist_vendors()
+            return to_vendor_instance(record)
 
     def delete_vendor(self, vendor_id: str) -> bool:
-        before = len(self._vendors)
-        self._vendors = [v for v in self._vendors if v.id != vendor_id]
-        if len(self._vendors) == before:
-            return False
-        self._persist_vendors()
-        return True
+        with self._lock:
+            before = len(self._vendors)
+            self._vendors = [v for v in self._vendors if v.id != vendor_id]
+            if len(self._vendors) == before:
+                return False
+            self._persist_vendors()
+            return True
 
     def get_prompts_state(self) -> PromptsStoreState:
-        return self._prompts
+        with self._lock:
+            return self._prompts
 
     def resolve_effective_prompt(
         self,
@@ -335,28 +347,30 @@ class OrchestratorRuntimeStore:
         version_id: str | None = None,
         override_body: str | None = None,
     ) -> tuple[str, str]:
-        track = self._prompts.director if target == "director" else self._prompts.translator
-        chosen_id = version_id or track.active_version_id
-        matched = next((v for v in track.versions if v.version_id == chosen_id), None)
-        if matched is None:
-            raise KeyError(f"PROMPT_VERSION_NOT_FOUND: {chosen_id}")
-        body = (
-            override_body.strip()
-            if (override_body is not None and override_body.strip())
-            else matched.system_prompt_body
-        )
-        combined = f"{body}\n\n{track.protocol_suffix_readonly}"
-        return matched.version_id, combined
+        with self._lock:
+            track = self._prompts.director if target == "director" else self._prompts.translator
+            chosen_id = version_id or track.active_version_id
+            matched = next((v for v in track.versions if v.version_id == chosen_id), None)
+            if matched is None:
+                raise KeyError(f"PROMPT_VERSION_NOT_FOUND: {chosen_id}")
+            body = (
+                override_body.strip()
+                if (override_body is not None and override_body.strip())
+                else matched.system_prompt_body
+            )
+            combined = f"{body}\n\n{track.protocol_suffix_readonly}"
+            return matched.version_id, combined
 
     def mutate_prompt(self, req: PromptMutationRequest) -> PromptsStoreState:
-        track = self._prompts.director if req.target == "director" else self._prompts.translator
-        updated_track = self._apply_track_mutation(track, req)
-        if req.target == "director":
-            self._prompts = self._prompts.model_copy(update={"director": updated_track})
-        else:
-            self._prompts = self._prompts.model_copy(update={"translator": updated_track})
-        self._persist_prompts()
-        return self._prompts
+        with self._lock:
+            track = self._prompts.director if req.target == "director" else self._prompts.translator
+            updated_track = self._apply_track_mutation(track, req)
+            if req.target == "director":
+                self._prompts = self._prompts.model_copy(update={"director": updated_track})
+            else:
+                self._prompts = self._prompts.model_copy(update={"translator": updated_track})
+            self._persist_prompts()
+            return self._prompts
 
     @staticmethod
     def _apply_track_mutation(
@@ -398,136 +412,145 @@ class OrchestratorRuntimeStore:
         return track.model_copy(update={"active_version_id": target_id})
 
     def save_benchmark_case(self, req: BenchmarkCaseInput) -> tuple[BenchmarkCaseRecord, int]:
-        cid = (req.case_id or "").strip() or f"bench_{secrets.token_hex(4)}"
-        cleaned_units = (
-            clean_raw_items(req.units).cleaned_units if req.units else ()
-        )
-        record = BenchmarkCaseRecord(
-            case_id=cid,
-            title=req.title.strip(),
-            post_id=req.post_id.strip(),
-            units=cleaned_units,
-            reference_script=req.reference_script,
-            human_score=req.human_score,
-            notes=req.notes.strip(),
-            created_at_ms=_now_ms(),
-        )
-        kept = [c for c in self._prompts.benchmark_cases if c.case_id != cid]
-        kept.append(record)
-        self._prompts = self._prompts.model_copy(update={"benchmark_cases": tuple(kept)})
-        self._persist_prompts()
-        return record, len(kept)
+        with self._lock:
+            cid = (req.case_id or "").strip() or f"bench_{secrets.token_hex(4)}"
+            cleaned_units = (
+                clean_raw_items(req.units).cleaned_units if req.units else ()
+            )
+            record = BenchmarkCaseRecord(
+                case_id=cid,
+                title=req.title.strip(),
+                post_id=req.post_id.strip(),
+                units=cleaned_units,
+                reference_script=req.reference_script,
+                human_score=req.human_score,
+                notes=req.notes.strip(),
+                created_at_ms=_now_ms(),
+            )
+            kept = [c for c in self._prompts.benchmark_cases if c.case_id != cid]
+            kept.append(record)
+            self._prompts = self._prompts.model_copy(update={"benchmark_cases": tuple(kept)})
+            self._persist_prompts()
+            return record, len(kept)
 
     def delete_prompt_version(
         self, target: PromptTarget, version_id: str
     ) -> PromptsStoreState:
-        track = self._prompts.director if target == "director" else self._prompts.translator
-        record = next((v for v in track.versions if v.version_id == version_id), None)
-        if record is None:
-            raise KeyError(f"PROMPT_VERSION_NOT_FOUND: {version_id}")
-        if version_id == track.active_version_id:
-            raise ValueError("当前正在启用的提示词版本不可删除")
-        if record.source == "seed":
-            raise ValueError("系统内置初始提示词版本不可删除")
-        remaining = tuple(v for v in track.versions if v.version_id != version_id)
-        updated_track = track.model_copy(update={"versions": remaining})
-        if target == "director":
-            self._prompts = self._prompts.model_copy(update={"director": updated_track})
-        else:
-            self._prompts = self._prompts.model_copy(update={"translator": updated_track})
-        self._persist_prompts()
-        return self._prompts
+        with self._lock:
+            track = self._prompts.director if target == "director" else self._prompts.translator
+            record = next((v for v in track.versions if v.version_id == version_id), None)
+            if record is None:
+                raise KeyError(f"PROMPT_VERSION_NOT_FOUND: {version_id}")
+            if version_id == track.active_version_id:
+                raise ValueError("当前正在启用的提示词版本不可删除")
+            if record.source == "seed":
+                raise ValueError("系统内置初始提示词版本不可删除")
+            remaining = tuple(v for v in track.versions if v.version_id != version_id)
+            updated_track = track.model_copy(update={"versions": remaining})
+            if target == "director":
+                self._prompts = self._prompts.model_copy(update={"director": updated_track})
+            else:
+                self._prompts = self._prompts.model_copy(update={"translator": updated_track})
+            self._persist_prompts()
+            return self._prompts
 
     def delete_benchmark_case(self, case_id: str) -> tuple[bool, int]:
-        before = len(self._prompts.benchmark_cases)
-        kept = tuple(c for c in self._prompts.benchmark_cases if c.case_id != case_id)
-        if len(kept) == before:
-            return False, before
-        self._prompts = self._prompts.model_copy(update={"benchmark_cases": kept})
-        self._persist_prompts()
-        return True, len(kept)
+        with self._lock:
+            before = len(self._prompts.benchmark_cases)
+            kept = tuple(c for c in self._prompts.benchmark_cases if c.case_id != case_id)
+            if len(kept) == before:
+                return False, before
+            self._prompts = self._prompts.model_copy(update={"benchmark_cases": kept})
+            self._persist_prompts()
+            return True, len(kept)
 
     def create_or_reset_session(
         self, req: CreateDirectorSessionRequest
     ) -> DirectorSessionRecord:
-        sid = (req.session_id or "").strip() or f"dir_{secrets.token_hex(6)}"
-        merged_units, _, _ = merge_units_deduplicated(
-            (), req.initial_units, tau_lineage=req.tau_lineage
-        )
-        detected_lang = req.detected_source_lang
-        if not detected_lang and merged_units:
-            detected_lang = detect_post_source_language(merged_units, fallback_lang="zh-CN")
-        now_ms = _now_ms()
-        session = DirectorSessionRecord(
-            session_id=sid,
-            post_id=req.post_id.strip(),
-            source_domain=req.source_domain.strip(),
-            detected_source_lang=detected_lang,
-            batch_count=1 if req.initial_units else 0,
-            total_units=len(merged_units),
-            covered_topics=(),
-            created_at_ms=now_ms,
-            updated_at_ms=now_ms,
-            units=merged_units,
-        )
-        self._sessions[sid] = session
-        self._persist_sessions()
-        return session
+        with self._lock:
+            sid = (req.session_id or "").strip() or f"dir_{secrets.token_hex(6)}"
+            merged_units, _, _ = merge_units_deduplicated(
+                (), req.initial_units, tau_lineage=req.tau_lineage
+            )
+            detected_lang = req.detected_source_lang
+            if not detected_lang and merged_units:
+                detected_lang = detect_post_source_language(merged_units, fallback_lang="zh-CN")
+            now_ms = _now_ms()
+            session = DirectorSessionRecord(
+                session_id=sid,
+                post_id=req.post_id.strip(),
+                source_domain=req.source_domain.strip(),
+                detected_source_lang=detected_lang,
+                batch_count=1 if req.initial_units else 0,
+                total_units=len(merged_units),
+                covered_topics=(),
+                created_at_ms=now_ms,
+                updated_at_ms=now_ms,
+                units=merged_units,
+            )
+            self._sessions[sid] = session
+            self._persist_sessions()
+            return session
 
     def list_sessions(self) -> list[DirectorSessionRecord]:
-        return sorted(
-            self._sessions.values(), key=lambda s: s.updated_at_ms, reverse=True
-        )
+        with self._lock:
+            return sorted(
+                self._sessions.values(), key=lambda s: s.updated_at_ms, reverse=True
+            )
 
     def get_session(self, session_id: str) -> DirectorSessionRecord | None:
-        return self._sessions.get(session_id)
+        with self._lock:
+            return self._sessions.get(session_id)
 
     def delete_session(self, session_id: str) -> bool:
-        removed = self._sessions.pop(session_id, None)
-        if removed is None:
-            return False
-        self._persist_sessions()
-        return True
+        with self._lock:
+            removed = self._sessions.pop(session_id, None)
+            if removed is None:
+                return False
+            self._persist_sessions()
+            return True
 
     def append_session_batch(
         self, session_id: str, req: AppendDirectorBatchRequest
     ) -> tuple[DirectorSessionRecord, int, int]:
-        existing = self._sessions.get(session_id)
-        if existing is None:
-            raise KeyError(f"SESSION_NOT_FOUND: {session_id}")
-        incoming = req.raw_items if req.raw_items else req.units
-        merged_units, added_count, dedup_count = merge_units_deduplicated(
-            existing.units, incoming, tau_lineage=req.tau_lineage
-        )
-        detected_lang = existing.detected_source_lang
-        if not detected_lang and merged_units:
-            detected_lang = detect_post_source_language(merged_units, fallback_lang="zh-CN")
-        updated = existing.model_copy(
-            update={
-                "detected_source_lang": detected_lang,
-                "batch_count": existing.batch_count + 1,
-                "total_units": len(merged_units),
-                "updated_at_ms": _now_ms(),
-                "units": merged_units,
-            }
-        )
-        self._sessions[session_id] = updated
-        self._persist_sessions()
-        return updated, added_count, dedup_count
+        with self._lock:
+            existing = self._sessions.get(session_id)
+            if existing is None:
+                raise KeyError(f"SESSION_NOT_FOUND: {session_id}")
+            incoming = req.raw_items if req.raw_items else req.units
+            merged_units, added_count, dedup_count = merge_units_deduplicated(
+                existing.units, incoming, tau_lineage=req.tau_lineage
+            )
+            detected_lang = existing.detected_source_lang
+            if not detected_lang and merged_units:
+                detected_lang = detect_post_source_language(merged_units, fallback_lang="zh-CN")
+            updated = existing.model_copy(
+                update={
+                    "detected_source_lang": detected_lang,
+                    "batch_count": existing.batch_count + 1,
+                    "total_units": len(merged_units),
+                    "updated_at_ms": _now_ms(),
+                    "units": merged_units,
+                }
+            )
+            self._sessions[session_id] = updated
+            self._persist_sessions()
+            return updated, added_count, dedup_count
 
     def update_session_topics(
         self, session_id: str, topics: Sequence[str]
     ) -> DirectorSessionRecord | None:
-        existing = self._sessions.get(session_id)
-        if existing is None:
-            return None
-        dedup_topics = tuple(dict.fromkeys(t for t in topics if t.strip()))
-        updated = existing.model_copy(
-            update={"covered_topics": dedup_topics, "updated_at_ms": _now_ms()}
-        )
-        self._sessions[session_id] = updated
-        self._persist_sessions()
-        return updated
+        with self._lock:
+            existing = self._sessions.get(session_id)
+            if existing is None:
+                return None
+            dedup_topics = tuple(dict.fromkeys(t for t in topics if t.strip()))
+            updated = existing.model_copy(
+                update={"covered_topics": dedup_topics, "updated_at_ms": _now_ms()}
+            )
+            self._sessions[session_id] = updated
+            self._persist_sessions()
+            return updated
 
     def _prune_text_cache_if_needed(self) -> None:
         pruned, pruned_t, pruned_s = prune_expired_text_cache(self._text_cache)
@@ -536,30 +559,33 @@ class OrchestratorRuntimeStore:
             self._persist_text_cache()
 
     def get_text_cache_policy(self) -> TextCachePolicyState:
-        self._prune_text_cache_if_needed()
-        return build_policy_state(self._text_cache)
+        with self._lock:
+            self._prune_text_cache_if_needed()
+            return build_policy_state(self._text_cache)
 
     def update_text_cache_policy(
         self, req: UpdateTextCachePolicyRequest
     ) -> UpdateTextCachePolicyResponse:
-        next_state, outcome = apply_policy_update(self._text_cache, req)
-        self._text_cache = next_state
-        self._persist_text_cache()
-        return outcome
+        with self._lock:
+            next_state, outcome = apply_policy_update(self._text_cache, req)
+            self._text_cache = next_state
+            self._persist_text_cache()
+            return outcome
 
     def get_cached_translation(self, cache_key: str) -> TranslateTestResponse | None:
-        self._prune_text_cache_if_needed()
-        rec = self._text_cache.translations.get(cache_key)
-        if rec is None or rec.expires_at_ms <= _now_ms():
-            return None
-        return rec.response.model_copy(
-            update={
-                "cache_hit": True,
-                "cached_at_ms": rec.created_at_ms,
-                "expires_at_ms": rec.expires_at_ms,
-                "latency_ms": 1,
-            }
-        )
+        with self._lock:
+            self._prune_text_cache_if_needed()
+            rec = self._text_cache.translations.get(cache_key)
+            if rec is None or rec.expires_at_ms <= _now_ms():
+                return None
+            return rec.response.model_copy(
+                update={
+                    "cache_hit": True,
+                    "cached_at_ms": rec.created_at_ms,
+                    "expires_at_ms": rec.expires_at_ms,
+                    "latency_ms": 1,
+                }
+            )
 
     def put_cached_translation(
         self,
@@ -570,43 +596,45 @@ class OrchestratorRuntimeStore:
         target_lang: str,
         response: TranslateTestResponse,
     ) -> TranslateTestResponse:
-        created_ms = _now_ms()
-        expires_ms = created_ms + self._text_cache.translation_ttl_hours * MS_PER_HOUR
-        stored_resp = response.model_copy(
-            update={
-                "cache_hit": False,
-                "cached_at_ms": created_ms,
-                "expires_at_ms": expires_ms,
-            }
-        )
-        record = TranslationCacheRecord(
-            cache_key=cache_key,
-            post_id=post_id,
-            source_lang=source_lang,
-            target_lang=target_lang,
-            created_at_ms=created_ms,
-            expires_at_ms=expires_ms,
-            response=stored_resp,
-        )
-        next_map = dict(self._text_cache.translations)
-        next_map[cache_key] = record
-        self._text_cache = self._text_cache.model_copy(update={"translations": next_map})
-        self._persist_text_cache()
-        return stored_resp
+        with self._lock:
+            created_ms = _now_ms()
+            expires_ms = created_ms + self._text_cache.translation_ttl_hours * MS_PER_HOUR
+            stored_resp = response.model_copy(
+                update={
+                    "cache_hit": False,
+                    "cached_at_ms": created_ms,
+                    "expires_at_ms": expires_ms,
+                }
+            )
+            record = TranslationCacheRecord(
+                cache_key=cache_key,
+                post_id=post_id,
+                source_lang=source_lang,
+                target_lang=target_lang,
+                created_at_ms=created_ms,
+                expires_at_ms=expires_ms,
+                response=stored_resp,
+            )
+            next_map = dict(self._text_cache.translations)
+            next_map[cache_key] = record
+            self._text_cache = self._text_cache.model_copy(update={"translations": next_map})
+            self._persist_text_cache()
+            return stored_resp
 
     def get_cached_script(self, cache_key: str) -> GeneratedScriptResponse | None:
-        self._prune_text_cache_if_needed()
-        rec = self._text_cache.scripts.get(cache_key)
-        if rec is None or rec.expires_at_ms <= _now_ms():
-            return None
-        return rec.response.model_copy(
-            update={
-                "cache_hit": True,
-                "cached_at_ms": rec.created_at_ms,
-                "expires_at_ms": rec.expires_at_ms,
-                "latency_ms": 1,
-            }
-        )
+        with self._lock:
+            self._prune_text_cache_if_needed()
+            rec = self._text_cache.scripts.get(cache_key)
+            if rec is None or rec.expires_at_ms <= _now_ms():
+                return None
+            return rec.response.model_copy(
+                update={
+                    "cache_hit": True,
+                    "cached_at_ms": rec.created_at_ms,
+                    "expires_at_ms": rec.expires_at_ms,
+                    "latency_ms": 1,
+                }
+            )
 
     def put_cached_script(
         self,
@@ -617,32 +645,34 @@ class OrchestratorRuntimeStore:
         prompt_version_id: str,
         response: GeneratedScriptResponse,
     ) -> GeneratedScriptResponse:
-        created_ms = _now_ms()
-        expires_ms = created_ms + self._text_cache.script_ttl_hours * MS_PER_HOUR
-        stored_resp = response.model_copy(
-            update={
-                "cache_hit": False,
-                "cached_at_ms": created_ms,
-                "expires_at_ms": expires_ms,
-            }
-        )
-        record = ScriptCacheRecord(
-            cache_key=cache_key,
-            post_id=post_id,
-            target_lang=target_lang,
-            prompt_version_id=prompt_version_id,
-            created_at_ms=created_ms,
-            expires_at_ms=expires_ms,
-            response=stored_resp,
-        )
-        next_map = dict(self._text_cache.scripts)
-        next_map[cache_key] = record
-        self._text_cache = self._text_cache.model_copy(update={"scripts": next_map})
-        self._persist_text_cache()
-        return stored_resp
+        with self._lock:
+            created_ms = _now_ms()
+            expires_ms = created_ms + self._text_cache.script_ttl_hours * MS_PER_HOUR
+            stored_resp = response.model_copy(
+                update={
+                    "cache_hit": False,
+                    "cached_at_ms": created_ms,
+                    "expires_at_ms": expires_ms,
+                }
+            )
+            record = ScriptCacheRecord(
+                cache_key=cache_key,
+                post_id=post_id,
+                target_lang=target_lang,
+                prompt_version_id=prompt_version_id,
+                created_at_ms=created_ms,
+                expires_at_ms=expires_ms,
+                response=stored_resp,
+            )
+            next_map = dict(self._text_cache.scripts)
+            next_map[cache_key] = record
+            self._text_cache = self._text_cache.model_copy(update={"scripts": next_map})
+            self._persist_text_cache()
+            return stored_resp
 
     def get_post_cache_associations(
         self, post_id: str, target_lang: str
     ) -> PostCacheAssociationsResponse:
-        self._prune_text_cache_if_needed()
-        return build_post_associations(self._text_cache, post_id, target_lang)
+        with self._lock:
+            self._prune_text_cache_if_needed()
+            return build_post_associations(self._text_cache, post_id, target_lang)

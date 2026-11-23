@@ -203,6 +203,9 @@ async def run_translation_test(
             "source_lang": canonicalize_lang_code(req.source_lang),
             "target_lang": canonicalize_lang_code(req.target_lang),
             "prompt_sha256": compute_canonical_sha256(combined_prompt),
+            "inference_params": (
+                req.inference_params.model_dump() if req.inference_params is not None else None
+            ),
             "items": [(item.unit_id, item.clean_text) for item in req.items],
         }
     )
@@ -221,6 +224,7 @@ async def run_translation_test(
     results: list[TranslateItemResult] = []
     usages: list[LlmUsageMetrics] = []
     any_cloud = False
+    all_cloud = bool(req.items)
     for item in req.items:
         res_item, item_usage, used_cloud = await _translate_single_test_item(
             router,
@@ -238,6 +242,8 @@ async def run_translation_test(
         if used_cloud:
             usages.append(item_usage)
             any_cloud = True
+        else:
+            all_cloud = False
 
     latency_ms = max(1, round((time.monotonic() - started_sec) * 1000))
     merged_usage = merge_llm_usage(usages)
@@ -247,7 +253,7 @@ async def run_translation_test(
         else LlmCostEstimate(currency="CNY", amount=0.0)
     )
     vendor_used = (
-        vendor_rec.id if (any_cloud and vendor_rec is not None) else "deterministic-offline"
+        vendor_rec.id if (all_cloud and vendor_rec is not None) else "deterministic-offline"
     )
     response = TranslateTestResponse(
         results=tuple(results),
@@ -256,7 +262,7 @@ async def run_translation_test(
         usage=merged_usage,
         cost=cost,
     )
-    if vendor_rec is not None and not any_cloud:
+    if vendor_rec is not None and not all_cloud:
         return response
     return store.put_cached_translation(
         cache_key=cache_key,
@@ -396,14 +402,9 @@ class _VoiceSlotAssigner:
         else:
             digest = hashlib.sha256(speaker_key.encode("utf-8")).digest()
             slot_idx = digest[0] % len(_NETIZEN_SLOTS)
+            if self._last_netizen_slot is not None and slot_idx == self._last_netizen_slot:
+                slot_idx = (slot_idx + 1) % len(_NETIZEN_SLOTS)
             self._author_slot_map[speaker_key] = slot_idx
-
-        if (
-            self._last_netizen_slot is not None
-            and self._last_speaker_key != speaker_key
-            and slot_idx == self._last_netizen_slot
-        ):
-            slot_idx = (slot_idx + 1) % len(_NETIZEN_SLOTS)
 
         self._last_netizen_slot = slot_idx
         self._last_speaker_key = speaker_key
@@ -915,13 +916,22 @@ async def generate_reading_script(
 
     routing = _route_session_language(session.units, session.detected_source_lang, req)
     vendor_rec = resolve_region_vendor_record(store, req.region_code, "selector", req.vendor_id)
+    translator_vendor_rec = resolve_region_vendor_record(
+        store, req.region_code, "translator", req.vendor_id
+    )
     resolved_vendor_id = vendor_rec.id if vendor_rec is not None else "deterministic-offline"
+    resolved_translator_vendor_id = (
+        translator_vendor_rec.id
+        if translator_vendor_rec is not None
+        else "deterministic-offline"
+    )
     script_cache_key = compute_canonical_sha256(
         {
             "post_id": session.post_id,
             "units_sha256": [u.text_sha256 for u in session.units],
             "region_code": req.region_code,
             "vendor_id": resolved_vendor_id,
+            "translator_vendor_id": resolved_translator_vendor_id,
             "target_lang": routing.effective_target_lang,
             "passthrough_langs": list(req.passthrough_langs),
             "per_post_override": req.per_post_override,
@@ -929,6 +939,11 @@ async def generate_reading_script(
             "prompt_version_id": resolved_ver_id,
             "director_prompt_sha256": compute_canonical_sha256(combined_director_prompt),
             "translator_prompt_sha256": compute_canonical_sha256(combined_translator_prompt),
+            "inference_params_override": (
+                req.inference_params_override.model_dump()
+                if req.inference_params_override is not None
+                else None
+            ),
         }
     )
     if req.use_cache and not req.force_refresh:
@@ -937,6 +952,9 @@ async def generate_reading_script(
             return cached_script
 
     vendor_cfg = to_vendor_config(vendor_rec) if vendor_rec is not None else None
+    translator_vendor_cfg = (
+        to_vendor_config(translator_vendor_rec) if translator_vendor_rec is not None else None
+    )
     router = _build_router_from_store(
         store,
         req.region_code,
@@ -1003,7 +1021,7 @@ async def generate_reading_script(
     counters = _ScriptGuardAccumulator()
     ctx = _ScriptBuildContext(
         router=router,
-        vendor_cfg=vendor_cfg,
+        vendor_cfg=translator_vendor_cfg,
         translator_prompt=combined_translator_prompt,
         guard=guard,
         runtime_params=runtime_params,
@@ -1028,9 +1046,10 @@ async def generate_reading_script(
     fallback_reason = sel_fb_reason or trans_fb_reason
     all_usages = [*sel_usages, *trans_usages]
     merged_usage = merge_llm_usage(all_usages)
+    billing_rec = vendor_rec if vendor_rec is not None else translator_vendor_rec
     cost = (
-        compute_llm_call_cost(merged_usage, vendor_rec.billing)
-        if (all_usages and vendor_rec is not None)
+        compute_llm_call_cost(merged_usage, billing_rec.billing)
+        if (all_usages and billing_rec is not None)
         else LlmCostEstimate(currency="CNY", amount=0.0)
     )
     latency_ms = max(1, round((time.monotonic() - started_sec) * 1000))

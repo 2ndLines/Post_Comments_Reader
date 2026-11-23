@@ -241,10 +241,18 @@ function parseHttpUrl(rawUrl: string): URL | null {
   }
 }
 
+function safeDecodeUriComponent(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 function deriveTitleFromUrl(url: URL): string {
   const segments = url.pathname
     .split("/")
-    .map((s) => decodeURIComponent(s).trim())
+    .map((s) => safeDecodeUriComponent(s).trim())
     .filter((s) => s.length > 0);
   const lastSeg = segments.at(-1);
   if (lastSeg && lastSeg.length >= 3 && !/^[0-9a-f]{16,}$/i.test(lastSeg)) {
@@ -577,6 +585,12 @@ export class PersistentUserWorkspaceStore {
     const existing = this.postsByAccount.get(accountId) ?? [];
     const next = [record, ...existing.filter((p) => p.post_id !== record.post_id)];
     next.sort((a, b) => b.updated_at_ms - a.updated_at_ms);
+    const evicted = next.slice(MAX_POSTS_PER_USER);
+    for (const oldPost of evicted) {
+      if (oldPost.audio_slices.length > 0) {
+        this.removeAudioSlicesFromDisk(accountId, oldPost.audio_slices);
+      }
+    }
     this.postsByAccount.set(accountId, next.slice(0, MAX_POSTS_PER_USER));
     this.flushToDisk();
     return record;
@@ -819,6 +833,43 @@ export class PersistentUserWorkspaceStore {
     return this.saveAccountPost(accountId, updated);
   }
 
+  private writePersistedAudioSlices(
+    accountId: string,
+    postId: string,
+    nowMs: number,
+    slices: readonly SynthesizedAudioSliceInput[],
+  ): { readonly persistedSlices: UserPostAudioSlice[]; readonly writtenKeys: ReadonlySet<string> } {
+    const persistedSlices: UserPostAudioSlice[] = [];
+    const writtenKeys = new Set<string>();
+    try {
+      for (const slice of slices) {
+        const audioFileKey = buildAudioFileKey(postId, slice.line_seq, nowMs);
+        this.writeAudioFile(accountId, audioFileKey, slice.audio_bytes);
+        writtenKeys.add(audioFileKey);
+        persistedSlices.push({
+          line_seq: slice.line_seq,
+          utterance_id: slice.utterance_id,
+          voice_slot: slice.voice_slot,
+          voice_used: slice.voice_used,
+          provider_used: slice.provider_used,
+          mime_type: slice.mime_type,
+          duration_ms: slice.duration_ms,
+          audio_bytes: slice.audio_bytes.byteLength,
+          cache_hit: slice.cache_hit,
+          cost_cny: slice.cost_cny,
+          audio_file_key: audioFileKey,
+          synthesized_at_ms: nowMs,
+        });
+      }
+      return { persistedSlices, writtenKeys };
+    } catch (err) {
+      for (const writtenKey of writtenKeys) {
+        unlinkQuietly(this.audioFilePath(accountId, writtenKey));
+      }
+      throw err;
+    }
+  }
+
   public recordSynthesizedPost(params: {
     readonly accountId: string;
     readonly postId: string;
@@ -833,28 +884,18 @@ export class PersistentUserWorkspaceStore {
     const existingList = this.postsByAccount.get(params.accountId) ?? [];
     const existing = existingList.find((p) => p.post_id === params.postId);
 
-    if (existing && existing.audio_slices.length > 0) {
-      this.removeAudioSlicesFromDisk(params.accountId, existing.audio_slices);
-    }
+    const { persistedSlices, writtenKeys } = this.writePersistedAudioSlices(
+      params.accountId,
+      params.postId,
+      nowMs,
+      params.slices,
+    );
 
-    const persistedSlices: UserPostAudioSlice[] = [];
-    for (const slice of params.slices) {
-      const audioFileKey = buildAudioFileKey(params.postId, slice.line_seq, nowMs);
-      this.writeAudioFile(params.accountId, audioFileKey, slice.audio_bytes);
-      persistedSlices.push({
-        line_seq: slice.line_seq,
-        utterance_id: slice.utterance_id,
-        voice_slot: slice.voice_slot,
-        voice_used: slice.voice_used,
-        provider_used: slice.provider_used,
-        mime_type: slice.mime_type,
-        duration_ms: slice.duration_ms,
-        audio_bytes: slice.audio_bytes.byteLength,
-        cache_hit: slice.cache_hit,
-        cost_cny: slice.cost_cny,
-        audio_file_key: audioFileKey,
-        synthesized_at_ms: nowMs,
-      });
+    if (existing && existing.audio_slices.length > 0) {
+      const obsoleteSlices = existing.audio_slices.filter(
+        (slice) => !writtenKeys.has(slice.audio_file_key),
+      );
+      this.removeAudioSlicesFromDisk(params.accountId, obsoleteSlices);
     }
 
     const scriptLines = params.lines.map(toScriptLineRecord);

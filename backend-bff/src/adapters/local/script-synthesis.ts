@@ -21,7 +21,7 @@ import {
   computeAccountScopeHash,
 } from "../../domain/metering";
 import type { RuntimeParams } from "../../domain/runtime-params";
-import { bytesToHex, sha256HexSync } from "../../domain/sha256";
+import { bytesToHex, computeUnitSha256, sha256HexSync } from "../../domain/sha256";
 import {
   type TtsBillingConfig,
   TtsBillingConfigSchema,
@@ -187,17 +187,36 @@ async function derivePrivateSessionKeyBytes(
   return new Uint8Array(bits);
 }
 
+function isSingleVerbatimLineValid(line: ScriptLineInput): boolean {
+  if (line.utterance_kind !== "SAME_LANG_VERBATIM") {
+    return true;
+  }
+  if (
+    line.source_clean_text !== undefined &&
+    line.source_clean_text.length > 0 &&
+    line.display_text !== line.source_clean_text
+  ) {
+    return false;
+  }
+  if (
+    line.text_sha256 &&
+    /^[0-9a-f]{64}$/.test(line.text_sha256) &&
+    line.unit_id &&
+    line.unit_id.length > 0 &&
+    line.author_id &&
+    line.author_id.length > 0
+  ) {
+    return computeUnitSha256(line.unit_id, line.author_id, line.display_text) === line.text_sha256;
+  }
+  return true;
+}
+
 function checkVerbatimLinesImmutability(
   lines: readonly ScriptLineInput[],
   traceId: string,
 ): Result<true, BffError> {
   for (const line of lines) {
-    if (
-      line.utterance_kind === "SAME_LANG_VERBATIM" &&
-      line.source_clean_text !== undefined &&
-      line.source_clean_text.length > 0 &&
-      line.display_text !== line.source_clean_text
-    ) {
+    if (!isSingleVerbatimLineValid(line)) {
       return {
         ok: false,
         error: {
@@ -219,7 +238,11 @@ function normalizeRemainingHandoverCandidates(
     const validHex =
       rem.text_sha256 && /^[0-9a-f]{64}$/.test(rem.text_sha256)
         ? rem.text_sha256
-        : sha256HexSync(`${rem.unit_id ?? rem.utterance_id}||author||${rem.display_text}`);
+        : computeUnitSha256(
+            rem.unit_id ?? rem.utterance_id,
+            rem.author_id || "author",
+            rem.display_text,
+          );
     return {
       unitId: rem.unit_id || rem.utterance_id,
       utteranceKind: rem.utterance_kind,
@@ -662,8 +685,29 @@ export class ScriptSynthesisService {
     }
 
     const storedUser = this.deps.userStore.getUserRecord(context.principal.userId);
+    if (storedUser?.erased) {
+      return {
+        ok: false,
+        error: {
+          status: 401,
+          error_code: "ACCOUNT_ERASED",
+          message: "Account has been erased.",
+          trace_id: context.traceId,
+        },
+      };
+    }
     const effectiveTier: SubscriptionTier =
       storedUser?.subscription_tier ?? context.principal.subscriptionTier;
+
+    const executorRes = await this.resolveScriptExecutor(
+      req,
+      context.regionCode,
+      effectiveTier,
+      context.traceId,
+    );
+    if (!executorRes.ok) {
+      return executorRes;
+    }
 
     const precheck = await this.deps.quotaLedger.precheckAndIncrementDaily(
       context.principal.userId,
@@ -682,16 +726,6 @@ export class ScriptSynthesisService {
           trace_id: context.traceId,
         },
       };
-    }
-
-    const executorRes = await this.resolveScriptExecutor(
-      req,
-      context.regionCode,
-      effectiveTier,
-      context.traceId,
-    );
-    if (!executorRes.ok) {
-      return executorRes;
     }
 
     return this.runScriptSynthesisLoop(context, req, effectiveTier, executorRes.value);

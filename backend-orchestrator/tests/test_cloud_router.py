@@ -10,6 +10,7 @@ import httpx
 from orchestrator.cloud_adapters import (
     LlmVendorConfig,
     MultiVendorLlmRouter,
+    _parse_gemini_usage,
     mask_secret_preview,
     redact_llm_vendor,
 )
@@ -505,3 +506,39 @@ def test_deepseek_v4_disables_thinking_and_audition_script_modes() -> None:
     err_res = asyncio.run(err_router.generate_audition_script("deepseek-cn", "TRANSLATE_ZH", "Hi"))
     assert err_res["ok"] is False
     assert err_res["error"] == "ReadTimeout"
+
+
+def test_gemini_zero_token_usage_and_cn_compliance_fail_closed() -> None:
+    metrics = _parse_gemini_usage(
+        {"usageMetadata": {"promptTokenCount": 120, "candidatesTokenCount": 0}},
+        "sys",
+        "usr",
+        "ok",
+    )
+    assert metrics.is_estimated is False
+    assert metrics.input_tokens == 120
+    assert metrics.output_tokens == 0
+
+    def _malformed_mod(req: httpx.Request) -> httpx.Response:
+        _ = req
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps({"note": "missing flag"})}}]},
+        )
+
+    cn_mod = LlmVendorConfig(
+        id="ds-mod-cn",
+        display_name="DeepSeek Mod CN",
+        vendor_family="deepseek",
+        region="CN-Region",
+        protocol="openai_compatible",
+        base_url="https://api.deepseek.com",
+        api_key="sk-ds-mod-0001",
+        model_id="deepseek-chat",
+        supported_roles=("moderator",),
+    )
+    router = MultiVendorLlmRouter([cn_mod], transport=httpx.MockTransport(_malformed_mod))
+    scoped_cn = router.for_region("CN-Region")
+    assert asyncio.run(router.check_pre_tts_compliance("CN-Region", "正常讨论内容")) is False
+    assert asyncio.run(scoped_cn.check_pre_tts_compliance("Global-Region", "正常讨论内容")) is False
+

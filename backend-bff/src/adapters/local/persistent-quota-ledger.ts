@@ -6,6 +6,7 @@ import {
 } from "../../domain/contracts";
 import { resolveMonthlyQuotaMsForTier } from "../../domain/metering";
 import type { RuntimeParams } from "../../domain/runtime-params";
+import { sha256HexSync } from "../../domain/sha256";
 import type { BillingReceiptRecord, QuotaCheckOutcome, QuotaLedgerPort } from "../../ports";
 import { readJsonFileOrNullSync, writeSecureJsonFileSync } from "./json-file-store";
 
@@ -19,6 +20,7 @@ interface PersistedQuotaFileShape {
   readonly version: 1;
   readonly accounts: Record<string, PersistedAccountQuotaState>;
   readonly receipts: Record<string, BillingReceiptRecord>;
+  readonly erased_account_hashes?: readonly string[];
 }
 
 function getUtcDateKey(epochMs: number): string {
@@ -95,6 +97,7 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
   private readonly filePath: string;
   private readonly accounts = new Map<string, PersistedAccountQuotaState>();
   private readonly receipts = new Map<string, BillingReceiptRecord>();
+  private readonly erasedAccountHashes = new Set<string>();
 
   constructor(
     dataDir: string,
@@ -138,6 +141,13 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
     const todayKey = getUtcDateKey(this.nowEpochMs());
     this.loadAccountsSection(parsed.accounts, todayKey);
     this.loadReceiptsSection(parsed.receipts);
+    if (Array.isArray(parsed.erased_account_hashes)) {
+      for (const h of parsed.erased_account_hashes) {
+        if (typeof h === "string" && h.length > 0) {
+          this.erasedAccountHashes.add(h);
+        }
+      }
+    }
   }
 
   private flushToDisk(): void {
@@ -153,6 +163,9 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
       version: 1,
       accounts: accountsObj,
       receipts: receiptsObj,
+      ...(this.erasedAccountHashes.size > 0
+        ? { erased_account_hashes: [...this.erasedAccountHashes] }
+        : {}),
     };
     writeSecureJsonFileSync(this.filePath, payload);
   }
@@ -195,6 +208,13 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
     readonly dailyCallsUsed: number;
     readonly dailyLimit: number;
   } {
+    if (this.erasedAccountHashes.has(sha256HexSync(userId))) {
+      return {
+        remainingQuotaMs: 0,
+        dailyCallsUsed: 0,
+        dailyLimit: this.runtimeParams.commercial.r_daily_fup,
+      };
+    }
     const { state, dirty } = this.ensureAccount(userId, tier);
     if (dirty) {
       this.flushToDisk();
@@ -210,6 +230,14 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
     userId: string,
     tier: SubscriptionTier,
   ): Promise<QuotaCheckOutcome> {
+    if (this.erasedAccountHashes.has(sha256HexSync(userId))) {
+      return {
+        allowed: false,
+        remainingQuotaMs: 0,
+        dailyRemainingCalls: 0,
+        rejectCode: "QUOTA_EXHAUSTED",
+      };
+    }
     const { state, dirty } = this.ensureAccount(userId, tier);
     const limit = this.runtimeParams.commercial.r_daily_fup;
 
@@ -261,6 +289,9 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
   }
 
   public async getRemainingQuotaMs(userId: string, tier: SubscriptionTier): Promise<number> {
+    if (this.erasedAccountHashes.has(sha256HexSync(userId))) {
+      return 0;
+    }
     const { state, dirty } = this.ensureAccount(userId, tier);
     if (dirty) {
       this.flushToDisk();
@@ -288,6 +319,7 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
         erased += 1;
       }
     }
+    this.erasedAccountHashes.add(sha256HexSync(userId));
     this.flushToDisk();
     return erased;
   }
@@ -297,6 +329,7 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
     remainingQuotaMs: number,
     tier: SubscriptionTier,
   ): void {
+    this.erasedAccountHashes.delete(sha256HexSync(userId));
     const { state } = this.ensureAccount(userId, tier);
     state.remaining_quota_ms = Math.max(0, Math.round(remainingQuotaMs));
     this.flushToDisk();

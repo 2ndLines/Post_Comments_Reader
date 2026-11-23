@@ -86,12 +86,34 @@ async function parseJsonOrNull(c: Context): Promise<unknown | null> {
   }
 }
 
-function buildOrchestratorTargetUrl(orchestratorBaseUrl: string, reqUrlStr: string): string {
+const BLOCKED_ORCHESTRATOR_PROXY_PATHS = new Set(["vendors/resolve-linked-key"]);
+
+function resolveSafeOrchestratorTargetUrl(
+  orchestratorBaseUrl: string,
+  reqUrlStr: string,
+): string | null {
   const parsedReqUrl = new URL(reqUrlStr, "http://127.0.0.1");
   const prefix = "/v2/ops/orchestrator";
   const rawSuffix = parsedReqUrl.pathname.startsWith(prefix)
-    ? parsedReqUrl.pathname.slice(prefix.length).replace(/^\/+/, "")
+    ? parsedReqUrl.pathname.slice(prefix.length).replace(/^\/+|\/+$/g, "")
     : "";
+  const decodedSuffix = rawSuffix
+    .split("/")
+    .map((seg) => {
+      try {
+        return decodeURIComponent(seg);
+      } catch {
+        return seg;
+      }
+    })
+    .join("/");
+  if (
+    decodedSuffix.includes("..") ||
+    decodedSuffix.includes("\\") ||
+    BLOCKED_ORCHESTRATOR_PROXY_PATHS.has(decodedSuffix.toLowerCase())
+  ) {
+    return null;
+  }
   const cleanBase = orchestratorBaseUrl.replace(/\/+$/, "");
   if (rawSuffix === "healthz") {
     return `${cleanBase}/healthz${parsedReqUrl.search}`;
@@ -112,7 +134,15 @@ async function forwardOrchestratorProxyRequest(
   fetchImpl: typeof fetch,
 ): Promise<Response> {
   const traceId = resolveTraceIdOrFallback(c);
-  const targetUrl = buildOrchestratorTargetUrl(orchestratorUrl, c.req.url);
+  const targetUrl = resolveSafeOrchestratorTargetUrl(orchestratorUrl, c.req.url);
+  if (!targetUrl) {
+    return respondBffError(c, {
+      status: 403,
+      error_code: "FORBIDDEN_PROXY_PATH",
+      message: "Access to internal credential or traversal proxy path is forbidden.",
+      trace_id: traceId,
+    });
+  }
   const method = c.req.method.toUpperCase();
   const hasBody = method !== "GET" && method !== "HEAD";
   const rawBody = hasBody ? await c.req.text() : "";
@@ -215,23 +245,28 @@ function buildRangeAudioResponse(
       headers: { ...baseHeaders, "Content-Length": String(totalBytes) },
     });
   }
-  const start = Number.parseInt(rangeMatch[1] ?? "0", 10);
-  const rawEnd = rangeMatch[2] ? Number.parseInt(rangeMatch[2], 10) : totalBytes - 1;
-  const end = Math.min(totalBytes - 1, rawEnd);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start >= totalBytes || start > end) {
+  const startBytes = Number.parseInt(rangeMatch[1] ?? "0", 10);
+  const rawEndBytes = rangeMatch[2] ? Number.parseInt(rangeMatch[2], 10) : totalBytes - 1;
+  const endBytes = Math.min(totalBytes - 1, rawEndBytes);
+  if (
+    !Number.isFinite(startBytes) ||
+    !Number.isFinite(endBytes) ||
+    startBytes >= totalBytes ||
+    startBytes > endBytes
+  ) {
     return new Response(null, {
       status: 416,
       headers: { ...baseHeaders, "Content-Range": `bytes */${totalBytes}` },
     });
   }
-  const sliced = bytes.subarray(start, end + 1);
+  const sliced = bytes.subarray(startBytes, endBytes + 1);
   const partCopy = new ArrayBuffer(sliced.byteLength);
   new Uint8Array(partCopy).set(sliced);
   return new Response(partCopy, {
     status: 206,
     headers: {
       ...baseHeaders,
-      "Content-Range": `bytes ${start}-${end}/${totalBytes}`,
+      "Content-Range": `bytes ${startBytes}-${endBytes}/${totalBytes}`,
       "Content-Length": String(sliced.byteLength),
     },
   });
