@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -15,8 +16,14 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { RUN_KIND_LABELS, VERDICT_LABELS } from "@/lib/report-recorder";
-import type { TestRunRecord } from "@/types/workbench";
+import type { GateVerdict, TestRunRecord } from "@/types/workbench";
 import { useEffect, useState } from "react";
+
+const VERDICT_BADGE_MAP: Readonly<Record<GateVerdict, "ok" | "warn" | "destructive">> = {
+  PASS: "ok",
+  WARN: "warn",
+  FAIL: "destructive",
+};
 
 function formatSignedDelta(delta: number, digits: number, suffix = ""): string {
   const prefix = delta > 0 ? "+" : "";
@@ -29,6 +36,14 @@ function deltaToneClass(delta: number, lowerIsBetter: boolean): string {
   }
   const improved = lowerIsBetter ? delta < 0 : delta > 0;
   return improved ? "text-ok" : "text-warn";
+}
+
+function deltaCardSurfaceClass(delta: number, lowerIsBetter: boolean): string {
+  if (Math.abs(delta) < 1e-6) {
+    return "border-rule bg-surface";
+  }
+  const improved = lowerIsBetter ? delta < 0 : delta > 0;
+  return improved ? "border-ok/30 bg-ok-soft/35" : "border-warn/30 bg-warn-soft/35";
 }
 
 function formatRunSelectOption(run: TestRunRecord): string {
@@ -59,6 +74,7 @@ function buildDiffMetricRows(baseRun: TestRunRecord, compareRun: TestRunRecord) 
           ? "一致"
           : `${VERDICT_LABELS[baseRun.gate_status]} 变为 ${VERDICT_LABELS[compareRun.gate_status]}`,
       toneClass: compareRun.gate_status === "PASS" ? "text-ok" : "text-warn",
+      changed: baseRun.gate_status !== compareRun.gate_status,
     },
     {
       label: "请求成功率",
@@ -73,6 +89,8 @@ function buildDiffMetricRows(baseRun: TestRunRecord, compareRun: TestRunRecord) 
         compareRun.metrics.success_rate_pct - baseRun.metrics.success_rate_pct,
         false,
       ),
+      changed:
+        Math.abs(compareRun.metrics.success_rate_pct - baseRun.metrics.success_rate_pct) > 1e-4,
     },
     {
       label: "P50 响应延迟",
@@ -87,6 +105,7 @@ function buildDiffMetricRows(baseRun: TestRunRecord, compareRun: TestRunRecord) 
         compareRun.metrics.p50_latency_ms - baseRun.metrics.p50_latency_ms,
         true,
       ),
+      changed: compareRun.metrics.p50_latency_ms !== baseRun.metrics.p50_latency_ms,
     },
     {
       label: "P95 响应延迟",
@@ -94,6 +113,7 @@ function buildDiffMetricRows(baseRun: TestRunRecord, compareRun: TestRunRecord) 
       valB: `${compareRun.metrics.p95_latency_ms} ms`,
       deltaText: formatSignedDelta(deltaP95Ms, 0, " ms"),
       toneClass: deltaToneClass(deltaP95Ms, true),
+      changed: deltaP95Ms !== 0,
     },
     {
       label: "P99 响应延迟",
@@ -108,6 +128,7 @@ function buildDiffMetricRows(baseRun: TestRunRecord, compareRun: TestRunRecord) 
         compareRun.metrics.p99_latency_ms - baseRun.metrics.p99_latency_ms,
         true,
       ),
+      changed: compareRun.metrics.p99_latency_ms !== baseRun.metrics.p99_latency_ms,
     },
     {
       label: "公开共享缓存命中率",
@@ -115,6 +136,7 @@ function buildDiffMetricRows(baseRun: TestRunRecord, compareRun: TestRunRecord) 
       valB: `${compareRun.metrics.cache_hit_rate_pct.toFixed(1)}%`,
       deltaText: formatSignedDelta(deltaCachePct, 1, "%"),
       toneClass: deltaToneClass(deltaCachePct, false),
+      changed: Math.abs(deltaCachePct) > 1e-4,
     },
     {
       label: "并发合并省流次数",
@@ -130,6 +152,9 @@ function buildDiffMetricRows(baseRun: TestRunRecord, compareRun: TestRunRecord) 
           baseRun.metrics.singleflight_saved_requests,
         false,
       ),
+      changed:
+        compareRun.metrics.singleflight_saved_requests !==
+        baseRun.metrics.singleflight_saved_requests,
     },
     {
       label: "编导质量评分（满分 5 分）",
@@ -137,6 +162,7 @@ function buildDiffMetricRows(baseRun: TestRunRecord, compareRun: TestRunRecord) 
       valB: compareRun.metrics.quality_score.toFixed(2),
       deltaText: formatSignedDelta(deltaQuality, 2),
       toneClass: deltaToneClass(deltaQuality, false),
+      changed: Math.abs(deltaQuality) > 1e-4,
     },
     {
       label: "声学听感评分（满分 5 分）",
@@ -150,6 +176,7 @@ function buildDiffMetricRows(baseRun: TestRunRecord, compareRun: TestRunRecord) 
         compareRun.metrics.acoustic_score - baseRun.metrics.acoustic_score,
         false,
       ),
+      changed: Math.abs(compareRun.metrics.acoustic_score - baseRun.metrics.acoustic_score) > 1e-4,
     },
     {
       label: "单帖净成本（元）",
@@ -157,6 +184,7 @@ function buildDiffMetricRows(baseRun: TestRunRecord, compareRun: TestRunRecord) 
       valB: `¥${compareRun.metrics.estimated_single_post_cost_cny.toFixed(4)}`,
       deltaText: formatSignedDelta(deltaPostCostCny, 4, " 元"),
       toneClass: deltaToneClass(deltaPostCostCny, true),
+      changed: Math.abs(deltaPostCostCny) > 1e-6,
     },
   ];
 }
@@ -200,11 +228,16 @@ export function ReportDiffPanel({
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 rounded-[10px] border border-rule bg-paper-2/45 p-3.5 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label className="text-xs">基准批次</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label className="text-xs font-medium text-ink-2">基准批次</Label>
+            <Badge variant={VERDICT_BADGE_MAP[baseRun.gate_status]}>
+              {VERDICT_LABELS[baseRun.gate_status]}
+            </Badge>
+          </div>
           <Select value={baseRun.run_id} onValueChange={setBaseRunId}>
-            <SelectTrigger className="w-full text-xs">
+            <SelectTrigger className="w-full bg-surface text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent position="popper">
@@ -218,9 +251,14 @@ export function ReportDiffPanel({
         </div>
 
         <div className="space-y-1.5">
-          <Label className="text-xs">对比批次</Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label className="text-xs font-medium text-ink-2">对比批次</Label>
+            <Badge variant={VERDICT_BADGE_MAP[compareRun.gate_status]}>
+              {VERDICT_LABELS[compareRun.gate_status]}
+            </Badge>
+          </div>
           <Select value={compareRun.run_id} onValueChange={setCompareRunId}>
-            <SelectTrigger className="w-full text-xs">
+            <SelectTrigger className="w-full bg-surface text-xs">
               <SelectValue />
             </SelectTrigger>
             <SelectContent position="popper">
@@ -234,54 +272,60 @@ export function ReportDiffPanel({
         </div>
       </div>
 
-      <div className="console-seams grid-cols-2 sm:grid-cols-4">
-        <div className="p-3.5">
-          <div className="text-[11px] text-ink-muted">Δ P95 延迟</div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className={`rounded-[10px] border p-3.5 ${deltaCardSurfaceClass(deltaP95Ms, true)}`}>
+          <div className="text-[11px] font-medium text-ink-2">Δ P95 延迟</div>
           <div
-            className={`measured mt-1 text-base font-semibold ${deltaToneClass(deltaP95Ms, true)}`}
+            className={`measured mt-1.5 text-2xl font-semibold tracking-tight ${deltaToneClass(deltaP95Ms, true)}`}
           >
             {formatSignedDelta(deltaP95Ms, 0, " ms")}
           </div>
-          <div className="measured mt-0.5 text-[11px] text-ink-muted">
-            {baseRun.metrics.p95_latency_ms} 至 {compareRun.metrics.p95_latency_ms} ms
+          <div className="measured mt-1 text-[11px] text-ink-muted">
+            {baseRun.metrics.p95_latency_ms} → {compareRun.metrics.p95_latency_ms} ms
           </div>
         </div>
 
-        <div className="p-3.5">
-          <div className="text-[11px] text-ink-muted">Δ 缓存命中率</div>
+        <div
+          className={`rounded-[10px] border p-3.5 ${deltaCardSurfaceClass(deltaCachePct, false)}`}
+        >
+          <div className="text-[11px] font-medium text-ink-2">Δ 缓存命中率</div>
           <div
-            className={`measured mt-1 text-base font-semibold ${deltaToneClass(deltaCachePct, false)}`}
+            className={`measured mt-1.5 text-2xl font-semibold tracking-tight ${deltaToneClass(deltaCachePct, false)}`}
           >
             {formatSignedDelta(deltaCachePct, 1, "%")}
           </div>
-          <div className="measured mt-0.5 text-[11px] text-ink-muted">
-            {baseRun.metrics.cache_hit_rate_pct.toFixed(1)}% 至{" "}
+          <div className="measured mt-1 text-[11px] text-ink-muted">
+            {baseRun.metrics.cache_hit_rate_pct.toFixed(1)}% →{" "}
             {compareRun.metrics.cache_hit_rate_pct.toFixed(1)}%
           </div>
         </div>
 
-        <div className="p-3.5">
-          <div className="text-[11px] text-ink-muted">Δ 质量分</div>
+        <div
+          className={`rounded-[10px] border p-3.5 ${deltaCardSurfaceClass(deltaQuality, false)}`}
+        >
+          <div className="text-[11px] font-medium text-ink-2">Δ 编导质量评分</div>
           <div
-            className={`measured mt-1 text-base font-semibold ${deltaToneClass(deltaQuality, false)}`}
+            className={`measured mt-1.5 text-2xl font-semibold tracking-tight ${deltaToneClass(deltaQuality, false)}`}
           >
             {formatSignedDelta(deltaQuality, 2)}
           </div>
-          <div className="measured mt-0.5 text-[11px] text-ink-muted">
-            {baseRun.metrics.quality_score.toFixed(2)} 至{" "}
+          <div className="measured mt-1 text-[11px] text-ink-muted">
+            {baseRun.metrics.quality_score.toFixed(2)} →{" "}
             {compareRun.metrics.quality_score.toFixed(2)}
           </div>
         </div>
 
-        <div className="p-3.5">
-          <div className="text-[11px] text-ink-muted">Δ 单帖净成本</div>
+        <div
+          className={`rounded-[10px] border p-3.5 ${deltaCardSurfaceClass(deltaPostCostCny, true)}`}
+        >
+          <div className="text-[11px] font-medium text-ink-2">Δ 单帖净成本</div>
           <div
-            className={`measured mt-1 text-base font-semibold ${deltaToneClass(deltaPostCostCny, true)}`}
+            className={`measured mt-1.5 text-2xl font-semibold tracking-tight ${deltaToneClass(deltaPostCostCny, true)}`}
           >
             {formatSignedDelta(deltaPostCostCny, 4, " 元")}
           </div>
-          <div className="measured mt-0.5 text-[11px] text-ink-muted">
-            ¥{baseRun.metrics.estimated_single_post_cost_cny.toFixed(4)} 至 ¥
+          <div className="measured mt-1 text-[11px] text-ink-muted">
+            ¥{baseRun.metrics.estimated_single_post_cost_cny.toFixed(4)} → ¥
             {compareRun.metrics.estimated_single_post_cost_cny.toFixed(4)}
           </div>
         </div>
@@ -293,24 +337,20 @@ export function ReportDiffPanel({
             <TableHead className="px-2">对比指标</TableHead>
             <TableHead className="px-2 text-right">基准批次</TableHead>
             <TableHead className="px-2 text-right">对比批次</TableHead>
-            <TableHead className="px-2 text-right">对比变化</TableHead>
+            <TableHead className="px-2 text-right">变化幅度</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {metricRows.map((row) => (
-            <TableRow key={row.label}>
-              <TableCell className="px-2 py-2 font-medium whitespace-normal text-ink">
-                {row.label}
-              </TableCell>
-              <TableCell className="measured px-2 py-2 text-right whitespace-normal text-ink-2">
+            <TableRow key={row.label} className={row.changed ? "bg-paper-2/40" : undefined}>
+              <TableCell className="px-2 py-2 font-medium text-ink">{row.label}</TableCell>
+              <TableCell className="measured px-2 py-2 text-right text-ink-muted">
                 {row.valA}
               </TableCell>
-              <TableCell className="measured px-2 py-2 text-right whitespace-normal text-ink">
+              <TableCell className="measured px-2 py-2 text-right font-medium text-ink">
                 {row.valB}
               </TableCell>
-              <TableCell
-                className={`measured px-2 py-2 text-right font-semibold whitespace-normal ${row.toneClass}`}
-              >
+              <TableCell className={`measured px-2 py-2 text-right font-semibold ${row.toneClass}`}>
                 {row.deltaText}
               </TableCell>
             </TableRow>
