@@ -23,12 +23,15 @@ export function readOptionalUrlParam(key: string): string | null {
   return raw && raw.trim().length > 0 ? raw : null;
 }
 
-export function updateUrlQueryParams(patch: Record<string, string | null>): void {
+export function updateUrlQueryParams(patch: Record<string, string | null | undefined>): void {
   if (typeof window === "undefined") {
     return;
   }
   const url = new URL(window.location.href);
   for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) {
+      continue;
+    }
     if (value === null || value === "") {
       url.searchParams.delete(key);
     } else {

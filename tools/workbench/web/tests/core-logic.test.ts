@@ -30,7 +30,12 @@ import {
   formatUnitHumanLabel,
   resolveCommentSpeakerLabel,
 } from "@/lib/ui-labels";
-import { readOptionalUrlParam, readUrlQueryParam, writeUrlQueryParam } from "@/lib/url-state";
+import {
+  readOptionalUrlParam,
+  readUrlQueryParam,
+  updateUrlQueryParams,
+  writeUrlQueryParam,
+} from "@/lib/url-state";
 import type { UserPostRecord } from "@/types/workbench";
 
 function withMockWindow(initialHref: string, run: (calls: string[]) => void): void {
@@ -201,6 +206,16 @@ test("url-state: reads defaults cleanly and preserves existing query parameters"
 
     writeUrlQueryParam("run", null);
     assert.doesNotMatch(calls[1] ?? "", /run=/);
+
+    updateUrlQueryParams({
+      tab: "reports",
+      report_tab: undefined,
+      infra_tab: undefined,
+      step: null,
+    });
+    assert.match(calls[2] ?? "", /report_tab=finops/);
+    assert.doesNotMatch(calls[2] ?? "", /undefined/);
+    assert.doesNotMatch(calls[2] ?? "", /step=/);
   });
 });
 
