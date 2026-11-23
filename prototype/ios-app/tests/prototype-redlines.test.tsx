@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { EmailSignInScreen } from '../src/components/ios/auth-gate';
 import { IosDeviceViewport } from '../src/components/ios/ios-device-viewport';
 import {
   DirectorPreferencesSheet,
@@ -183,11 +184,22 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(shareGateHtml).toContain('data-slot="sign-in-or-up"');
     expect(shareGateHtml).toContain('data-slot="pending-share"');
     expect(shareGateHtml).toContain('通过 Apple 继续');
-    // Email and code sit on the same screen; the code field waits for 获取验证码.
-    expect(shareGateHtml).toContain('aria-label="邮箱地址"');
-    expect(shareGateHtml).toContain('aria-label="验证码"');
-    expect(shareGateHtml).toContain('获取验证码');
-    expect(shareGateHtml).not.toContain('data-slot="code-countdown"');
+    // The welcome page offers Apple and email, and says why an account is needed.
+    expect(shareGateHtml).toContain('用邮箱继续');
+    expect(shareGateHtml).toContain('登录后同步你的收听队列与时长额度');
+    expect(shareGateHtml).not.toContain('aria-label="邮箱地址"');
+
+    // The email step keeps address and code on one screen; the code slots wait for 获取验证码.
+    const emailHtml = renderToStaticMarkup(
+      <EmailSignInScreen store={store} onBack={() => undefined} />
+    );
+    expect(emailHtml).toContain('aria-label="邮箱地址"');
+    expect(emailHtml).toContain('aria-label="验证码"');
+    expect(emailHtml).toContain('获取验证码');
+    expect(emailHtml.match(/data-slot="code-slot"/g)).toHaveLength(6);
+    expect(emailHtml).toContain('disabled=""');
+    expect(emailHtml).not.toContain('data-slot="code-countdown"');
+    expect(emailHtml).not.toContain('data-slot="code-status"');
     expect(shareGateHtml).toContain('服务条款');
     store.completeSignIn();
     expect(store.getState().isAuthenticated).toBe(true);

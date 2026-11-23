@@ -12,10 +12,6 @@ import {
 import { AiScriptSlotsPanel } from "@/components/director/script-slots-panel";
 import { TranslationTab } from "@/components/director/translation-tab";
 import { AppleSegmented } from "@/components/shared/apple-segmented";
-import {
-  TextCachePolicyCard,
-  formatCacheTtlShortLabel,
-} from "@/components/shared/text-cache-policy-card";
 import { TtsStudioView } from "@/components/tts/tts-studio-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,7 +51,7 @@ import type {
   TargetLanguageCode,
   UserPostRecord,
 } from "@/types/workbench";
-import { ArrowRight, ChevronDown, Clock, FileUp, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, ChevronDown, FileUp, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type IngestVerifyMode = "clean" | "translate";
@@ -108,10 +104,8 @@ function useQualityPostCacheSync(params: {
   postLangKey: string;
   promptsStore: PromptsStoreResponse | null;
   updateDraft: (updater: (prev: ClientWorkspaceDraft) => ClientWorkspaceDraft) => void;
-  onTtlHoursSynced: (hours: number) => void;
 }) {
-  const { activePostId, targetLang, postLangKey, promptsStore, updateDraft, onTtlHoursSynced } =
-    params;
+  const { activePostId, targetLang, postLangKey, promptsStore, updateDraft } = params;
 
   useEffect(() => {
     if (!activePostId || !postLangKey) {
@@ -123,7 +117,6 @@ function useQualityPostCacheSync(params: {
         if (cancelled) {
           return;
         }
-        onTtlHoursSynced(assoc.translation_ttl_hours);
         updateDraft((prev) => {
           const prevSlots = prev.scriptSlotsByPostId[postLangKey] ?? [];
           const nextSlots = mergeCachedScriptsIntoSlots(prevSlots, promptsStore, assoc.scripts);
@@ -150,7 +143,7 @@ function useQualityPostCacheSync(params: {
     return () => {
       cancelled = true;
     };
-  }, [activePostId, targetLang, postLangKey, promptsStore, updateDraft, onTtlHoursSynced]);
+  }, [activePostId, targetLang, postLangKey, promptsStore, updateDraft]);
 }
 
 function useLegacySavedPostScriptSlotSync(params: {
@@ -398,10 +391,7 @@ function QualityStepHeaderBar(props: {
   unitCount: number;
   langRoute: { label: string; needsTranslation: boolean };
   selectedLineCount: number;
-  cachePolicyOpen: boolean;
-  cacheTtlHours: number;
   onQualityStepChange: (step: "ingest" | "script" | "tts") => void;
-  onToggleCachePolicy: () => void;
 }) {
   return (
     <div className="apple-card-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3">
@@ -431,15 +421,6 @@ function QualityStepHeaderBar(props: {
         <span>
           待合成脚本 <strong className="text-ink">{props.selectedLineCount}</strong> 句
         </span>
-        <Button
-          type="button"
-          variant={props.cachePolicyOpen ? "secondary" : "outline"}
-          size="xs"
-          onClick={props.onToggleCachePolicy}
-        >
-          <Clock aria-hidden="true" className="mr-1 size-3" />
-          缓存有效期 {formatCacheTtlShortLabel(props.cacheTtlHours)}
-        </Button>
       </div>
     </div>
   );
@@ -481,8 +462,6 @@ export function QualityLabView() {
   );
   const [promptSheetTarget, setPromptSheetTarget] = useState<"director" | "translator">("director");
   const [advancedImportOpen, setAdvancedImportOpen] = useState(false);
-  const [cachePolicyOpen, setCachePolicyOpen] = useState(false);
-  const [cacheTtlHours, setCacheTtlHours] = useState(168);
   const [translatingByKey, setTranslatingByKey] = useState<Record<string, boolean>>({});
   const [translationErrorByKey, setTranslationErrorByKey] = useState<Record<string, string | null>>(
     {},
@@ -549,7 +528,6 @@ export function QualityLabView() {
     postLangKey,
     promptsStore,
     updateDraft,
-    onTtlHoursSynced: setCacheTtlHours,
   });
 
   const matchedRealPost = accountRealPosts.find((p) => p.post_id === activePostId);
@@ -690,18 +668,8 @@ export function QualityLabView() {
         unitCount={activePost?.cleanedUnits.length ?? 0}
         langRoute={langRoute}
         selectedLineCount={selectedFinalLines.length}
-        cachePolicyOpen={cachePolicyOpen}
-        cacheTtlHours={cacheTtlHours}
         onQualityStepChange={setQualityStep}
-        onToggleCachePolicy={() => setCachePolicyOpen((prev) => !prev)}
       />
-
-      {cachePolicyOpen && (
-        <TextCachePolicyCard
-          compact
-          onPolicySaved={(next) => setCacheTtlHours(next.translation_ttl_hours)}
-        />
-      )}
 
       {qualityStep === "ingest" && (
         <QualityIngestTabSection

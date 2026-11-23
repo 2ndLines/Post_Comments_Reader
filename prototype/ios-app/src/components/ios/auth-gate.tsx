@@ -4,7 +4,7 @@ import { SETTINGS_DOCUMENTS } from '@/data/fixtures';
 import { cn } from '@/lib/utils';
 import type { PrototypeStore } from '@/state/store';
 import type { PrototypeAppState } from '@/types/contracts';
-import { ChevronLeft, Headphones, Languages, Link2 } from 'lucide-react';
+import { ChevronLeft, Headphones, Languages, Link2, Mail } from 'lucide-react';
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
 interface Props {
@@ -74,6 +74,13 @@ function formatMmSs(totalSec: number): string {
   return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 }
 
+/** te***@example.com: shows where the code went without printing the whole address. */
+function maskEmail(email: string): string {
+  const [local = '', domain = ''] = email.split('@');
+  const keep = local.length > 2 ? 2 : 1;
+  return `${local.slice(0, keep)}***@${domain}`;
+}
+
 /** Seconds left until `expiresAtMs`, ticking once a second; null when nothing was sent. */
 function useSecondsLeft(expiresAtMs: number | null): number | null {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -87,17 +94,66 @@ function useSecondsLeft(expiresAtMs: number | null): number | null {
   return Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000));
 }
 
-const ROW_LABEL = 'w-[52px] shrink-0 text-[15px] leading-[20px] font-medium text-foreground';
-const ROW_INPUT =
-  'min-w-0 flex-1 bg-transparent text-[16px] leading-[22px] text-foreground outline-none placeholder:text-muted-foreground disabled:text-muted-foreground';
+/**
+ * Six digit slots drawn over one real input, so the numeric keyboard, one-time-code autofill and
+ * pasting all keep working (six separate inputs break autofill and pasting).
+ */
+function CodeSlots({
+  value,
+  onChange,
+  isDisabled
+}: {
+  readonly value: string;
+  readonly onChange: (next: string) => void;
+  readonly isDisabled: boolean;
+}): ReactNode {
+  const [isFocused, setIsFocused] = useState(false);
+  const activeIndex = Math.min(value.length, CODE_LENGTH - 1);
+  return (
+    <div className="relative" data-slot="code-slots">
+      <div className="grid grid-cols-6 gap-2" aria-hidden="true">
+        {Array.from({ length: CODE_LENGTH }, (_, i) => (
+          <span
+            // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length digit slots
+            key={i}
+            data-slot="code-slot"
+            className={cn(
+              'flex h-[56px] items-center justify-center rounded-[14px] bg-card text-[24px] leading-[30px] font-semibold tabular-nums text-foreground ring-1 ring-transparent transition-shadow duration-100',
+              isFocused && !isDisabled && i === activeIndex && 'ring-2 ring-primary',
+              isDisabled && 'opacity-60'
+            )}
+          >
+            {value[i] ?? ''}
+          </span>
+        ))}
+      </div>
+      <input
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={CODE_LENGTH}
+        value={value}
+        disabled={isDisabled}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
+        aria-label="验证码"
+        className="absolute inset-0 h-full w-full cursor-text opacity-0 disabled:cursor-default"
+      />
+    </div>
+  );
+}
+
+const SECTION_LABEL = 'px-1 text-[13px] leading-[18px] font-medium text-muted-foreground';
 
 /**
- * Email and code in one grouped card, like the settings lists. 获取验证码 sends a code valid for
- * 2 minutes; the countdown sits at the end of the code row, and 重新获取 opens when it runs out.
- * Changing the email drops the sent code. An unregistered email gets an account once its code is
- * verified.
+ * Email step. Address and code share this screen: 获取验证码 sends a code valid for 2 minutes and
+ * the button turns into the countdown; when it runs out 重新获取 takes its place. Changing the
+ * email drops the sent code. An unregistered email gets an account once its code is verified.
  */
-function EmailCodeForm({ store }: Pick<Props, 'store'>): ReactNode {
+export function EmailSignInScreen({
+  store,
+  onBack
+}: Pick<Props, 'store'> & { readonly onBack: () => void }): ReactNode {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [expiresAtMs, setExpiresAtMs] = useState<number | null>(null);
@@ -107,88 +163,107 @@ function EmailCodeForm({ store }: Pick<Props, 'store'>): ReactNode {
   const isLive = isSent && secondsLeft > 0;
   const isExpired = isSent && secondsLeft === 0;
 
-  const sendCode = () => {
-    setCode('');
-    setExpiresAtMs(Date.now() + CODE_VALID_SEC * 1000);
-  };
-
   return (
-    <div className="space-y-3" data-slot="email-code-form">
-      <div className="overflow-hidden rounded-[24px] bg-card">
-        <label className="flex min-h-[56px] items-center gap-3 pr-2 pl-4 focus-within:bg-secondary/40">
-          <span className={ROW_LABEL}>邮箱</span>
-          <input
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            autoCapitalize="off"
-            spellCheck={false}
-            value={email}
-            onChange={(e) => {
-              setEmail(e.target.value);
-              setExpiresAtMs(null);
-              setCode('');
-            }}
-            placeholder="你的邮箱"
-            aria-label="邮箱地址"
-            className={ROW_INPUT}
-          />
-          <button
-            type="button"
-            data-slot="send-code"
-            disabled={!isEmailValid || isLive}
-            onClick={sendCode}
-            className="inline-flex h-9 shrink-0 items-center rounded-full bg-secondary px-3.5 text-[13px] leading-[18px] font-semibold text-primary touch-manipulation cursor-pointer transition-opacity active:opacity-65 disabled:cursor-default disabled:bg-transparent disabled:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-          >
-            {isSent ? '重新获取' : '获取验证码'}
-          </button>
-        </label>
-        <div className="ml-4 h-px bg-border" aria-hidden="true" />
-        <label className="flex min-h-[56px] items-center gap-3 pr-4 pl-4 focus-within:bg-secondary/40">
-          <span className={ROW_LABEL}>验证码</span>
-          <input
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={CODE_LENGTH}
-            value={code}
-            disabled={!isLive}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-            placeholder="6 位数字"
-            aria-label="验证码"
-            className={cn(ROW_INPUT, 'tabular-nums tracking-[0.2em] placeholder:tracking-normal')}
-          />
+    <div data-slot="email-sign-in" className="flex flex-1 flex-col px-5 pt-[54px] pb-[38px]">
+      <div className="flex min-h-[44px] items-center">
+        <Button variant="glass" size="icon" aria-label="返回登录方式" onClick={onBack}>
+          <ChevronLeft size={20} strokeWidth={1.85} />
+        </Button>
+      </div>
+      <div className="mt-4 space-y-1.5 px-1">
+        <h1 className="text-[28px] leading-[34px] font-bold tracking-tight text-foreground">
+          邮箱登录或注册
+        </h1>
+        <p className="text-[15px] leading-[20px] text-muted-foreground">
+          未注册的邮箱将自动创建账号
+        </p>
+      </div>
+      <div className="mt-8 space-y-6" data-slot="email-code-form">
+        <div className="space-y-2">
+          <div className={SECTION_LABEL}>邮箱</div>
+          <div className="flex h-[56px] items-center gap-2 rounded-[16px] bg-card pr-2 pl-4 ring-1 ring-transparent focus-within:ring-2 focus-within:ring-primary">
+            <input
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              autoCapitalize="off"
+              spellCheck={false}
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setExpiresAtMs(null);
+                setCode('');
+              }}
+              placeholder="你的邮箱"
+              aria-label="邮箱地址"
+              className="min-w-0 flex-1 bg-transparent text-[16px] leading-[22px] text-foreground outline-none placeholder:text-muted-foreground"
+            />
+            {isLive ? (
+              <span
+                data-slot="code-countdown"
+                role="timer"
+                aria-label="验证码剩余有效时间"
+                className="shrink-0 px-3 text-[14px] leading-[20px] tabular-nums text-muted-foreground"
+              >
+                {formatMmSs(secondsLeft)}
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-slot="send-code"
+                disabled={!isEmailValid}
+                onClick={() => {
+                  setCode('');
+                  setExpiresAtMs(Date.now() + CODE_VALID_SEC * 1000);
+                }}
+                className="inline-flex h-9 shrink-0 items-center rounded-full bg-secondary px-3.5 text-[13px] leading-[18px] font-semibold text-primary touch-manipulation cursor-pointer transition-opacity active:opacity-65 disabled:cursor-default disabled:bg-transparent disabled:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                {isSent ? '重新获取' : '获取验证码'}
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="space-y-2">
+          <div className={SECTION_LABEL}>验证码</div>
+          <CodeSlots value={code} onChange={setCode} isDisabled={!isLive} />
           {isSent ? (
-            <span
-              data-slot="code-countdown"
+            <p
+              data-slot="code-status"
               aria-live="polite"
               className={cn(
-                'shrink-0 text-[14px] leading-[20px] tabular-nums',
-                isExpired ? 'font-medium text-destructive' : 'text-muted-foreground'
+                'px-1 text-[13px] leading-[18px] break-all',
+                isExpired ? 'text-destructive' : 'text-muted-foreground'
               )}
             >
-              {isExpired ? '已过期' : formatMmSs(secondsLeft)}
-            </span>
+              {isExpired ? '验证码已过期，请重新获取' : `验证码已发送至 ${maskEmail(email)}`}
+            </p>
           ) : null}
-        </label>
+        </div>
       </div>
-      <Button
-        size="lg"
-        className="w-full"
-        disabled={!isLive || code.length < CODE_LENGTH}
-        onClick={() => store.completeSignIn('EMAIL')}
-      >
-        继续
-      </Button>
+      <div className="mt-auto pt-6">
+        <Button
+          size="lg"
+          className="w-full"
+          disabled={!isLive || code.length < CODE_LENGTH}
+          onClick={() => store.completeSignIn('EMAIL')}
+        >
+          继续
+        </Button>
+      </div>
     </div>
   );
 }
 
-/** 登录或注册: Apple first, then email and code in one card. */
-function SignInOrUpScreen({
+/** Welcome: the product first, then the ways in, Apple on top. */
+function WelcomeScreen({
   state,
   store,
-  onBack
-}: Props & { readonly onBack?: (() => void) | undefined }): ReactNode {
+  onBack,
+  onEmail
+}: Props & {
+  readonly onBack?: (() => void) | undefined;
+  readonly onEmail: () => void;
+}): ReactNode {
   return (
     <div data-slot="sign-in-or-up" className="flex flex-1 flex-col px-5 pt-[54px] pb-[38px]">
       <div className="flex min-h-[44px] items-center">
@@ -198,20 +273,27 @@ function SignInOrUpScreen({
           </Button>
         ) : null}
       </div>
-      <div className="mt-5 flex items-center gap-3 px-1">
-        <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] bg-primary text-primary-foreground">
-          <Headphones size={24} strokeWidth={1.85} aria-hidden="true" />
-        </span>
-        <div className="min-w-0">
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
+        <div
+          className="relative inline-flex h-32 w-32 items-center justify-center"
+          aria-hidden="true"
+        >
+          <span className="absolute inset-0 rounded-full bg-primary/10" />
+          <span className="absolute inset-4 rounded-full bg-primary/15" />
+          <span className="relative inline-flex h-16 w-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_8px_20px_rgba(0,122,255,0.3)]">
+            <Headphones size={30} strokeWidth={1.85} />
+          </span>
+        </div>
+        <div className="space-y-2">
           <h1 className="text-[28px] leading-[34px] font-bold tracking-tight text-foreground">
-            登录或注册
+            Post&amp;Comments Reader
           </h1>
-          <p className="text-[14px] leading-[20px] text-muted-foreground">
-            未注册的邮箱将自动创建账号
+          <p className="text-[15px] leading-[20px] text-muted-foreground">
+            把帖子和评论变成可以收听的音频
           </p>
         </div>
       </div>
-      <div className="mt-7 space-y-5">
+      <div className="space-y-3">
         <PendingShare state={state} store={store} />
         <Button
           size="lg"
@@ -221,18 +303,22 @@ function SignInOrUpScreen({
           <AppleMark />
           <span>通过 Apple 继续</span>
         </Button>
-        <div
-          className="flex items-center gap-3 text-[13px] leading-[18px] text-muted-foreground"
-          aria-hidden="true"
+        <Button
+          variant="secondary"
+          size="lg"
+          className="w-full"
+          data-slot="email-entry"
+          onClick={onEmail}
         >
-          <span className="h-px flex-1 bg-border" />
-          或使用邮箱
-          <span className="h-px flex-1 bg-border" />
+          <Mail size={18} strokeWidth={1.85} aria-hidden="true" />
+          <span>用邮箱继续</span>
+        </Button>
+        <div className="space-y-1 pt-2">
+          <p className="text-center text-[12px] leading-[16px] text-muted-foreground">
+            登录后同步你的收听队列与时长额度。
+          </p>
+          <LegalLine store={store} />
         </div>
-        <EmailCodeForm store={store} />
-      </div>
-      <div className="mt-auto pt-6">
-        <LegalLine store={store} />
       </div>
     </div>
   );
@@ -341,18 +427,23 @@ function useSwipe(onPrev: () => void, onNext: () => void) {
  * Someone arriving from a shared link skips the intro.
  */
 export function AuthGate({ state, store }: Props): ReactNode {
-  const signInPage = INTRO_PAGES.length;
-  const [page, setPage] = useState(state.pendingShareIntent ? signInPage : 0);
-  const next = () => setPage((p) => Math.min(signInPage, p + 1));
+  const welcomePage = INTRO_PAGES.length;
+  const emailPage = welcomePage + 1;
+  const [page, setPage] = useState(state.pendingShareIntent ? welcomePage : 0);
+  const next = () => setPage((p) => Math.min(welcomePage, p + 1));
   const prev = () => setPage((p) => Math.max(0, p - 1));
   const swipe = useSwipe(prev, next);
 
-  if (page >= signInPage || state.pendingShareIntent) {
+  if (page === emailPage) {
+    return <EmailSignInScreen store={store} onBack={() => setPage(welcomePage)} />;
+  }
+  if (page >= welcomePage || state.pendingShareIntent) {
     return (
-      <SignInOrUpScreen
+      <WelcomeScreen
         state={state}
         store={store}
-        onBack={state.pendingShareIntent ? undefined : () => setPage(signInPage - 1)}
+        onBack={state.pendingShareIntent ? undefined : () => setPage(welcomePage - 1)}
+        onEmail={() => setPage(emailPage)}
       />
     );
   }
@@ -368,7 +459,7 @@ export function AuthGate({ state, store }: Props): ReactNode {
       <div className="flex min-h-[44px] items-center justify-end">
         <button
           type="button"
-          onClick={() => setPage(signInPage)}
+          onClick={() => setPage(welcomePage)}
           className="min-h-[44px] px-2 text-[15px] font-medium text-muted-foreground cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
         >
           跳过
@@ -394,7 +485,7 @@ export function AuthGate({ state, store }: Props): ReactNode {
           ))}
         </div>
         <Button size="lg" className="w-full" onClick={next}>
-          {page === signInPage - 1 ? '开始使用' : '继续'}
+          {page === welcomePage - 1 ? '开始使用' : '继续'}
         </Button>
       </div>
     </div>
