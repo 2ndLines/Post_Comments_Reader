@@ -14,6 +14,7 @@ import {
   formatDualCurrencyFromCny,
   formatDurationMs,
   formatQuotaMs,
+  formatReadableDurationShort,
   resolveAuditionPlayableUrl,
 } from "@/lib/formatters";
 import {
@@ -61,6 +62,11 @@ test("formatters: quota, duration, bytes, currency and percentiles", () => {
 
   assert.equal(formatDurationMs(420), "420 ms");
   assert.equal(formatDurationMs(1520), "1.52 s (1520 ms)");
+
+  assert.equal(formatReadableDurationShort(0, "0 分钟"), "0 分钟");
+  assert.equal(formatReadableDurationShort(45_000), "45.0 秒");
+  assert.equal(formatReadableDurationShort(180_000), "3.0 分钟");
+  assert.equal(formatReadableDurationShort(7_200_000), "2.0 小时");
 
   assert.equal(formatBytes(512), "512 B");
   assert.equal(formatBytes(2048), "2.0 KB");

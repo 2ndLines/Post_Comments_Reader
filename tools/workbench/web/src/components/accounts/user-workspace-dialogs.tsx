@@ -83,19 +83,6 @@ function formatTimeShort(tsMs: number): string {
   });
 }
 
-export function formatReadableQuotaShort(quotaMs: number): string {
-  if (quotaMs <= 0) {
-    return "0 秒（已耗尽）";
-  }
-  if (quotaMs >= 3_600_000) {
-    return `${(quotaMs / 3_600_000).toFixed(1)} 小时`;
-  }
-  if (quotaMs >= 60_000) {
-    return `${(quotaMs / 60_000).toFixed(1)} 分钟`;
-  }
-  return `${(quotaMs / 1000).toFixed(1)} 秒`;
-}
-
 export function formatUserPostTitle(post: UserPostRecord): string {
   if (post.title === post.post_id) {
     return formatPostHumanTitle(post.post_id);

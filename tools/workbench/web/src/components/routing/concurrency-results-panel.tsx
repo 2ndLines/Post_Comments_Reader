@@ -10,26 +10,17 @@ import {
   TableNumHead,
   TableRow,
 } from "@/components/ui/table";
-import { computePercentileMs, formatDualCurrencyFromCny } from "@/lib/formatters";
+import {
+  computePercentileMs,
+  formatDualCurrencyFromCny,
+  formatReadableDurationShort,
+} from "@/lib/formatters";
 import { REGION_LABELS, TIER_LABELS, WORKFLOW_HUMAN_LABELS } from "@/lib/ui-labels";
 import type { ConcurrencyRunUserOutcome } from "@/types/workbench";
 import { Layers, Shuffle } from "lucide-react";
 import { useState } from "react";
 
 export type LoadPresetKey = "smoke" | "standard" | "sustained";
-
-export function formatReadableDurationMs(quotaMs: number): string {
-  if (quotaMs <= 0) {
-    return "0 秒（已用完）";
-  }
-  if (quotaMs >= 3_600_000) {
-    return `${(quotaMs / 3_600_000).toFixed(1)} 小时`;
-  }
-  if (quotaMs >= 60_000) {
-    return `${(quotaMs / 60_000).toFixed(1)} 分钟`;
-  }
-  return `${(quotaMs / 1000).toFixed(1)} 秒`;
-}
 
 function resolveLatencySloBadge(p95Ms: number): {
   label: string;
@@ -364,7 +355,7 @@ export function ConcurrencyMetricsAndOutcomes(props: {
                       <div>扣减 {(o.billedDurationMs / 1000).toFixed(1)} 秒</div>
                       <div className="text-ink-muted">
                         {o.remainingQuotaMsAfter !== null
-                          ? `剩余 ${formatReadableDurationMs(o.remainingQuotaMsAfter)}`
+                          ? `剩余 ${formatReadableDurationShort(o.remainingQuotaMsAfter, "0 秒（已用完）")}`
                           : "未扣减"}
                       </div>
                     </TableNumCell>

@@ -1,6 +1,8 @@
+import { useTheme } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useWorkbench } from "@/context/workbench-context";
 import { REGION_LABELS, TIER_LABELS } from "@/lib/ui-labels";
 import type { WorkbenchNavKey, WorkbenchUserAccount } from "@/types/workbench";
 import {
@@ -44,8 +46,16 @@ const NAV_ICON_MAP: Readonly<Record<WorkbenchNavKey, typeof Search>> = {
 export interface CommandPaletteDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  activeNav: WorkbenchNavKey;
   navItems: ReadonlyArray<{ key: WorkbenchNavKey; title: string; subtitle: string }>;
+  sidebarCollapsed: boolean;
+  onSyncLedger: () => void;
+  onRefreshHealth: () => void;
+  onToggleSidebar: () => void;
+}
+
+function buildPaletteItems(params: {
+  navItems: CommandPaletteDialogProps["navItems"];
+  activeNav: WorkbenchNavKey;
   users: readonly WorkbenchUserAccount[];
   activeAccountId: string;
   theme: "light" | "dark";
@@ -56,29 +66,27 @@ export interface CommandPaletteDialogProps {
   onRefreshHealth: () => void;
   onToggleTheme: () => void;
   onToggleSidebar: () => void;
-}
-
-function buildPaletteItems(props: CommandPaletteDialogProps): PaletteItem[] {
-  const navEntries: PaletteItem[] = props.navItems.map((item) => ({
+}): PaletteItem[] {
+  const navEntries: PaletteItem[] = params.navItems.map((item) => ({
     id: `nav:${item.key}`,
     group: "页面导航",
     title: item.title,
     subtitle: item.subtitle,
-    activeTag: props.activeNav === item.key ? "当前所在" : undefined,
+    activeTag: params.activeNav === item.key ? "当前所在" : undefined,
     icon: NAV_ICON_MAP[item.key],
     keywords: `${item.title} ${item.subtitle} ${item.key}`,
-    onSelect: () => props.onSelectNav(item.key),
+    onSelect: () => params.onSelectNav(item.key),
   }));
 
-  const accountEntries: PaletteItem[] = props.users.map((user) => ({
+  const accountEntries: PaletteItem[] = params.users.map((user) => ({
     id: `user:${user.accountId}`,
     group: "切换执行账号",
     title: user.username,
     subtitle: `${user.email} · ${REGION_LABELS[user.homeRegion]} · ${TIER_LABELS[user.subscriptionTier]}`,
-    activeTag: props.activeAccountId === user.accountId ? "当前账号" : undefined,
+    activeTag: params.activeAccountId === user.accountId ? "当前账号" : undefined,
     icon: UserCheck,
     keywords: `${user.username} ${user.email} ${REGION_LABELS[user.homeRegion]} ${TIER_LABELS[user.subscriptionTier]}`,
-    onSelect: () => props.onSelectAccount(user.accountId),
+    onSelect: () => params.onSelectAccount(user.accountId),
   }));
 
   const actionEntries: PaletteItem[] = [
@@ -89,7 +97,7 @@ function buildPaletteItems(props: CommandPaletteDialogProps): PaletteItem[] {
       subtitle: "刷新测试账号列表、剩余时长与今日调用上限",
       icon: RefreshCw,
       keywords: "同步账本 刷新账号 配额",
-      onSelect: props.onSyncLedger,
+      onSelect: params.onSyncLedger,
     },
     {
       id: "act:health",
@@ -98,27 +106,27 @@ function buildPaletteItems(props: CommandPaletteDialogProps): PaletteItem[] {
       subtitle: "检查网关服务与智能编排服务在线状态",
       icon: Activity,
       keywords: "健康检查 双服务 在线 状态",
-      onSelect: props.onRefreshHealth,
+      onSelect: params.onRefreshHealth,
     },
     {
       id: "act:sidebar",
       group: "快捷操作",
-      title: props.sidebarCollapsed ? "展开左侧导航栏" : "收起侧栏进入专注模式",
+      title: params.sidebarCollapsed ? "展开左侧导航栏" : "收起侧栏进入专注模式",
       subtitle: "切换导航栏显示，释放更多工作画布",
       shortcut: "⌘\\",
       icon: PanelLeft,
       keywords: "侧栏 折叠 专注模式 导航",
-      onSelect: props.onToggleSidebar,
+      onSelect: params.onToggleSidebar,
     },
     {
       id: "act:theme",
       group: "快捷操作",
-      title: props.theme === "dark" ? "切换至浅色暖石膏主题" : "切换至深色主题",
+      title: params.theme === "dark" ? "切换至浅色暖石膏主题" : "切换至深色主题",
       subtitle: "切换研发测试管理平台界面明暗外观",
       shortcut: "D",
-      icon: props.theme === "dark" ? Sun : Moon,
+      icon: params.theme === "dark" ? Sun : Moon,
       keywords: "主题 深色 浅色 暗黑",
-      onSelect: props.onToggleTheme,
+      onSelect: params.onToggleTheme,
     },
   ];
 
@@ -166,10 +174,45 @@ function CommandPaletteResultRow(props: {
 }
 
 export function CommandPaletteDialog(props: CommandPaletteDialogProps) {
+  const { activeNav, setActiveNav, users, activeAccount, setActiveAccountId } = useWorkbench();
+  const { theme, setTheme } = useTheme();
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
 
-  const allItems = useMemo(() => buildPaletteItems(props), [props]);
+  const resolvedTheme = theme === "dark" ? "dark" : "light";
+  const activeAccountId = activeAccount.accountId;
+
+  const allItems = useMemo(
+    () =>
+      buildPaletteItems({
+        navItems: props.navItems,
+        activeNav,
+        users,
+        activeAccountId,
+        theme: resolvedTheme,
+        sidebarCollapsed: props.sidebarCollapsed,
+        onSelectNav: setActiveNav,
+        onSelectAccount: setActiveAccountId,
+        onSyncLedger: props.onSyncLedger,
+        onRefreshHealth: props.onRefreshHealth,
+        onToggleTheme: () => setTheme(resolvedTheme === "dark" ? "light" : "dark"),
+        onToggleSidebar: props.onToggleSidebar,
+      }),
+    [
+      props.navItems,
+      props.sidebarCollapsed,
+      props.onSyncLedger,
+      props.onRefreshHealth,
+      props.onToggleSidebar,
+      activeNav,
+      users,
+      activeAccountId,
+      resolvedTheme,
+      setActiveNav,
+      setActiveAccountId,
+      setTheme,
+    ],
+  );
   const normalized = query.trim().toLowerCase();
   const filteredItems = useMemo(() => {
     if (!normalized) {
@@ -237,7 +280,7 @@ export function CommandPaletteDialog(props: CommandPaletteDialogProps) {
             onKeyDown={handleInputKeyDown}
             placeholder="跳转模块、切换测试账号或执行操作…"
             aria-label="搜索平台功能与测试账号"
-            className="h-7 border-0 bg-transparent px-0 text-sm shadow-none focus-visible:ring-0"
+            className="h-7 border-0 bg-transparent px-0 text-sm shadow-none focus-visible:outline-none"
           />
           <kbd className="unslop-kbd shrink-0">ESC</kbd>
         </div>

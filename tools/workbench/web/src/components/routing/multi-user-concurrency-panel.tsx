@@ -3,7 +3,6 @@ import {
   ConcurrencyPresetToolbar,
   ConcurrencyProgressBanner,
   type LoadPresetKey,
-  formatReadableDurationMs,
 } from "@/components/routing/concurrency-results-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +38,7 @@ import {
   sortRealPostsByPriority,
   toUserPostSampleId,
 } from "@/lib/concurrency-runner";
+import { formatReadableDurationShort } from "@/lib/formatters";
 import { recordConcurrencyLoadReport } from "@/lib/report-recorder";
 import { REGION_LABELS, TIER_LABELS, WORKFLOW_HUMAN_LABELS } from "@/lib/ui-labels";
 import {
@@ -651,7 +651,7 @@ export function MultiUserConcurrencyPanel() {
                         isExhausted ? "font-medium text-bad" : "text-ink-2"
                       }`}
                     >
-                      {formatReadableDurationMs(u.remainingQuotaMs)}
+                      {formatReadableDurationShort(u.remainingQuotaMs, "0 秒（已用完）")}
                     </TableNumCell>
                     <TableCell className="px-1.5 py-1.5">
                       <Select

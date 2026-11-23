@@ -37,6 +37,19 @@ export function formatDurationMs(durationMs: number): string {
   return `${(durationMs / 1000).toFixed(2)} s (${Math.round(durationMs)} ms)`;
 }
 
+export function formatReadableDurationShort(durationMs: number, zeroLabel = "0 秒"): string {
+  if (durationMs <= 0) {
+    return zeroLabel;
+  }
+  if (durationMs >= 3_600_000) {
+    return `${(durationMs / 3_600_000).toFixed(1)} 小时`;
+  }
+  if (durationMs >= 60_000) {
+    return `${(durationMs / 60_000).toFixed(1)} 分钟`;
+  }
+  return `${(durationMs / 1000).toFixed(1)} 秒`;
+}
+
 export function formatBytes(sizeBytes: number): string {
   if (sizeBytes < 1024) {
     return `${sizeBytes} B`;

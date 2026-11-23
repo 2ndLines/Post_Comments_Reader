@@ -1,6 +1,7 @@
 import { FinopsBudgetPanel } from "@/components/reports/finops-budget-panel";
 import { ReportDiffPanel } from "@/components/reports/report-diff-panel";
 import { AppleSegmented } from "@/components/shared/apple-segmented";
+import { SearchFilterInput } from "@/components/shared/search-filter-input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   Sheet,
   SheetContent,
@@ -63,7 +63,6 @@ import {
   Gauge,
   Play,
   RefreshCw,
-  Search,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -482,7 +481,7 @@ function RunPayloadInspectorSheet({ run }: { run: TestRunRecord }) {
           检查明细 JSON
         </Button>
       </SheetTrigger>
-      <SheetContent side="right" className="w-full sm:max-w-xl">
+      <SheetContent side="right" className="w-[420px] max-w-full sm:max-w-[440px]">
         <SheetHeader>
           <SheetTitle>测试运行原始明细</SheetTitle>
           <SheetDescription>
@@ -669,19 +668,12 @@ export function TestReportsView() {
             </div>
           )}
 
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted"
-            />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="筛选标题、摘要或贴文 ID…"
-              aria-label="筛选测试运行记录"
-              className="h-8 pl-8 text-xs"
-            />
-          </div>
+          <SearchFilterInput
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="筛选标题、摘要或贴文 ID…"
+            ariaLabel="筛选测试运行记录"
+          />
 
           <div className="flex flex-wrap gap-1.5">
             {FILTER_OPTIONS.map((opt) => {

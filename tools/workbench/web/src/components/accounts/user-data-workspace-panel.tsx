@@ -5,16 +5,15 @@ import {
   ExtensionCaptureGuideDialog,
   PostRetentionPolicyDialog,
   UserPostItemCard,
-  formatReadableQuotaShort,
   formatRetentionLabel,
   formatUserPostTitle,
 } from "@/components/accounts/user-workspace-dialogs";
 import { AppleSegmented } from "@/components/shared/apple-segmented";
+import { SearchFilterInput } from "@/components/shared/search-filter-input";
 import { WaveformPlayer } from "@/components/tts/waveform-player";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -33,7 +32,7 @@ import {
   apiUpdateUserWorkspacePolicy,
   buildUserAudioSliceUrl,
 } from "@/lib/api-client";
-import { formatBytes, formatClientError } from "@/lib/formatters";
+import { formatBytes, formatClientError, formatReadableDurationShort } from "@/lib/formatters";
 import { createQueuedPostFromUserPost } from "@/lib/sample-packs";
 import {
   EMOTION_LABELS,
@@ -50,7 +49,7 @@ import type {
   UserPostRecord,
   WorkbenchUserAccount,
 } from "@/types/workbench";
-import { ArrowRight, ListMusic, Plus, RefreshCw, Search, Square } from "lucide-react";
+import { ArrowRight, ListMusic, Plus, RefreshCw, Square } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
 type WorkspaceTabKey = "posts" | "settings" | "scripts" | "audio";
@@ -127,19 +126,12 @@ function UserPostLinksTab(props: {
       </div>
 
       {props.posts.length > 0 && (
-        <div className="relative">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-muted"
-          />
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="按标题、域名或链接筛选贴文…"
-            aria-label="筛选账号贴文"
-            className="h-8 pl-8 text-xs"
-          />
-        </div>
+        <SearchFilterInput
+          value={searchQuery}
+          onChange={setSearchQuery}
+          placeholder="按标题、域名或链接筛选贴文…"
+          ariaLabel="筛选账号贴文"
+        />
       )}
 
       {props.posts.length === 0 ? (
@@ -407,9 +399,11 @@ function UserAudioPreviewTab(props: {
                       <Badge variant="outline" className="text-[11px]">
                         {modelLabel}
                       </Badge>
-                      <Badge variant={slice.cache_hit ? "ok" : "outline"} className="text-[11px]">
-                        {slice.cache_hit ? "缓存命中" : "新合成"}
-                      </Badge>
+                      {slice.cache_hit === true && (
+                        <Badge variant="ok" className="text-[11px]">
+                          缓存命中
+                        </Badge>
+                      )}
                     </div>
                     <div className="measured flex shrink-0 items-center gap-1.5 text-[11px] text-ink-muted">
                       <span>音色 {slice.voice_used}</span>
@@ -578,7 +572,7 @@ export function UserDataWorkspacePanel() {
           <span>
             剩余时长{" "}
             <strong className={activeAccount.remainingQuotaMs <= 0 ? "text-bad" : "text-ink"}>
-              {formatReadableQuotaShort(activeAccount.remainingQuotaMs)}
+              {formatReadableDurationShort(activeAccount.remainingQuotaMs, "0 秒（已耗尽）")}
             </strong>
           </span>
           <span>

@@ -29,6 +29,7 @@ import {
   createQueuedPostFromUserPost,
   sortRealUserPosts,
 } from "@/lib/sample-packs";
+import { readOptionalUrlParam, updateUrlQueryParams } from "@/lib/url-state";
 import type {
   EditableScriptLine,
   GeneratedScriptResponse,
@@ -96,12 +97,8 @@ function readNavOverrideFromUrl(): {
   activeNav: WorkbenchNavKey;
   qualityStep?: QualityLabStep;
 } | null {
-  if (typeof window === "undefined") {
-    return null;
-  }
-  const params = new URLSearchParams(window.location.search);
-  const raw = params.get("tab");
-  const stepParam = params.get("step");
+  const raw = readOptionalUrlParam("tab");
+  const stepParam = readOptionalUrlParam("step");
   const validStep: QualityLabStep | undefined =
     stepParam === "ingest" || stepParam === "script" || stepParam === "tts" ? stepParam : undefined;
   if (!raw) {
@@ -122,18 +119,19 @@ function readNavOverrideFromUrl(): {
   return null;
 }
 
-function syncNavQueryParam(nav: WorkbenchNavKey, qualityStep?: QualityLabStep): void {
-  if (typeof window === "undefined") {
-    return;
-  }
-  const url = new URL(window.location.href);
-  url.searchParams.set("tab", nav);
-  if (nav === "quality" && qualityStep) {
-    url.searchParams.set("step", qualityStep);
-  } else if (nav !== "quality") {
-    url.searchParams.delete("step");
-  }
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+function syncNavQueryParam(
+  nav: WorkbenchNavKey,
+  options?: { qualityStep?: QualityLabStep; reportRunId?: string },
+): void {
+  updateUrlQueryParams({
+    tab: nav,
+    step: nav === "quality" ? (options?.qualityStep ?? null) : null,
+    report_kind: nav === "reports" ? undefined : null,
+    report_tab: nav === "reports" ? undefined : null,
+    run: nav === "reports" ? (options?.reportRunId ?? undefined) : null,
+    conc_tab: nav === "concurrency" ? undefined : null,
+    infra_tab: nav === "infra" ? undefined : null,
+  } as Record<string, string | null>);
 }
 
 export function WorkbenchProvider({ children }: { children: ReactNode }) {
@@ -267,18 +265,20 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
   }, [applyOnlineBootstrap]);
 
   const setActiveNav = useCallback((nav: WorkbenchNavKey) => {
-    setDraft((prev) => ({ ...prev, activeNav: nav }));
-    syncNavQueryParam(nav);
+    setDraft((prev) => {
+      syncNavQueryParam(nav, nav === "quality" ? { qualityStep: prev.qualityStep } : undefined);
+      return { ...prev, activeNav: nav };
+    });
   }, []);
 
   const setQualityStep = useCallback((step: QualityLabStep) => {
     setDraft((prev) => ({ ...prev, qualityStep: step }));
-    syncNavQueryParam("quality", step);
+    syncNavQueryParam("quality", { qualityStep: step });
   }, []);
 
   const openQualityStep = useCallback((step: QualityLabStep) => {
     setDraft((prev) => ({ ...prev, activeNav: "quality", qualityStep: step }));
-    syncNavQueryParam("quality", step);
+    syncNavQueryParam("quality", { qualityStep: step });
   }, []);
 
   const openReportCenter = useCallback((runId?: string) => {
@@ -286,7 +286,7 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
       setFocusedReportRunId(runId);
     }
     setDraft((prev) => ({ ...prev, activeNav: "reports" }));
-    syncNavQueryParam("reports");
+    syncNavQueryParam("reports", runId ? { reportRunId: runId } : undefined);
   }, []);
 
   useEffect(() => {

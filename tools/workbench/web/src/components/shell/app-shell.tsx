@@ -9,6 +9,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useWorkbench } from "@/context/workbench-context";
+import { formatReadableDurationShort } from "@/lib/formatters";
 import { REGION_LABELS, TIER_LABELS } from "@/lib/ui-labels";
 import type { WorkbenchNavKey, WorkbenchUserAccount } from "@/types/workbench";
 import {
@@ -108,19 +109,6 @@ function findNavBreadcrumb(navKey: WorkbenchNavKey): { section: string; title: s
   return { section: "概览与决策", title: "运行总览" };
 }
 
-function formatToolbarQuotaMs(quotaMs: number): string {
-  if (quotaMs <= 0) {
-    return "0 分钟";
-  }
-  if (quotaMs >= 3_600_000) {
-    return `${(quotaMs / 3_600_000).toFixed(1)} 小时`;
-  }
-  if (quotaMs >= 60_000) {
-    return `${(quotaMs / 60_000).toFixed(1)} 分钟`;
-  }
-  return `${(quotaMs / 1000).toFixed(1)} 秒`;
-}
-
 function resolveServiceHealthStatus(
   bffOk: boolean,
   orchestratorOk: boolean,
@@ -136,6 +124,14 @@ function resolveServiceHealthStatus(
     return { dotClass: "bg-warn", label: "部分离线", toneClass: "text-warn" };
   }
   return { dotClass: "bg-bad", label: "服务离线", toneClass: "text-bad" };
+}
+
+function persistSidebarCollapsed(next: boolean): void {
+  try {
+    localStorage.setItem(SIDEBAR_COLLAPSE_STORAGE_KEY, next ? "1" : "0");
+  } catch {
+    // ignore storage failure
+  }
 }
 
 function TopUtilityToolbar(props: {
@@ -159,7 +155,8 @@ function TopUtilityToolbar(props: {
   const isLoggedIn = Boolean(activeAccount.session);
   const isQuotaExhausted = activeAccount.remainingQuotaMs <= 0;
   const healthMeta = resolveServiceHealthStatus(props.bffOk, props.orchestratorOk);
-  const fullAccountTooltip = `${activeAccount.username}（${activeAccount.email}）· ${REGION_LABELS[activeAccount.homeRegion]} · ${TIER_LABELS[activeAccount.subscriptionTier]} · 剩余 ${formatToolbarQuotaMs(activeAccount.remainingQuotaMs)} · 今日调用 ${activeAccount.dailyCallsUsed}/${activeAccount.dailyLimit}`;
+  const remainingShort = formatReadableDurationShort(activeAccount.remainingQuotaMs, "0 分钟");
+  const fullAccountTooltip = `${activeAccount.username}（${activeAccount.email}）· ${REGION_LABELS[activeAccount.homeRegion]} · ${TIER_LABELS[activeAccount.subscriptionTier]} · 剩余 ${remainingShort} · 今日调用 ${activeAccount.dailyCallsUsed}/${activeAccount.dailyLimit}`;
   const healthTooltip = `网关服务：${props.bffOk ? "在线" : "离线"} · 智能编排服务：${props.orchestratorOk ? "在线" : "待连接"}（点击重新检测）`;
 
   return (
@@ -187,7 +184,7 @@ function TopUtilityToolbar(props: {
         <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-rule xl:block" />
 
         <div
-          className="flex min-w-0 items-center rounded-[8px] border border-rule bg-surface/90 p-0.5 shadow-[0_1px_2px_oklch(0.23_0.012_255/0.04)]"
+          className="flex min-w-0 items-center rounded-[8px] border border-rule bg-surface/90 p-0.5 shadow-xs"
           title={fullAccountTooltip}
         >
           <div className="flex min-w-0 items-center pl-2">
@@ -198,7 +195,7 @@ function TopUtilityToolbar(props: {
             <Select value={activeAccount.accountId} onValueChange={props.onSelectAccount}>
               <SelectTrigger
                 size="sm"
-                className="h-7 w-[140px] border-0 bg-transparent px-2 text-xs font-medium shadow-none focus-visible:ring-0 sm:w-[164px]"
+                className="h-7 w-[140px] border-0 bg-transparent px-2 text-xs font-medium shadow-none focus-visible:outline-none sm:w-[164px]"
                 aria-label="顶栏全局执行账号切换器"
               >
                 <SelectValue placeholder="选择执行账号">{activeAccount.username}</SelectValue>
@@ -248,7 +245,7 @@ function TopUtilityToolbar(props: {
               isQuotaExhausted ? "font-semibold text-bad" : "text-ink-2"
             }`}
           >
-            剩余 {formatToolbarQuotaMs(activeAccount.remainingQuotaMs)}
+            剩余 {remainingShort}
           </span>
         </div>
       </div>
@@ -332,11 +329,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const updateSidebarCollapsed = (next: boolean) => {
     setSidebarCollapsed(next);
-    try {
-      localStorage.setItem(SIDEBAR_COLLAPSE_STORAGE_KEY, next ? "1" : "0");
-    } catch {
-      // ignore storage failure
-    }
+    persistSidebarCollapsed(next);
   };
 
   useEffect(() => {
@@ -353,11 +346,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         e.preventDefault();
         setSidebarCollapsed((prev) => {
           const next = !prev;
-          try {
-            localStorage.setItem(SIDEBAR_COLLAPSE_STORAGE_KEY, next ? "1" : "0");
-          } catch {
-            // ignore
-          }
+          persistSidebarCollapsed(next);
           return next;
         });
       }
@@ -572,21 +561,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       <CommandPaletteDialog
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
-        activeNav={activeNav}
         navItems={FLAT_NAV_ITEMS}
-        users={users}
-        activeAccountId={activeAccount.accountId}
-        theme={theme === "dark" ? "dark" : "light"}
         sidebarCollapsed={sidebarCollapsed}
-        onSelectNav={setActiveNav}
-        onSelectAccount={setActiveAccountId}
         onSyncLedger={() => {
           void handleSyncLedger();
         }}
         onRefreshHealth={() => {
           void handleRefreshHealth();
         }}
-        onToggleTheme={toggleTheme}
         onToggleSidebar={() => updateSidebarCollapsed(!sidebarCollapsed)}
       />
     </div>
