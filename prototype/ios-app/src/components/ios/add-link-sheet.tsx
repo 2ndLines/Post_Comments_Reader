@@ -73,7 +73,7 @@ export function AddLinkSheet({ state, store }: Props): ReactNode {
           </Button>
         </SheetHeader>
         {/* The extra height goes between the two ways in: field on top, scan at the bottom. */}
-        <div className="flex flex-1 flex-col justify-between gap-12 px-4 pt-6 pb-10">
+        <div className="flex flex-1 flex-col justify-between gap-12 px-6 pt-9 pb-9">
           <div className="space-y-2">
             <div
               className={`flex items-center gap-2 rounded-[16px] bg-card pr-1.5 pl-3.5 ${
