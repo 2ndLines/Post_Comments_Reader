@@ -400,7 +400,7 @@ function PlaybackPage({ state, store }: Props): ReactNode {
         closeOnPick={false}
       />
 
-      <GroupedSection title="播放" footer="倍速播放不额外计时。">
+      <GroupedSection title="播放">
         <ListRow label="默认播放倍速">
           <Tabs
             value={String(state.playbackRate)}
@@ -421,14 +421,6 @@ function PlaybackPage({ state, store }: Props): ReactNode {
           label="连续播放"
           checked={state.appPrefs.isAutoPlayNextEnabled}
           onChange={setPref('isAutoPlayNextEnabled')}
-        />
-      </GroupedSection>
-
-      <GroupedSection footer="降级提示音和额度到期提示音始终保留。">
-        <ToggleRow
-          label="操作提示音"
-          checked={state.appPrefs.isEarconEnabled}
-          onChange={setPref('isEarconEnabled')}
         />
       </GroupedSection>
     </SettingsPage>
@@ -508,7 +500,7 @@ function StoragePage({ state, store }: Props): ReactNode {
 
   return (
     <SettingsPage title="存储空间" store={store}>
-      <GroupedSection footer="复听本机缓存的音频不额外计时。">
+      <GroupedSection>
         <ListRow
           label="音频缓存"
           value={`${state.audioCacheUsedMb} / ${RUNTIME_PARAMS.audioCacheMaxMb} MB`}
@@ -521,7 +513,6 @@ function StoragePage({ state, store }: Props): ReactNode {
         >
           <Progress value={diskPct} aria-label="本机总占用" className="mt-2 h-1" />
         </ListRow>
-        <ListRow label="未收藏帖子保留" value={`${RUNTIME_PARAMS.retentionUnstarredDays} 天`} />
       </GroupedSection>
 
       <GroupedSection>
@@ -616,7 +607,6 @@ function SecurityPage({ state, store }: Props): ReactNode {
           checked={state.isLockScreenPrivacyEnabled}
           onChange={(v) => store.setLockScreenPrivacyEnabled(v)}
         />
-        <ListRow label="预览锁屏效果" onClick={() => store.setLockScreenPreviewOpen(true)} />
       </GroupedSection>
     </SettingsPage>
   );

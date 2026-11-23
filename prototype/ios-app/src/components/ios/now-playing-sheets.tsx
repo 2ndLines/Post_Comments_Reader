@@ -26,7 +26,8 @@ import {
   DIRECTOR_MODE_LABELS,
   PLAYBACK_RATES,
   formatPlaybackRate,
-  formatTimeMmSs
+  formatTimeMmSs,
+  platformNameForDomain
 } from '@/data/fixtures';
 import { cn } from '@/lib/utils';
 import {
@@ -760,7 +761,7 @@ export function PlaybackOptionsSheet({
             </div>
           </GroupedSection>
 
-          <GroupedSection title="播放倍速" footer="倍速播放不额外计时。">
+          <GroupedSection title="播放倍速">
             <div className="p-2">
               <Tabs
                 value={String(state.playbackRate)}
@@ -1019,6 +1020,65 @@ export function ShareExtensionSheet({
   );
 }
 
+/** Stand-in for the site's own sign-in page as it loads in the in-app browser. */
+function SiteLoginPage({
+  domain,
+  onSignIn
+}: {
+  readonly domain: string;
+  readonly onSignIn: () => void;
+}): ReactNode {
+  const fieldClass =
+    'h-11 w-full rounded-[10px] border border-border bg-background px-3 text-[16px] text-foreground outline-none placeholder:text-muted-foreground focus:border-primary';
+  return (
+    <ScrollArea className="min-h-0 flex-1 bg-card px-6 pt-12 pb-10">
+      <form
+        data-slot="site-login-page"
+        className="mx-auto max-w-[300px] space-y-6"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSignIn();
+        }}
+      >
+        <div className="space-y-1 text-center">
+          <div className="text-[22px] leading-[28px] font-bold text-foreground">
+            {platformNameForDomain(domain)}
+          </div>
+          <div className="break-all text-[14px] leading-[20px] text-muted-foreground">
+            登录到 {domain}
+          </div>
+        </div>
+        <div className="space-y-3">
+          <input
+            type="text"
+            autoComplete="off"
+            aria-label="用户名或邮箱"
+            placeholder="用户名或邮箱"
+            className={fieldClass}
+          />
+          <input
+            type="password"
+            autoComplete="off"
+            aria-label="密码"
+            placeholder="密码"
+            className={fieldClass}
+          />
+        </div>
+        <button
+          type="submit"
+          className="h-11 w-full rounded-[10px] bg-primary text-[16px] font-semibold text-primary-foreground touch-manipulation cursor-pointer active:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          登录
+        </button>
+      </form>
+    </ScrollArea>
+  );
+}
+
+/**
+ * Site sign-in happens on the site's official page inside the in-app browser. When the page
+ * signs in, the session stays in this device's keychain; nothing is uploaded.
+ */
 export function SiteKeychainAuthSheet({
   state,
   store
@@ -1026,49 +1086,24 @@ export function SiteKeychainAuthSheet({
   readonly state: PrototypeAppState;
   readonly store: PrototypeStore;
 }): ReactNode {
-  const open = state.isSiteLoginSheetOpen && Boolean(state.siteLoginTargetDomain);
+  const domain = state.siteLoginTargetDomain;
   return (
     <Sheet
-      open={open}
+      open={state.isSiteLoginSheetOpen && Boolean(domain)}
       onOpenChange={(next) => {
         if (!next) store.closeSiteAuthorizationSheet();
       }}
+      variant="full"
       zIndexClass="z-40"
       aria-label="站点登录"
     >
-      <SheetContent className="pb-[42px]">
-        <SheetHeader className="relative flex items-center justify-center bg-background px-16">
-          <SheetTitle className="truncate">登录 {state.siteLoginTargetDomain}</SheetTitle>
-          <Button
-            variant="glass"
-            size="icon"
-            aria-label="关闭站点登录"
-            onClick={() => store.closeSiteAuthorizationSheet()}
-            className="absolute right-4"
-          >
-            <X size={18} strokeWidth={1.75} />
-          </Button>
-        </SheetHeader>
-        <div className="space-y-4 px-4 pt-4">
-          <p className="text-[14px] leading-[20px] text-muted-foreground">
-            登录信息只保存在本机钥匙串，不会上传。
-          </p>
-
-          <div className="rounded-[16px] bg-secondary px-3.5 py-3">
-            <div className="break-all font-mono-metric text-[13px] text-muted-foreground">
-              https://{state.siteLoginTargetDomain}/login
-            </div>
-          </div>
-
-          <Button
-            size="lg"
-            className="w-full"
-            onClick={() => store.completeSiteAuthorizationInKeychain()}
-          >
-            完成登录
-          </Button>
-        </div>
-      </SheetContent>
+      <InAppBrowserHeader host={domain ?? ''} onClose={() => store.closeSiteAuthorizationSheet()} />
+      {domain ? (
+        <SiteLoginPage
+          domain={domain}
+          onSignIn={() => store.completeSiteAuthorizationInKeychain()}
+        />
+      ) : null}
     </Sheet>
   );
 }

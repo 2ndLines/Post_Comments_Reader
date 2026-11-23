@@ -840,7 +840,7 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
 
     const security = render('SECURITY');
     expect(security).toContain('锁屏隐私模式');
-    expect(security).toContain('预览锁屏效果');
+    expect(security).not.toContain('预览锁屏效果');
     expect(security).toContain('linux.do');
 
     const subscription = render('SUBSCRIPTION');
@@ -1258,6 +1258,38 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(html).toContain(`<span>${mm}:${ss}</span>`);
     expect(html).not.toContain('人工智能生成合成内容');
     expect(html).not.toContain('AI 合成音频');
+  });
+
+  it('signs in to a site on its own page in the in-app browser and drops the removed settings and notes', () => {
+    const store = new PrototypeStore();
+    store.openSiteAuthorizationSheet('linux.do');
+    const html = renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    const login = html.slice(html.indexOf('aria-label="站点登录"'));
+    expect(login).toContain('data-slot="site-login-page"');
+    expect(login).toContain('登录到 linux.do');
+    expect(login).toContain('aria-label="关闭内置浏览器"');
+    expect(login).not.toContain('完成登录');
+    store.completeSiteAuthorizationInKeychain();
+    expect(store.getState().isSiteLoginSheetOpen).toBe(false);
+    expect(
+      store.getState().siteCredentials.find((c) => c.domain === 'linux.do')?.isAuthorizedInKeychain
+    ).toBe(true);
+
+    const pages = (['PLAYBACK', 'STORAGE', 'SECURITY'] as const).map((page) => {
+      const s = new PrototypeStore();
+      s.selectTab('SETTINGS');
+      s.setSettingsPage(page);
+      return renderToStaticMarkup(<IosDeviceViewport state={s.getState()} store={s} />);
+    });
+    for (const removed of [
+      '预览锁屏效果',
+      '复听本机缓存的音频不额外计时',
+      '未收藏帖子保留',
+      '操作提示音',
+      '倍速播放不额外计时'
+    ]) {
+      expect(pages.join(''), removed).not.toContain(removed);
+    }
   });
 
   it('keeps the custom type styles when cn merges them with a colour', () => {
