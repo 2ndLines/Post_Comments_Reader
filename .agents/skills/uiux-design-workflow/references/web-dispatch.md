@@ -1,0 +1,12 @@
+# Web App Specialist Skill Dispatch
+
+Load **at most one primary build skill and one verification skill** per stage. If a listed skill is not installed in the current `<skills>` list and standard principles suffice, execute the stage exit gate directly; only consult `skill-discovery.md` when facing an uncovered specialized framework or capability.
+
+| Critical-Path Stage | Primary Specialist Skill (Pick One) | Mutual Exclusion & Dispatch Notes |
+| :--- | :--- | :--- |
+| **1–2. Scope, IA & Interaction Skeleton** | Attended ambiguity: `grill-me` (`grilling`) → `to-spec`<br>Open ideation: `brainstorming` | Never invoke interactive interview skills in unattended background runs. |
+| **3. High-Ambiguity Prototyping** | Visual/layout divergence: `emil-prototype`<br>State-machine feel check: `matt-prototype` | Pick **one** by question type. Attended sessions only; delete temporary picker/demo files once promoted. |
+| **4. Brand Tokens & Component Stack** | Design system: `ui-ux-pro-max` (`--stack shadcn` or web stack)<br>Library selection: `pick-ui-library` (and `ask-sonner` if using Sonner)<br>Greenfield web direction: `frontend-design` or `hallmark` | **`hallmark` vs. existing UI**: `hallmark` resets the entire visual language—use it **only** for brand-new standalone pages or when the user explicitly names Hallmark; never use it on existing product screens. |
+| **5. Full-State UI & Microcopy** | Interactive web craft: `emil-design-eng` (with `shadcn-ui`)<br>React architecture & perf: `vercel-composition-patterns`, `vercel-react-best-practices`<br>De-slopping & copy pass: `unslop` | `unslop` and `hallmark` are mutually exclusive in the same pass: use `unslop` when refining or de-slopping product screens, dashboards, and workbenches. |
+| **6. Interaction & Motion Polish** | Single-component motion: `animate`<br>Multi-element staging: `choreograph`<br>Trimming / frame-budget fixes: `remove-animations`, `animation-performance` | Keep routine UI transitions under `300 ms` with `ease-out`; remove animations from keyboard shortcuts, command menus, and high-frequency data tables. |
+| **7. Stress Test & Sign-off** | Worst-case data stress: `break-ui`<br>Accessibility & code audit: `a11y-debugging`, `review-animations`, `code-review`<br>Taste persistence: `learn-taste` | Verify keyboard navigation, instant `:focus-visible` rings, responsive container bounds, and rendered light/dark screenshots. |

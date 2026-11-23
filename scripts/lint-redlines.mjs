@@ -28,7 +28,9 @@ const jsonContracts = [
   'contracts/runtime_params.default.json',
   'contracts/inbox_envelope.schema.json',
   'contracts/golden_eval_suite.schema.json',
-  'contracts/slo_gates_config.json'
+  'contracts/slo_gates_config.json',
+  'contracts/admin/admin_enums.schema.json',
+  'contracts/admin/sanitized_log_export.schema.json'
 ];
 
 let gatesConfig = null;
@@ -72,8 +74,33 @@ if (protoRaw) {
   }
 }
 
+const adminSqlRaw = checkExists('contracts/admin/admin_db_schema.sql');
+if (adminSqlRaw) {
+  const strippedAdminSql = adminSqlRaw.replace(/--.*$/gm, '');
+  if (/cookie|screenshot|ocr|clean_text|source_url\b/i.test(strippedAdminSql)) {
+    errors.push('[ADMIN_SQL_REDLINE] admin_db_schema.sql MUST NOT store cookies, screenshots/OCR, raw post text, or full external URLs.');
+  }
+  if (
+    !strippedAdminSql.includes('trg_admin_audit_no_update') ||
+    !strippedAdminSql.includes('trg_admin_audit_no_delete') ||
+    !strippedAdminSql.includes('approved_by_admin_id != proposed_by_admin_id')
+  ) {
+    errors.push('[ADMIN_SQL_INVARIANT] admin_db_schema.sql MUST enforce Append-Only audit triggers and Maker-Checker DDL check.');
+  }
+}
+
+const adminOpenapiRaw = checkExists('contracts/admin/admin_api_v1.openapi.yaml');
+if (adminOpenapiRaw) {
+  if (/custom_prompt|free_prompt|system_prompt/i.test(adminOpenapiRaw)) {
+    errors.push('[ADMIN_OPENAPI_REDLINE] Free-text prompt fields are strictly prohibited in Admin Console OpenAPI.');
+  }
+  if (!adminOpenapiRaw.includes('MAKER_CHECKER_VIOLATION') || !adminOpenapiRaw.includes('ADMIN_REGION_MISMATCH')) {
+    errors.push('[ADMIN_OPENAPI_MISSING] Must include MAKER_CHECKER_VIOLATION and ADMIN_REGION_MISMATCH error contracts.');
+  }
+}
+
 if (!contractsOnly && gatesConfig) {
-  const walkFiles = (dirRel) => {
+  const walkFiles = (dirRel, extRegex = /\.(swift|ts|tsx|py)$/) => {
     const dirFull = path.join(ROOT, dirRel);
     if (!fs.existsSync(dirFull)) return [];
     const results = [];
@@ -83,8 +110,8 @@ if (!contractsOnly && gatesConfig) {
       }
       const subRel = path.join(dirRel, entry.name);
       if (entry.isDirectory()) {
-        results.push(...walkFiles(subRel));
-      } else if (/\.(swift|ts|tsx|py)$/.test(entry.name)) {
+        results.push(...walkFiles(subRel, extRegex));
+      } else if (extRegex.test(entry.name)) {
         results.push(subRel);
       }
     }
@@ -94,16 +121,39 @@ if (!contractsOnly && gatesConfig) {
   const sourceFiles = [
     ...walkFiles('ios'),
     ...walkFiles('backend-bff/src'),
-    ...walkFiles('backend-orchestrator/src')
+    ...walkFiles('backend-orchestrator/src'),
+    ...walkFiles('admin-console/server/src'),
+    ...walkFiles('admin-console/web/src')
   ];
 
   const bannedUiWords = gatesConfig.architecture_forbidden_patterns?.banned_ui_platform_jargon ?? [];
   const extBannedImports = gatesConfig.architecture_forbidden_patterns?.share_extension_banned_imports ?? [];
   const outOfScopeIds = gatesConfig.architecture_forbidden_patterns?.out_of_scope_banned_identifiers ?? [];
 
+  const escapeHatchMatchers = [
+    /@ts-ignore\b/,
+    /@ts-expect-error\b/,
+    /@ts-nocheck\b/,
+    /\bbiome-ignore\b/,
+    /\beslint-disable\b/,
+    /#\s*type:\s*ignore\b/,
+    /#\s*noqa\b/,
+    /\bpragma:\s*no\s+cover\b/,
+    /\bswiftlint:disable\b/
+  ];
+
+  const skipFocusMatchers = [
+    /\.\s*(skip|only|todo)\s*\(/,
+    /\b(xit|xdescribe|fit|fdescribe)\s*\(/,
+    /\bpytest\.mark\.(skip|skipif|xfail)\b/,
+    /\bpytest\.skip\s*\(/,
+    /\bXCTSkip\b/
+  ];
+
   for (const rel of sourceFiles) {
     const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     const lines = content.split('\n');
+    const isProductionSource = !rel.startsWith('ios/Tests/') && !rel.includes('Test') && !rel.includes('test_');
 
     lines.forEach((line, idx) => {
       const lineNo = idx + 1;
@@ -138,7 +188,52 @@ if (!contractsOnly && gatesConfig) {
           }
         }
       }
+
+      // Check escape hatches / inline suppressions on production source files
+      if (isProductionSource) {
+        for (const matcher of escapeHatchMatchers) {
+          if (matcher.test(line)) {
+            errors.push(`[ESCAPE_HATCH_BAN] ${rel}:${lineNo} contains prohibited suppression marker "${matcher.source}"`);
+          }
+        }
+      }
     });
+  }
+
+  // Scan test & evaluation suites for skipped tests, focused tests, or vacuous assertions
+  const testAndEvalFiles = [
+    ...walkFiles('ios/Tests', /\.swift$/),
+    ...walkFiles('backend-bff/tests', /\.(ts|tsx|js|mjs)$/),
+    ...walkFiles('backend-orchestrator/tests', /\.py$/),
+    ...walkFiles('admin-console/server/tests', /\.(ts|tsx|js|mjs)$/),
+    ...walkFiles('admin-console/web/tests', /\.(ts|tsx|js|mjs)$/),
+    ...walkFiles('eval', /\.(mjs|ts)$/)
+  ];
+
+  const isUnitTestFile = (rel) =>
+    /\.(test|spec)\.(ts|tsx|js|mjs)$/.test(rel) ||
+    /(?:^|\/)test_[^/]+\.py$/.test(rel) ||
+    /Tests\.swift$/.test(rel);
+
+  for (const rel of testAndEvalFiles) {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const lines = content.split('\n');
+
+    lines.forEach((line, idx) => {
+      const lineNo = idx + 1;
+      for (const matcher of skipFocusMatchers) {
+        if (matcher.test(line)) {
+          errors.push(`[TEST_SKIP_OR_FOCUS_REDLINE] ${rel}:${lineNo} contains prohibited test skip/focus marker (${matcher.source})`);
+        }
+      }
+    });
+
+    if (isUnitTestFile(rel)) {
+      const hasAssertion = /(\bexpect\s*\(|\bassert\b|\bassertCondition\s*\(|\bpytest\.raises\s*\(|\bXCTAssert)/.test(content);
+      if (!hasAssertion) {
+        errors.push(`[VACUOUS_TEST_REDLINE] ${rel} contains zero assertions (empty/rubber-stamp test prohibited)`);
+      }
+    }
   }
 }
 

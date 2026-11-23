@@ -1,0 +1,1198 @@
+openapi: 3.1.0
+info:
+  title: Post&Comments Reader Regional Admin Console API
+  version: 1.0.0
+  description: >
+    Authoritative Admin Console full-stack contract (Admin PRD v1.0 / Admin SDD v1.0).
+    Enforces Zero-Trust MFA authentication, strict RegionCode isolation, RBAC role gates,
+    Maker-Checker separation of duties, and zero exposure of raw post bodies, full URLs, or cookies.
+servers:
+  - url: https://cn-admin.reader.internal
+    description: China Mainland Compliance Region Admin Console (CN-Region)
+  - url: https://global-admin.reader.internal
+    description: Overseas Compliance Region Admin Console (Global-Region)
+
+security:
+  - ZeroTrustAdminBearer: []
+
+paths:
+  /admin/v1/session/me:
+    get:
+      summary: Retrieve current authenticated admin identity, bound region, and RBAC roles
+      x-required-roles: [DEVOPS, PM, OPERATIONS, SUPPORT, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+      responses:
+        '200':
+          description: Active admin session profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSessionProfile'
+        '401':
+          $ref: '#/components/responses/AdminErrorResponse'
+        '403':
+          description: Blocked due to ADMIN_REGION_MISMATCH (X-Admin-Region != token bound_region) or ADMIN_RBAC_FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminErrorPayload'
+
+  /admin/v1/observability/slo-summary:
+    get:
+      summary: Query regional SLO latency metrics, stall ratios, QPS, and P0 zero-tolerance counters
+      x-required-roles: [DEVOPS, PM, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/WindowMinutesQuery'
+      responses:
+        '200':
+          description: Regional SLO and P0 counter snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SloSummaryResponse'
+        '403':
+          $ref: '#/components/responses/AdminErrorResponse'
+
+  /admin/v1/observability/ai-guard-metrics:
+    get:
+      summary: Query LanguageTier distribution and OnlineStreamingSanityGuard interception rates
+      x-required-roles: [DEVOPS, PM, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/WindowMinutesQuery'
+      responses:
+        '200':
+          description: Sanitized AI routing and sanity guard telemetry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AiGuardMetricsResponse'
+
+  /admin/v1/observability/ingestion-health:
+    get:
+      summary: Query client ingestion success and lineage degradation aggregated strictly by root domain
+      x-required-roles: [DEVOPS, PM, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/WindowMinutesQuery'
+      responses:
+        '200':
+          description: Root-domain-only ingestion health metrics (zero URL paths or query strings)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestionHealthResponse'
+
+  /admin/v1/ops/providers/status:
+    get:
+      summary: Inspect primary/backup TTS health, Public/Private cache domain status, and cloud degrade switch
+      x-required-roles: [DEVOPS, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+      responses:
+        '200':
+          description: Provider routing and dual-domain cache operational metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderAndCacheStatusResponse'
+
+  /admin/v1/ops/providers/emergency-circuit-break:
+    post:
+      summary: Trigger immediate single-route TTS circuit break or regional cloud degrade flag with mandatory audit
+      x-required-roles: [DEVOPS]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmergencyCircuitBreakRequest'
+      responses:
+        '200':
+          description: Circuit break applied and audited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionAckResponse'
+
+  /admin/v1/ops/public-cache/purge:
+    post:
+      summary: Purge corrupted PUBLIC domain audio segment by content-addressed SHA-256 digest
+      x-required-roles: [DEVOPS]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [content_sha256, reason_code]
+              properties:
+                content_sha256:
+                  type: string
+                  pattern: '^[0-9a-f]{64}$'
+                reason_code:
+                  type: string
+                  enum: [LOUDNESS_OUT_OF_SPEC, CORRUPTED_FRAME, COMPLIANCE_TAKEDOWN]
+      responses:
+        '200':
+          description: Public cache entry purged and audited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActionAckResponse'
+
+  /admin/v1/ops/logs/search:
+    get:
+      summary: Search sanitized technical exception records within the current region
+      x-required-roles: [DEVOPS, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - name: service_name
+          in: query
+          schema: { type: string, enum: [backend-bff, backend-orchestrator] }
+        - name: error_code
+          in: query
+          schema: { type: string }
+        - name: ephemeral_task_id
+          in: query
+          schema: { type: string }
+        - name: start_epoch_ms
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0 }
+        - name: end_epoch_ms
+          in: query
+          required: true
+          schema: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Whitelist-trimmed exception records
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [records]
+                properties:
+                  records:
+                    type: array
+                    items:
+                      $ref: './sanitized_log_export.schema.json#/$defs/SanitizedExceptionRecord'
+
+  /admin/v1/ops/logs/export:
+    post:
+      summary: Export whitelist-trimmed technical exception logs with strict record/byte caps and audit logging
+      x-required-roles: [DEVOPS]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [start_epoch_ms, end_epoch_ms]
+              properties:
+                service_name: { type: string, enum: [backend-bff, backend-orchestrator] }
+                error_code: { type: string }
+                start_epoch_ms: { type: integer, minimum: 0 }
+                end_epoch_ms: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Sanitized export envelope conforming strictly to sanitized_log_export.schema.json
+          content:
+            application/json:
+              schema:
+                $ref: './sanitized_log_export.schema.json'
+        '422':
+          $ref: '#/components/responses/AdminErrorResponse'
+
+  /admin/v1/operations/overview:
+    get:
+      summary: Query regional registrations, DAU/WAU/MAU, active SSE streams, subscription conversions, and quota exhaustion conversions
+      x-required-roles: [DEVOPS, PM, OPERATIONS, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - name: start_date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: end_date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Regional growth and quota conversion metrics (masked financials if caller is DEVOPS)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationsOverviewResponse'
+
+  /admin/v1/operations/compute-costs:
+    get:
+      summary: Query LLM token usage, primary/hedged TTS character usage, estimated spend, cache savings, and tier gross margin alerts
+      x-required-roles: [DEVOPS, PM, OPERATIONS, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - name: start_date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: end_date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Compute usage and cost estimation report
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComputeCostReportResponse'
+
+  /admin/v1/operations/rate-cards:
+    get:
+      summary: List provider cost estimation rate cards for the current region
+      x-required-roles: [PM, OPERATIONS, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+      responses:
+        '200':
+          description: Provider rate cards
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [rate_cards]
+                properties:
+                  rate_cards:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProviderRateCard'
+    post:
+      summary: Upsert provider cost estimation rate card
+      x-required-roles: [OPERATIONS]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertRateCardRequest'
+      responses:
+        '200':
+          description: Rate card saved and audited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderRateCard'
+
+  /admin/v1/operations/sample-posts:
+    get:
+      summary: List pre-generated onboarding static sample posts and signup conversion stats
+      x-required-roles: [PM, OPERATIONS, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+      responses:
+        '200':
+          description: Static sample posts
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [samples]
+                properties:
+                  samples:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StaticSamplePostItem'
+
+  /admin/v1/product/behavior-insights:
+    get:
+      summary: Query zero-body listening completion rates, skip stage ratios, rewind frequency, and DirectorPrefs distributions
+      x-required-roles: [DEVOPS, PM, OPERATIONS, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - name: start_date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: end_date
+          in: query
+          required: true
+          schema: { type: string, format: date }
+      responses:
+        '200':
+          description: Sanitized product experience insights
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBehaviorInsightsResponse'
+
+  /admin/v1/product/runtime-params:
+    get:
+      summary: Get active regional runtime parameters and historical version snapshots
+      x-required-roles: [DEVOPS, PM, OPERATIONS, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+      responses:
+        '200':
+          description: Active runtime parameters and version history
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [active_version_seq, active_params, history]
+                properties:
+                  active_version_seq: { type: integer, minimum: 1 }
+                  active_params:
+                    $ref: '../runtime_params.schema.json'
+                  history:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RuntimeParamSnapshotMeta'
+
+  /admin/v1/product/ab-experiments:
+    get:
+      summary: List regional parameter A/B experiments and treatment vs control metrics
+      x-required-roles: [PM, DEVOPS, OPERATIONS, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+      responses:
+        '200':
+          description: Parameter A/B experiments
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [experiments]
+                properties:
+                  experiments:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AbExperimentItem'
+
+  /admin/v1/governance/change-requests:
+    get:
+      summary: List governance change requests within the current region
+      x-required-roles: [DEVOPS, PM, OPERATIONS, SUPPORT, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - name: approval_status
+          in: query
+          schema:
+            $ref: './admin_enums.schema.json#/$defs/ApprovalStatus'
+      responses:
+        '200':
+          description: Regional change requests
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [requests]
+                properties:
+                  requests:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ChangeRequestItem'
+    post:
+      summary: Submit a governance change request (runs Schema invariant check and Golden Eval Suite gate before queuing)
+      x-required-roles: [DEVOPS, PM, OPERATIONS, SUPPORT]
+      x-maker-checker: true
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitChangeRequestPayload'
+      responses:
+        '201':
+          description: Change request validated and queued as PENDING_APPROVAL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeRequestItem'
+        '422':
+          description: Blocked by runtime_params.schema.json invariants or Golden Eval regression gate
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminErrorPayload'
+
+  /admin/v1/governance/change-requests/{request_id}/approve:
+    post:
+      summary: Approve and apply a pending change request (strictly enforces approver != proposer)
+      x-required-roles: [APPROVER]
+      x-maker-checker: true
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - name: request_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [review_comment]
+              properties:
+                review_comment: { type: string, minLength: 2, maxLength: 500 }
+      responses:
+        '200':
+          description: Change request approved, applied to regional store, and audited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeRequestItem'
+        '403':
+          description: Blocked due to MAKER_CHECKER_VIOLATION (self-approval attempt) or region/role mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminErrorPayload'
+
+  /admin/v1/governance/change-requests/{request_id}/reject:
+    post:
+      summary: Reject a pending change request
+      x-required-roles: [APPROVER]
+      x-maker-checker: true
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - name: request_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [review_comment]
+              properties:
+                review_comment: { type: string, minLength: 2, maxLength: 500 }
+      responses:
+        '200':
+          description: Change request rejected and audited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeRequestItem'
+
+  /admin/v1/support/account-lookup:
+    post:
+      summary: Exact single-account quota & subscription lookup (strictly forbids fuzzy search or pagination)
+      x-required-roles: [SUPPORT, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ticket_ref_id]
+              properties:
+                exact_masked_account_id: { type: string, minLength: 6, maxLength: 64 }
+                store_transaction_id: { type: string, minLength: 6, maxLength: 128 }
+                ticket_ref_id: { type: string, minLength: 4, maxLength: 64 }
+      responses:
+        '200':
+          description: Sanitized single-account subscription & metering ledger state (zero URLs or post history)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SanitizedAccountSupportView'
+        '404':
+          $ref: '#/components/responses/AdminErrorResponse'
+        '422':
+          $ref: '#/components/responses/AdminErrorResponse'
+
+  /admin/v1/compliance/erasure-jobs:
+    get:
+      summary: Track 24-hour GDPR / personal data cascading erasure SLA jobs
+      x-required-roles: [DEVOPS, SUPPORT, APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - name: job_status
+          in: query
+          schema:
+            $ref: './admin_enums.schema.json#/$defs/ErasureJobStatus'
+      responses:
+        '200':
+          description: Erasure SLA tracking jobs
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [jobs]
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ErasureTrackingJobItem'
+
+  /admin/v1/compliance/erasure-jobs/{job_id}/retry:
+    post:
+      summary: Trigger idempotent retry on failed cascading erasure substeps
+      x-required-roles: [DEVOPS]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+        - name: job_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Retry triggered and audited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErasureTrackingJobItem'
+
+  /admin/v1/audit/logs:
+    get:
+      summary: Read-only query over append-only internal admin operation audit trail
+      x-required-roles: [APPROVER]
+      x-maker-checker: false
+      parameters:
+        - $ref: '#/components/parameters/RegionCodeHeader'
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        '200':
+          description: Append-only admin audit entries
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AdminAuditLogEntry'
+
+components:
+  securitySchemes:
+    ZeroTrustAdminBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    RegionCodeHeader:
+      name: X-Admin-Region
+      in: header
+      required: true
+      schema:
+        $ref: '../domain_enums.schema.json#/$defs/RegionCode'
+    IdempotencyKeyHeader:
+      name: X-Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 12
+        maxLength: 64
+    WindowMinutesQuery:
+      name: window_min
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 5
+        maximum: 10080
+        default: 60
+
+  responses:
+    AdminErrorResponse:
+      description: Structured deterministic admin error response
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/AdminErrorPayload'
+
+  schemas:
+    AdminErrorPayload:
+      type: object
+      additionalProperties: false
+      required: [error_code, message, trace_id]
+      properties:
+        error_code:
+          $ref: './admin_enums.schema.json#/$defs/AdminErrorCode'
+        message: { type: string }
+        trace_id: { type: string }
+
+    ActionAckResponse:
+      type: object
+      additionalProperties: false
+      required: [acknowledged, audit_id, applied_at_epoch_ms]
+      properties:
+        acknowledged: { type: boolean }
+        audit_id: { type: string }
+        applied_at_epoch_ms: { type: integer }
+
+    AdminSessionProfile:
+      type: object
+      additionalProperties: false
+      required: [admin_id, display_name, bound_region, roles, mfa_verified, idle_timeout_min]
+      properties:
+        admin_id: { type: string }
+        display_name: { type: string }
+        bound_region:
+          $ref: '../domain_enums.schema.json#/$defs/RegionCode'
+        roles:
+          type: array
+          minItems: 1
+          items:
+            $ref: './admin_enums.schema.json#/$defs/AdminRole'
+        mfa_verified: { type: boolean }
+        idle_timeout_min: { type: integer, minimum: 1 }
+
+    SloSummaryResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - region_code
+        - window_min
+        - current_qps
+        - active_sse_streams
+        - ttfa_same_lang_cold_p95_ms
+        - ttfa_cross_lang_cold_p95_ms
+        - ttfa_cache_hit_p95_ms
+        - audio_playback_stall_ratio
+        - hedged_failover_switch_p95_ms
+        - p0_counters
+      properties:
+        region_code:
+          $ref: '../domain_enums.schema.json#/$defs/RegionCode'
+        window_min: { type: integer }
+        current_qps: { type: number }
+        active_sse_streams: { type: integer }
+        ttfa_same_lang_cold_p95_ms: { type: number }
+        ttfa_cross_lang_cold_p95_ms: { type: number }
+        ttfa_cache_hit_p95_ms: { type: number }
+        audio_playback_stall_ratio: { type: number }
+        hedged_failover_switch_p95_ms: { type: number }
+        p0_counters:
+          type: object
+          additionalProperties: false
+          required:
+            - client_sha256_verify_fail_total
+            - private_cache_cross_access_total
+            - third_party_cookie_egress_total
+            - zdr_real_uid_leak_total
+            - adjacent_speaker_voice_collision_total
+          properties:
+            client_sha256_verify_fail_total: { type: integer, minimum: 0 }
+            private_cache_cross_access_total: { type: integer, minimum: 0 }
+            third_party_cookie_egress_total: { type: integer, minimum: 0 }
+            zdr_real_uid_leak_total: { type: integer, minimum: 0 }
+            adjacent_speaker_voice_collision_total: { type: integer, minimum: 0 }
+
+    AiGuardMetricsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - window_min
+        - tier_1_share_pct
+        - tier_2_share_pct
+        - tier_3_share_pct
+        - tier_3_original_audio_block_rate
+        - hallucinated_unit_drop_rate
+        - lineage_degraded_flatten_rate
+        - polarity_check_retry_rate
+        - polarity_check_block_rate
+        - transition_template_fallback_rate
+        - compliance_audit_abort_rate
+      properties:
+        window_min: { type: integer }
+        tier_1_share_pct: { type: number }
+        tier_2_share_pct: { type: number }
+        tier_3_share_pct: { type: number }
+        tier_3_original_audio_block_rate: { type: number }
+        hallucinated_unit_drop_rate: { type: number }
+        lineage_degraded_flatten_rate: { type: number }
+        polarity_check_retry_rate: { type: number }
+        polarity_check_block_rate: { type: number }
+        transition_template_fallback_rate: { type: number }
+        compliance_audit_abort_rate: { type: number }
+
+    IngestionHealthResponse:
+      type: object
+      additionalProperties: false
+      required: [window_min, domains]
+      properties:
+        window_min: { type: integer }
+        domains:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [source_domain, grab_success_rate, timeout_rate, lineage_degraded_rate, anomaly_alert]
+            properties:
+              source_domain:
+                type: string
+                pattern: '^[a-z0-9.-]+$'
+              grab_success_rate: { type: number }
+              timeout_rate: { type: number }
+              lineage_degraded_rate: { type: number }
+              anomaly_alert: { type: boolean }
+
+    ProviderAndCacheStatusResponse:
+      type: object
+      additionalProperties: false
+      required: [cloud_degrade_active, tts_routes, public_cache, private_cache]
+      properties:
+        cloud_degrade_active: { type: boolean }
+        tts_routes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [provider_name, route_role, circuit_open, first_byte_p95_ms, error_rate, hedge_trigger_rate]
+            properties:
+              provider_name: { type: string }
+              route_role:
+                $ref: './admin_enums.schema.json#/$defs/TtsRouteRole'
+              circuit_open: { type: boolean }
+              first_byte_p95_ms: { type: number }
+              error_rate: { type: number }
+              hedge_trigger_rate: { type: number }
+        public_cache:
+          type: object
+          additionalProperties: false
+          required: [hit_rate_pct, target_hit_rate_pct, storage_used_bytes, lufs_archive_backlog_count]
+          properties:
+            hit_rate_pct: { type: number }
+            target_hit_rate_pct: { type: number }
+            storage_used_bytes: { type: integer }
+            lufs_archive_backlog_count: { type: integer }
+        private_cache:
+          type: object
+          additionalProperties: false
+          required: [active_encrypted_objects, ttl_destruction_compliance_pct]
+          properties:
+            active_encrypted_objects: { type: integer }
+            ttl_destruction_compliance_pct: { type: number }
+
+    EmergencyCircuitBreakRequest:
+      type: object
+      additionalProperties: false
+      required: [action_target, enable_flag, incident_reason]
+      properties:
+        action_target:
+          type: string
+          enum: [PRIMARY_TTS_CIRCUIT_OPEN, CLOUD_FULL_DEGRADE_MODE]
+        enable_flag: { type: boolean }
+        incident_reason: { type: string, minLength: 4, maxLength: 300 }
+
+    OperationsOverviewResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - active_sse_streams
+        - new_registered_accounts
+        - dau_devices
+        - wau_devices
+        - mau_devices
+        - tier_counts
+        - free_to_paid_conversion_pct
+        - renewal_rate_pct
+        - churn_rate_pct
+        - quota_402_blocks
+        - quota_handover_events
+        - post_exhaustion_upgrade_24h_pct
+        - financial_fields_visible
+      properties:
+        active_sse_streams: { type: integer }
+        new_registered_accounts: { type: integer }
+        dau_devices: { type: integer }
+        wau_devices: { type: integer }
+        mau_devices: { type: integer }
+        tier_counts:
+          type: object
+          additionalProperties: false
+          required: [free_accounts, plus_accounts, pro_accounts]
+          properties:
+            free_accounts: { type: integer }
+            plus_accounts: { type: integer }
+            pro_accounts: { type: integer }
+        free_to_paid_conversion_pct: { type: number }
+        renewal_rate_pct: { type: number }
+        churn_rate_pct: { type: number }
+        quota_402_blocks: { type: integer }
+        quota_handover_events: { type: integer }
+        post_exhaustion_upgrade_24h_pct: { type: number }
+        financial_fields_visible: { type: boolean }
+        net_subscription_revenue: { type: number, nullable: true }
+
+    ComputeCostReportResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - input_tokens_total
+        - output_tokens_total
+        - tts_primary_chars_total
+        - tts_hedged_extra_chars_total
+        - synthesized_standard_sec_total
+        - public_cache_saved_sec_total
+        - financial_fields_visible
+        - cost_warn_triggered
+        - stage_breakdown
+      properties:
+        input_tokens_total: { type: integer }
+        output_tokens_total: { type: integer }
+        tts_primary_chars_total: { type: integer }
+        tts_hedged_extra_chars_total: { type: integer }
+        synthesized_standard_sec_total: { type: integer }
+        public_cache_saved_sec_total: { type: integer }
+        financial_fields_visible: { type: boolean }
+        estimated_total_cost: { type: number, nullable: true }
+        estimated_hedged_extra_cost: { type: number, nullable: true }
+        estimated_cache_saved_cost: { type: number, nullable: true }
+        cost_to_revenue_ratio_pct: { type: number, nullable: true }
+        cost_warn_threshold_pct: { type: number, nullable: true }
+        cost_warn_triggered: { type: boolean }
+        stage_breakdown:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [llm_stage, input_tokens, output_tokens]
+            properties:
+              llm_stage:
+                $ref: './admin_enums.schema.json#/$defs/LlmPipelineStage'
+              input_tokens: { type: integer }
+              output_tokens: { type: integer }
+
+    ProviderRateCard:
+      type: object
+      additionalProperties: false
+      required:
+        - rate_card_id
+        - provider_kind
+        - provider_name
+        - currency_code
+        - input_per_1k_tokens_cost
+        - output_per_1k_tokens_cost
+        - synth_per_10k_chars_cost
+        - effective_from_epoch_ms
+      properties:
+        rate_card_id: { type: string }
+        provider_kind: { type: string, enum: [LLM, TTS] }
+        provider_name: { type: string }
+        currency_code: { type: string }
+        input_per_1k_tokens_cost: { type: number }
+        output_per_1k_tokens_cost: { type: number }
+        synth_per_10k_chars_cost: { type: number }
+        effective_from_epoch_ms: { type: integer }
+
+    UpsertRateCardRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - provider_kind
+        - provider_name
+        - currency_code
+        - input_per_1k_tokens_cost
+        - output_per_1k_tokens_cost
+        - synth_per_10k_chars_cost
+      properties:
+        provider_kind: { type: string, enum: [LLM, TTS] }
+        provider_name: { type: string, minLength: 2, maxLength: 64 }
+        currency_code: { type: string, minLength: 3, maxLength: 3 }
+        input_per_1k_tokens_cost: { type: number, minimum: 0 }
+        output_per_1k_tokens_cost: { type: number, minimum: 0 }
+        synth_per_10k_chars_cost: { type: number, minimum: 0 }
+
+    StaticSamplePostItem:
+      type: object
+      additionalProperties: false
+      required:
+        - sample_id
+        - title
+        - language_code
+        - manifest_url
+        - package_sha256
+        - package_size_bytes
+        - is_published
+        - completion_rate_pct
+        - signup_conversion_pct
+      properties:
+        sample_id: { type: string }
+        title: { type: string }
+        language_code: { type: string }
+        manifest_url: { type: string, format: uri }
+        package_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        package_size_bytes: { type: integer }
+        is_published: { type: boolean }
+        completion_rate_pct: { type: number }
+        signup_conversion_pct: { type: number }
+
+    ProductBehaviorInsightsResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - overall_completion_rate_pct
+        - target_completion_rate_pct
+        - post_body_early_skip_pct
+        - comment_mid_skip_pct
+        - rewind_trigger_rate_pct
+        - offline_fallback_play_pct
+        - density_distribution
+        - director_mode_distribution
+      properties:
+        overall_completion_rate_pct: { type: number }
+        target_completion_rate_pct: { type: number }
+        post_body_early_skip_pct: { type: number }
+        comment_mid_skip_pct: { type: number }
+        rewind_trigger_rate_pct: { type: number }
+        offline_fallback_play_pct: { type: number }
+        density_distribution:
+          type: object
+          additionalProperties: false
+          required: [brief_pct, standard_pct, deep_pct]
+          properties:
+            brief_pct: { type: number }
+            standard_pct: { type: number }
+            deep_pct: { type: number }
+        director_mode_distribution:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [director_mode, share_pct, completion_rate_pct]
+            properties:
+              director_mode:
+                $ref: '../domain_enums.schema.json#/$defs/DirectorMode'
+              share_pct: { type: number }
+              completion_rate_pct: { type: number }
+
+    RuntimeParamSnapshotMeta:
+      type: object
+      additionalProperties: false
+      required: [snapshot_id, version_seq, params_sha256, source_request_id, activated_at_epoch_ms]
+      properties:
+        snapshot_id: { type: string }
+        version_seq: { type: integer }
+        params_sha256: { type: string }
+        source_request_id: { type: string }
+        activated_at_epoch_ms: { type: integer }
+
+    AbExperimentItem:
+      type: object
+      additionalProperties: false
+      required:
+        - experiment_id
+        - experiment_name
+        - experiment_status
+        - layer_key
+        - traffic_allocation_pct
+        - control_completion_rate_pct
+        - treatment_completion_rate_pct
+        - control_ttfa_p95_ms
+        - treatment_ttfa_p95_ms
+      properties:
+        experiment_id: { type: string }
+        experiment_name: { type: string }
+        experiment_status:
+          $ref: './admin_enums.schema.json#/$defs/ExperimentStatus'
+        layer_key: { type: string }
+        traffic_allocation_pct: { type: number }
+        control_completion_rate_pct: { type: number }
+        treatment_completion_rate_pct: { type: number }
+        control_ttfa_p95_ms: { type: number }
+        treatment_ttfa_p95_ms: { type: number }
+
+    SubmitChangeRequestPayload:
+      type: object
+      additionalProperties: false
+      required: [request_kind, after_payload]
+      properties:
+        request_kind:
+          $ref: './admin_enums.schema.json#/$defs/ChangeRequestKind'
+        ticket_ref_id: { type: string }
+        after_payload:
+          type: object
+
+    ChangeRequestItem:
+      type: object
+      additionalProperties: false
+      required:
+        - request_id
+        - region_code
+        - request_kind
+        - approval_status
+        - proposed_by_admin_id
+        - proposed_by_role
+        - before_payload
+        - after_payload
+        - schema_check_passed
+        - golden_gate_passed
+        - created_at_epoch_ms
+      properties:
+        request_id: { type: string }
+        region_code:
+          $ref: '../domain_enums.schema.json#/$defs/RegionCode'
+        request_kind:
+          $ref: './admin_enums.schema.json#/$defs/ChangeRequestKind'
+        approval_status:
+          $ref: './admin_enums.schema.json#/$defs/ApprovalStatus'
+        proposed_by_admin_id: { type: string }
+        proposed_by_role:
+          $ref: './admin_enums.schema.json#/$defs/AdminRole'
+        before_payload: { type: object }
+        after_payload: { type: object }
+        schema_check_passed: { type: boolean }
+        golden_gate_passed: { type: boolean }
+        ticket_ref_id: { type: string, nullable: true }
+        approved_by_admin_id: { type: string, nullable: true }
+        review_comment: { type: string, nullable: true }
+        created_at_epoch_ms: { type: integer }
+        reviewed_at_epoch_ms: { type: integer, nullable: true }
+
+    SanitizedAccountSupportView:
+      type: object
+      additionalProperties: false
+      required:
+        - masked_account_id
+        - home_region
+        - subscription_tier
+        - subscription_expires_epoch_ms
+        - remaining_monthly_standard_sec
+        - daily_fup_used_count
+        - daily_fup_limit_count
+        - recent_ledger_events
+      properties:
+        masked_account_id: { type: string }
+        home_region:
+          $ref: '../domain_enums.schema.json#/$defs/RegionCode'
+        subscription_tier:
+          $ref: '../domain_enums.schema.json#/$defs/SubscriptionTier'
+        subscription_expires_epoch_ms: { type: integer, nullable: true }
+        remaining_monthly_standard_sec: { type: integer, minimum: 0 }
+        daily_fup_used_count: { type: integer, minimum: 0 }
+        daily_fup_limit_count: { type: integer, minimum: 1 }
+        recent_ledger_events:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [occurred_at_epoch_ms, delta_standard_sec, event_code, cache_hit_exempt]
+            properties:
+              occurred_at_epoch_ms: { type: integer }
+              delta_standard_sec: { type: integer }
+              event_code:
+                type: string
+                enum: [STREAM_SEGMENT_DEBIT, CACHE_REPLAY_EXEMPT, QUOTA_EXHAUSTED_HANDOVER, ADMIN_COMPENSATION_CREDIT]
+              cache_hit_exempt: { type: boolean }
+
+    ErasureTrackingJobItem:
+      type: object
+      additionalProperties: false
+      required:
+        - job_id
+        - masked_account_ref
+        - job_status
+        - ledger_erased
+        - sessions_erased
+        - private_keys_shredded
+        - client_wipe_dispatched
+        - requested_at_epoch_ms
+        - sla_deadline_epoch_ms
+        - elapsed_min
+      properties:
+        job_id: { type: string }
+        masked_account_ref: { type: string }
+        job_status:
+          $ref: './admin_enums.schema.json#/$defs/ErasureJobStatus'
+        ledger_erased: { type: boolean }
+        sessions_erased: { type: boolean }
+        private_keys_shredded: { type: boolean }
+        client_wipe_dispatched: { type: boolean }
+        requested_at_epoch_ms: { type: integer }
+        sla_deadline_epoch_ms: { type: integer }
+        elapsed_min: { type: integer, minimum: 0 }
+        completed_at_epoch_ms: { type: integer, nullable: true }
+
+    AdminAuditLogEntry:
+      type: object
+      additionalProperties: false
+      required:
+        - audit_id
+        - region_code
+        - occurred_at_epoch_ms
+        - actor_admin_id
+        - actor_role
+        - source_ip_masked
+        - action_kind
+        - target_resource_id
+      properties:
+        audit_id: { type: string }
+        region_code:
+          $ref: '../domain_enums.schema.json#/$defs/RegionCode'
+        occurred_at_epoch_ms: { type: integer }
+        actor_admin_id: { type: string }
+        actor_role:
+          $ref: './admin_enums.schema.json#/$defs/AdminRole'
+        source_ip_masked: { type: string }
+        action_kind:
+          $ref: './admin_enums.schema.json#/$defs/AuditActionKind'
+        target_resource_id: { type: string }
+        approver_admin_id: { type: string, nullable: true }

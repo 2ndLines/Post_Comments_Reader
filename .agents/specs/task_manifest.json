@@ -1,6 +1,11 @@
 {
-  "version": "1.3.0",
-  "baseline_docs": ["docs/prd.md", "docs/sdd.md", "docs/master_development_plan.md"],
+  "version": "1.4.0",
+  "baseline_docs": [
+    "docs/prd.md",
+    "docs/sdd.md",
+    "docs/master_development_plan.md",
+    ".agents/specs/workbench_v3_contracts.md"
+  ],
   "roles": {
     "coordinator": {
       "workspace_mode": "main",
@@ -14,6 +19,8 @@
         "ios/IngestKit/",
         "ios/ShareExtension/",
         "ios/Tests/IngestKitTests/",
+        ".agents/todos/worker_ios-ingest_TODO.md",
+        ".agents/mistakes/mistakes_ios-ingest.md",
         ".swarm_role"
       ],
       "readonly_inputs": [
@@ -30,6 +37,8 @@
       "allowed_write_paths": [
         "ios/App/AudioEngine/",
         "ios/Tests/AudioEngineTests/",
+        ".agents/todos/worker_ios-audio_TODO.md",
+        ".agents/mistakes/mistakes_ios-audio.md",
         ".swarm_role"
       ],
       "readonly_inputs": [
@@ -40,46 +49,74 @@
       "verify_command": "make lint-redlines && make lint-ios && make test-ios"
     },
     "backend-bff": {
-      "workspace_mode": "share",
+      "workspace_mode": "inherit",
       "wbs_id": "WBS-B3",
       "allowed_write_paths": [
         "backend-bff/",
+        ".agents/todos/worker_backend-bff_TODO.md",
+        ".agents/mistakes/mistakes_backend-bff.md",
         ".swarm_role"
       ],
       "readonly_inputs": [
         "contracts/bff_streams_v2.openapi.yaml",
         "contracts/internal_orchestrator.proto",
-        "contracts/runtime_params.default.json"
+        "contracts/runtime_params.default.json",
+        ".agents/specs/workbench_v3_contracts.md"
       ],
       "verify_command": "make lint-redlines && make lint-bff && make test-bff"
     },
     "backend-ai": {
-      "workspace_mode": "share",
+      "workspace_mode": "inherit",
       "wbs_id": "WBS-B4",
       "allowed_write_paths": [
         "backend-orchestrator/",
+        ".agents/todos/worker_backend-ai_TODO.md",
+        ".agents/mistakes/mistakes_backend-ai.md",
         ".swarm_role"
       ],
       "readonly_inputs": [
         "contracts/internal_orchestrator.proto",
         "contracts/canonical_unit.schema.json",
-        "contracts/runtime_params.default.json"
+        "contracts/runtime_params.default.json",
+        ".agents/specs/workbench_v3_contracts.md"
       ],
       "verify_command": "make lint-redlines && make lint-ai && make test-ai"
+    },
+    "workbench-web": {
+      "workspace_mode": "inherit",
+      "wbs_id": "WBS-WB-WEB",
+      "allowed_write_paths": [
+        "tools/workbench/web/",
+        ".agents/todos/worker_workbench-web_TODO.md",
+        ".agents/mistakes/mistakes_workbench-web.md",
+        ".swarm_role"
+      ],
+      "readonly_inputs": [
+        "contracts/bff_streams_v2.openapi.yaml",
+        "contracts/canonical_unit.schema.json",
+        "contracts/domain_enums.schema.json",
+        "contracts/runtime_params.default.json",
+        ".agents/specs/workbench_v3_contracts.md"
+      ],
+      "verify_command": "make lint-redlines && make lint-workbench-web"
     },
     "verifier": {
       "workspace_mode": "inherit",
       "wbs_id": "WBS-B5",
       "allowed_write_paths": [
         "eval/",
+        ".agents/todos/worker_verifier_TODO.md",
+        ".agents/mistakes/mistakes_verifier.md",
         ".swarm_role"
       ],
       "readonly_inputs": [
         "docs/prd.md",
         "docs/sdd.md",
-        "contracts/"
+        "contracts/",
+        ".agents/specs/workbench_v3_contracts.md",
+        ".agents/todos/MASTER_TODO.md"
       ],
-      "verify_command": "make harness-verify"
+      "verify_command": "make lint-redlines"
     },
     "ios-ui": {
       "workspace_mode": "share",
@@ -89,6 +126,8 @@
         "ios/App/AppShell/",
         "ios/ShareExtension/UI/",
         "ios/Tests/UITests/",
+        ".agents/todos/worker_ios-ui_TODO.md",
+        ".agents/mistakes/mistakes_ios-ui.md",
         ".swarm_role"
       ],
       "readonly_inputs": [
@@ -96,6 +135,72 @@
         "docs/prd.md"
       ],
       "verify_command": "make lint-redlines && make lint-ios && make test-ios"
+    },
+    "uiux": {
+      "workspace_mode": "share",
+      "wbs_id": "WBS-UIUX",
+      "allowed_write_paths": [
+        "admin-console/design-system/",
+        "admin-console/prototype/",
+        "design/design-system/",
+        "prototype/ios-app/",
+        "prototype/post_comments_reader_ios_v2_6.html",
+        ".agents/todos/worker_uiux_TODO.md",
+        ".agents/mistakes/mistakes_uiux.md",
+        ".swarm_role"
+      ],
+      "readonly_inputs": [
+        "docs/prd.md",
+        "admin-console/docs/admin_prd.md",
+        "contracts/domain_enums.schema.json",
+        "contracts/slo_gates_config.json"
+      ],
+      "required_skills": [
+        "ui-ux-pro-max",
+        "unslop",
+        "uiux-design-workflow"
+      ],
+      "verify_command": "make check-contracts && make lint-redlines"
+    },
+    "admin-server": {
+      "workspace_mode": "share",
+      "wbs_id": "WBS-ADMIN-SRV",
+      "allowed_write_paths": [
+        "admin-console/server/",
+        ".agents/todos/worker_admin-server_TODO.md",
+        ".agents/mistakes/mistakes_admin-server.md",
+        ".swarm_role"
+      ],
+      "readonly_inputs": [
+        "admin-console/AGENTS.md",
+        "admin-console/docs/admin_prd.md",
+        "admin-console/docs/admin_sdd.md",
+        "contracts/domain_enums.schema.json",
+        "contracts/runtime_params.schema.json",
+        "contracts/slo_gates_config.json",
+        "contracts/admin/"
+      ],
+      "verify_command": "node scripts/harness/run-gate.mjs --suite admin-server"
+    },
+    "admin-web": {
+      "workspace_mode": "share",
+      "wbs_id": "WBS-ADMIN-WEB",
+      "allowed_write_paths": [
+        "admin-console/web/",
+        ".agents/todos/worker_admin-web_TODO.md",
+        ".agents/mistakes/mistakes_admin-web.md",
+        ".swarm_role"
+      ],
+      "readonly_inputs": [
+        "admin-console/AGENTS.md",
+        "admin-console/docs/admin_prd.md",
+        "admin-console/docs/admin_sdd.md",
+        "admin-console/design-system/",
+        "contracts/domain_enums.schema.json",
+        "contracts/admin/admin_enums.schema.json",
+        "contracts/admin/admin_api_v1.openapi.yaml"
+      ],
+      "verify_command": "node scripts/harness/run-gate.mjs --suite admin-web"
     }
   },
   "board_handoff_tags": [
@@ -103,6 +208,7 @@
     "[changes-requested]",
     "[verified]",
     "[contract-request]",
+    "[mistake-logged]",
     "[done]"
   ]
 }

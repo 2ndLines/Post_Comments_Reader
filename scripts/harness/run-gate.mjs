@@ -29,7 +29,7 @@ const activeRole = resolveActiveRole();
 
 function resolveEffectiveSuites(suiteArg, role) {
   if (suiteArg !== 'auto') {
-    return suiteArg === 'all' ? ['redlines', 'bff', 'ai', 'ios', 'eval'] : [suiteArg];
+    return suiteArg === 'all' ? ['redlines', 'bff', 'ai', 'admin', 'ios', 'eval'] : [suiteArg];
   }
   if (role === 'ios-ingest' || role === 'ios-audio' || role === 'ios-ui') {
     return ['redlines', 'ios'];
@@ -40,10 +40,16 @@ function resolveEffectiveSuites(suiteArg, role) {
   if (role === 'backend-ai') {
     return ['redlines', 'ai'];
   }
+  if (role === 'admin-server') {
+    return ['redlines', 'admin-server'];
+  }
+  if (role === 'admin-web') {
+    return ['redlines', 'admin-web'];
+  }
   if (role === 'verifier') {
     return ['redlines', 'eval'];
   }
-  return ['redlines', 'bff', 'ai', 'ios', 'eval'];
+  return ['redlines', 'bff', 'ai', 'admin', 'ios', 'eval'];
 }
 
 function runStep(label, cmd, args, cwd = ROOT, customFilter = null) {
@@ -143,6 +149,21 @@ if (suites.has('ai') && fs.existsSync(path.join(ROOT, 'backend-orchestrator/pypr
   allPassed = runStep('AI Orchestrator Pytest Suite', 'uv', ['run', 'pytest', '-q'], aiDir) && allPassed;
 }
 
+if ((suites.has('admin') || suites.has('admin-server')) && fs.existsSync(path.join(ROOT, 'admin-console/server/package.json'))) {
+  const srvDir = path.join(ROOT, 'admin-console/server');
+  allPassed = runStep('Admin Server Biome Lint', 'pnpm', ['run', 'lint'], srvDir) && allPassed;
+  allPassed = runStep('Admin Server TypeScript Strict Check', 'pnpm', ['run', 'typecheck'], srvDir) && allPassed;
+  allPassed = runStep('Admin Server Vitest Suite', 'pnpm', ['test'], srvDir) && allPassed;
+}
+
+if ((suites.has('admin') || suites.has('admin-web')) && fs.existsSync(path.join(ROOT, 'admin-console/web/package.json'))) {
+  const webDir = path.join(ROOT, 'admin-console/web');
+  allPassed = runStep('Admin Web Biome Lint', 'pnpm', ['run', 'lint'], webDir) && allPassed;
+  allPassed = runStep('Admin Web TypeScript Strict Check', 'pnpm', ['run', 'typecheck'], webDir) && allPassed;
+  allPassed = runStep('Admin Web Vitest Suite', 'pnpm', ['test'], webDir) && allPassed;
+  allPassed = runStep('Admin Web Production Build', 'pnpm', ['run', 'build'], webDir) && allPassed;
+}
+
 if (suites.has('ios') && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
   const iosDir = path.join(ROOT, 'ios');
   allPassed = runStep('iOS SwiftLint Strict', 'swiftlint', ['lint', '--strict', '--quiet'], iosDir) && allPassed;
@@ -185,6 +206,16 @@ if (suites.has('eval') && fs.existsSync(path.join(ROOT, 'eval/run_eval.mjs'))) {
       ['--experimental-transform-types', '--no-warnings', 'eval/run_eval.mjs'],
       ROOT
     ) && allPassed;
+}
+
+if (
+  (suites.has('redlines') || suites.has('bff') || suites.has('ai') || suites.has('eval')) &&
+  fs.existsSync(path.join(ROOT, 'scripts/harness/verify-anti-false-green.mjs'))
+) {
+  allPassed =
+    runStep('Anti-False-Green Coverage & Mutation Canary Gate', process.execPath, [
+      'scripts/harness/verify-anti-false-green.mjs'
+    ]) && allPassed;
 }
 
 if (!allPassed) {

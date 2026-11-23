@@ -1,10 +1,10 @@
 # Post&Comments Reader 总体研发工程计划书
 
-* **文档版本**：v1.3.0
+* **文档版本**：v1.4.0
 * **适用阶段**：工程基座初始化、无界面核心层与后端并发实现、交互原型确认后表现层对接及生产发布全周期
 * **权威上游基准**：
-  * 产品需求基准：`docs/prd.md`（《Post&Comments Reader 产品需求文档 PRD v2.5.0》）
-  * 系统设计基准：`docs/sdd.md`（《Post&Comments Reader 系统设计文档 SDD v2.6.0》）
+  * 产品需求基准：`docs/prd.md`（《Post&Comments Reader 产品需求文档 PRD v2.6.0》）
+  * 系统设计基准：`docs/sdd.md`（《Post&Comments Reader 系统设计文档 SDD v2.7.0》）
 * **交互原型状态说明**：视觉与交互原型尚未确认冻结（仓库内历史原型草案基于早期版本制作，包含已废弃能力，**严禁作为代码开发的上游依据**；客户端界面表现层须待对齐 `docs/prd.md` 的新版交互设计评审确认后再行开发）。
 
 ---
@@ -87,8 +87,8 @@
 * **数据与声学检测工具**：`SQLite 3.54.0`、`FFmpeg 8.1`（含 `ebur128` 响度测量与 `silencedetect` 静音检测滤镜）。
 
 ### 4.2 客户端与服务端架构模式定案（严格对齐 `docs/sdd.md`）
-1. **iOS 客户端架构（模块化分层 MVVM + Actor 领域服务 + 非对称公钥信封无锁协同）**：
-   * **跨进程无锁公钥投递**：主程序将私钥、数据库主密钥与第三方平台登录 Cookie 锁入**主程序独占钥匙串访问组**（扩展进程无访问权限），仅导出收件箱公钥至 `App Groups`；`ShareExtension`（内存硬上限 $\le 15\text{ MB}$，超时 $\le 2.5\text{ s}$，严禁加载 `WKWebView`）执行外链已校验公网 IP 绑定防重绑 SSRF 与公开源直抓，读取收件箱公钥单向密封信封（`tmp_<uuid>.env` → `fsync` → 原子 `rename`），**严禁连接或打开主库 SQLite**，彻底消除后台播放期间跨进程文件锁引发的系统 `0xdead10cc` 强杀风险。
+1. **iOS 客户端架构（强制前置登录门禁 + 模块化分层 MVVM + Actor 领域服务 + 非对称公钥信封无锁协同）**：
+   * **全端前置强制登录与跨进程无锁投递**：iOS 客户端**严禁未登录状态进入主界面或试听样帖**（首屏强制完成注册或登录，集成一键 `Sign in with Apple`、账户配额账本依赖说明及设置内自助账号注销入口）；主程序将私钥、数据库主密钥、用户令牌与第三方平台登录 Cookie 锁入**主程序独占钥匙串访问组**（扩展进程无访问权限），**仅在本 App 账号已登录态下**导出收件箱公钥与就绪标记至 `App Groups`。未登录态触发 `ShareExtension` 时立即阻断网络抓取与 `Inbox` 信封落盘，引导唤起主程序完成完整注册登录后再执行抓取并写入正式播放队列；已登录态下 `ShareExtension`（内存硬上限 $\le 15\text{ MB}$，超时 $\le 2.5\text{ s}$，严禁加载 `WKWebView`）执行外链已校验公网 IP 绑定防重绑 SSRF 与第三方公开源直抓，读取收件箱公钥单向密封信封（`tmp_<uuid>.env` → `fsync` → 原子 `rename`），**严禁连接或打开主库 SQLite**，彻底消除后台播放期间跨进程文件锁引发的系统 `0xdead10cc` 强杀风险。
    * **硬件凭证隔离与按需单实例预取**：第三方平台登录凭证仅存本机系统 `Keychain`（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` 硬件绑定、禁止云同步、严禁出端或写入数据库）；`OnDemandWebKitExtractor` 仅在前台亮屏按需单实例预取后续 $N_{\text{pre}}$ 篇帖子（单帖上限 $C_{\text{batch}}$ 条评论），**收到退后台通知即刻销毁网页实例并清理网页缓存**，确保后台播放常驻运行内存 $\le M_{\text{bg\_ram}}$；外语口播视频由端侧本地语音识别提取 `VIDEO_TRANSCRIPT` 清洗单元随报文上行。
    * **全库静态加密、本地 LRU 复听缓存与密码学擦除**：本地持久化采用 `AES-256` 全库静态加密（`SQLCipher` 架构语义），由 `SecureStorageGovernor` 清理异常中断残片、在 `100 MB` 配额上限内按 LRU 留存已核销加密音频以支撑本机零成本复听、执行超期未收藏快照精简与 $D_{\text{db\_hwm}}$ 高水位增量页回收（总磁盘 $\le D_{\text{total}}$），并在登出/清数时执行密钥销毁擦除（`performCryptoShredding`）。
 2. **服务端解耦与双区域物理隔离架构（`CN-Region` / `Global-Region`）**：
@@ -118,7 +118,7 @@
 严格对齐 `docs/sdd.md` 协议设计，按自底向上单向引用组织：
 * **基础与参数策略层**：`domain_enums.schema.json`（语种分级、封闭情绪集、播报模式、缓存域、视频分流模式枚举）、`canonical_unit.schema.json`（主帖、评论与端侧视频口播转写单元、`clean_text`、`text_sha256`、回复置信度降级标记）、`runtime_params.schema.json`（集中声明第 2 节全部可调超参数与商业配额参数接口）；
 * **端侧跨进程与安全存储层**：`inbox_envelope.schema.json`（`App Groups Inbox` 非对称公钥密封信封格式）、`encrypted_db_schema.sql`（主程序专属加密 SQLite 表结构，不含任何 Cookie 或截图表）；
-* **端云流式通信与内部服务层**：`bff_streams_v2.openapi.yaml`（`POST /v2/streams/orchestrate` 上行请求与 `resume_cursor` 续传游标、HMAC 防重放请求头契约及下行 SSE `session_meta` / `video_chapter_directive` / `chapter_open` / `utterance_ready`（含 `MEDIA_NOTICE`）/ `metering_checkpoint` / `quota_exhausted_handover` 联合事件结构）、`internal_orchestrator.proto`（BFF 网关与 Python AI 编排引擎之间的匿名内部通信契约）；
+* **端云流式通信与内部服务层**：`bff_streams_v2.openapi.yaml`（`GET /v2/onboarding/samples` 与 `POST /v2/streams/orchestrate` 统一强制 `Bearer` 登录令牌与 `home_region` 鉴权、上行请求与 `resume_cursor` 续传游标、HMAC 防重放请求头契约及下行 SSE `session_meta` / `video_chapter_directive` / `chapter_open` / `utterance_ready`（含 `MEDIA_NOTICE`）/ `metering_checkpoint` / `quota_exhausted_handover` 联合事件结构）、`internal_orchestrator.proto`（BFF 网关与 Python AI 编排引擎之间的匿名内部通信契约）；
 * **领域服务协议层**：`ios/SharedKit/Protocols/*.swift`（先行核心层向后置界面层暴露的只读状态流与控制接口，确保后期挂载 UI 零返工）；
 * **验收与监控门禁层**：`golden_eval_suite.schema.json` 与 `slo_gates_config.json`（对齐 `docs/prd.md` 第 12 节与 `docs/sdd.md` 第 9.2 节硬门禁阈值）。
 
@@ -141,7 +141,7 @@
 Post_Comments_Reader/
 ├── AGENTS.md                       # [初始化锁定] 全局规则、排他禁区、命名与物理单位后缀契约
 ├── Makefile                        # [初始化锁定] 统一构建、静态检查、测试与评测入口
-├── docs/                           # [只读基准] prd.md (v2.5)、sdd.md (v2.6) 与本工程计划书
+├── docs/                           # [只读基准] prd.md (v2.6)、sdd.md (v2.7) 与本工程计划书
 ├── prototype/                      # [冻结挂起] 旧版未确认草案（严禁作为开发依据，待新版设计替换）
 ├── contracts/                      # [初始化锁定] 跨端 Schema、OpenAPI、内部 gRPC Proto 与加密库表契约
 ├── .agents/                        # [初始化锁定] hooks.json、specs 任务白名单清单与 skills 作业规程
@@ -177,11 +177,11 @@ Post_Comments_Reader/
 * **阶段放行门禁**：`PreToolUse` 路径越界硬阻断实测生效；`xcodegen` 模拟器工程构建、`SharedKit` 加密存储与擦除单测、`backend-bff` 与 `backend-orchestrator` 静态类型检查全部返回退出码 `0`，完成首个 Git 基准提交。
 
 ### 阶段 B：无界面核心业务层、后端各服务与独立门禁并发实现（Swarm 并行执行）
-* **WBS-B1 iOS 安全采集与无锁预处理包（负责角色：`ios-ingest`）**：实现外链 DNS 解析校验后绑定连接端点防重绑 SSRF 与体积熔断拦截器、`ShareExtension` 零钥匙串凭证权限抢抓与 `App Groups Inbox` 非对称公钥密封信封投递、主程序 Inbox 单进程私钥解密消费器、前台按需单实例 `OnDemandWebKitExtractor`（退后台即刻销毁并清缓存）、端侧确定性控制符清洗与 $H_i$ `SHA-256` 生成、楼中楼置信度 $c_{\text{dom}} < \tau_{\text{lineage}}$ 降级平铺与纯图标记、视频 Chapter 0 纯音轨提取与端侧 VAD 及本地语音识别（`VIDEO_TRANSCRIPT`）分流。
-  * *完成门禁*：扩展内存峰值 $\le 15\text{ MB}$ 且零 `WebKit` / 零 SQLite / 零主程序钥匙串组权限；后台内存受控于 $\le M_{\text{bg\_ram}}$；DOM 清洗耗时 $\le 120\text{ ms}$；防重绑 SSRF 阻断与公钥信封投递单测全绿。
-* **WBS-B2 iOS 流式核验、多轨混音与盲操隐私核心包（负责角色：`ios-audio`）**：实现按账户归属区（`home_region`）固定绑定的 TLS 1.3 SPKI 证书固定与 HMAC 请求签名器、免登预置样帖静态直读验证、带 `resume_cursor` 的 SSE 流式闪断续传客户端、播放前 `text_sha256` / `audio_sha256` 双重硬断言（失配即刻阻断并累加告警计数）、`10s` 动态预加载缓冲、Chapter 0 原声与提示音实时单遍 AGC + `-1 dBTP` 峰值限幅混音、精确停顿帧插入、硬件线控映射（含 $T_{\text{prev\_guard}}$ 三击分流与 `bookmarkCommand` 书签记录）、`quota_exhausted_handover` 中途配额耗尽无缝切离线语音软着陆、端侧离线与无编排兜底逻辑（含客户端无网直读预取库、无赞数/全零赞原序过滤截取前 $N_{\text{brief}}$ 条、未译非免译外语帖调用系统离线翻译或自动跳过顺延）及 `Lock-Screen Privacy Guard` 元数据脱敏网关。
+* **WBS-B1 iOS 安全采集与无锁预处理包（负责角色：`ios-ingest`）**：实现外链 DNS 解析校验后绑定连接端点防重绑 SSRF 与体积熔断拦截器、`ShareExtension` 本 App 登录态前置门禁（未登录阻断抓取与入队，引导回主程序完整完成注册登录后再入播放队列；已登录态零钥匙串凭证权限抢抓并向 `App Groups Inbox` 投递非对称公钥密封信封）、主程序 Inbox 单进程私钥解密消费器、前台按需单实例 `OnDemandWebKitExtractor`（退后台即刻销毁并清缓存）、端侧确定性控制符清洗与 $H_i$ `SHA-256` 生成、楼中楼置信度 $c_{\text{dom}} < \tau_{\text{lineage}}$ 降级平铺与纯图标记、视频 Chapter 0 纯音轨提取与端侧 VAD 及本地语音识别（`VIDEO_TRANSCRIPT`）分流。
+  * *完成门禁*：扩展内存峰值 $\le 15\text{ MB}$ 且零 `WebKit` / 零 SQLite / 零主程序钥匙串组权限，未登录态触发分享零入队；后台内存受控于 $\le M_{\text{bg\_ram}}$；DOM 清洗耗时 $\le 120\text{ ms}$；防重绑 SSRF 阻断与公钥信封投递单测全绿。
+* **WBS-B2 iOS 流式核验、多轨混音与盲操隐私核心包（负责角色：`ios-audio`）**：实现按账户归属区（`home_region`）固定绑定的 TLS 1.3 SPKI 证书固定与 HMAC 请求签名器、已登录态预置样帖鉴权直读验证（携带 `Bearer` 令牌与 `home_region`，零配额扣减）、带 `resume_cursor` 的 SSE 流式闪断续传客户端、播放前 `text_sha256` / `audio_sha256` 双重硬断言（失配即刻阻断并累加告警计数）、`10s` 动态预加载缓冲、Chapter 0 原声与提示音实时单遍 AGC + `-1 dBTP` 峰值限幅混音、精确停顿帧插入、硬件线控映射（含 $T_{\text{prev\_guard}}$ 三击分流与 `bookmarkCommand` 书签记录）、`quota_exhausted_handover` 中途配额耗尽无缝切离线语音软着陆、端侧离线与无编排兜底逻辑（含客户端无网直读预取库、无赞数/全零赞原序过滤截取前 $N_{\text{brief}}$ 条、未译非免译外语帖调用系统离线翻译或自动跳过顺延）及 `Lock-Screen Privacy Guard` 元数据脱敏网关。
   * *完成门禁*：篡改哈希样本阻断率 `100%`；弱网闪断续传、中途配额耗尽软着陆及外语帖离线防乱码跳过测试零崩溃不断流；锁屏隐私开启时敏感元数据零漏出。
-* **WBS-B3 区域独立 BFF、防套利计量与 PAL 双域合成网关包（负责角色：`backend-bff`）**：实现 `CN-Region` / `Global-Region` 隔离配置与 `home_region` 令牌签名强校验、分档位偏好权限控制（全档位放行 `BRIEF / STANDARD`，仅 `Pro` 放行 `DEEP`）、HMAC + Nonce 防重放鉴权与 `resume_cursor` 续推恢复、公私缓存域强制裁决器、真实 UID 剥离与 `ephemeral_task_id` 映射、$R_{\text{daily}}$ 频控与流式按 `1.0x` 分段核销状态机（含中途配额归零下发 `quota_exhausted_handover` 软着陆信令、复听免扣严格绑定既有存活音频命中、销毁后重合成正常核销配额）、`SessionVoiceAssigner` 整帖冲突图着色声线分配器、`PUBLIC` 内容寻址缓存与 `PRIVATE` 会话派生密钥加密限时即毁缓存、流式快轨（含 $T_{\text{hedge}}$ 对冲切换）与后台 `-16 LUFS` 归档慢轨、深度合成标识与 GDPR 级联擦除编排器。
+* **WBS-B3 区域独立 BFF、防套利计量与 PAL 双域合成网关包（负责角色：`backend-bff`）**：实现 `CN-Region` / `Global-Region` 隔离配置与全业务端点（含 `GET /v2/onboarding/samples` 与 `POST /v2/streams/orchestrate`）强制 `Bearer` 及 `home_region` 令牌签名强校验、分档位偏好权限控制（全档位放行 `BRIEF / STANDARD`，仅 `Pro` 放行 `DEEP`）、HMAC + Nonce 防重放鉴权与 `resume_cursor` 续推恢复、公私缓存域强制裁决器、真实 UID 剥离与 `ephemeral_task_id` 映射、$R_{\text{daily}}$ 频控与流式按 `1.0x` 分段核销状态机（含中途配额归零下发 `quota_exhausted_handover` 软着陆信令、复听免扣严格绑定既有存活音频命中、销毁后重合成正常核销配额）、`SessionVoiceAssigner` 整帖冲突图着色声线分配器、`PUBLIC` 内容寻址缓存与 `PRIVATE` 会话派生密钥加密限时即毁缓存、流式快轨（含 $T_{\text{hedge}}$ 对冲切换）与后台 `-16 LUFS` 归档慢轨、深度合成标识与 GDPR 级联擦除编排器。
   * *完成门禁*：`Vitest` 单测、`Ajv` 流式事件契约校验、跨账号访问 `PRIVATE` 域阻断测试（跨用户命中 `= 0`）、同一作者全帖音色一致率 `= 100%` 且相邻发言人撞音率 `= 0%`、销毁后重合成防套利测试及 `100 QPS` 压测全绿。
 * **WBS-B4 AI 安全编排、主帖并发快轨与在线流式门禁包（负责角色：`backend-ai`）**：实现匿名内部编排服务、**主帖 `POST_BODY` 前置并发快轨先行出声**、128-bit 动态随机密码学边界封装、基于归一化字素簇香农熵的多语种有界确定性重排算子 `PriorityScore`（防全零赞除零、消除压缩头与 UTF-8 前缀偏差、MMR 异质度、有界时间半衰及结构化偏好映射）、Tier 1/2/3 语种路由（Tier 3 强制拦截原音覆盖、Tier 2 情绪强制收敛 `NEUTRAL`）、同语种禁正文 Schema 与旁路绑定、跨语种独立低温度 `VerbatimTranslator` 与极性/反谐音引流回检、以及 `OnlineStreamingSanityGuard` 在线流式门禁（血缘断言、串场词溯源回退安全模板、区域出声前合规机审——主帖违规直接中止整帖、SSML 与超长静音/时长截断保护）。
   * *完成门禁*：`pytest` 严苛模式、`mypy --strict`、`hypothesis` 数值边界与间接提示词注入攻击测试（排序操纵、串场词投毒、翻译翻转、SSML 注入拦截率 `100%`）全绿。
@@ -189,8 +189,8 @@ Post_Comments_Reader/
   * *完成门禁*：`docs/prd.md` 第 12 节全部上线前硬性验收门禁与 `docs/sdd.md` 第 9.2 节 P0 安全计数器（指纹失配、私有缓存越权、真实身份泄漏、凭证落盘普通库）全量通过。
 
 ### 阶段 C：新版交互原型评审确认、表现层对接与发布交付（后置阶段）
-* **WBS-C1 交互原型重构与商业配额参数标定**：依据 `docs/prd.md` 重构并评审确认交互原型（移除旧版截图 OCR 与平台风控提示，对齐原文/译文对照、书签、Tier 3 置灰兜底、锁屏隐私模式及深度合成标识），注入精算确认的商业配额参数。
-* **WBS-C2 客户端界面表现层与分享扩展浮层实现（负责角色：`ios-ui`）**：基于确认冻结的新版原型与 `SharedKit` 服务协议，实现 `ViewModel`、`SwiftUI` 视图与系统分享面板轻浮层，完成与本地后端各服务的模拟器全链路联调。
+* **WBS-C1 交互原型重构与商业配额参数标定**：依据 `docs/prd.md` 重构并评审确认交互原型（移除旧版截图 OCR、平台风控提示与免登开箱模式；确立 iOS 严禁未登录进入的首屏强制登录门禁、账户配额账本说明、一键 `Sign in with Apple`、设置内自助账号注销入口、未登录触发分享先认证后入队引导、原文/译文对照、书签、Tier 3 置灰兜底、锁屏隐私模式及深度合成标识），注入精算确认的商业配额参数。
+* **WBS-C2 客户端界面表现层与分享扩展浮层实现（负责角色：`ios-ui`）**：基于确认冻结的新版原型与 `SharedKit` 服务协议，实现首屏强制认证页、主界面 `ViewModel`、`SwiftUI` 视图与系统分享面板轻浮层（含未登录态引导唤起主程序完成完整注册登录后再入播放队列闭环），完成与本地后端各服务的模拟器全链路联调。
 * **WBS-C3 界面自动化验收与生产构建归档**：执行 `XCUITest` 全路径回归，完成 iOS 签名归档与后端双区域部署包构建验证。
 
 ---

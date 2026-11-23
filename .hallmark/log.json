@@ -1,0 +1,29 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "console",
+  "axes": "dark/grotesk-sans/chromatic-amber",
+  "modes": "light+dark",
+  "nav": "left rail + unified execution status bar",
+  "footer": "none",
+  "hero": "none",
+  "imagery": "product",
+  "photos": [],
+  "entry": "app-screen",
+  "fingerprint": "app/console/graphite+paper/left-rail/hairline-panels/waveform-ledger",
+  "sections": [
+   "AccountsIosView",
+   "InfraConfigView",
+   "DirectorStudioView",
+   "TtsStudioView",
+   "RoutingConcurrencyView"
+  ],
+  "signature": "hairline protocol workbench with live waveform and audit ledger",
+  "waived": [],
+  "prompt": "Internal developer testing workbench for AI audio script directing, dual-domain TTS waveform synthesis, vendor billing, and multi-user concurrent load testing",
+  "date": "2026-11-22"
+ }
+]

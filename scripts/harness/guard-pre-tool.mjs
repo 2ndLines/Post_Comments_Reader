@@ -51,6 +51,15 @@ if (toolName === 'run_command') {
   if (/--no-verify\b/.test(cmd)) {
     emit('deny', 'Harness Policy: Bypassing Git hooks with --no-verify is strictly prohibited.');
   }
+  if (/--passWithNoTests\b/.test(cmd)) {
+    emit('deny', 'Harness Policy: Running vitest --passWithNoTests to obtain a vacuous green pass is prohibited.');
+  }
+  if (/\bPCR_ALLOW_REFEREE_EDIT\s*=/.test(cmd)) {
+    emit('deny', 'Harness Security: Agents cannot self-grant PCR_ALLOW_REFEREE_EDIT in shell commands.');
+  }
+  if (/(?:>|tee\b|sed\s+-i)\s*[^\n]*\b(?:contracts\/|scripts\/harness\/|scripts\/lint-redlines\.mjs)/.test(cmd)) {
+    emit('deny', 'Harness Referee Lock: Shell modification of frozen contracts or gate scripts is prohibited.');
+  }
   if (/git\s+push\s+.*(-f|--force)\b/.test(cmd)) {
     emit('deny', 'Harness Policy: Force pushing is prohibited.');
   }
@@ -67,6 +76,25 @@ if (toolName === 'write_file' || toolName === 'edit_file') {
   const relToRepo = path.relative(REPO_ROOT, targetAbs).replace(/\\/g, '/');
   let effectiveRel = relToCwd.startsWith('..') ? relToRepo : relToCwd;
   let effectiveRole = activeRole;
+
+  if (process.env.PCR_ALLOW_REFEREE_EDIT !== '1') {
+    const isRefereePath =
+      effectiveRel.startsWith('contracts/') ||
+      effectiveRel.startsWith('scripts/harness/') ||
+      effectiveRel === 'scripts/lint-redlines.mjs';
+    if (isRefereePath) {
+      emit(
+        'deny',
+        `Harness Referee Lock: "${effectiveRel}" is write-locked by default to prevent false-green tampering. Ask the user before setting PCR_ALLOW_REFEREE_EDIT=1.`
+      );
+    }
+    if (effectiveRel.startsWith('eval/') && effectiveRole !== 'verifier') {
+      emit(
+        'deny',
+        `Harness Referee Lock: Only the independent "verifier" role may edit "${effectiveRel}" during verification (unlock with PCR_ALLOW_REFEREE_EDIT=1 only on explicit user instruction).`
+      );
+    }
+  }
 
   const worktreeMatch = relToRepo.match(/^\.worktrees\/([^/]+)\/(.+)$/);
   if (worktreeMatch) {

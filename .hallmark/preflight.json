@@ -1,0 +1,19 @@
+{
+  "scanned": "2026-11-21",
+  "findings": {
+    "fonts": "Geist Variable + SFMono-Regular (@fontsource-variable/geist, tools/workbench/web/package.json:14, tools/workbench/web/src/index.css:10-11)",
+    "palette": "OKLCH CSS custom properties (tools/workbench/web/src/index.css:52-119)",
+    "motion": "tw-animate-css ^1.4.0 (tools/workbench/web/package.json:24, tools/workbench/web/src/index.css:2)",
+    "spacing": "Tailwind CSS v4 + shadcn/ui radix-nova (tools/workbench/web/components.json:3, tools/workbench/web/package.json:22-23)",
+    "framework": "React 19.3.1 + Vite 8 SPA at http://127.0.0.1:5179/ (tools/workbench/web/package.json:20-35)",
+    "house_rules": "AGENTS.md (explicit unit suffixes ms/sec/Bytes/LUFS/dBTP, pure SVG icons, zero external font requests, zero banned platform jargon, read-only SAME_LANG_VERBATIM lock, cache_hit badge rule)"
+  },
+  "preserve": [
+    "offline Geist Variable + system CJK font stack (zero external network font fetches)",
+    "all 230 interactive handlers, API wiring, HMAC signing, WebAudio canvas waveform, and business invariants in AGENTS.md"
+  ],
+  "introduce": [
+    "Hallmark app-screen design system (tokens.css + base.css + stamp)",
+    "Hallmark Floor & App-Screen craft gates (zero card-in-card nesting, surface ladder, zero middle-dot meta strings, explicit transition properties, reduced-motion fallbacks, themed browser surfaces)"
+  ]
+}
