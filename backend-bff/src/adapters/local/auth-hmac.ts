@@ -221,6 +221,59 @@ export class LocalAuthTokenAdapter implements AuthTokenPort {
     expectedRegion: RegionCode,
     traceId: string,
     nowEpochMs: number,
+    mismatchErrorCode = "HOME_REGION_MISMATCH",
+  ): Promise<Result<AuthenticatedPrincipal, BffError>> {
+    const verified = await this.verifyTokenCryptographically(
+      authorizationHeader,
+      traceId,
+      nowEpochMs,
+    );
+    if (!verified.ok) {
+      return verified;
+    }
+
+    if (verified.value.homeRegion !== expectedRegion) {
+      return this.authErr(
+        403,
+        mismatchErrorCode,
+        "Account home_region does not match this regional gateway.",
+        traceId,
+      );
+    }
+
+    return verified;
+  }
+
+  public async verifyBearerTokenDynamic(params: {
+    readonly authorizationHeader: string | undefined;
+    readonly regionHeader: string | undefined;
+    readonly traceId: string;
+    readonly nowEpochMs: number;
+  }): Promise<Result<AuthenticatedPrincipal, BffError>> {
+    const verified = await this.verifyTokenCryptographically(
+      params.authorizationHeader,
+      params.traceId,
+      params.nowEpochMs,
+    );
+    if (!verified.ok) {
+      return verified;
+    }
+    const trimmedRegion = (params.regionHeader ?? "").trim();
+    if (trimmedRegion.length > 0 && trimmedRegion !== verified.value.homeRegion) {
+      return this.authErr(
+        403,
+        "REGION_TOKEN_MISMATCH",
+        "Account home_region does not match X-Region-Code header.",
+        params.traceId,
+      );
+    }
+    return verified;
+  }
+
+  private async verifyTokenCryptographically(
+    authorizationHeader: string | undefined,
+    traceId: string,
+    nowEpochMs: number,
   ): Promise<Result<AuthenticatedPrincipal, BffError>> {
     if (!authorizationHeader || !authorizationHeader.startsWith("Bearer ")) {
       return this.authErr(401, "INVALID_AUTH_TOKEN", "Missing Bearer token.", traceId);
@@ -243,15 +296,6 @@ export class LocalAuthTokenAdapter implements AuthTokenPort {
     const sigValid = await verifyHmacSha256Hex(key, payloadB64, sigHex);
     if (!sigValid) {
       return this.authErr(401, "INVALID_AUTH_TOKEN", "Invalid token signature.", traceId);
-    }
-
-    if (claims.home_region !== expectedRegion) {
-      return this.authErr(
-        403,
-        "HOME_REGION_MISMATCH",
-        "Account home_region does not match this regional gateway.",
-        traceId,
-      );
     }
 
     if (claims.exp_sec * 1000 <= nowEpochMs) {

@@ -1,7 +1,7 @@
-import { GroupedSection, ListRow } from '@/components/ios/grouped-list';
 import {
   DirectorPreferencesSheet,
   HighRiskConfirmDialog,
+  InAppBrowserSheet,
   LockScreenOverlay,
   NowPlayingSheet,
   PlaybackOptionsSheet,
@@ -9,29 +9,19 @@ import {
   SiteKeychainAuthSheet
 } from '@/components/ios/now-playing-sheets';
 import { QuotaGateSheet } from '@/components/ios/quota-gate';
+import { SettingsScreen } from '@/components/ios/settings-screens';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import { ScrollArea } from '@/components/ui/separator';
-import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { RUNTIME_PARAMS, TARGET_LANG_OPTIONS, formatTimeMmSs } from '@/data/fixtures';
 import { cn } from '@/lib/utils';
 import {
   type PrototypeStore,
   getActivePost,
   getAdjacentPostId,
-  getMonthlyQuotaTotalMin,
   isSiteDomainAuthorized
 } from '@/state/store';
-import type {
-  CanonicalPostItem,
-  PrimaryTabId,
-  PrototypeAppState,
-  TargetLanguageCode
-} from '@/types/contracts';
+import type { CanonicalPostItem, PrimaryTabId, PrototypeAppState } from '@/types/contracts';
 import {
   BatteryFull,
-  Bookmark,
   ClipboardPaste,
   Headphones,
   Images,
@@ -43,7 +33,7 @@ import {
   Settings,
   Signal,
   SkipForward,
-  Trash2,
+  Star,
   Wifi
 } from 'lucide-react';
 import { type ReactNode, useRef } from 'react';
@@ -99,7 +89,7 @@ function AuthGateScreen({
       <div className="space-y-2.5">
         <Button
           size="lg"
-          onClick={() => store.completeSignIn()}
+          onClick={() => store.completeSignIn('APPLE')}
           className="w-full bg-[#141517] text-white dark:bg-white dark:text-[#141517] hover:opacity-92"
         >
           <AppleBrandMark />
@@ -109,7 +99,7 @@ function AuthGateScreen({
         <Button
           variant="outline"
           size="lg"
-          onClick={() => store.completeSignIn()}
+          onClick={() => store.completeSignIn('EMAIL')}
           className="w-full"
         >
           使用邮箱验证码登录
@@ -134,7 +124,6 @@ function PostCard({
 }): ReactNode {
   const siteAuthorized =
     !post.requiresSiteCredential || isSiteDomainAuthorized(state, post.sourceDomain);
-  const mins = Math.max(1, Math.round(post.totalDurationSec / 60));
   const isCrossLang = post.sourceLang !== state.targetLang;
   const highlightText = isCrossLang
     ? (post.highlightTranslated ?? post.highlightOriginal)
@@ -187,8 +176,6 @@ function PostCard({
       >
         <span className="inline-flex min-w-0 items-center gap-1.5 font-medium text-muted-foreground">
           <span className="truncate">{post.platformName}</span>
-          <span aria-hidden="true">·</span>
-          <span className="shrink-0 tabular-nums">{mins} 分钟</span>
         </span>
 
         {!siteAuthorized ? (
@@ -271,7 +258,7 @@ function QueueScreen({
   );
 }
 
-function BookmarksScreen({
+function StarredScreen({
   state,
   store
 }: {
@@ -283,178 +270,18 @@ function BookmarksScreen({
   return (
     <ScrollArea className="min-h-0 flex-1 px-4 pt-[58px] pb-[176px] space-y-4">
       <div className="pt-1">
-        <h1 className="text-large-title text-foreground">书签</h1>
+        <h1 className="text-large-title text-foreground">收藏</h1>
       </div>
 
-      <Tabs
-        value={state.bookmarkSegment}
-        onValueChange={(val) => store.setBookmarkSegment(val as 'TIMESTAMPS' | 'STARRED_POSTS')}
-      >
-        <TabsList className="grid-cols-2">
-          <TabsTrigger value="TIMESTAMPS">书签</TabsTrigger>
-          <TabsTrigger value="STARRED_POSTS">收藏</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="TIMESTAMPS" className="pt-2">
-          {state.bookmarks.length === 0 ? (
-            <p className="py-10 text-center text-[14px] text-muted-foreground">暂无书签</p>
-          ) : (
-            <GroupedSection>
-              {state.bookmarks.map((bm) => (
-                <div key={bm.bookmarkId} className="flex min-h-[64px] items-center gap-2 pr-2">
-                  <button
-                    type="button"
-                    onClick={() => store.jumpToBookmark(bm.bookmarkId)}
-                    className="flex min-w-0 flex-1 items-start gap-3 py-3 pl-4 text-left touch-manipulation transition-colors cursor-pointer hover:bg-secondary/45 active:bg-secondary/65 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
-                  >
-                    <span className="mt-0.5 shrink-0 font-mono-metric text-[13px] font-semibold text-primary">
-                      {formatTimeMmSs(bm.positionSec)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[14px] leading-[20px] text-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
-                        {bm.excerptText}
-                      </div>
-                      <div className="mt-0.5 truncate text-[12px] text-muted-foreground">
-                        {bm.postTitle}
-                      </div>
-                    </div>
-                  </button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label="删除书签"
-                    onClick={() => store.deleteBookmark(bm.bookmarkId)}
-                    className="shrink-0 text-muted-foreground"
-                  >
-                    <Trash2 size={17} strokeWidth={1.75} />
-                  </Button>
-                </div>
-              ))}
-            </GroupedSection>
-          )}
-        </TabsContent>
-
-        <TabsContent value="STARRED_POSTS" className="pt-2">
-          {starredPosts.length === 0 ? (
-            <p className="py-10 text-center text-[14px] text-muted-foreground">暂无收藏</p>
-          ) : (
-            <div className="space-y-3">
-              {starredPosts.map((post) => (
-                <PostCard key={post.postId} post={post} state={state} store={store} />
-              ))}
-            </div>
-          )}
-        </TabsContent>
-      </Tabs>
-    </ScrollArea>
-  );
-}
-
-function SettingsScreen({
-  state,
-  store
-}: {
-  readonly state: PrototypeAppState;
-  readonly store: PrototypeStore;
-}): ReactNode {
-  const totalQuotaMin = getMonthlyQuotaTotalMin(state.subscriptionTier);
-  const usedQuotaMin = Math.round(state.quotaUsedSec / 60);
-  const quotaPct = Math.min(100, Math.round((usedQuotaMin / Math.max(1, totalQuotaMin)) * 100));
-
-  return (
-    <ScrollArea className="min-h-0 flex-1 px-4 pt-[58px] pb-[176px] space-y-5">
-      <div className="pt-1">
-        <h1 className="text-large-title text-foreground">设置</h1>
-      </div>
-
-      <GroupedSection title="账户" footer="倍速播放不额外计时，本地缓存复听不计时。">
-        <ListRow label="订阅方案" value={state.subscriptionTier} />
-        <ListRow label="本月合成时长" value={`${usedQuotaMin} / ${totalQuotaMin} 分钟`}>
-          <Progress value={quotaPct} aria-label="本月合成时长进度" className="mt-2 h-1" />
-        </ListRow>
-      </GroupedSection>
-
-      <GroupedSection title="播放" footer="开启后锁屏与车载屏幕不显示帖子标题和内容。">
-        <ListRow
-          label="播报语言"
-          trailing={
-            <select
-              aria-label="播报语言"
-              value={state.targetLang}
-              onChange={(e) => store.setTargetLanguage(e.target.value as TargetLanguageCode)}
-              className="min-h-[44px] cursor-pointer rounded-lg bg-transparent px-1 text-right text-[15px] font-medium text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              {TARGET_LANG_OPTIONS.map((opt) => (
-                <option key={opt.code} value={opt.code}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          }
-        />
-        <ListRow
-          label="锁屏隐私模式"
-          trailing={
-            <Switch
-              checked={state.isLockScreenPrivacyEnabled}
-              aria-label="锁屏隐私模式"
-              onCheckedChange={(checked) => store.setLockScreenPrivacyEnabled(checked)}
-            />
-          }
-        />
-        <ListRow label="预览锁屏效果" onClick={() => store.setLockScreenPreviewOpen(true)} />
-      </GroupedSection>
-
-      <GroupedSection title="站点登录" footer="登录信息只保存在本机钥匙串，不会上传。">
-        {state.siteCredentials.map((cred) => (
-          <ListRow
-            key={cred.domain}
-            label={cred.domain}
-            trailing={
-              cred.isAuthorizedInKeychain ? (
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[13px] text-muted-foreground">已登录</span>
-                  <button
-                    type="button"
-                    onClick={() => store.revokeSiteCredential(cred.domain)}
-                    className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg px-2 text-[13px] font-medium text-primary touch-manipulation transition-opacity cursor-pointer hover:opacity-80 active:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    退出
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => store.openSiteAuthorizationSheet(cred.domain)}
-                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg px-2 text-[14px] font-medium text-primary touch-manipulation transition-opacity cursor-pointer hover:opacity-80 active:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                  登录
-                </button>
-              )
-            }
-          />
-        ))}
-      </GroupedSection>
-
-      <GroupedSection title="存储">
-        <ListRow
-          label="本地缓存"
-          value={`${state.audioCacheUsedMb} / ${RUNTIME_PARAMS.audioCacheMaxMb} MB`}
-        />
-      </GroupedSection>
-
-      <GroupedSection>
-        <ListRow
-          label="清除本机数据"
-          destructive
-          onClick={() => store.openHighRiskDialog('CRYPTO_WIPE_LOCAL')}
-        />
-        <ListRow
-          label="注销账号"
-          destructive
-          onClick={() => store.openHighRiskDialog('ACCOUNT_ERASURE')}
-        />
-      </GroupedSection>
+      {starredPosts.length === 0 ? (
+        <p className="py-10 text-center text-[14px] text-muted-foreground">暂无收藏</p>
+      ) : (
+        <div className="space-y-3">
+          {starredPosts.map((post) => (
+            <PostCard key={post.postId} post={post} state={state} store={store} />
+          ))}
+        </div>
+      )}
     </ScrollArea>
   );
 }
@@ -562,7 +389,7 @@ function BottomTabBar({
 }): ReactNode {
   const tabs: ReadonlyArray<{ id: PrimaryTabId; label: string; icon: ReactNode }> = [
     { id: 'QUEUE', label: '收听', icon: <ListMusic size={20} strokeWidth={1.75} /> },
-    { id: 'BOOKMARKS', label: '书签', icon: <Bookmark size={20} strokeWidth={1.75} /> },
+    { id: 'STARRED', label: '收藏', icon: <Star size={20} strokeWidth={1.75} /> },
     { id: 'SETTINGS', label: '设置', icon: <Settings size={20} strokeWidth={1.75} /> }
   ];
 
@@ -624,6 +451,29 @@ const DEVICE_BEZEL_CLASS =
 const DEVICE_SCREEN_CLASS =
   'relative flex h-full w-full flex-col overflow-hidden bg-background text-foreground transition-colors duration-200 min-[440px]:rounded-[39px]';
 
+function PrimaryScreen({
+  state,
+  store
+}: {
+  readonly state: PrototypeAppState;
+  readonly store: PrototypeStore;
+}): ReactNode {
+  if (!state.isAuthenticated) return <AuthGateScreen state={state} store={store} />;
+  if (state.activeTab === 'QUEUE') return <QueueScreen state={state} store={store} />;
+  if (state.activeTab === 'STARRED') return <StarredScreen state={state} store={store} />;
+  return <SettingsScreen state={state} store={store} />;
+}
+
+function bottomEdgeHeightClass(isSecondaryPage: boolean, showMiniPlayer: boolean): string {
+  if (isSecondaryPage) return 'h-[40px]';
+  return showMiniPlayer ? 'h-[164px]' : 'h-[96px]';
+}
+
+function bannerBottomClass(state: PrototypeAppState, isSecondaryPage: boolean): string {
+  if (state.isNowPlayingExpanded) return 'bottom-[200px]';
+  return state.isAuthenticated && !isSecondaryPage ? 'bottom-[160px]' : 'bottom-[44px]';
+}
+
 export function IosDeviceViewport({
   state,
   store
@@ -649,9 +499,12 @@ export function IosDeviceViewport({
   const isBaseRecessed =
     state.isNowPlayingExpanded ||
     state.isSiteLoginSheetOpen ||
+    state.isInAppBrowserOpen ||
     state.shareOverlayScenario !== 'NONE' ||
     state.highRiskDialog !== 'NONE';
-  const showMiniPlayer = state.isAuthenticated && state.posts.length > 0;
+  // Secondary pages are full-screen: no mini player and no tab bar.
+  const isSecondaryPage = state.activeTab === 'SETTINGS' && state.settingsPage !== 'ROOT';
+  const showMiniPlayer = state.isAuthenticated && state.posts.length > 0 && !isSecondaryPage;
 
   return (
     <div className={DEVICE_BEZEL_CLASS}>
@@ -674,31 +527,26 @@ export function IosDeviceViewport({
             />
           ) : null}
 
-          {!state.isAuthenticated ? (
-            <AuthGateScreen state={state} store={store} />
-          ) : state.activeTab === 'QUEUE' ? (
-            <QueueScreen state={state} store={store} />
-          ) : state.activeTab === 'BOOKMARKS' ? (
-            <BookmarksScreen state={state} store={store} />
-          ) : (
-            <SettingsScreen state={state} store={store} />
-          )}
+          <PrimaryScreen state={state} store={store} />
 
           {state.isAuthenticated ? (
             <div
               className={cn(
                 'scroll-edge-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10',
-                showMiniPlayer ? 'h-[164px]' : 'h-[96px]'
+                bottomEdgeHeightClass(isSecondaryPage, showMiniPlayer)
               )}
               aria-hidden="true"
             />
           ) : null}
 
           {showMiniPlayer ? <MiniPlayerBar state={state} store={store} /> : null}
-          {state.isAuthenticated ? <BottomTabBar state={state} store={store} /> : null}
+          {state.isAuthenticated && !isSecondaryPage ? (
+            <BottomTabBar state={state} store={store} />
+          ) : null}
         </div>
 
         <NowPlayingSheet state={state} store={store} />
+        <InAppBrowserSheet state={state} store={store} />
         <PlaybackOptionsSheet state={state} store={store} />
         <DirectorPreferencesSheet state={state} store={store} />
         <SiteKeychainAuthSheet state={state} store={store} />
@@ -710,11 +558,7 @@ export function IosDeviceViewport({
           <div
             className={cn(
               'pointer-events-none absolute left-1/2 z-[55] -translate-x-1/2',
-              state.isNowPlayingExpanded
-                ? 'bottom-[200px]'
-                : state.isAuthenticated
-                  ? 'bottom-[160px]'
-                  : 'bottom-[44px]'
+              bannerBottomClass(state, isSecondaryPage)
             )}
           >
             <output

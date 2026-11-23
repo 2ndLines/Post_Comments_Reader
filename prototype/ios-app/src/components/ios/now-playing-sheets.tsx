@@ -21,10 +21,23 @@ import {
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { DENSITY_TIER_LABELS, DIRECTOR_MODE_LABELS, formatTimeMmSs } from '@/data/fixtures';
+import {
+  DENSITY_TIER_LABELS,
+  DIRECTOR_MODE_LABELS,
+  PLAYBACK_RATES,
+  formatPlaybackRate,
+  formatTimeMmSs
+} from '@/data/fixtures';
 import { cn } from '@/lib/utils';
-import { type PrototypeStore, getActivePost, getAdjacentPostId } from '@/state/store';
+import {
+  type PrototypeStore,
+  getActivePost,
+  getAdjacentPostId,
+  getReadySec,
+  getReadyUtteranceCount
+} from '@/state/store';
 import type {
+  CanonicalPostItem,
   DensityTier,
   DirectorMode,
   PerPostOverride,
@@ -32,7 +45,6 @@ import type {
   UtteranceNode
 } from '@/types/contracts';
 import {
-  Bookmark,
   Check,
   ChevronDown,
   Ellipsis,
@@ -41,6 +53,7 @@ import {
   Headphones,
   Image as ImageIcon,
   KeyRound,
+  Languages,
   LoaderCircle,
   Lock,
   Pause,
@@ -95,21 +108,145 @@ function PlaybackStatusAlert({ state }: { readonly state: PrototypeAppState }): 
   }
 }
 
-function TranscriptLineItem({
+function speakerDisplayName(utt: UtteranceNode): string {
+  if (utt.authorId === null) return utt.speakerSlotLabel;
+  return utt.isAnonymous ? '匿名用户' : utt.authorId;
+}
+
+function SpeakingWave(): ReactNode {
+  return (
+    <span
+      data-slot="speaking-indicator"
+      role="img"
+      aria-label="正在说话"
+      className="flex h-[13px] w-[14px] items-center justify-between"
+    >
+      <span className="speaking-bar" />
+      <span className="speaking-bar" />
+      <span className="speaking-bar" />
+      <span className="speaking-bar" />
+    </span>
+  );
+}
+
+function SpeakerLabel({
+  utt,
+  isActive,
+  isSpeaking
+}: {
+  readonly utt: UtteranceNode;
+  readonly isActive: boolean;
+  readonly isSpeaking: boolean;
+}): ReactNode {
+  return (
+    <div
+      className={cn(
+        'flex items-center gap-1 text-[12px] leading-[16px] font-medium',
+        isActive ? 'text-primary' : 'text-muted-foreground'
+      )}
+    >
+      <span>{speakerDisplayName(utt)}</span>
+      {isSpeaking ? <SpeakingWave /> : null}
+    </div>
+  );
+}
+
+function PostBodyBlock({
   utt,
   idx,
   isActive,
-  perPostOverride,
-  isOriginalTextShown,
+  isSpeaking,
+  mainText,
+  sourceText,
   onSelect,
+  onOpenOriginal,
   registerRef
 }: {
   readonly utt: UtteranceNode;
   readonly idx: number;
   readonly isActive: boolean;
+  readonly isSpeaking: boolean;
+  readonly mainText: string;
+  readonly sourceText: string | null;
+  readonly onSelect: (index: number) => void;
+  readonly onOpenOriginal: () => void;
+  readonly registerRef: (index: number, el: HTMLButtonElement | null) => void;
+}): ReactNode {
+  const authorName = speakerDisplayName(utt);
+  const initial = utt.isAnonymous ? '匿' : (Array.from(authorName)[0]?.toUpperCase() ?? '#');
+  return (
+    <div data-slot="post-body" className="pt-1 pb-5">
+      <div className="relative">
+        <button
+          ref={(el) => registerRef(idx, el)}
+          data-active={isActive ? 'true' : 'false'}
+          type="button"
+          onClick={() => onSelect(idx)}
+          className={cn(
+            '-ml-[15px] block w-[calc(100%+15px)] border-l-[3px] py-1 pl-3 text-left touch-manipulation transition-[border-color,opacity] duration-150 ease-out cursor-pointer active:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+            isActive ? 'border-primary' : 'border-transparent'
+          )}
+        >
+          <span className="flex items-center gap-2 pr-[92px]">
+            <span
+              aria-hidden="true"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/12 text-[13px] font-semibold text-primary"
+            >
+              {initial}
+            </span>
+            <span
+              className={cn(
+                'truncate text-[15px] leading-[20px] font-semibold',
+                isActive ? 'text-primary' : 'text-foreground'
+              )}
+            >
+              {authorName}
+            </span>
+            {isSpeaking ? <SpeakingWave /> : null}
+          </span>
+          <span className="mt-3 block break-words [overflow-wrap:anywhere] text-[19px] leading-[31px] tracking-[-0.011em] text-foreground">
+            {mainText}
+          </span>
+          {sourceText ? (
+            <span className="mt-2.5 block break-words [overflow-wrap:anywhere] text-[14px] leading-[21px] text-muted-foreground">
+              {sourceText}
+            </span>
+          ) : null}
+        </button>
+        <button
+          type="button"
+          onClick={onOpenOriginal}
+          className="absolute top-0 right-0 inline-flex h-8 items-center rounded-full bg-primary/10 px-3 text-[13px] font-medium text-primary touch-manipulation transition-opacity cursor-pointer hover:opacity-80 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          查看原帖
+        </button>
+      </div>
+      <div className="mt-5 h-px bg-border" aria-hidden="true" />
+    </div>
+  );
+}
+
+function TranscriptLineItem({
+  utt,
+  idx,
+  isActive,
+  isSpeaking,
+  perPostOverride,
+  isOriginalTextShown,
+  isPostBody,
+  onSelect,
+  onOpenOriginal,
+  registerRef
+}: {
+  readonly utt: UtteranceNode;
+  readonly idx: number;
+  readonly isActive: boolean;
+  readonly isSpeaking: boolean;
   readonly perPostOverride: PerPostOverride;
   readonly isOriginalTextShown: boolean;
+  readonly isPostBody: boolean;
   readonly onSelect: (index: number) => void;
+  readonly onOpenOriginal: () => void;
   readonly registerRef: (index: number, el: HTMLButtonElement | null) => void;
 }): ReactNode {
   const isImageOnly = utt.mediaOnlyType === 'IMAGE' || utt.utteranceKind === 'MEDIA_NOTICE';
@@ -119,18 +256,12 @@ function TranscriptLineItem({
       <div className="py-2">
         <button
           ref={(el) => registerRef(idx, el)}
+          data-active={isActive ? 'true' : 'false'}
           type="button"
           onClick={() => onSelect(idx)}
           className="w-full rounded-xl py-2 text-left transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          <div
-            className={cn(
-              'text-[12px] font-medium',
-              isActive ? 'text-primary' : 'text-muted-foreground'
-            )}
-          >
-            {utt.speakerSlotLabel}
-          </div>
+          <SpeakerLabel utt={utt} isActive={isActive} isSpeaking={isSpeaking} />
           <div
             className={cn(
               'mt-1 inline-flex items-center gap-1.5',
@@ -152,36 +283,50 @@ function TranscriptLineItem({
     : utt.cleanSourceText;
   const shouldShowSourceBelow = showTranslationPrimary && isOriginalTextShown;
 
+  if (isPostBody) {
+    return (
+      <PostBodyBlock
+        utt={utt}
+        idx={idx}
+        isActive={isActive}
+        isSpeaking={isSpeaking}
+        mainText={mainText}
+        sourceText={shouldShowSourceBelow ? utt.cleanSourceText : null}
+        onSelect={onSelect}
+        onOpenOriginal={onOpenOriginal}
+        registerRef={registerRef}
+      />
+    );
+  }
+
+  const lineButton = (
+    <button
+      ref={(el) => registerRef(idx, el)}
+      data-active={isActive ? 'true' : 'false'}
+      type="button"
+      onClick={() => onSelect(idx)}
+      className="w-full rounded-xl py-1 text-left touch-manipulation transition-[color,opacity] duration-100 ease-out cursor-pointer active:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      <SpeakerLabel utt={utt} isActive={isActive} isSpeaking={isSpeaking} />
+      <p
+        className={cn(
+          'mt-1 break-words [overflow-wrap:anywhere]',
+          isActive ? 'text-transcript-active text-foreground' : 'text-transcript-idle'
+        )}
+      >
+        {mainText}
+      </p>
+      {shouldShowSourceBelow ? (
+        <p className="mt-1.5 break-words [overflow-wrap:anywhere] text-[14px] leading-[21px] text-muted-foreground">
+          {utt.cleanSourceText}
+        </p>
+      ) : null}
+    </button>
+  );
+
   return (
     <div className={cn('py-2', utt.isReplyIndented && 'ml-3 border-l-2 border-border pl-3')}>
-      <button
-        ref={(el) => registerRef(idx, el)}
-        type="button"
-        onClick={() => onSelect(idx)}
-        className="w-full rounded-xl py-1 text-left touch-manipulation transition-[color,opacity] duration-100 ease-out cursor-pointer active:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
-        <div
-          className={cn(
-            'text-[12px] leading-[16px] font-medium',
-            isActive ? 'text-primary' : 'text-muted-foreground'
-          )}
-        >
-          {utt.speakerSlotLabel}
-        </div>
-        <p
-          className={cn(
-            'mt-1 break-words [overflow-wrap:anywhere]',
-            isActive ? 'text-transcript-active text-foreground' : 'text-transcript-idle'
-          )}
-        >
-          {mainText}
-        </p>
-        {shouldShowSourceBelow ? (
-          <p className="mt-1.5 break-words [overflow-wrap:anywhere] text-[14px] leading-[21px] text-muted-foreground">
-            {utt.cleanSourceText}
-          </p>
-        ) : null}
-      </button>
+      {lineButton}
     </div>
   );
 }
@@ -267,7 +412,10 @@ export function NowPlayingSheet({
 
   const aiLabel = state.homeRegion === 'CN-Region' ? '人工智能生成合成内容' : 'AI 合成音频';
   const currentAbsSec = (currentUtt?.startOffsetSec ?? 0) + state.chapterElapsedSec;
-  const remainingSec = Math.max(0, post.totalDurationSec - currentAbsSec);
+  const readyCount = getReadyUtteranceCount(state);
+  const isGenerating = readyCount < post.utterances.length;
+  const readySec = getReadySec(state);
+  const remainingSec = Math.max(0, readySec - currentAbsSec);
   const hasCrossLangUtterances = post.utterances.some(
     (u) => u.utteranceKind === 'CROSS_LANG_TRANSLATED' && Boolean(u.translatedText)
   );
@@ -307,7 +455,14 @@ export function NowPlayingSheet({
   };
 
   const isStackedSheetOpen =
-    state.isPlaybackOptionsOpen || state.isDirectorSheetOpen || state.isSiteLoginSheetOpen;
+    state.isPlaybackOptionsOpen ||
+    state.isDirectorSheetOpen ||
+    state.isSiteLoginSheetOpen ||
+    state.isInAppBrowserOpen;
+  const postBodyIdx = post.utterances.findIndex(
+    (u) =>
+      u.authorRoleTag === 'OP' && (u.unitKind === 'POST_BODY' || u.unitKind === 'VIDEO_TRANSCRIPT')
+  );
 
   return (
     <Sheet
@@ -327,23 +482,6 @@ export function NowPlayingSheet({
         onOpenOptions={() => store.setPlaybackOptionsOpen(true)}
       />
 
-      {hasCrossLangUtterances ? (
-        <div className="flex items-center justify-between bg-background px-4 py-1.5">
-          <div className="flex items-center gap-2">
-            <span className="text-[14px] font-medium text-foreground">显示原文</span>
-            {isOriginalModeLocked ? (
-              <span className="text-meta-caption text-muted-foreground">当前为原文朗读</span>
-            ) : null}
-          </div>
-          <Switch
-            checked={state.isOriginalTextShown}
-            disabled={isOriginalModeLocked}
-            aria-label="显示原文"
-            onCheckedChange={(checked) => store.setOriginalTextShown(checked)}
-          />
-        </div>
-      ) : null}
-
       <PlaybackStatusAlert state={state} />
 
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -352,7 +490,7 @@ export function NowPlayingSheet({
           aria-hidden="true"
         />
         <ScrollArea className="min-h-0 flex-1 bg-background px-5 pt-4 pb-8 space-y-1">
-          {post.utterances.map((utt, idx) => {
+          {post.utterances.slice(0, readyCount).map((utt, idx) => {
             const prevChapterId = idx > 0 ? post.utterances[idx - 1]?.chapterId : '';
             const showHeader = utt.chapterId !== prevChapterId;
             return (
@@ -365,15 +503,26 @@ export function NowPlayingSheet({
                 <TranscriptLineItem
                   utt={utt}
                   idx={idx}
-                  isActive={idx === state.activeUtteranceIndex}
+                  isActive={
+                    idx === state.activeUtteranceIndex && state.chapterElapsedSec < utt.durationSec
+                  }
+                  isSpeaking={idx === state.activeUtteranceIndex && isPlaying}
                   perPostOverride={state.perPostOverride}
                   isOriginalTextShown={state.isOriginalTextShown}
+                  isPostBody={idx === postBodyIdx}
                   onSelect={(index) => store.selectUtteranceIndex(index)}
+                  onOpenOriginal={() => store.openInAppBrowser()}
                   registerRef={registerRef}
                 />
               </div>
             );
           })}
+          {isGenerating ? (
+            <output className="flex items-center gap-2 py-3 text-meta-caption text-muted-foreground">
+              <LoaderCircle size={14} strokeWidth={2} className="animate-spin text-primary" />
+              <span>正在生成后续评论</span>
+            </output>
+          ) : null}
         </ScrollArea>
         <div
           className="scroll-edge-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10 h-7"
@@ -385,13 +534,16 @@ export function NowPlayingSheet({
         <Slider
           aria-label="全帖音频播放进度滑轨"
           valueSec={currentAbsSec}
-          maxSec={post.totalDurationSec}
+          maxSec={readySec}
+          isOpenEnded={isGenerating}
           disabled={isHalted}
           onSeekSec={(sec) => store.seekToAbsolutePostSec(sec)}
         />
         <div className="-mt-1 flex items-center justify-between text-meta-caption font-mono-metric text-muted-foreground">
           <span>{formatTimeMmSs(currentAbsSec)}</span>
-          <span>-{formatTimeMmSs(remainingSec)}</span>
+          <span>
+            {isGenerating ? `已准备 ${readyCount} 段` : `-${formatTimeMmSs(remainingSec)}`}
+          </span>
         </div>
 
         <div className="mt-2.5 flex items-center justify-between">
@@ -460,19 +612,27 @@ export function NowPlayingSheet({
             onClick={() => store.cyclePlaybackRate()}
             className="min-w-[64px] font-mono-metric text-muted-foreground"
           >
-            {state.playbackRate.toFixed(2).replace(/\.00$/, '.0')}x
+            {formatPlaybackRate(state.playbackRate)}
           </Button>
 
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="添加书签"
-            onClick={() => store.addBookmarkAtCurrentPosition()}
-            className="text-muted-foreground"
-          >
-            <Bookmark size={20} strokeWidth={1.75} />
-          </Button>
-
+          {hasCrossLangUtterances ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={state.isOriginalTextShown}
+              aria-label="显示原文"
+              disabled={isOriginalModeLocked}
+              onClick={() => store.setOriginalTextShown(!state.isOriginalTextShown)}
+              className={
+                state.isOriginalTextShown && !isOriginalModeLocked
+                  ? 'bg-primary/10 text-primary'
+                  : 'text-muted-foreground'
+              }
+            >
+              <Languages size={18} strokeWidth={1.75} />
+              <span>{isOriginalModeLocked ? '当前为原文朗读' : '翻译'}</span>
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             size="icon"
@@ -504,7 +664,6 @@ export function PlaybackOptionsSheet({
 }): ReactNode {
   const post = getActivePost(state);
   const isTier3Source = post.languageTier === 'TIER_3';
-  const isHalted = state.playbackKind === 'HALTED_INTEGRITY_VIOLATION';
 
   return (
     <Sheet
@@ -547,31 +706,31 @@ export function PlaybackOptionsSheet({
             </div>
           </GroupedSection>
 
+          <GroupedSection title="播放倍速" footer="倍速播放不额外计时。">
+            <div className="p-2">
+              <Tabs
+                value={String(state.playbackRate)}
+                onValueChange={(val) =>
+                  store.setPlaybackRate(Number(val) as PrototypeAppState['playbackRate'])
+                }
+              >
+                <TabsList className="grid-cols-4">
+                  {PLAYBACK_RATES.map((rate) => (
+                    <TabsTrigger key={rate} value={String(rate)}>
+                      {formatPlaybackRate(rate)}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </Tabs>
+            </div>
+          </GroupedSection>
+
           <GroupedSection>
             <ListRow
-              label="导播偏好"
+              label="编导偏好"
               value={DIRECTOR_MODE_LABELS[state.directorPrefs.mode].title}
               onClick={() => store.setDirectorSheetOpen(true)}
             />
-          </GroupedSection>
-
-          <GroupedSection
-            title="安全信息"
-            footer="同语种帖子朗读的是原帖原文，系统逐句校验，不做改写。"
-          >
-            <ListRow
-              label="原文校验"
-              trailing={
-                isHalted ? (
-                  <span className="text-[14px] font-medium text-[var(--status-danger-fg)]">
-                    未通过
-                  </span>
-                ) : (
-                  <span className="text-[14px] text-muted-foreground">已通过</span>
-                )
-              }
-            />
-            <ListRow label="内容来源" value={post.platformName} />
           </GroupedSection>
         </ScrollArea>
       </SheetContent>
@@ -615,22 +774,20 @@ export function DirectorPreferencesSheet({
     }
   ];
 
-  const activeDensityMeta = DENSITY_TIER_LABELS[state.directorPrefs.densityTier];
-
   return (
     <Sheet
       open={state.isDirectorSheetOpen}
       onOpenChange={(open) => store.setDirectorSheetOpen(open)}
       zIndexClass="z-40"
-      aria-label="导播偏好"
+      aria-label="编导偏好"
     >
       <SheetContent className="bg-background">
         <SheetHeader className="flex items-center justify-between bg-background">
-          <SheetTitle>导播偏好</SheetTitle>
+          <SheetTitle>编导偏好</SheetTitle>
           <Button
             variant="glass"
             size="icon"
-            aria-label="关闭导播偏好"
+            aria-label="关闭编导偏好"
             onClick={() => store.setDirectorSheetOpen(false)}
           >
             <X size={18} strokeWidth={1.75} />
@@ -638,7 +795,7 @@ export function DirectorPreferencesSheet({
         </SheetHeader>
 
         <ScrollArea className="min-h-0 flex-1 px-4 pt-4 pb-7 space-y-5">
-          <GroupedSection title="内容详略" footer={activeDensityMeta.rangeText}>
+          <GroupedSection title="内容详略">
             <div className="p-2 space-y-2">
               <Tabs
                 value={state.directorPrefs.densityTier}
@@ -940,14 +1097,6 @@ export function LockScreenOverlay({
             >
               <SkipForward size={20} strokeWidth={1.75} />
             </button>
-            <button
-              type="button"
-              aria-label="锁屏书签打点控件"
-              onClick={() => store.addBookmarkAtCurrentPosition()}
-              className="inline-flex min-h-[48px] min-w-[48px] items-center justify-center rounded-full bg-white/15 text-white touch-manipulation transition-[transform,background-color] duration-100 ease-out cursor-pointer hover:bg-white/24 active:scale-[0.93] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            >
-              <Bookmark size={18} strokeWidth={1.75} />
-            </button>
           </div>
         </div>
 
@@ -972,6 +1121,38 @@ export function LockScreenOverlay({
   );
 }
 
+const HIGH_RISK_COPY: Readonly<
+  Record<
+    'CRYPTO_WIPE_LOCAL' | 'ACCOUNT_ERASURE' | 'SIGN_OUT' | 'REVOKE_ALL_SITES',
+    {
+      title: string;
+      body: string;
+      action: string;
+    }
+  >
+> = {
+  CRYPTO_WIPE_LOCAL: {
+    title: '清除本机数据',
+    body: '将删除本机缓存、已下载的帖子和站点登录信息，无法恢复。',
+    action: '清除'
+  },
+  ACCOUNT_ERASURE: {
+    title: '注销账号',
+    body: '将删除云端账户、时长记录和本机全部数据，无法恢复。',
+    action: '注销账号'
+  },
+  SIGN_OUT: {
+    title: '退出登录',
+    body: '将清除本机缓存、已下载的帖子和站点登录信息，并销毁本机加密密钥。云端账号和时长记录会保留。',
+    action: '退出登录'
+  },
+  REVOKE_ALL_SITES: {
+    title: '清除站点登录信息',
+    body: '将删除本机保存的全部站点登录信息，需要登录的帖子要重新登录后才能收听。',
+    action: '清除'
+  }
+};
+
 export function HighRiskConfirmDialog({
   state,
   store
@@ -980,11 +1161,11 @@ export function HighRiskConfirmDialog({
   readonly store: PrototypeStore;
 }): ReactNode {
   const isOpen = state.highRiskDialog !== 'NONE';
-  const isAccountDelete = state.highRiskDialog === 'ACCOUNT_ERASURE';
-  const title = isAccountDelete ? '注销账号' : '清除本机数据';
-  const body = isAccountDelete
-    ? '将删除云端账户、时长记录和本机全部数据，无法恢复。'
-    : '将删除本机缓存、已下载的帖子和站点登录信息，无法恢复。';
+  const copy =
+    state.highRiskDialog === 'NONE'
+      ? HIGH_RISK_COPY.CRYPTO_WIPE_LOCAL
+      : HIGH_RISK_COPY[state.highRiskDialog];
+  const { title, body } = copy;
 
   return (
     <AlertDialog open={isOpen} aria-label={title}>
@@ -1000,7 +1181,7 @@ export function HighRiskConfirmDialog({
             className="w-full"
             onClick={() => store.confirmHighRiskAction()}
           >
-            {isAccountDelete ? '注销账号' : '清除'}
+            {copy.action}
           </Button>
           <Button
             variant="ghost"
@@ -1012,5 +1193,123 @@ export function HighRiskConfirmDialog({
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+function InAppBrowserHeader({
+  host,
+  onClose
+}: {
+  readonly host: string;
+  readonly onClose: () => void;
+}): ReactNode {
+  const dragHandlers = useSheetDragHandle();
+  return (
+    <div
+      className="flex items-center gap-2 border-b border-border/60 bg-background px-3 pt-[54px] pb-2 touch-none select-none"
+      {...(dragHandlers ?? {})}
+    >
+      <Button variant="glass" size="icon" aria-label="关闭内置浏览器" onClick={onClose}>
+        <X size={18} strokeWidth={1.75} />
+      </Button>
+      <div className="flex min-h-[40px] min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-secondary px-3 text-[13px] font-medium text-foreground">
+        <Lock
+          size={12}
+          strokeWidth={2}
+          aria-hidden="true"
+          className="shrink-0 text-muted-foreground"
+        />
+        <span className="truncate">{host}</span>
+      </div>
+      <div className="w-[44px] shrink-0" aria-hidden="true" />
+    </div>
+  );
+}
+
+function InAppBrowserPage({ post }: { readonly post: CanonicalPostItem }): ReactNode {
+  const authorId = post.utterances.find((u) => u.authorRoleTag === 'OP')?.authorId;
+  return (
+    <ScrollArea className="min-h-0 flex-1 bg-card px-5 pt-5 pb-10 space-y-4">
+      <div className="text-meta-caption font-medium text-muted-foreground">{post.platformName}</div>
+      <h2 className="text-section-title text-foreground break-words [overflow-wrap:anywhere]">
+        {post.postTitle}
+      </h2>
+      {authorId ? <div className="text-[13px] text-muted-foreground">{authorId}</div> : null}
+      <div className="space-y-2.5" aria-hidden="true">
+        <div className="h-3 w-full rounded-full bg-secondary" />
+        <div className="h-3 w-[92%] rounded-full bg-secondary" />
+        <div className="h-3 w-[96%] rounded-full bg-secondary" />
+        <div className="h-3 w-[64%] rounded-full bg-secondary" />
+      </div>
+      <p className="break-all font-mono-metric text-[12px] leading-[18px] text-muted-foreground">
+        {post.sourceUrl}
+      </p>
+      {post.requiresSiteCredential ? (
+        <p className="text-[13px] leading-[19px] text-muted-foreground">
+          已使用本机保存的站点登录信息打开此页。
+        </p>
+      ) : null}
+    </ScrollArea>
+  );
+}
+
+function InAppBrowserDocumentPage({
+  document
+}: {
+  readonly document: { readonly title: string; readonly url: string };
+}): ReactNode {
+  return (
+    <ScrollArea className="min-h-0 flex-1 bg-card px-5 pt-5 pb-10 space-y-4">
+      <h2 className="text-section-title text-foreground break-words [overflow-wrap:anywhere]">
+        {document.title}
+      </h2>
+      <p className="text-[14px] leading-[21px] text-muted-foreground">
+        这是占位页面，正式文本由法务提供后在此显示。
+      </p>
+      <div className="space-y-2.5" aria-hidden="true">
+        <div className="h-3 w-full rounded-full bg-secondary" />
+        <div className="h-3 w-[94%] rounded-full bg-secondary" />
+        <div className="h-3 w-[88%] rounded-full bg-secondary" />
+        <div className="h-3 w-[60%] rounded-full bg-secondary" />
+      </div>
+      <p className="break-all font-mono-metric text-[12px] leading-[18px] text-muted-foreground">
+        {document.url}
+      </p>
+    </ScrollArea>
+  );
+}
+
+function hostOf(url: string, fallback: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return fallback;
+  }
+}
+
+export function InAppBrowserSheet({
+  state,
+  store
+}: {
+  readonly state: PrototypeAppState;
+  readonly store: PrototypeStore;
+}): ReactNode {
+  const post = getActivePost(state);
+  const doc = state.browserDocument;
+  const host = doc ? hostOf(doc.url, 'example.com') : hostOf(post.sourceUrl, post.sourceDomain);
+
+  return (
+    <Sheet
+      open={state.isInAppBrowserOpen}
+      onOpenChange={(open) => {
+        if (!open) store.closeInAppBrowser();
+      }}
+      variant="full"
+      zIndexClass="z-40"
+      aria-label="内置浏览器"
+    >
+      <InAppBrowserHeader host={host} onClose={() => store.closeInAppBrowser()} />
+      {doc ? <InAppBrowserDocumentPage document={doc} /> : <InAppBrowserPage post={post} />}
+    </Sheet>
   );
 }

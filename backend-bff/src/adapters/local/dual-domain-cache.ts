@@ -4,6 +4,7 @@ import type {
   DualDomainAudioCachePort,
   ObservabilityPort,
   PrivateSliceAccessParams,
+  PublicSliceOriginMeta,
   TtsSynthesisChunk,
 } from "../../ports";
 import { signHmacSha256Hex, verifyHmacSha256Hex } from "./auth-hmac";
@@ -29,6 +30,8 @@ export function computePublicAudioCacheKey(params: {
 
 interface PublicCacheEntry {
   readonly chunk: TtsSynthesisChunk;
+  voiceUsed: string | null;
+  providerUsed: string | null;
   archivedNormalized: boolean;
   archivedLufs: number | null;
   archivedTruePeakDbtp: number | null;
@@ -63,6 +66,7 @@ async function importUrlSigningKey(secret: string): Promise<CryptoKey> {
 
 export class InMemoryDualDomainAudioCache implements DualDomainAudioCachePort {
   private readonly publicMap = new Map<string, PublicCacheEntry>();
+  private readonly inFlightPublicMap = new Map<string, Promise<TtsSynthesisChunk>>();
   private readonly privateMap = new Map<string, PrivateEncryptedEntry>();
   private readonly volatileTaskAesKeys = new Map<string, CryptoKey>();
   private readonly urlSigningKeyPromise: Promise<CryptoKey>;
@@ -89,14 +93,60 @@ export class InMemoryDualDomainAudioCache implements DualDomainAudioCachePort {
     return this.publicMap.has(cacheKey);
   }
 
-  public async putPublicSlice(cacheKey: string, chunk: TtsSynthesisChunk): Promise<void> {
+  public async putPublicSlice(
+    cacheKey: string,
+    chunk: TtsSynthesisChunk,
+    meta?: PublicSliceOriginMeta,
+  ): Promise<void> {
     this.publicIndexWrites += 1;
     this.publicMap.set(cacheKey, {
       chunk,
+      voiceUsed: meta?.voiceUsed ?? null,
+      providerUsed: meta?.providerUsed ?? null,
       archivedNormalized: false,
       archivedLufs: null,
       archivedTruePeakDbtp: null,
     });
+  }
+
+  public getPublicSliceMeta(cacheKey: string): PublicSliceOriginMeta | null {
+    const existing = this.publicMap.get(cacheKey);
+    if (!existing) {
+      return null;
+    }
+    return {
+      ...(existing.voiceUsed ? { voiceUsed: existing.voiceUsed } : {}),
+      ...(existing.providerUsed ? { providerUsed: existing.providerUsed } : {}),
+    };
+  }
+
+  public async getOrSynthesizePublicSlice(
+    cacheKey: string,
+    synthesizeFn: () => Promise<TtsSynthesisChunk>,
+    meta?: PublicSliceOriginMeta,
+  ): Promise<{ readonly chunk: TtsSynthesisChunk; readonly cacheHit: boolean }> {
+    const existing = await this.getPublicSlice(cacheKey);
+    if (existing) {
+      return { chunk: existing, cacheHit: true };
+    }
+    const inFlight = this.inFlightPublicMap.get(cacheKey);
+    if (inFlight) {
+      const coalescedChunk = await inFlight;
+      return { chunk: coalescedChunk, cacheHit: true };
+    }
+
+    const leaderPromise = (async () => {
+      const freshChunk = await synthesizeFn();
+      await this.putPublicSlice(cacheKey, freshChunk, meta);
+      return freshChunk;
+    })();
+    this.inFlightPublicMap.set(cacheKey, leaderPromise);
+    try {
+      const freshChunk = await leaderPromise;
+      return { chunk: freshChunk, cacheHit: false };
+    } finally {
+      this.inFlightPublicMap.delete(cacheKey);
+    }
   }
 
   public async enqueuePublicArchiveSlowTrack(params: {

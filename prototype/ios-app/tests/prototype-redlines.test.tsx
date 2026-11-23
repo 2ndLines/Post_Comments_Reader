@@ -6,12 +6,29 @@ import { describe, expect, it } from 'vitest';
 import { IosDeviceViewport } from '../src/components/ios/ios-device-viewport';
 import {
   DirectorPreferencesSheet,
+  InAppBrowserSheet,
   NowPlayingSheet,
   PlaybackOptionsSheet
 } from '../src/components/ios/now-playing-sheets';
-import { DENSITY_TIER_LABELS, DIRECTOR_MODE_LABELS, EMOTION_LABELS } from '../src/data/fixtures';
+import {
+  DENSITY_TIER_LABELS,
+  DIRECTOR_MODE_LABELS,
+  EMOTION_LABELS,
+  TARGET_LANG_OPTIONS
+} from '../src/data/fixtures';
 import { FluidSpring, VelocityTracker, projectMomentum, rubberband } from '../src/lib/fluid-spring';
 import { PrototypeStore, getAdjacentPostId } from '../src/state/store';
+
+const SETTINGS_SUBPAGES = [
+  'ACCOUNT',
+  'PLAYBACK',
+  'NOTIFICATIONS',
+  'APPEARANCE',
+  'STORAGE',
+  'SECURITY',
+  'SUBSCRIPTION',
+  'HELP'
+] as const;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../..');
@@ -117,7 +134,7 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
       <DirectorPreferencesSheet state={store.getState()} store={store} />
     );
 
-    expect(html).toContain('导播偏好');
+    expect(html).toContain('编导偏好');
     expect(html.includes('<textarea')).toBe(false);
     expect(html.includes('<input')).toBe(false);
   });
@@ -334,7 +351,7 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
       '正在准备音频'
     ];
 
-    const scenarios: ReadonlyArray<{
+    const scenarios: Array<{
       readonly name: string;
       readonly build: () => PrototypeStore;
     }> = [
@@ -385,10 +402,10 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
         }
       },
       {
-        name: 'bookmarks screen',
+        name: 'starred screen',
         build: () => {
           const s = new PrototypeStore();
-          s.selectTab('BOOKMARKS');
+          s.selectTab('STARRED');
           return s;
         }
       },
@@ -451,6 +468,17 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
         }
       }
     ];
+    for (const page of SETTINGS_SUBPAGES) {
+      scenarios.push({
+        name: `settings page ${page}`,
+        build: () => {
+          const s = new PrototypeStore();
+          s.selectTab('SETTINGS');
+          s.setSettingsPage(page);
+          return s;
+        }
+      });
+    }
 
     for (const scenario of scenarios) {
       const store = scenario.build();
@@ -544,6 +572,303 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     store.selectPostForPlayback('post-tier3-georgian-archive', true);
     expect(store.getState().quotaGatePostId).toBeNull();
     expect(store.getState().playbackKind).toBe('PLAYING_CLOUD_PRIMARY');
+  });
+
+  it('shows author names, a post body card with a view-original entry, in-app browser state, and playback rate in options without a security section', () => {
+    const store = new PrototypeStore();
+    store.setNowPlayingExpanded(true);
+    const playerHtml = renderToStaticMarkup(
+      <NowPlayingSheet state={store.getState()} store={store} />
+    );
+    expect(playerHtml).toContain('>mkaplan_dev<');
+    expect(playerHtml).toContain('>匿名用户<');
+    expect(playerHtml.match(/data-slot="speaking-indicator"/g)?.length).toBe(1);
+    store.togglePlayPause();
+    expect(
+      renderToStaticMarkup(<NowPlayingSheet state={store.getState()} store={store} />)
+    ).not.toContain('speaking-indicator');
+    store.togglePlayPause();
+    expect(playerHtml).not.toContain('评论者 C');
+    expect(playerHtml).toContain('data-slot="post-body"');
+    expect(playerHtml).not.toContain('data-slot="post-body-card"');
+    expect(playerHtml).not.toContain('在 Hacker News 打开');
+    expect(playerHtml).toContain('查看原帖');
+
+    store.openInAppBrowser();
+    expect(store.getState().isInAppBrowserOpen).toBe(true);
+    store.setNowPlayingExpanded(false);
+    expect(store.getState().isInAppBrowserOpen).toBe(false);
+
+    store.setNowPlayingExpanded(true);
+    store.setPlaybackRate(1.5);
+    expect(store.getState().playbackRate).toBe(1.5);
+    store.setPlaybackOptionsOpen(true);
+    const optionsHtml = renderToStaticMarkup(
+      <PlaybackOptionsSheet state={store.getState()} store={store} />
+    );
+    expect(optionsHtml).toContain('播放倍速');
+    expect(optionsHtml).toContain('1.25x');
+    expect(optionsHtml).not.toContain('安全信息');
+    expect(optionsHtml).not.toContain('原文校验');
+  });
+
+  it('drops the active-line highlight as soon as an utterance has finished playing, including the last one, and replays from the start', () => {
+    const store = new PrototypeStore();
+    store.setNowPlayingExpanded(true);
+    const post = store.getState().posts[0];
+    const lastIdx = (post?.utterances.length ?? 1) - 1;
+    store.selectUtteranceIndex(lastIdx);
+    expect(
+      renderToStaticMarkup(<NowPlayingSheet state={store.getState()} store={store} />)
+    ).toContain('data-active="true"');
+
+    store.advancePlaybackTickSec(9999);
+    expect(store.getState().playbackKind).toBe('PAUSED');
+    const endedHtml = renderToStaticMarkup(
+      <NowPlayingSheet state={store.getState()} store={store} />
+    );
+    expect(endedHtml).not.toContain('data-active="true"');
+    expect(endedHtml).not.toContain('speaking-indicator');
+
+    store.togglePlayPause();
+    expect(store.getState().activeUtteranceIndex).toBe(0);
+    expect(store.getState().playbackKind).toBe('PLAYING_CLOUD_PRIMARY');
+  });
+
+  it('moves the highlight straight to the next line when a fractional-speed tick rounds up to the end', () => {
+    const store = new PrototypeStore();
+    store.selectUtteranceIndex(0);
+    const dur = store.getState().posts[0]?.utterances[0]?.durationSec ?? 0;
+    store.setChapterElapsedSecForTest(dur - 1);
+    store.advancePlaybackTickSec(0.5);
+    expect(store.getState().activeUtteranceIndex).toBe(1);
+    expect(store.getState().chapterElapsedSec).toBe(0);
+  });
+
+  it('treats the total length as unknown while the script streams in: ready-only transcript, bounded seek, waits at the stream edge, then resumes', () => {
+    const store = new PrototypeStore();
+    store.startStreamingDemo();
+    expect(store.getState().generationReadyCount).toBe(3);
+
+    const html = renderToStaticMarkup(<NowPlayingSheet state={store.getState()} store={store} />);
+    expect(html).toContain('已准备 3 段');
+    expect(html).toContain('正在生成后续评论');
+    expect(html).toContain('data-open-ended="true"');
+    expect(html).toContain('data-slot="slider-open-end"');
+    expect(html).not.toContain('评论者 B');
+
+    const post = store.getState().posts[0];
+    const third = post?.utterances[2];
+    const readyEnd = (third?.startOffsetSec ?? 0) + (third?.durationSec ?? 0);
+    store.seekToAbsolutePostSec(99999);
+    expect(store.getState().activeUtteranceIndex).toBe(2);
+    expect(store.getState().chapterElapsedSec).toBe(third?.durationSec);
+    expect((third?.startOffsetSec ?? 0) + store.getState().chapterElapsedSec).toBe(readyEnd);
+
+    store.selectUtteranceIndex(5);
+    expect(store.getState().activeUtteranceIndex).toBe(2);
+
+    store.selectUtteranceIndex(2);
+    store.advancePlaybackTickSec(9999);
+    expect(store.getState().playbackKind).toBe('BUFFERING_TUNING_WAIT');
+    store.markNextUtteranceReady();
+    expect(store.getState().generationReadyCount).toBe(4);
+    expect(store.getState().activeUtteranceIndex).toBe(3);
+    expect(store.getState().playbackKind).toBe('PLAYING_CLOUD_PRIMARY');
+
+    store.markNextUtteranceReady();
+    store.markNextUtteranceReady();
+    expect(store.getState().generationReadyCount).toBeNull();
+    const doneHtml = renderToStaticMarkup(
+      <NowPlayingSheet state={store.getState()} store={store} />
+    );
+    expect(doneHtml).not.toContain('已准备');
+    expect(doneHtml).toContain('data-open-ended="false"');
+    expect(doneHtml).not.toContain('slider-open-end');
+  });
+
+  it('keeps every existing settings capability reachable and adds the new modules', () => {
+    const render = (page: (typeof SETTINGS_SUBPAGES)[number] | 'ROOT') => {
+      const store = new PrototypeStore();
+      store.selectTab('SETTINGS');
+      store.setSettingsPage(page);
+      return renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    };
+
+    const root = render('ROOT');
+    for (const label of [
+      '播报设置',
+      'App 通知',
+      'App 语言',
+      '外观',
+      'App 存储管理',
+      '安全与访问',
+      '订阅管理',
+      '帮助中心',
+      '服务条款',
+      '隐私政策',
+      '法律声明'
+    ]) {
+      expect(root, `root is missing ${label}`).toContain(label);
+    }
+
+    const account = render('ACCOUNT');
+    expect(account).toContain('退出登录');
+    expect(account).toContain('注销账号');
+    expect(account).not.toContain('归属地区');
+    expect(account).not.toContain('中国大陆');
+
+    const storage = render('STORAGE');
+    expect(storage).toContain('清除本机数据');
+    expect(storage).toContain('音频缓存');
+
+    const security = render('SECURITY');
+    expect(security).toContain('锁屏隐私模式');
+    expect(security).toContain('预览锁屏效果');
+    expect(security).toContain('linux.do');
+
+    const subscription = render('SUBSCRIPTION');
+    expect(subscription).toContain('本月合成时长');
+    expect(subscription).toContain('价格以 App Store 显示为准');
+    expect(subscription).toContain('data-slot="subscription-hero"');
+    expect(subscription).toContain('权益对比');
+    expect(subscription).toContain('全部解锁');
+    expect(subscription).toContain('data-slot="upgrade-cta"');
+    expect(subscription).not.toMatch(/USD|\$\d/);
+
+    const playback = render('PLAYBACK');
+    expect(TARGET_LANG_OPTIONS.length).toBe(16);
+    expect(playback).not.toContain('<select');
+    expect(playback).toContain('播报语言');
+    expect(playback).toContain('免译语言');
+  });
+
+  it('signs out by destroying local data, keeping the cloud account, and returning to the gate', () => {
+    const store = new PrototypeStore();
+    store.selectTab('SETTINGS');
+    store.setSettingsPage('ACCOUNT');
+    store.openSiteAuthorizationSheet('linux.do');
+    store.completeSiteAuthorizationInKeychain();
+    store.openHighRiskDialog('SIGN_OUT');
+    store.confirmHighRiskAction();
+
+    const s = store.getState();
+    expect(s.isAuthenticated).toBe(false);
+    expect(s.settingsPage).toBe('ROOT');
+    expect(s.siteCredentials.every((c) => !c.isAuthorizedInKeychain)).toBe(true);
+    expect(s.posts.every((p) => p.isPresetSample)).toBe(true);
+    expect(s.audioCacheUsedMb).toBe(0);
+    expect(s.subscriptionTier).toBe('PLUS');
+    expect(s.highRiskDialog).toBe('NONE');
+  });
+
+  it('pops a settings subpage when the settings tab is tapped again, and resets it on the sign-in gate', () => {
+    const store = new PrototypeStore();
+    store.selectTab('SETTINGS');
+    store.setSettingsPage('STORAGE');
+    store.selectTab('SETTINGS');
+    expect(store.getState().settingsPage).toBe('ROOT');
+
+    store.setSettingsPage('SECURITY');
+    store.enterUnauthenticatedGate();
+    expect(store.getState().settingsPage).toBe('ROOT');
+  });
+
+  it('resolves appearance, edits passthrough languages, and honours the continuous play preference', () => {
+    const store = new PrototypeStore();
+    store.setAppearance('DARK');
+    expect(store.getState().theme).toBe('dark');
+    store.setAppearance('SYSTEM');
+    expect(store.getState().appearance).toBe('SYSTEM');
+    expect(['light', 'dark']).toContain(store.getState().theme);
+    store.setAppearance('LIGHT');
+    expect(store.getState().theme).toBe('light');
+
+    store.togglePassthroughLanguage('ja-JP');
+    expect(store.getState().passthroughLangs).toContain('ja-JP');
+    store.togglePassthroughLanguage('ja-JP');
+    expect(store.getState().passthroughLangs).not.toContain('ja-JP');
+
+    const first = store.getState().activePostId;
+    const lastIdx = (store.getState().posts[0]?.utterances.length ?? 1) - 1;
+    store.selectUtteranceIndex(lastIdx);
+    store.advancePlaybackTickSec(9999);
+    expect(store.getState().activePostId).toBe(first);
+
+    store.setAppPreference('isAutoPlayNextEnabled', true);
+    store.selectUtteranceIndex(lastIdx);
+    store.advancePlaybackTickSec(9999);
+    expect(store.getState().activePostId).not.toBe(first);
+  });
+
+  it('opens legal documents in the in-app browser without post details, and a post link clears the document', () => {
+    const store = new PrototypeStore();
+    store.openDocumentInAppBrowser({
+      title: '服务条款',
+      url: 'https://www.example.com/legal/terms'
+    });
+    const docHtml = renderToStaticMarkup(
+      <InAppBrowserSheet state={store.getState()} store={store} />
+    );
+    expect(docHtml).toContain('服务条款');
+    expect(docHtml).toContain('www.example.com');
+    expect(docHtml).toContain('占位页面');
+    expect(docHtml).not.toContain('mkaplan_dev');
+
+    store.openInAppBrowser();
+    expect(store.getState().browserDocument).toBeNull();
+    store.closeInAppBrowser();
+    expect(store.getState().isInAppBrowserOpen).toBe(false);
+  });
+
+  it('hides the mini player and the tab bar on every settings subpage and keeps them on the root', () => {
+    const render = (page: 'ROOT' | (typeof SETTINGS_SUBPAGES)[number]) => {
+      const store = new PrototypeStore();
+      store.selectTab('SETTINGS');
+      store.setSettingsPage(page);
+      return renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    };
+
+    const root = render('ROOT');
+    expect(root).toContain('aria-label="主底部导航"');
+    expect(root).toContain('aria-label="下一篇"');
+
+    for (const page of SETTINGS_SUBPAGES) {
+      const html = render(page);
+      expect(html, `${page} still shows the tab bar`).not.toContain('aria-label="主底部导航"');
+      expect(html, `${page} still shows the mini player`).not.toContain('aria-label="下一篇"');
+      expect(html).toContain('data-slot="settings-subpage"');
+    }
+  });
+
+  it('upgrades straight to a chosen higher tier, never downward, and PRO sees no upgrade button', () => {
+    const store = new PrototypeStore();
+    store.setSubscriptionTierForDemo('FREE');
+    store.upgradeTierForDemo('PRO');
+    expect(store.getState().subscriptionTier).toBe('PRO');
+
+    store.upgradeTierForDemo('PLUS');
+    expect(store.getState().subscriptionTier).toBe('PRO');
+
+    store.selectTab('SETTINGS');
+    store.setSettingsPage('SUBSCRIPTION');
+    const html = renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    expect(html).not.toContain('data-slot="upgrade-cta"');
+    expect(html).toContain('你已解锁全部能力');
+    expect(html).toContain('恢复购买');
+    expect(html).toContain('管理订阅');
+
+    const free = new PrototypeStore();
+    free.setSubscriptionTierForDemo('FREE');
+    free.selectTab('SETTINGS');
+    free.setSettingsPage('SUBSCRIPTION');
+    const freeHtml = renderToStaticMarkup(
+      <IosDeviceViewport state={free.getState()} store={free} />
+    );
+    expect(freeHtml).toContain('data-slot="upgrade-cta"');
+    expect(freeHtml).toContain('升级为 PLUS');
+    expect(freeHtml).toContain('推荐');
+    expect(freeHtml).toContain('把整个讨论区，听完');
   });
 
   it('omits playback status on queue cards, places platform name and duration in card footer, hides mini player on empty queue, and survives worst-case long-string stress states', () => {

@@ -70,8 +70,8 @@ function createConfiguredStore(): PrototypeStore {
     case 'settings':
       store.selectTab('SETTINGS');
       break;
-    case 'bookmarks':
-      store.selectTab('BOOKMARKS');
+    case 'starred':
+      store.selectTab('STARRED');
       break;
     case 'halted':
       store.setPlaybackSimulationState('HALTED_INTEGRITY_VIOLATION');

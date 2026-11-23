@@ -1,0 +1,132 @@
+:root {
+  color-scheme: light dark;
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.625rem;
+  --ease-apple: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --dur-press: 90ms;
+  --dur-micro: 150ms;
+  --dur-short: 240ms;
+  --dur-long: 380ms;
+  --container: 1400px;
+
+  /* Apple macOS Daylight Surface & Ink System */
+  --color-paper: oklch(96.8% 0.002 260);
+  --color-paper-2: oklch(94.4% 0.003 260);
+  --color-paper-3: oklch(91.2% 0.004 260);
+  --color-surface-elevated: oklch(100% 0 0);
+  --color-ink: oklch(17% 0.004 260);
+  --color-ink-2: oklch(34% 0.005 260);
+  --color-muted: oklch(47% 0.006 260);
+  --color-rule: oklch(0% 0 0 / 0.08);
+  --color-rule-2: oklch(0% 0 0 / 0.14);
+
+  /* Apple System Adaptive Accents */
+  --color-accent: oklch(57.5% 0.215 256);
+  --color-accent-ink: oklch(100% 0 0);
+  --color-accent-soft: oklch(57.5% 0.215 256 / 0.12);
+  --color-focus: oklch(57.5% 0.215 256);
+  --color-cool: oklch(57.5% 0.215 256);
+  --color-cool-soft: oklch(57.5% 0.215 256 / 0.11);
+  --color-ok: oklch(54% 0.17 148);
+  --color-ok-soft: oklch(56% 0.175 148 / 0.12);
+  --color-bad: oklch(56% 0.22 27);
+  --color-bad-soft: oklch(57% 0.22 27 / 0.11);
+  --color-warn: oklch(57% 0.165 62);
+  --color-warn-soft: oklch(68% 0.175 62 / 0.14);
+  --color-error: var(--color-bad);
+  --color-success: var(--color-ok);
+
+  /* Apple Translucent Materials & Context-Aware Shadows */
+  --material-sidebar: oklch(95.5% 0.003 260 / 0.78);
+  --material-toolbar: oklch(98.8% 0.001 260 / 0.76);
+  --material-popover: oklch(99.6% 0.001 260 / 0.9);
+  --material-specular: oklch(100% 0 0 / 0.8);
+  --shadow-card: 0 1px 2px oklch(0% 0 0 / 0.04), 0 6px 20px oklch(0% 0 0 / 0.045);
+  --shadow-popover: 0 4px 12px oklch(0% 0 0 / 0.08), 0 18px 42px oklch(0% 0 0 / 0.12);
+  --color-scrim: oklch(0% 0 0 / 0.28);
+
+  /* Platform System Typography (§ 15 Optical Sizing) */
+  --font-display: "SF Pro Display", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Geist Variable", system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Geist Variable", system-ui, sans-serif;
+  --font-outlier: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --radius-card: 12px;
+  --radius-pill: 8px;
+  --rule-hair: 1px;
+  --tracking-display: -0.02em;
+  --display-weight: 600;
+}
+
+[data-mode="dark"],
+.dark {
+  color-scheme: dark;
+  --color-paper: oklch(16.5% 0.004 260);
+  --color-paper-2: oklch(22.5% 0.005 260);
+  --color-paper-3: oklch(27.5% 0.006 260);
+  --color-surface-elevated: oklch(21.5% 0.005 260);
+  --color-ink: oklch(96.5% 0.002 260);
+  --color-ink-2: oklch(82% 0.005 260);
+  --color-muted: oklch(66% 0.006 260);
+  --color-rule: oklch(100% 0 0 / 0.09);
+  --color-rule-2: oklch(100% 0 0 / 0.16);
+  --color-accent: oklch(64% 0.205 256);
+  --color-accent-ink: oklch(100% 0 0);
+  --color-accent-soft: oklch(64% 0.205 256 / 0.2);
+  --color-focus: oklch(64% 0.205 256);
+  --color-cool: oklch(66% 0.195 256);
+  --color-cool-soft: oklch(64% 0.205 256 / 0.18);
+  --color-ok: oklch(72% 0.18 148);
+  --color-ok-soft: oklch(72% 0.18 148 / 0.18);
+  --color-bad: oklch(66% 0.21 25);
+  --color-bad-soft: oklch(66% 0.21 25 / 0.18);
+  --color-warn: oklch(76% 0.165 68);
+  --color-warn-soft: oklch(76% 0.165 68 / 0.18);
+  --material-sidebar: oklch(20% 0.005 260 / 0.78);
+  --material-toolbar: oklch(18.5% 0.005 260 / 0.76);
+  --material-popover: oklch(24% 0.006 260 / 0.9);
+  --material-specular: oklch(100% 0 0 / 0.12);
+  --shadow-card: none;
+  --shadow-popover: 0 8px 24px oklch(0% 0 0 / 0.42), 0 24px 56px oklch(0% 0 0 / 0.5);
+  --color-scrim: oklch(0% 0 0 / 0.54);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --material-sidebar: oklch(95.5% 0.003 260);
+    --material-toolbar: oklch(99% 0.001 260);
+    --material-popover: oklch(100% 0 0);
+  }
+  [data-mode="dark"],
+  .dark {
+    --material-sidebar: oklch(20% 0.005 260);
+    --material-toolbar: oklch(19% 0.005 260);
+    --material-popover: oklch(24% 0.006 260);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --color-rule: oklch(0% 0 0 / 0.24);
+    --color-rule-2: oklch(0% 0 0 / 0.36);
+    --color-muted: oklch(34% 0.006 260);
+  }
+  [data-mode="dark"],
+  .dark {
+    --color-rule: oklch(100% 0 0 / 0.24);
+    --color-rule-2: oklch(100% 0 0 / 0.38);
+    --color-muted: oklch(78% 0.005 260);
+  }
+}

@@ -28,6 +28,24 @@ export function App({ store }: { readonly store: PrototypeStore }): ReactNode {
     return () => window.clearInterval(timerId);
   }, [store]);
 
+  const followsSystem = state.appearance === 'SYSTEM';
+  useEffect(() => {
+    if (!followsSystem || typeof window.matchMedia !== 'function') return;
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (): void => store.syncSystemTheme();
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, [followsSystem, store]);
+
+  const isStreaming = state.generationReadyCount !== null;
+  useEffect(() => {
+    if (!isStreaming) return;
+    const timerId = window.setInterval(() => {
+      store.markNextUtteranceReady();
+    }, 4000);
+    return () => window.clearInterval(timerId);
+  }, [isStreaming, store]);
+
   useEffect(() => {
     if (!state.lastEarconBanner) return;
     const timeoutId = window.setTimeout(() => {

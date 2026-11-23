@@ -17,6 +17,7 @@ import type {
 
 export interface SecurityGateDeps {
   readonly deployRegion: RegionCode;
+  readonly dynamicRegionRouting?: boolean;
   readonly authTokenPort: AuthTokenPort;
   readonly deviceAttestPort: DeviceAttestPort;
   readonly payloadHmacPort: PayloadHmacPort;
@@ -61,6 +62,46 @@ export function extractSanitizedTraceId(headerVal: string | undefined): string {
   return "invalid_trace_id";
 }
 
+function resolveGatewayRegionCheck(
+  deps: SecurityGateDeps,
+  regionHeader: string | undefined,
+  traceId: string,
+): Result<{ readonly expectedRegion: RegionCode; readonly mismatchErrorCode: string }, BffError> {
+  const parsedRegion = RegionCodeSchema.safeParse(regionHeader);
+  if (!parsedRegion.success) {
+    return makeError(
+      400,
+      "INVALID_REGION_HEADER",
+      "X-Region-Code header is missing or invalid.",
+      traceId,
+    );
+  }
+  if (deps.dynamicRegionRouting) {
+    return {
+      ok: true,
+      value: {
+        expectedRegion: parsedRegion.data,
+        mismatchErrorCode: "REGION_TOKEN_MISMATCH",
+      },
+    };
+  }
+  if (parsedRegion.data !== deps.deployRegion) {
+    return makeError(
+      403,
+      "HOME_REGION_MISMATCH",
+      "Account home_region must route to its bound regional gateway.",
+      traceId,
+    );
+  }
+  return {
+    ok: true,
+    value: {
+      expectedRegion: deps.deployRegion,
+      mismatchErrorCode: "HOME_REGION_MISMATCH",
+    },
+  };
+}
+
 export async function verifySignedGatewayRequest(
   deps: SecurityGateDeps,
   params: {
@@ -82,31 +123,19 @@ export async function verifySignedGatewayRequest(
   }
 
   // Note: Client IP headers (e.g. X-Forwarded-For / CF-Connecting-IP) are intentionally ignored.
-  const regionHeader = params.headers.get("x-region-code");
-  const parsedRegion = RegionCodeSchema.safeParse(regionHeader);
-  if (!parsedRegion.success) {
-    return makeError(
-      400,
-      "INVALID_REGION_HEADER",
-      "X-Region-Code header is missing or invalid.",
-      traceId,
-    );
+  const regionCheck = resolveGatewayRegionCheck(deps, params.headers.get("x-region-code"), traceId);
+  if (!regionCheck.ok) {
+    return regionCheck;
   }
-  if (parsedRegion.data !== deps.deployRegion) {
-    return makeError(
-      403,
-      "HOME_REGION_MISMATCH",
-      "Account home_region must route to its bound regional gateway.",
-      traceId,
-    );
-  }
+  const { expectedRegion, mismatchErrorCode } = regionCheck.value;
 
   const nowMs = deps.nowEpochMs();
   const authResult = await deps.authTokenPort.verifyBearerToken(
     params.headers.get("authorization"),
-    deps.deployRegion,
+    expectedRegion,
     traceId,
     nowMs,
+    mismatchErrorCode,
   );
   if (!authResult.ok) {
     return authResult;
@@ -123,7 +152,7 @@ export async function verifySignedGatewayRequest(
   const hmacResult = await deps.payloadHmacPort.verifyPayloadHmac({
     method: params.method,
     path: params.path,
-    regionCode: parsedRegion.data,
+    regionCode: expectedRegion,
     timestampSecHeader: params.headers.get("x-timestamp"),
     nonceHeader: params.headers.get("x-nonce"),
     hmacHeader: params.headers.get("x-payload-hmac"),
@@ -135,7 +164,7 @@ export async function verifySignedGatewayRequest(
   }
 
   const nonceResult = await deps.replayNoncePort.consumeNonceOnce({
-    regionCode: parsedRegion.data,
+    regionCode: expectedRegion,
     nonce: hmacResult.value.nonce,
     timestampSec: hmacResult.value.timestampSec,
     nowEpochMs: nowMs,
@@ -150,7 +179,7 @@ export async function verifySignedGatewayRequest(
     ok: true,
     value: {
       traceId,
-      regionCode: parsedRegion.data,
+      regionCode: expectedRegion,
       principal: authResult.value,
     },
   };

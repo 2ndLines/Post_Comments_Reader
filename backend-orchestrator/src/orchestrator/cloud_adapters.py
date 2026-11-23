@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Sequence
 from typing import Any, Literal, cast
 
@@ -22,12 +23,136 @@ from orchestrator.offline_adapters import (
 )
 from orchestrator.sanity_guard import HOST_SAFE_TEMPLATES
 from orchestrator.security_boundary import build_isolated_prompt_envelope
+from orchestrator.workbench_models import (
+    ALL_LLM_ROLES,
+    LlmBillingConfig,
+    LlmInferenceParams,
+    LlmProtocolKind,
+    LlmRoleSlot,
+    LlmUsageMetrics,
+)
 
-LlmProtocolKind = Literal["openai_compatible", "gemini_native", "anthropic_native"]
-LlmRoleSlot = Literal["selector", "translator", "verifier", "moderator"]
+AuditionScriptMode = Literal["TRANSLATE_ZH", "TRANSLATE_EN", "PODCAST_HOST", "VERBATIM"]
 
-_ALL_ROLES: tuple[LlmRoleSlot, ...] = ("selector", "translator", "verifier", "moderator")
+_AUDITION_SYSTEM_PROMPTS: dict[AuditionScriptMode, str] = {
+    "TRANSLATE_ZH": (
+        "Translate the user text into natural, spoken Simplified Chinese "
+        "suitable for a podcast host. Preserve exact meaning, numbers, and polarity. "
+        "Output only the translated Chinese text."
+    ),
+    "TRANSLATE_EN": (
+        "Translate the user text into natural, spoken English suitable for a podcast host. "
+        "Preserve exact meaning, numbers, and polarity. Output only the translated English text."
+    ),
+    "PODCAST_HOST": (
+        "Write a concise 1 to 2 sentence spoken broadcast lead-in summarizing the topic below "
+        "for audio listeners. Do not mention counts or speaker positions. "
+        "Output plain spoken text only, no Markdown."
+    ),
+    "VERBATIM": "",
+}
+
 _CODE_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+_SECRET_SCRUB_RE = re.compile(r"(?:sk-|AIza)[A-Za-z0-9_-]{6,}")
+
+_HTTP_PROBE_ERROR_MAP: dict[int, tuple[str, str]] = {
+    401: ("HTTP_401_UNAUTHORIZED", "HTTP 401：API Key 鉴权失败或已失效，请检查密钥"),
+    402: ("HTTP_402_INSUFFICIENT_BALANCE", "HTTP 402：云厂商账户余额不足，请充值后重试"),
+    404: (
+        "HTTP_404_MODEL_NOT_FOUND",
+        "HTTP 404：模型不存在或已停用（如 Gemini 新账号请改用 gemini-3.5-flash-lite）",
+    ),
+    429: (
+        "HTTP_429_RATE_LIMITED",
+        "HTTP 429：触发免费层配额或频率上限（如每日免费次数已用尽），请切换模型或稍后重试",
+    ),
+}
+
+
+def _extract_error_message_from_json(parsed: dict[str, Any]) -> str:
+    err_obj = parsed.get("error")
+    if isinstance(err_obj, dict):
+        parts = [
+            str(err_obj.get("status") or "").strip(),
+            str(err_obj.get("code") or "").strip(),
+            str(err_obj.get("message") or "").strip(),
+        ]
+        return " ".join(p for p in parts if p)
+    if isinstance(err_obj, str):
+        return err_obj.strip()
+    if isinstance(parsed.get("message"), str):
+        return str(parsed["message"]).strip()
+    return ""
+
+
+def _extract_sanitized_upstream_error_text(resp: httpx.Response) -> str:
+    raw_msg = ""
+    try:
+        parsed = resp.json()
+        if isinstance(parsed, dict):
+            raw_msg = _extract_error_message_from_json(parsed)
+    except Exception:
+        raw_msg = resp.text[:160].strip()
+
+    scrubbed = _SECRET_SCRUB_RE.sub("[REDACTED]", raw_msg)
+    return " ".join(scrubbed.split())[:140]
+
+
+def _format_http_400_error(snippet: str) -> tuple[str, str]:
+    lower = snippet.lower()
+    if "api_key_invalid" in lower or "api key not valid" in lower:
+        return ("HTTP_400_API_KEY_INVALID", "HTTP 400：API Key 无效，请核对密钥是否填写完整")
+    if "location is not supported" in lower or "failed_precondition" in lower:
+        return (
+            "HTTP_400_REGION_UNSUPPORTED",
+            "HTTP 400：当前网络出口地区不支持直连该服务，请开启支持地区代理",
+        )
+    return (
+        "HTTP_400_BAD_REQUEST",
+        f"HTTP 400：请求参数或模型配置被拒绝（{snippet or '参数错误'}）",
+    )
+
+
+def _format_http_probe_error(resp: httpx.Response) -> tuple[str, str]:
+    code = resp.status_code
+    snippet = _extract_sanitized_upstream_error_text(resp)
+    if code == 400:
+        return _format_http_400_error(snippet)
+    if code == 403:
+        if "location" in snippet.lower():
+            return ("HTTP_403_REGION_BLOCKED", "HTTP 403：当前网络出口地区受限，请检查代理节点")
+        return ("HTTP_403_FORBIDDEN", f"HTTP 403：权限不足或服务未开通（{snippet or '拒绝访问'}）")
+    if code in _HTTP_PROBE_ERROR_MAP:
+        return _HTTP_PROBE_ERROR_MAP[code]
+    if code >= 500:
+        return (
+            f"HTTP_{code}_UPSTREAM_BUSY",
+            f"HTTP {code}：云厂商算力高峰拥塞暂不可用，请稍后重试或切换轻量模型",
+        )
+    return (f"HTTP_{code}", f"HTTP {code}：云端返回异常（{snippet or '未知原因'}）")
+
+
+def format_probe_exception(exc: Exception) -> tuple[str, str]:
+    """Classify connectivity probe errors into plain, credential-scrubbed Chinese diagnostics."""
+    if isinstance(exc, httpx.ConnectTimeout):
+        return (
+            "ConnectTimeout",
+            "网络连接超时：无法建立到云厂商端点的连接，请检查网络或代理设置",
+        )
+    if isinstance(exc, httpx.TimeoutException):
+        return (
+            "ReadTimeout",
+            "算力排队或推理读取超时：云端响应超出阈值，"
+            "建议切换轻量模型（如 gemini-3.5-flash-lite）或稍后重试",
+        )
+    if isinstance(exc, httpx.ConnectError):
+        return (
+            "ConnectError",
+            "网络连接失败：DNS 解析或代理转发异常，请检查本机网络与代理配置",
+        )
+    if isinstance(exc, httpx.HTTPStatusError):
+        return _format_http_probe_error(exc.response)
+    return (type(exc).__name__, f"探测异常（{type(exc).__name__}）")
 
 
 def mask_secret_preview(secret: str) -> str:
@@ -53,8 +178,17 @@ class LlmVendorConfig(BaseModel):
     model_id: str = Field(min_length=1, max_length=128)
     enabled: bool = True
     priority: int = Field(default=10, ge=1)
-    supported_roles: tuple[LlmRoleSlot, ...] = _ALL_ROLES
+    supported_roles: tuple[LlmRoleSlot, ...] = ALL_LLM_ROLES
     timeout_sec: float = Field(default=15.0, gt=0.1)
+    billing: LlmBillingConfig | None = None
+    inference_params: LlmInferenceParams | None = None
+
+
+class LlmCompletionResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    text: str
+    usage: LlmUsageMetrics
 
 
 class RedactedLlmVendorStatus(BaseModel):
@@ -115,7 +249,7 @@ def _normalize_base_url(base_url: str) -> str:
     return base_url.strip().rstrip("/")
 
 
-def _extract_json_object(raw_text: str) -> dict[str, Any]:
+def extract_json_object(raw_text: str) -> dict[str, Any]:
     cleaned = raw_text.strip()
     fence_match = _CODE_FENCE_RE.search(cleaned)
     if fence_match:
@@ -130,22 +264,93 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     return cast(dict[str, Any], parsed)
 
 
+def _estimate_token_usage(
+    system_prompt: str, user_prompt: str, reply_text: str
+) -> LlmUsageMetrics:
+    in_chars = len(system_prompt) + len(user_prompt)
+    out_chars = len(reply_text)
+    return LlmUsageMetrics(
+        input_tokens=max(1, (in_chars + 3) // 4),
+        cached_input_tokens=0,
+        output_tokens=max(1, (out_chars + 3) // 4),
+        is_estimated=True,
+    )
+
+
+def _safe_int(val: Any) -> int | None:
+    if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
+        return val
+    return None
+
+
+def _parse_openai_usage(
+    payload: dict[str, Any], system_prompt: str, user_prompt: str, reply_text: str
+) -> LlmUsageMetrics:
+    raw = payload.get("usage")
+    if not isinstance(raw, dict):
+        return _estimate_token_usage(system_prompt, user_prompt, reply_text)
+    in_tok = _safe_int(raw.get("prompt_tokens"))
+    if in_tok is None:
+        in_tok = _safe_int(raw.get("input_tokens"))
+    out_tok = _safe_int(raw.get("completion_tokens"))
+    if out_tok is None:
+        out_tok = _safe_int(raw.get("output_tokens"))
+    if in_tok is None or out_tok is None:
+        return _estimate_token_usage(system_prompt, user_prompt, reply_text)
+    details = raw.get("prompt_tokens_details")
+    cached_tok = _safe_int(raw.get("prompt_cache_hit_tokens")) or 0
+    if isinstance(details, dict):
+        cached_tok = max(cached_tok, _safe_int(details.get("cached_tokens")) or 0)
+    return LlmUsageMetrics(
+        input_tokens=in_tok,
+        cached_input_tokens=min(in_tok, cached_tok),
+        output_tokens=out_tok,
+        is_estimated=False,
+    )
+
+
+def _apply_openai_inference_params(
+    body: dict[str, Any],
+    config: LlmVendorConfig,
+    params: LlmInferenceParams | None,
+) -> None:
+    is_ds = config.vendor_family == "deepseek" or "api.deepseek.com" in config.base_url.lower()
+    if params is None:
+        body["temperature"] = 0.0
+        if is_ds:
+            body["thinking"] = {"type": "disabled"}
+        return
+    body["temperature"] = params.temperature
+    body["top_p"] = params.top_p
+    body["max_tokens"] = params.max_tokens
+    if params.seed is not None:
+        body["seed"] = params.seed
+    if params.thinking_mode == "enabled":
+        think_cfg: dict[str, Any] = {"type": "enabled"}
+        if params.thinking_budget_tokens > 0:
+            think_cfg["budget_tokens"] = params.thinking_budget_tokens
+        body["thinking"] = think_cfg
+    elif params.thinking_mode == "disabled" and is_ds:
+        body["thinking"] = {"type": "disabled"}
+
+
 async def _post_openai_compatible(
     client: httpx.AsyncClient,
     config: LlmVendorConfig,
     system_prompt: str,
     user_prompt: str,
     expect_json: bool,
-) -> str:
+    params: LlmInferenceParams | None,
+) -> LlmCompletionResult:
     url = f"{_normalize_base_url(config.base_url)}/chat/completions"
     body: dict[str, Any] = {
         "model": config.model_id,
-        "temperature": 0.0,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
         ],
     }
+    _apply_openai_inference_params(body, config, params)
     if expect_json:
         body["response_format"] = {"type": "json_object"}
     resp = await client.post(
@@ -166,7 +371,80 @@ async def _post_openai_compatible(
     content = message.get("content")
     if not isinstance(content, str) or not content.strip():
         raise ValueError(f"{config.id}: empty message content")
-    return content.strip()
+    reply = content.strip()
+    usage = _parse_openai_usage(payload, system_prompt, user_prompt, reply)
+    return LlmCompletionResult(text=reply, usage=usage)
+
+
+_GEMINI_INTERACTIONS_API_REVISION = "2026-05-20"
+
+
+def _resolve_gemini_interactions_url(base_url: str) -> str:
+    normalized = _normalize_base_url(base_url)
+    for suffix in ("/v1beta/interactions", "/v1/interactions", "/v1beta", "/v1"):
+        if normalized.endswith(suffix):
+            normalized = normalized[: -len(suffix)]
+            break
+    return f"{normalized}/v1/interactions"
+
+
+def _extract_gemini_interaction_text(payload: dict[str, Any]) -> str:
+    steps = cast(list[dict[str, Any]], payload.get("steps") or [])
+    chunks: list[str] = []
+    for step in steps:
+        if step.get("type") != "model_output":
+            continue
+        for item in cast(list[dict[str, Any]], step.get("content") or []):
+            if item.get("type") == "text":
+                chunks.append(str(item.get("text", "")))
+    return "".join(chunks).strip()
+
+
+def _parse_gemini_usage(
+    payload: dict[str, Any], system_prompt: str, user_prompt: str, reply_text: str
+) -> LlmUsageMetrics:
+    raw = payload.get("usage") or payload.get("usage_metadata") or payload.get("usageMetadata")
+    if not isinstance(raw, dict):
+        return _estimate_token_usage(system_prompt, user_prompt, reply_text)
+    in_tok = (
+        _safe_int(raw.get("input_tokens"))
+        or _safe_int(raw.get("prompt_token_count"))
+        or _safe_int(raw.get("promptTokenCount"))
+    )
+    out_tok = (
+        _safe_int(raw.get("output_tokens"))
+        or _safe_int(raw.get("candidates_token_count"))
+        or _safe_int(raw.get("candidatesTokenCount"))
+    )
+    if in_tok is None or out_tok is None:
+        return _estimate_token_usage(system_prompt, user_prompt, reply_text)
+    cached_tok = (
+        _safe_int(raw.get("cached_tokens"))
+        or _safe_int(raw.get("cached_content_token_count"))
+        or _safe_int(raw.get("cachedContentTokenCount"))
+        or 0
+    )
+    return LlmUsageMetrics(
+        input_tokens=in_tok,
+        cached_input_tokens=min(in_tok, cached_tok),
+        output_tokens=out_tok,
+        is_estimated=False,
+    )
+
+
+def _build_gemini_generation_config(params: LlmInferenceParams) -> dict[str, Any]:
+    cfg: dict[str, Any] = {
+        "temperature": params.temperature,
+        "top_p": params.top_p,
+        "max_output_tokens": params.max_tokens,
+    }
+    if params.seed is not None:
+        cfg["seed"] = params.seed
+    if params.thinking_mode == "disabled":
+        cfg["thinking_config"] = {"thinking_budget": 0}
+    elif params.thinking_mode == "enabled" and params.thinking_budget_tokens > 0:
+        cfg["thinking_config"] = {"thinking_budget": params.thinking_budget_tokens}
+    return cfg
 
 
 async def _post_gemini_native(
@@ -175,37 +453,58 @@ async def _post_gemini_native(
     system_prompt: str,
     user_prompt: str,
     expect_json: bool,
-) -> str:
-    model_path = config.model_id.removeprefix("models/")
-    url = f"{_normalize_base_url(config.base_url)}/v1beta/models/{model_path}:generateContent"
-    gen_cfg: dict[str, Any] = {"temperature": 0.0}
-    if expect_json:
-        gen_cfg["responseMimeType"] = "application/json"
+    params: LlmInferenceParams | None,
+) -> LlmCompletionResult:
+    model_id = config.model_id.removeprefix("models/")
+    url = _resolve_gemini_interactions_url(config.base_url)
     body: dict[str, Any] = {
-        "systemInstruction": {"parts": [{"text": system_prompt}]},
-        "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
-        "generationConfig": gen_cfg,
+        "model": model_id,
+        "input": user_prompt,
+        "store": False,
     }
+    if system_prompt.strip():
+        body["system_instruction"] = system_prompt
+    if expect_json:
+        body["response_format"] = {"type": "text", "mime_type": "application/json"}
+    if params is not None:
+        body["generation_config"] = _build_gemini_generation_config(params)
     resp = await client.post(
         url,
         headers={
             "x-goog-api-key": config.api_key.strip(),
             "Content-Type": "application/json",
+            "Api-Revision": _GEMINI_INTERACTIONS_API_REVISION,
         },
         json=body,
         timeout=config.timeout_sec,
     )
     resp.raise_for_status()
     payload = cast(dict[str, Any], resp.json())
-    candidates = cast(list[dict[str, Any]], payload.get("candidates") or [])
-    if not candidates:
-        raise ValueError(f"{config.id}: empty Gemini candidates")
-    content_obj = cast(dict[str, Any], candidates[0].get("content") or {})
-    parts = cast(list[dict[str, Any]], content_obj.get("parts") or [])
-    text = "".join(str(p.get("text", "")) for p in parts).strip()
+    text = _extract_gemini_interaction_text(payload)
     if not text:
-        raise ValueError(f"{config.id}: empty Gemini text")
-    return text
+        raise ValueError(f"{config.id}: empty Gemini interaction text")
+    usage = _parse_gemini_usage(payload, system_prompt, user_prompt, text)
+    return LlmCompletionResult(text=text, usage=usage)
+
+
+def _parse_anthropic_usage(
+    payload: dict[str, Any], system_prompt: str, user_prompt: str, reply_text: str
+) -> LlmUsageMetrics:
+    raw = payload.get("usage")
+    if not isinstance(raw, dict):
+        return _estimate_token_usage(system_prompt, user_prompt, reply_text)
+    base_in = _safe_int(raw.get("input_tokens"))
+    out_tok = _safe_int(raw.get("output_tokens"))
+    if base_in is None or out_tok is None:
+        return _estimate_token_usage(system_prompt, user_prompt, reply_text)
+    cached_tok = _safe_int(raw.get("cache_read_input_tokens")) or 0
+    total_in = base_in + cached_tok
+    return LlmUsageMetrics(
+        input_tokens=total_in,
+        cached_input_tokens=cached_tok,
+        output_tokens=out_tok,
+        is_estimated=False,
+    )
 
 
 async def _post_anthropic_native(
@@ -213,15 +512,25 @@ async def _post_anthropic_native(
     config: LlmVendorConfig,
     system_prompt: str,
     user_prompt: str,
-) -> str:
+    params: LlmInferenceParams | None,
+) -> LlmCompletionResult:
     url = f"{_normalize_base_url(config.base_url)}/v1/messages"
     body: dict[str, Any] = {
         "model": config.model_id,
-        "max_tokens": 2048,
-        "temperature": 0.0,
+        "max_tokens": params.max_tokens if params is not None else 2048,
+        "temperature": params.temperature if params is not None else 0.0,
         "system": system_prompt,
         "messages": [{"role": "user", "content": user_prompt}],
     }
+    if params is not None:
+        if params.thinking_mode == "enabled" and params.thinking_budget_tokens >= 1024:
+            body["thinking"] = {
+                "type": "enabled",
+                "budget_tokens": params.thinking_budget_tokens,
+            }
+            body["temperature"] = 1.0
+        else:
+            body["top_p"] = params.top_p
     resp = await client.post(
         url,
         headers={
@@ -238,7 +547,34 @@ async def _post_anthropic_native(
     text = "".join(str(b.get("text", "")) for b in blocks if b.get("type") == "text").strip()
     if not text:
         raise ValueError(f"{config.id}: empty Anthropic content")
-    return text
+    usage = _parse_anthropic_usage(payload, system_prompt, user_prompt, text)
+    return LlmCompletionResult(text=text, usage=usage)
+
+
+async def invoke_llm_completion_with_usage(
+    client: httpx.AsyncClient,
+    config: LlmVendorConfig,
+    system_prompt: str,
+    user_prompt: str,
+    *,
+    expect_json: bool = False,
+    inference_params: LlmInferenceParams | None = None,
+) -> LlmCompletionResult:
+    """Invoke a configured cloud LLM protocol and return text + normalized token usage."""
+    if not config.api_key.strip():
+        raise ValueError(f"{config.id}: missing API key")
+    effective_params = inference_params or config.inference_params
+    if config.protocol == "openai_compatible":
+        return await _post_openai_compatible(
+            client, config, system_prompt, user_prompt, expect_json, effective_params
+        )
+    if config.protocol == "gemini_native":
+        return await _post_gemini_native(
+            client, config, system_prompt, user_prompt, expect_json, effective_params
+        )
+    return await _post_anthropic_native(
+        client, config, system_prompt, user_prompt, effective_params
+    )
 
 
 async def invoke_llm_completion(
@@ -250,15 +586,10 @@ async def invoke_llm_completion(
     expect_json: bool = False,
 ) -> str:
     """Invoke a configured cloud LLM protocol without logging credentials."""
-    if not config.api_key.strip():
-        raise ValueError(f"{config.id}: missing API key")
-    if config.protocol == "openai_compatible":
-        return await _post_openai_compatible(
-            client, config, system_prompt, user_prompt, expect_json
-        )
-    if config.protocol == "gemini_native":
-        return await _post_gemini_native(client, config, system_prompt, user_prompt, expect_json)
-    return await _post_anthropic_native(client, config, system_prompt, user_prompt)
+    res = await invoke_llm_completion_with_usage(
+        client, config, system_prompt, user_prompt, expect_json=expect_json
+    )
+    return res.text
 
 
 class MultiVendorLlmRouter:
@@ -270,14 +601,22 @@ class MultiVendorLlmRouter:
         *,
         default_region: RegionCode = "Global-Region",
         transport: httpx.AsyncBaseTransport | None = None,
+        director_system_prompt: str | None = None,
+        translator_system_prompt: str | None = None,
     ) -> None:
         self._vendors = tuple(vendors)
         self._default_region: RegionCode = default_region
         self._transport = transport
+        self._director_system_prompt = director_system_prompt
+        self._translator_system_prompt = translator_system_prompt
         self._offline_selector = DeterministicOfflineClusterSelector()
         self._offline_translator = DeterministicOfflineTranslator()
         self._offline_verifier = DeterministicSemanticEquivalenceVerifier()
         self._offline_moderator = DeterministicRegionalModerator()
+
+    @property
+    def transport(self) -> httpx.AsyncBaseTransport | None:
+        return self._transport
 
     def list_public_status(
         self, region_filter: RegionCode | None = None
@@ -287,6 +626,24 @@ class MultiVendorLlmRouter:
             key=lambda item: (item.priority, item.id),
         )
         return [redact_llm_vendor(item) for item in ordered]
+
+    def pick_vendor_for_role(
+        self,
+        region: RegionCode,
+        role: LlmRoleSlot,
+        explicit_vendor_id: str | None = None,
+    ) -> LlmVendorConfig | None:
+        if explicit_vendor_id:
+            return next(
+                (
+                    v
+                    for v in self._vendors
+                    if v.id == explicit_vendor_id and v.region == region and bool(v.api_key.strip())
+                ),
+                None,
+            )
+        picked, _ = self._pick_role_vendor(region, role, None)
+        return picked
 
     def _eligible_for_role(self, region: RegionCode, role: LlmRoleSlot) -> list[LlmVendorConfig]:
         return sorted(
@@ -323,7 +680,7 @@ class MultiVendorLlmRouter:
         translator_vendor, _ = self._pick_role_vendor(region_code, "translator", None)
         decisions: list[LlmRoleRouteDecision] = []
         hetero_active = False
-        for role in _ALL_ROLES:
+        for role in ALL_LLM_ROLES:
             picked, reason = self._pick_role_vendor(region_code, role, translator_vendor)
             if role == "verifier" and reason == "heterogeneous_cross_check_same_region":
                 hetero_active = True
@@ -347,6 +704,25 @@ class MultiVendorLlmRouter:
         """Bind a request's region_code so all 4 Protocol methods stay strictly region-isolated."""
         return RegionScopedLlmFacade(self, region_code)
 
+    async def run_completion_with_usage(
+        self,
+        config: LlmVendorConfig,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        expect_json: bool = False,
+        inference_params: LlmInferenceParams | None = None,
+    ) -> LlmCompletionResult:
+        async with httpx.AsyncClient(transport=self._transport) as client:
+            return await invoke_llm_completion_with_usage(
+                client,
+                config,
+                system_prompt,
+                user_prompt,
+                expect_json=expect_json,
+                inference_params=inference_params,
+            )
+
     async def _run_completion(
         self,
         config: LlmVendorConfig,
@@ -355,33 +731,147 @@ class MultiVendorLlmRouter:
         *,
         expect_json: bool = False,
     ) -> str:
-        async with httpx.AsyncClient(transport=self._transport) as client:
-            return await invoke_llm_completion(
-                client, config, system_prompt, user_prompt, expect_json=expect_json
-            )
+        res = await self.run_completion_with_usage(
+            config, system_prompt, user_prompt, expect_json=expect_json
+        )
+        return res.text
 
     async def probe_vendor(self, vendor_id: str) -> dict[str, Any]:
         target = next((v for v in self._vendors if v.id == vendor_id), None)
         if target is None:
-            return {"ok": False, "vendor_id": vendor_id, "error": "vendor_not_found"}
+            return {
+                "ok": False,
+                "vendor_id": vendor_id,
+                "error": "vendor_not_found",
+                "error_detail": "未找到对应的厂商配置项",
+            }
         if not target.api_key.strip():
-            return {"ok": False, "vendor_id": vendor_id, "error": "missing_api_key"}
+            return {
+                "ok": False,
+                "vendor_id": vendor_id,
+                "error": "missing_api_key",
+                "error_detail": "尚未配置 API Key，请填入密钥后重试",
+            }
+        started_sec = time.monotonic()
         try:
-            reply = await self._run_completion(
+            res = await self.run_completion_with_usage(
                 target,
                 "Reply briefly with OK.",
                 "Connectivity check: reply OK.",
                 expect_json=False,
             )
+            latency_ms = max(1, round((time.monotonic() - started_sec) * 1000))
             return {
                 "ok": True,
                 "vendor_id": vendor_id,
                 "region": target.region,
                 "model_id": target.model_id,
-                "sample_reply": reply[:60],
+                "latency_ms": latency_ms,
+                "sample_reply": res.text[:60],
+                "usage": res.usage.model_dump(),
             }
         except Exception as exc:
-            return {"ok": False, "vendor_id": vendor_id, "error": type(exc).__name__}
+            err_code, err_detail = format_probe_exception(exc)
+            return {
+                "ok": False,
+                "vendor_id": vendor_id,
+                "error": err_code,
+                "error_detail": err_detail,
+            }
+
+    async def generate_audition_script(
+        self,
+        vendor_id: str,
+        mode: AuditionScriptMode,
+        input_text: str,
+    ) -> dict[str, Any]:
+        """Run a closed-enum LLM script/translation pass before TTS audition."""
+        cleaned = input_text.strip()
+        if not cleaned:
+            return {
+                "ok": False,
+                "vendor_id": vendor_id,
+                "error": "empty_input_text",
+                "error_detail": "请输入待生成的输入文本",
+            }
+        if mode == "VERBATIM":
+            return {
+                "ok": True,
+                "vendor_id": vendor_id,
+                "model_id": "passthrough",
+                "mode": mode,
+                "output_text": cleaned,
+                "elapsed_ms": 0,
+            }
+        target = next((v for v in self._vendors if v.id == vendor_id), None)
+        if target is None:
+            return {
+                "ok": False,
+                "vendor_id": vendor_id,
+                "error": "vendor_not_found",
+                "error_detail": "未找到对应的 LLM 厂商配置",
+            }
+        if not target.api_key.strip():
+            return {
+                "ok": False,
+                "vendor_id": vendor_id,
+                "error": "missing_api_key",
+                "error_detail": "该 LLM 尚未配置 API Key，请先填入密钥或切换模式为原文直传",
+            }
+        started_sec = time.monotonic()
+        try:
+            reply = await self._run_completion(
+                target,
+                _AUDITION_SYSTEM_PROMPTS[mode],
+                cleaned,
+                expect_json=False,
+            )
+            elapsed_ms = round((time.monotonic() - started_sec) * 1000)
+            return {
+                "ok": True,
+                "vendor_id": vendor_id,
+                "region": target.region,
+                "model_id": target.model_id,
+                "mode": mode,
+                "output_text": reply.strip(),
+                "elapsed_ms": elapsed_ms,
+            }
+        except Exception as exc:
+            err_code, err_detail = format_probe_exception(exc)
+            return {
+                "ok": False,
+                "vendor_id": vendor_id,
+                "error": err_code,
+                "error_detail": err_detail,
+            }
+
+    def _build_selector_system_prompt(
+        self, request: AnonymousOrchestrateRequest, envelope_instruction: str
+    ) -> str:
+        allowed_emotions: tuple[EmotionTag, ...] = (
+            "NEUTRAL",
+            "EMPHATIC",
+            "SARCASTIC",
+            "LAUGHING",
+            "DOUBTFUL",
+            "SOLEMN",
+            "EXCITED",
+            "WHISPER",
+        )
+        family = "zh" if request.target_lang.lower().startswith("zh") else "en"
+        safe_bridges = sorted(set(HOST_SAFE_TEMPLATES.get(family, {}).values()))
+        custom_prefix = f"{self._director_system_prompt.strip()}\n\n" if (
+            self._director_system_prompt and self._director_system_prompt.strip()
+        ) else ""
+        return (
+            f"{custom_prefix}{envelope_instruction}\n"
+            "Output strictly valid JSON: "
+            '{"selections":[{"unit_id":"...","emotion":"NEUTRAL","chapter_title":"...",'
+            '"host_transition_before":null}]}. '
+            f"Allowed emotions: {', '.join(allowed_emotions)}. "
+            "Never rewrite or emit comment body text. "
+            f"Optional host_transition_before may only come from: {safe_bridges[:4]} or null."
+        )
 
     async def select_ordered_units_for_region(
         self,
@@ -398,31 +888,12 @@ class MultiVendorLlmRouter:
 
         comments = [u for u in request.units if u.unit_kind == "COMMENT"]
         envelope = build_isolated_prompt_envelope(request, comments, boundary_token)
-        allowed_emotions: tuple[EmotionTag, ...] = (
-            "NEUTRAL",
-            "EMPHATIC",
-            "SARCASTIC",
-            "LAUGHING",
-            "DOUBTFUL",
-            "SOLEMN",
-            "EXCITED",
-            "WHISPER",
-        )
-        safe_bridges = sorted(set(HOST_SAFE_TEMPLATES.get("en-US", {}).values()))
-        system_prompt = (
-            f"{envelope.system_instruction}\n"
-            "Output strictly valid JSON: "
-            '{"selections":[{"unit_id":"...","emotion":"NEUTRAL","chapter_title":"...",'
-            '"host_transition_before":null}]}. '
-            f"Allowed emotions: {', '.join(allowed_emotions)}. "
-            "Never rewrite or emit comment body text. "
-            f"Optional host_transition_before may only come from: {safe_bridges[:4]} or null."
-        )
+        system_prompt = self._build_selector_system_prompt(request, envelope.system_instruction)
         try:
             raw = await self._run_completion(
                 picked, system_prompt, envelope.wrapped_corpus, expect_json=True
             )
-            parsed = _extract_json_object(raw)
+            parsed = extract_json_object(raw)
             rows = parsed.get("selections")
             if not isinstance(rows, list) or not rows:
                 raise ValueError("Missing non-empty selections list")
@@ -431,6 +902,16 @@ class MultiVendorLlmRouter:
             return await self._offline_selector.select_ordered_units(
                 ephemeral_task_id, boundary_token, request
             )
+
+    def _build_translator_system_prompt(self, source_lang: str, target_lang: str) -> str:
+        base_prompt = (
+            f"Translate verbatim from {source_lang} to {target_lang}. "
+            "Preserve polarity, negations, numbers, percentages, and factual tone strictly. "
+            "Do not add links, handles, or commentary. Output ONLY the translated text."
+        )
+        if self._translator_system_prompt and self._translator_system_prompt.strip():
+            return f"{self._translator_system_prompt.strip()}\n\n{base_prompt}"
+        return base_prompt
 
     async def translate_unit_text_for_region(
         self,
@@ -446,11 +927,7 @@ class MultiVendorLlmRouter:
                 ephemeral_task_id, source_text, source_lang, target_lang
             )
 
-        system_prompt = (
-            f"Translate verbatim from {source_lang} to {target_lang}. "
-            "Preserve polarity, negations, numbers, percentages, and factual tone strictly. "
-            "Do not add links, usernames, or commentary. Output ONLY the translated text."
-        )
+        system_prompt = self._build_translator_system_prompt(source_lang, target_lang)
         try:
             translated = await self._run_completion(
                 picked, system_prompt, source_text, expect_json=False
@@ -489,7 +966,7 @@ class MultiVendorLlmRouter:
         )
         try:
             raw = await self._run_completion(picked, system_prompt, user_prompt, expect_json=True)
-            parsed = _extract_json_object(raw)
+            parsed = extract_json_object(raw)
             return bool(parsed.get("equivalent", False))
         except Exception:
             return det_ok
@@ -513,7 +990,7 @@ class MultiVendorLlmRouter:
         )
         try:
             raw = await self._run_completion(picked, system_prompt, text, expect_json=True)
-            parsed = _extract_json_object(raw)
+            parsed = extract_json_object(raw)
             return bool(parsed.get("compliant", True))
         except Exception:
             return det_ok

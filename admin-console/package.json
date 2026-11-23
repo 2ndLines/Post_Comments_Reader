@@ -1,0 +1,12 @@
+{
+  "name": "@pcr/admin-console-root",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node ./dev-runner.mjs",
+    "lint": "pnpm -r run lint",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "build": "pnpm --filter @pcr/admin-web run build"
+  }
+}

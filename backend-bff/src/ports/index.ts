@@ -24,6 +24,7 @@ export interface AuthTokenPort {
     expectedRegion: RegionCode,
     traceId: string,
     nowEpochMs: number,
+    mismatchErrorCode?: string,
   ): Promise<Result<AuthenticatedPrincipal, BffError>>;
 }
 
@@ -115,10 +116,25 @@ export interface PrivateSliceAccessParams {
   readonly nowEpochMs: number;
 }
 
+export interface PublicSliceOriginMeta {
+  readonly voiceUsed?: string;
+  readonly providerUsed?: string;
+}
+
 export interface DualDomainAudioCachePort {
   getPublicSlice(cacheKey: string): Promise<TtsSynthesisChunk | null>;
   hasPublicSlice(cacheKey: string): Promise<boolean>;
-  putPublicSlice(cacheKey: string, chunk: TtsSynthesisChunk): Promise<void>;
+  putPublicSlice(
+    cacheKey: string,
+    chunk: TtsSynthesisChunk,
+    meta?: PublicSliceOriginMeta,
+  ): Promise<void>;
+  getOrSynthesizePublicSlice(
+    cacheKey: string,
+    synthesizeFn: () => Promise<TtsSynthesisChunk>,
+    meta?: PublicSliceOriginMeta,
+  ): Promise<{ readonly chunk: TtsSynthesisChunk; readonly cacheHit: boolean }>;
+  getPublicSliceMeta?(cacheKey: string): PublicSliceOriginMeta | null;
   enqueuePublicArchiveSlowTrack(params: {
     readonly cacheKey: string;
     readonly chunk: TtsSynthesisChunk;

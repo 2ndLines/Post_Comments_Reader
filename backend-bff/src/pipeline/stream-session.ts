@@ -1,3 +1,4 @@
+import { sniffAudioMimeType } from "../domain/audio-format";
 import {
   type BffError,
   type CacheDomain,
@@ -7,6 +8,7 @@ import {
   type RegionCode,
   type Result,
   type StreamEventUnion,
+  type SubscriptionTier,
   type TargetLanguageCode,
   type VideoChapterDirectiveEvent,
   getLanguageTier,
@@ -42,6 +44,31 @@ import type {
 import type { HedgedTtsGateway } from "./hedged-tts";
 import type { VerifiedGatewayContext } from "./security-gate";
 
+export interface StreamPersistedUtteranceSlice {
+  readonly line_seq: number;
+  readonly utterance_id: string;
+  readonly utterance_kind: PlannedVoiceUtterance["utteranceKind"];
+  readonly voice_slot: string;
+  readonly emotion: PlannedVoiceUtterance["emotion"];
+  readonly pause_before_ms: number;
+  readonly display_text: string;
+  readonly chapter_title: string;
+  readonly voice_used: string;
+  readonly provider_used: string;
+  readonly mime_type: string;
+  readonly duration_ms: number;
+  readonly audio_bytes: Uint8Array;
+  readonly cache_hit: boolean;
+}
+
+export interface StreamSynthesizedPostPayload {
+  readonly accountId: string;
+  readonly postId: string;
+  readonly sourceDomain: string;
+  readonly cacheDomain: CacheDomain;
+  readonly slices: readonly StreamPersistedUtteranceSlice[];
+}
+
 export interface StreamSessionDeps {
   readonly deployRegion: RegionCode;
   readonly edgeOriginUrl: string;
@@ -50,9 +77,15 @@ export interface StreamSessionDeps {
   readonly quotaLedger: QuotaLedgerPort;
   readonly orchestrator: AnonymousOrchestratorPort;
   readonly hedgedTtsGateway: HedgedTtsGateway;
+  readonly resolveSessionTtsGateway?: (params: {
+    readonly regionCode: RegionCode;
+    readonly subscriptionTier: SubscriptionTier;
+    readonly targetLang: TargetLanguageCode;
+  }) => Promise<HedgedTtsGateway> | HedgedTtsGateway;
   readonly audioCache: DualDomainAudioCachePort;
   readonly resumeSessions: ResumeSessionPort;
   readonly observability: ObservabilityPort;
+  readonly onStreamSynthesizedPost?: (payload: StreamSynthesizedPostPayload) => void;
   readonly nowEpochMs: () => number;
   readonly trackBackgroundTask: (task: Promise<void>) => void;
 }
@@ -352,13 +385,16 @@ export class StreamOrchestrationService {
   public async handleOrchestrate(
     context: VerifiedGatewayContext,
     request: OrchestrateRequest,
+    requestOrigin?: string,
   ): Promise<Result<Response, BffError>> {
+    const effectiveOriginUrl = requestOrigin ?? this.deps.edgeOriginUrl;
     const resumeTaskId = request.resume_cursor?.ephemeral_task_id;
     if (resumeTaskId && resumeTaskId.length > 0) {
       return this.handleResumeSession(
         context,
         resumeTaskId,
         request.resume_cursor?.last_ack_utterance_seq ?? 0,
+        effectiveOriginUrl,
       );
     }
 
@@ -385,7 +421,12 @@ export class StreamOrchestrationService {
       return this.mapQuotaRejectError(quotaCheck.rejectCode, context.traceId);
     }
 
-    return this.startNewSynthesizedStream(context, request, effectiveCacheDomain);
+    return this.startNewSynthesizedStream(
+      context,
+      request,
+      effectiveCacheDomain,
+      effectiveOriginUrl,
+    );
   }
 
   private mapQuotaRejectError(
@@ -418,6 +459,7 @@ export class StreamOrchestrationService {
     context: VerifiedGatewayContext,
     ephemeralTaskId: string,
     lastAckSeq: number,
+    effectiveOriginUrl: string,
   ): Promise<Result<Response, BffError>> {
     const found = await this.deps.resumeSessions.getSessionForResume(
       ephemeralTaskId,
@@ -473,6 +515,7 @@ export class StreamOrchestrationService {
         found.value,
         remainingEvents,
         pendingItems,
+        effectiveOriginUrl,
       ),
     };
   }
@@ -482,6 +525,7 @@ export class StreamOrchestrationService {
     session: ResumeSessionRecord,
     remainingEvents: readonly StreamEventUnion[],
     pendingItems: readonly PlannedVoiceUtterance[],
+    effectiveOriginUrl: string,
   ): Response {
     let cancelled = false;
     const service = this;
@@ -495,6 +539,7 @@ export class StreamOrchestrationService {
           session,
           remainingEvents,
           pendingItems,
+          effectiveOriginUrl,
         });
       },
       cancel() {
@@ -531,18 +576,22 @@ export class StreamOrchestrationService {
     readonly session: ResumeSessionRecord;
     readonly remainingEvents: readonly StreamEventUnion[];
     readonly pendingItems: readonly PlannedVoiceUtterance[];
+    readonly effectiveOriginUrl: string;
   }): Promise<void> {
     this.enqueueStaticEvents(params.controller, params.remainingEvents, params.isCancelled);
 
     const recorded = [...params.session.sessionEvents];
     const pushEvent = createSseEventPusher(params.controller, params.isCancelled, recorded);
     const targetLang = params.session.effectiveTargetLang ?? "zh-CN";
+    const sessionTtsGateway = await this.resolveGatewayForSession(params.context, targetLang);
 
     const loopRes = await this.streamUtteranceLoop(
       {
         isCancelled: params.isCancelled,
         context: params.context,
         effectiveCacheDomain: params.session.cacheDomain,
+        effectiveOriginUrl: params.effectiveOriginUrl,
+        sessionTtsGateway,
         ephemeralTaskId: params.session.ephemeralTaskId,
         plan: {
           detectedSourceLang: targetLang,
@@ -683,10 +732,25 @@ export class StreamOrchestrationService {
     });
   }
 
+  private async resolveGatewayForSession(
+    context: VerifiedGatewayContext,
+    targetLang: TargetLanguageCode,
+  ): Promise<HedgedTtsGateway> {
+    if (this.deps.resolveSessionTtsGateway) {
+      return this.deps.resolveSessionTtsGateway({
+        regionCode: context.regionCode,
+        subscriptionTier: context.principal.subscriptionTier,
+        targetLang,
+      });
+    }
+    return this.deps.hedgedTtsGateway;
+  }
+
   private async startNewSynthesizedStream(
     context: VerifiedGatewayContext,
     request: OrchestrateRequest,
     effectiveCacheDomain: CacheDomain,
+    effectiveOriginUrl: string,
   ): Promise<Result<Response, BffError>> {
     const requestStartMs = this.deps.nowEpochMs();
     const ephemeralTaskId = `tsk_${randomHex(12)}`;
@@ -734,6 +798,10 @@ export class StreamOrchestrationService {
         ? await derivePrivateSessionKeyBytes(context.regionCode, ephemeralTaskId)
         : new Uint8Array(0);
 
+    const sessionTtsGateway = await this.resolveGatewayForSession(
+      context,
+      plan.effectiveTargetLang,
+    );
     let cancelled = false;
     const service = this;
 
@@ -745,6 +813,8 @@ export class StreamOrchestrationService {
           context,
           request,
           effectiveCacheDomain,
+          effectiveOriginUrl,
+          sessionTtsGateway,
           ephemeralTaskId,
           plan,
           plannedItems,
@@ -775,6 +845,8 @@ export class StreamOrchestrationService {
     readonly context: VerifiedGatewayContext;
     readonly request: OrchestrateRequest;
     readonly effectiveCacheDomain: CacheDomain;
+    readonly effectiveOriginUrl: string;
+    readonly sessionTtsGateway: HedgedTtsGateway;
     readonly ephemeralTaskId: string;
     readonly plan: OrchestratorSessionPlan;
     readonly plannedItems: readonly PlannedVoiceUtterance[];
@@ -786,6 +858,16 @@ export class StreamOrchestrationService {
 
     this.emitOpeningEvents(params, pushEvent);
     const loopResult = await this.streamUtteranceLoop(params, pushEvent);
+
+    if (this.deps.onStreamSynthesizedPost && loopResult.persistedSlices.length > 0) {
+      this.deps.onStreamSynthesizedPost({
+        accountId: params.context.principal.userId,
+        postId: params.request.post_id,
+        sourceDomain: params.request.source_domain,
+        cacheDomain: params.effectiveCacheDomain,
+        slices: loopResult.persistedSlices,
+      });
+    }
 
     await this.persistSessionAndReceipt({
       context: params.context,
@@ -849,6 +931,8 @@ export class StreamOrchestrationService {
       readonly isCancelled: () => boolean;
       readonly context: VerifiedGatewayContext;
       readonly effectiveCacheDomain: CacheDomain;
+      readonly effectiveOriginUrl: string;
+      readonly sessionTtsGateway: HedgedTtsGateway;
       readonly ephemeralTaskId: string;
       readonly plan: OrchestratorSessionPlan;
       readonly plannedItems: readonly PlannedVoiceUtterance[];
@@ -862,6 +946,7 @@ export class StreamOrchestrationService {
   ): Promise<{
     readonly publicCacheKeys: string[];
     readonly utteranceIds: string[];
+    readonly persistedSlices: StreamPersistedUtteranceSlice[];
     readonly completedWithoutFallback: boolean;
     readonly processedCount: number;
     readonly billedDurationMs: number;
@@ -871,6 +956,7 @@ export class StreamOrchestrationService {
     const state = {
       publicCacheKeys: [] as string[],
       utteranceIds: [] as string[],
+      persistedSlices: [] as StreamPersistedUtteranceSlice[],
       billedDurationMs: params.initialBilledDurationMs ?? 0,
       firstAudioRecorded: false,
       openChapterId: params.initialOpenChapterId ?? null,
@@ -903,6 +989,7 @@ export class StreamOrchestrationService {
     return {
       publicCacheKeys: state.publicCacheKeys,
       utteranceIds: state.utteranceIds,
+      persistedSlices: state.persistedSlices,
       completedWithoutFallback: state.completedWithoutFallback,
       processedCount,
       billedDurationMs: state.billedDurationMs,
@@ -918,6 +1005,8 @@ export class StreamOrchestrationService {
       readonly isCancelled: () => boolean;
       readonly context: VerifiedGatewayContext;
       readonly effectiveCacheDomain: CacheDomain;
+      readonly effectiveOriginUrl: string;
+      readonly sessionTtsGateway: HedgedTtsGateway;
       readonly ephemeralTaskId: string;
       readonly plan: OrchestratorSessionPlan;
       readonly sessionDerivedKeyBytes: Uint8Array;
@@ -926,6 +1015,7 @@ export class StreamOrchestrationService {
     state: {
       publicCacheKeys: string[];
       utteranceIds: string[];
+      persistedSlices: StreamPersistedUtteranceSlice[];
       billedDurationMs: number;
       firstAudioRecorded: boolean;
       openChapterId: string | null;
@@ -937,6 +1027,8 @@ export class StreamOrchestrationService {
     const synthResult = await this.obtainOrSynthesizeSlice({
       item,
       effectiveCacheDomain: params.effectiveCacheDomain,
+      effectiveOriginUrl: params.effectiveOriginUrl,
+      sessionTtsGateway: params.sessionTtsGateway,
       ephemeralTaskId: params.ephemeralTaskId,
       targetLang: params.plan.effectiveTargetLang,
       regionCode: params.context.regionCode,
@@ -978,6 +1070,22 @@ export class StreamOrchestrationService {
       state.publicCacheKeys.push(synthResult.value.publicCacheKey);
     }
     state.utteranceIds.push(item.utteranceId);
+    state.persistedSlices.push({
+      line_seq: item.utteranceSeq,
+      utterance_id: item.utteranceId,
+      utterance_kind: item.utteranceKind,
+      voice_slot: item.voiceSlot,
+      emotion: item.emotion,
+      pause_before_ms: item.pauseBeforeMs,
+      display_text: item.synthesizedText,
+      chapter_title: item.chapterTitle,
+      voice_used: item.voiceSlot,
+      provider_used: params.sessionTtsGateway.primaryProviderName,
+      mime_type: sniffAudioMimeType(synthResult.value.chunk.audioBytes),
+      duration_ms: synthResult.value.chunk.durationMs,
+      audio_bytes: synthResult.value.chunk.audioBytes,
+      cache_hit: synthResult.value.cacheHit,
+    });
 
     if (!state.firstAudioRecorded) {
       state.firstAudioRecorded = true;
@@ -1063,6 +1171,8 @@ export class StreamOrchestrationService {
   private async obtainOrSynthesizeSlice(params: {
     readonly item: PlannedVoiceUtterance;
     readonly effectiveCacheDomain: CacheDomain;
+    readonly effectiveOriginUrl: string;
+    readonly sessionTtsGateway: HedgedTtsGateway;
     readonly ephemeralTaskId: string;
     readonly targetLang: TargetLanguageCode;
     readonly regionCode: RegionCode;
@@ -1089,7 +1199,7 @@ export class StreamOrchestrationService {
       return this.obtainOrSynthesizePublicSlice(params.item, cleanTtsText, params);
     }
 
-    const ttsOutcome = await this.deps.hedgedTtsGateway.synthesize({
+    const ttsOutcome = await params.sessionTtsGateway.synthesize({
       ephemeralTaskId: params.ephemeralTaskId,
       text: cleanTtsText,
       targetLang: params.targetLang,
@@ -1114,7 +1224,7 @@ export class StreamOrchestrationService {
       ok: true,
       value: {
         chunk: ttsOutcome.value.chunk,
-        streamUrl: `${this.deps.edgeOriginUrl}${stored.streamUrlPath}`,
+        streamUrl: `${params.effectiveOriginUrl}${stored.streamUrlPath}`,
         publicCacheKey: null,
         cacheHit: false,
       },
@@ -1125,6 +1235,8 @@ export class StreamOrchestrationService {
     item: PlannedVoiceUtterance,
     cleanTtsText: string,
     params: {
+      readonly effectiveOriginUrl: string;
+      readonly sessionTtsGateway: HedgedTtsGateway;
       readonly ephemeralTaskId: string;
       readonly targetLang: TargetLanguageCode;
       readonly regionCode: RegionCode;
@@ -1146,49 +1258,45 @@ export class StreamOrchestrationService {
     )}`;
 
     this.deps.observability.incrementCounter("public_cache_requests_total");
-    const cachedChunk = await this.deps.audioCache.getPublicSlice(cacheKey);
-    if (cachedChunk) {
-      this.deps.observability.incrementCounter("public_cache_hits_total");
+    try {
+      const resolved = await this.deps.audioCache.getOrSynthesizePublicSlice(cacheKey, async () => {
+        const ttsOutcome = await params.sessionTtsGateway.synthesize({
+          ephemeralTaskId: params.ephemeralTaskId,
+          text: cleanTtsText,
+          targetLang: params.targetLang,
+          voiceSlot: item.voiceSlot,
+          emotion: item.emotion,
+        });
+        if (!ttsOutcome.ok) {
+          throw new Error(ttsOutcome.error);
+        }
+        return ttsOutcome.value.chunk;
+      });
+
+      if (resolved.cacheHit) {
+        this.deps.observability.incrementCounter("public_cache_hits_total");
+      } else {
+        const archiveTask = this.deps.audioCache.enqueuePublicArchiveSlowTrack({
+          cacheKey,
+          chunk: resolved.chunk,
+          targetLoudnessLufs: this.deps.runtimeParams.synthesis.target_loudness_lufs,
+          maxTruePeakDbtp: this.deps.runtimeParams.synthesis.max_true_peak_dbtp,
+        });
+        this.deps.trackBackgroundTask(archiveTask);
+      }
+
       return {
         ok: true,
         value: {
-          chunk: cachedChunk,
-          streamUrl: `${this.deps.edgeOriginUrl}/v2/streams/audio/public/${cacheKey}`,
+          chunk: resolved.chunk,
+          streamUrl: `${params.effectiveOriginUrl}/v2/streams/audio/public/${cacheKey}`,
           publicCacheKey: cacheKey,
-          cacheHit: true,
+          cacheHit: resolved.cacheHit,
         },
       };
+    } catch {
+      return { ok: false, error: "SERVER_TTS_UNAVAILABLE_FALLBACK" };
     }
-
-    const ttsOutcome = await this.deps.hedgedTtsGateway.synthesize({
-      ephemeralTaskId: params.ephemeralTaskId,
-      text: cleanTtsText,
-      targetLang: params.targetLang,
-      voiceSlot: item.voiceSlot,
-      emotion: item.emotion,
-    });
-    if (!ttsOutcome.ok) {
-      return ttsOutcome;
-    }
-
-    await this.deps.audioCache.putPublicSlice(cacheKey, ttsOutcome.value.chunk);
-    const archiveTask = this.deps.audioCache.enqueuePublicArchiveSlowTrack({
-      cacheKey,
-      chunk: ttsOutcome.value.chunk,
-      targetLoudnessLufs: this.deps.runtimeParams.synthesis.target_loudness_lufs,
-      maxTruePeakDbtp: this.deps.runtimeParams.synthesis.max_true_peak_dbtp,
-    });
-    this.deps.trackBackgroundTask(archiveTask);
-
-    return {
-      ok: true,
-      value: {
-        chunk: ttsOutcome.value.chunk,
-        streamUrl: `${this.deps.edgeOriginUrl}/v2/streams/audio/public/${cacheKey}`,
-        publicCacheKey: cacheKey,
-        cacheHit: false,
-      },
-    };
   }
 
   private recordFirstAudioMetric(

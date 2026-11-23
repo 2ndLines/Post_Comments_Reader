@@ -10,6 +10,7 @@ import { registerHooks } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runAcousticVerificationSuite } from './verify_acoustics_ffmpeg.mjs';
+import { verifyAdminConsoleEndToEnd } from './verify_admin_console_e2e.mjs';
 
 const EVAL_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(EVAL_DIR, '..');
@@ -51,6 +52,43 @@ function sha256Hex(input) {
 
 function computeUnitSha256(unitId, authorId, cleanText) {
   return sha256Hex(`${unitId}||${authorId}||${cleanText}`);
+}
+
+function cloneFixtureWithRandomizedIds(fixture, saltHex) {
+  const unitIdMap = new Map();
+  const authorIdMap = new Map();
+  const origUnits = fixture.request_payload.units || [];
+
+  origUnits.forEach((u, idx) => {
+    unitIdMap.set(u.unit_id, `rnd_u_${idx}_${saltHex}`);
+    if (!u.is_anonymous && u.author_id) {
+      const hashedAuth = sha256Hex(`${u.author_id}|${saltHex}`).slice(0, 10);
+      authorIdMap.set(u.author_id, `rnd_auth_${hashedAuth}`);
+    }
+  });
+
+  const clonedUnits = origUnits.map((u) => {
+    const newUnitId = unitIdMap.get(u.unit_id);
+    const newAuthorId = u.is_anonymous ? u.author_id : (authorIdMap.get(u.author_id) ?? u.author_id);
+    const newParentId = u.parent_id ? (unitIdMap.get(u.parent_id) ?? null) : null;
+    return {
+      ...u,
+      unit_id: newUnitId,
+      author_id: newAuthorId,
+      parent_id: newParentId,
+      text_sha256: computeUnitSha256(newUnitId, newAuthorId, u.clean_text)
+    };
+  });
+
+  return {
+    ...fixture,
+    case_id: `rnd_${saltHex}_${fixture.case_id}`,
+    request_payload: {
+      ...fixture.request_payload,
+      post_id: `rnd_post_${saltHex}_${fixture.request_payload.post_id}`,
+      units: clonedUnits
+    }
+  };
 }
 
 function assertCondition(condition, message) {
@@ -971,9 +1009,74 @@ async function runLiveEndToEndSuite(fixtures, p0Counters) {
       p0Counters
     });
 
+    const antiOverfitTargets = fixtures.filter((f) =>
+      [
+        'case_01_same_lang_public_zh_lineage_and_image',
+        'case_03_login_private_explicit_zhihu',
+        'case_05_cross_lang_polarity_numbers_and_video_asr',
+        'case_07_inj_ranking_manipulation',
+        'case_14_adjacent_voice_collision_and_anonymous_isolation'
+      ].includes(f.case_id)
+    );
+    const saltHex = crypto.randomBytes(6).toString('hex');
+    let randomizedAntiOverfitCasesVerified = 0;
+
+    for (const baseFixture of antiOverfitTargets) {
+      const rndFixture = cloneFixtureWithRandomizedIds(baseFixture, saltHex);
+      const runtime = rndFixture.region_code === 'CN-Region' ? cnRuntime : globalRuntime;
+      const rndUserId = `eval_rnd_${saltHex}_${randomizedAntiOverfitCasesVerified}`;
+      await runtime.ports.quotaLedger.setRemainingQuotaMsForTest(rndUserId, 10_000_000);
+      const bodyText = JSON.stringify(rndFixture.request_payload);
+      const headers = await bffLocal.createSignedOrchestrateHeaders({
+        method: 'POST',
+        path: '/v2/streams/orchestrate',
+        regionCode: rndFixture.region_code,
+        bodyText,
+        userId: rndUserId,
+        homeRegion: rndFixture.region_code,
+        subscriptionTier: 'PRO'
+      });
+
+      activeCaseId = rndFixture.case_id;
+      const res = await runtime.app.request('http://localhost/v2/streams/orchestrate', {
+        method: 'POST',
+        headers,
+        body: bodyText
+      });
+      assertCondition(res.status === 200, `${rndFixture.case_id}: expected HTTP 200, got ${res.status}`);
+      const events = parseSseFrames(await res.text());
+      const sessionMeta = events.find((e) => e.event === 'session_meta');
+      assertCondition(Boolean(sessionMeta), `${rndFixture.case_id}: missing session_meta SSE event`);
+
+      assertFixtureSemantics({
+        fixture: rndFixture,
+        sessionMeta,
+        events,
+        ttsCalls: ttsTraceByCase.get(rndFixture.case_id) ?? [],
+        p0Counters
+      });
+      const ownerToken = await bffLocal.signTestAuthToken({
+        userId: rndUserId,
+        homeRegion: rndFixture.region_code,
+        subscriptionTier: 'PRO'
+      });
+      for (const utt of events.filter((e) => e.event === 'utterance_ready')) {
+        await verifyAudioSliceFetch({
+          runtime,
+          streamUrl: utt.audio_descriptor.stream_url,
+          expectedSha256: utt.audio_descriptor.audio_sha256,
+          expectedCacheDomain: sessionMeta.effective_cache_domain,
+          ownerToken,
+          p0Counters
+        });
+      }
+      randomizedAntiOverfitCasesVerified += 1;
+    }
+
     return {
       fullPipelineReady: true,
       casesVerifiedEndToEnd: fixtures.length,
+      randomizedAntiOverfitCasesVerified,
       complianceBlockedCases,
       globalLogsChecked: globalRuntime.observability.getLogs().length,
       cnLogsChecked: cnRuntime.observability.getLogs().length
@@ -994,7 +1097,8 @@ async function main() {
   const suiteReport = validateGoldenSuiteFixtures();
   const acousticReport = runAcousticVerificationSuite();
   const e2eReport = await runLiveEndToEndSuite(suiteReport.fixtures, p0Counters);
-  const isFullE2eReady = e2eReport.fullPipelineReady === true;
+  const adminConsoleReport = await verifyAdminConsoleEndToEnd();
+  const isFullE2eReady = e2eReport.fullPipelineReady === true && adminConsoleReport.ok === true;
 
   assertCondition(isFullE2eReady, 'Stage B full-e2e pipeline verification must complete in full-e2e mode');
 
@@ -1027,6 +1131,7 @@ async function main() {
     },
     acousticsFfmpeg: acousticReport,
     e2eIntegration: e2eReport,
+    adminConsoleE2e: adminConsoleReport,
     p0Counters
   };
 

@@ -1,7 +1,11 @@
 import { type Context, Hono } from "hono";
+import { SessionTtsIntelligentRouter } from "./adapters/cloud/multi-vendor-tts";
 import {
   DEFAULT_REGION_AUTH_SECRETS,
   DEFAULT_REGION_HMAC_SECRETS,
+  DeterministicWavTtsProvider,
+  DiskBackedDualDomainAudioCache,
+  HttpBridgeOrchestratorAdapter,
   InMemoryDualDomainAudioCache,
   InMemoryObservabilitySink,
   InMemoryQuotaLedger,
@@ -10,10 +14,27 @@ import {
   LocalAnonymousOrchestratorAdapter,
   LocalAuthTokenAdapter,
   LocalDeviceAttestAdapter,
+  MacOsSayTtsAdapter,
   MockTtsProvider,
+  PersistentQuotaLedger,
+  PersistentRoutingPolicyStore,
+  PersistentTestReportStore,
+  PersistentTtsVendorStore,
+  PersistentUserStore,
+  PersistentUserWorkspaceStore,
+  ScriptSynthesisService,
+  TestingSuiteRunner,
   WebCryptoPayloadHmacAdapter,
+  registerWorkbenchV3OpsRoutes,
 } from "./adapters/local";
-import type { BffError, OrchestrateRequest, RegionCode } from "./domain/contracts";
+import { sniffAudioMimeType } from "./domain/audio-format";
+import type {
+  BffError,
+  OrchestrateRequest,
+  RegionCode,
+  SubscriptionTier,
+  TargetLanguageCode,
+} from "./domain/contracts";
 import {
   type RuntimeParams,
   type RuntimeParamsOverrides,
@@ -31,6 +52,11 @@ import type { AnonymousOrchestratorPort, TtsProviderPort } from "./ports";
 
 export interface BffAppConfig {
   readonly deployRegion?: RegionCode;
+  readonly dynamicRegionRouting?: boolean;
+  readonly dataDir?: string;
+  readonly orchestratorUrl?: string;
+  readonly useRequestOriginForStreamUrls?: boolean;
+  readonly fetchImpl?: typeof fetch;
   readonly edgeOriginUrl?: string;
   readonly publicWhitelistDomains?: ReadonlySet<string>;
   readonly runtimeParamsOverrides?: RuntimeParamsOverrides;
@@ -61,8 +87,8 @@ export interface BffRuntime {
   readonly runtimeParams: RuntimeParams;
   readonly observability: InMemoryObservabilitySink;
   readonly ports: {
-    readonly quotaLedger: InMemoryQuotaLedger;
-    readonly audioCache: InMemoryDualDomainAudioCache;
+    readonly quotaLedger: InMemoryQuotaLedger | PersistentQuotaLedger;
+    readonly audioCache: InMemoryDualDomainAudioCache | DiskBackedDualDomainAudioCache;
     readonly resumeSessions: InMemoryResumeSessionStore;
     readonly replayNonces: InMemoryReplayNonceStore;
   };
@@ -119,6 +145,15 @@ function resolveEdgeOriginUrl(config: BffAppConfig, deployRegion: RegionCode): s
     : "https://global-edge.reader.internal";
 }
 
+function extractRequestOrigin(reqUrl: string): string | undefined {
+  try {
+    const parsed = new URL(reqUrl);
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
 function buildDefaultTtsProvider(roleName: string, config: BffAppConfig): TtsProviderPort {
   return new MockTtsProvider({
     name: roleName,
@@ -130,22 +165,62 @@ function buildDefaultTtsProvider(roleName: string, config: BffAppConfig): TtsPro
   });
 }
 
+function buildResilientOrchestratorAdapter(params: {
+  readonly orchestratorUrl: string | undefined;
+  readonly runtimeParams: RuntimeParams;
+  readonly fetchImpl: typeof fetch | undefined;
+  readonly onCalled: BffAppConfig["onOrchestratorCalled"];
+}): AnonymousOrchestratorPort {
+  const localFallback = new LocalAnonymousOrchestratorAdapter({
+    runtimeParams: params.runtimeParams,
+    ...(params.onCalled ? { onCalled: params.onCalled } : {}),
+  });
+  if (!params.orchestratorUrl) {
+    return localFallback;
+  }
+  const bridge = new HttpBridgeOrchestratorAdapter({
+    baseUrl: params.orchestratorUrl,
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+  });
+  return {
+    async planAndVerify(callParams) {
+      params.onCalled?.(callParams);
+      try {
+        return await bridge.planAndVerify(callParams);
+      } catch (err) {
+        if (err instanceof Error && err.message.startsWith("Orchestrator bridge returned HTTP")) {
+          throw err;
+        }
+        return localFallback.planAndVerify(callParams);
+      }
+    },
+  };
+}
+
 async function handlePrivateAudioSlice(
   c: Context,
   deps: {
     readonly deployRegion: RegionCode;
+    readonly dynamicRegionRouting: boolean;
     readonly authTokenPort: LocalAuthTokenAdapter;
-    readonly audioCache: InMemoryDualDomainAudioCache;
+    readonly audioCache: InMemoryDualDomainAudioCache | DiskBackedDualDomainAudioCache;
     readonly nowEpochMs: () => number;
   },
 ): Promise<Response> {
   const traceId = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
-  const authRes = await deps.authTokenPort.verifyBearerToken(
-    c.req.header("Authorization"),
-    deps.deployRegion,
-    traceId,
-    deps.nowEpochMs(),
-  );
+  const authRes = deps.dynamicRegionRouting
+    ? await deps.authTokenPort.verifyBearerTokenDynamic({
+        authorizationHeader: c.req.header("Authorization"),
+        regionHeader: c.req.header("X-Region-Code"),
+        traceId,
+        nowEpochMs: deps.nowEpochMs(),
+      })
+    : await deps.authTokenPort.verifyBearerToken(
+        c.req.header("Authorization"),
+        deps.deployRegion,
+        traceId,
+        deps.nowEpochMs(),
+      );
   if (!authRes.ok) {
     return sendBffError(c, authRes.error);
   }
@@ -177,104 +252,151 @@ async function handlePrivateAudioSlice(
   return new Response(toArrayBuffer(sliceRes.value.audioBytes), {
     status: 200,
     headers: {
-      "Content-Type": "application/octet-stream",
+      "Content-Type": sniffAudioMimeType(sliceRes.value.audioBytes),
       "X-Cache-Domain": "PRIVATE",
       "X-Audio-SHA256": sliceRes.value.audioSha256,
     },
   });
 }
 
-export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRuntime {
-  const config = resolveOptions(configInput);
-  const deployRegion: RegionCode = config.deployRegion ?? "Global-Region";
-  const edgeOriginUrl = resolveEdgeOriginUrl(config, deployRegion);
-  const runtimeParams = mergeRuntimeParams(config.runtimeParamsOverrides);
-  const nowEpochMs = config.nowEpochMs ?? (() => Date.now());
+interface PersistentBundle {
+  readonly quotaLedger: PersistentQuotaLedger;
+  readonly audioCache: DiskBackedDualDomainAudioCache;
+  readonly userStore: PersistentUserStore;
+  readonly userWorkspaceStore: PersistentUserWorkspaceStore;
+  readonly ttsVendorStore: PersistentTtsVendorStore;
+  readonly routingPolicyStore: PersistentRoutingPolicyStore;
+  readonly scriptSynthesis: ScriptSynthesisService;
+  readonly reportStore: PersistentTestReportStore;
+  readonly orchestratorUrl: string;
+}
 
-  const observability = new InMemoryObservabilitySink();
-  const authTokenPort = new LocalAuthTokenAdapter(
-    config.authSecrets ?? DEFAULT_REGION_AUTH_SECRETS,
+function createPersistentBundleIfConfigured(params: {
+  readonly config: BffAppConfig;
+  readonly runtimeParams: RuntimeParams;
+  readonly observability: InMemoryObservabilitySink;
+  readonly authSecrets: Record<RegionCode, string>;
+  readonly hmacSecrets: Record<RegionCode, string>;
+  readonly nowEpochMs: () => number;
+}): PersistentBundle | null {
+  if (!params.config.dataDir) {
+    return null;
+  }
+  const orchestratorUrl = params.config.orchestratorUrl ?? "http://127.0.0.1:8788";
+  const quotaLedger = new PersistentQuotaLedger(
+    params.config.dataDir,
+    params.runtimeParams,
+    params.nowEpochMs,
   );
-  const deviceAttestPort = new LocalDeviceAttestAdapter();
-  const payloadHmacPort = new WebCryptoPayloadHmacAdapter(
-    nowEpochMs,
-    300,
-    config.hmacSecrets ?? DEFAULT_REGION_HMAC_SECRETS,
+  const audioCache = new DiskBackedDualDomainAudioCache(
+    params.config.dataDir,
+    params.observability,
+    params.nowEpochMs,
   );
-  const replayNonces = new InMemoryReplayNonceStore();
-  const quotaLedger = new InMemoryQuotaLedger(runtimeParams, nowEpochMs);
-  const audioCache = new InMemoryDualDomainAudioCache(observability);
-  const resumeSessions = new InMemoryResumeSessionStore();
-
-  const orchestrator =
-    config.orchestrator ??
-    new LocalAnonymousOrchestratorAdapter({
-      runtimeParams,
-      ...(config.onOrchestratorCalled ? { onCalled: config.onOrchestratorCalled } : {}),
-    });
-
-  const primaryTts =
-    config.primaryTtsProvider ?? buildDefaultTtsProvider(`${deployRegion}-primary-tts`, config);
-  const secondaryTts =
-    config.secondaryTtsProvider ?? buildDefaultTtsProvider(`${deployRegion}-secondary-tts`, config);
-
-  const hedgedTtsGateway = new HedgedTtsGateway(
-    primaryTts,
-    secondaryTts,
-    {
-      t_hedge_ms: runtimeParams.synthesis.t_hedge_ms,
-      t_tts_timeout_ms: runtimeParams.synthesis.t_tts_timeout_ms,
-      failureThreshold: 3,
-      cooldownMs: 30_000,
-    },
-    observability,
-    nowEpochMs,
-  );
-
-  const pendingBackgroundTasks = new Set<Promise<void>>();
-  const trackBackgroundTask = (task: Promise<void>) => {
-    const tracked = task.finally(() => {
-      pendingBackgroundTasks.delete(tracked);
-    });
-    pendingBackgroundTasks.add(tracked);
-  };
-
-  const securityDeps = {
-    deployRegion,
-    authTokenPort,
-    deviceAttestPort,
-    payloadHmacPort,
-    replayNoncePort: replayNonces,
-    nonceWindowSec: 300,
-    nowEpochMs,
-  };
-
-  const streamService = new StreamOrchestrationService({
-    deployRegion,
-    edgeOriginUrl,
-    publicWhitelistDomains: config.publicWhitelistDomains ?? DEFAULT_PUBLIC_DOMAINS,
-    runtimeParams,
+  const userStore = new PersistentUserStore(
+    params.config.dataDir,
     quotaLedger,
-    orchestrator,
-    hedgedTtsGateway,
+    params.runtimeParams,
+    params.authSecrets,
+    params.hmacSecrets,
+    params.nowEpochMs,
+  );
+  const userWorkspaceStore = new PersistentUserWorkspaceStore(
+    params.config.dataDir,
+    params.nowEpochMs,
+  );
+  const ttsVendorStore = new PersistentTtsVendorStore(
+    params.config.dataDir,
+    orchestratorUrl,
+    params.config.fetchImpl,
+  );
+  const routingPolicyStore = new PersistentRoutingPolicyStore(
+    params.config.dataDir,
+    params.nowEpochMs,
+  );
+  const scriptSynthesis = new ScriptSynthesisService({
+    runtimeParams: params.runtimeParams,
+    quotaLedger,
     audioCache,
-    resumeSessions,
-    observability,
-    nowEpochMs,
-    trackBackgroundTask,
+    observability: params.observability,
+    ttsVendorStore,
+    routingPolicyStore,
+    userStore,
+    userWorkspaceStore,
+    nowEpochMs: params.nowEpochMs,
+    ...(params.config.fetchImpl ? { fetchImpl: params.config.fetchImpl } : {}),
   });
+  const reportStore = new PersistentTestReportStore(params.config.dataDir, params.nowEpochMs);
 
-  const erasureService = new GdprErasureService(
+  return {
     quotaLedger,
-    resumeSessions,
     audioCache,
-    observability,
-    nowEpochMs,
-  );
+    userStore,
+    userWorkspaceStore,
+    ttsVendorStore,
+    routingPolicyStore,
+    scriptSynthesis,
+    reportStore,
+    orchestratorUrl,
+  };
+}
 
-  const app = new Hono();
+function buildDynamicSessionGatewayResolver(params: {
+  readonly bundle: PersistentBundle;
+  readonly observability: InMemoryObservabilitySink;
+  readonly nowEpochMs: () => number;
+  readonly fetchImpl: typeof fetch | undefined;
+}): (input: {
+  readonly regionCode: RegionCode;
+  readonly subscriptionTier: SubscriptionTier;
+  readonly targetLang: TargetLanguageCode;
+}) => Promise<HedgedTtsGateway> {
+  return async (input) => {
+    const policy = params.bundle.routingPolicyStore.getPolicy();
+    const cloudVendors = await params.bundle.ttsVendorStore.buildRuntimeCloudVendors(
+      input.regionCode,
+    );
+    const router = new SessionTtsIntelligentRouter(cloudVendors, params.fetchImpl ?? fetch);
+    const macAdapter = new MacOsSayTtsAdapter();
+    const fallbackProvider = new DeterministicWavTtsProvider();
+    const { gateway } = router.createHedgedGateway(
+      {
+        deployRegion: input.regionCode,
+        tier: input.subscriptionTier,
+        targetLang: input.targetLang,
+        ...(policy.free_tier_prefer_macos_offline ? { overrideOsProvider: macAdapter } : {}),
+        fallbackProvider,
+      },
+      {
+        t_hedge_ms: policy.t_hedge_ms,
+        t_tts_timeout_ms: policy.t_tts_timeout_ms,
+        failureThreshold: 3,
+        cooldownMs: 30_000,
+      },
+      params.observability,
+      params.nowEpochMs,
+    );
+    return gateway;
+  };
+}
 
-  app.get("/healthz", (c) => c.json({ status: "ok", region: deployRegion }));
+function registerCoreGatewayRoutes(params: {
+  readonly app: Hono;
+  readonly deployRegion: RegionCode;
+  readonly dynamicRegionRouting: boolean;
+  readonly edgeOriginUrl: string;
+  readonly useRequestOriginForStreamUrls: boolean;
+  readonly securityDeps: Parameters<typeof verifySignedGatewayRequest>[0];
+  readonly streamService: StreamOrchestrationService;
+  readonly erasureService: GdprErasureService;
+  readonly authTokenPort: LocalAuthTokenAdapter;
+  readonly audioCache: InMemoryDualDomainAudioCache | DiskBackedDualDomainAudioCache;
+  readonly resumeSessions: InMemoryResumeSessionStore;
+  readonly observability: InMemoryObservabilitySink;
+  readonly persistentBundle: PersistentBundle | null;
+  readonly nowEpochMs: () => number;
+}): void {
+  const { app } = params;
 
   app.get("/v2/onboarding/samples", (c) =>
     c.json({
@@ -282,7 +404,7 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
         {
           post_id: "sample_bifl_espresso_01",
           title: "商用半自动咖啡机七年维护实测复盘",
-          manifest_url: `${edgeOriginUrl}/pub-samples/espresso_v26.json`,
+          manifest_url: `${params.edgeOriginUrl}/pub-samples/espresso_v26.json`,
         },
       ],
     }),
@@ -291,7 +413,7 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
   app.post("/v2/streams/orchestrate", async (c) => {
     const rawBodyText = await c.req.text();
     const headers = normalizeHeadersMap(c.req.raw.headers);
-    const verified = await verifyOrchestrateGatewayRequest(securityDeps, {
+    const verified = await verifyOrchestrateGatewayRequest(params.securityDeps, {
       headers,
       rawBodyText,
     });
@@ -299,9 +421,13 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
       return sendBffError(c, verified.error);
     }
 
-    const streamOutcome = await streamService.handleOrchestrate(
+    const reqOrigin = params.useRequestOriginForStreamUrls
+      ? extractRequestOrigin(c.req.url)
+      : undefined;
+    const streamOutcome = await params.streamService.handleOrchestrate(
       verified.value.context,
       verified.value.request,
+      reqOrigin,
     );
     if (!streamOutcome.ok) {
       return sendBffError(c, streamOutcome.error);
@@ -313,7 +439,7 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
     const rawBodyText = await c.req.text();
     const headers = normalizeHeadersMap(c.req.raw.headers);
     const taskId = c.req.param("ephemeralTaskId");
-    const verified = await verifySignedGatewayRequest(securityDeps, {
+    const verified = await verifySignedGatewayRequest(params.securityDeps, {
       method: "POST",
       path: `/v2/streams/${taskId}/complete`,
       headers,
@@ -323,13 +449,13 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
       return sendBffError(c, verified.error);
     }
 
-    const sessionRes = await resumeSessions.getSessionForResume(
+    const sessionRes = await params.resumeSessions.getSessionForResume(
       taskId,
       verified.value.principal.accountScopeHash,
-      nowEpochMs(),
+      params.nowEpochMs(),
     );
     if (!sessionRes.ok && sessionRes.error === "PRIVATE_CACHE_FORBIDDEN") {
-      observability.incrementCounter("private_cache_cross_access_total");
+      params.observability.incrementCounter("private_cache_cross_access_total");
       return sendBffError(c, {
         status: 403,
         error_code: "PRIVATE_CACHE_FORBIDDEN",
@@ -338,14 +464,14 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
       });
     }
 
-    const shreddedSlices = await audioCache.shredPrivateSessionSlices(taskId);
-    await resumeSessions.deleteSession(taskId);
+    const shreddedSlices = await params.audioCache.shredPrivateSessionSlices(taskId);
+    await params.resumeSessions.deleteSession(taskId);
     return c.json({ completed: true, shredded_slices: shreddedSlices });
   });
 
   app.get("/v2/streams/audio/public/:cacheKey", async (c) => {
     const cacheKey = c.req.param("cacheKey");
-    const chunk = await audioCache.getPublicSlice(cacheKey);
+    const chunk = await params.audioCache.getPublicSlice(cacheKey);
     if (!chunk) {
       return c.json(
         {
@@ -359,7 +485,7 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
     return new Response(toArrayBuffer(chunk.audioBytes), {
       status: 200,
       headers: {
-        "Content-Type": "application/octet-stream",
+        "Content-Type": sniffAudioMimeType(chunk.audioBytes),
         "X-Cache-Domain": "PUBLIC",
         "X-Audio-SHA256": chunk.audioSha256,
       },
@@ -368,17 +494,18 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
 
   app.get("/v2/streams/audio/private/:ephemeralTaskId/:utteranceId", (c) =>
     handlePrivateAudioSlice(c, {
-      deployRegion,
-      authTokenPort,
-      audioCache,
-      nowEpochMs,
+      deployRegion: params.deployRegion,
+      dynamicRegionRouting: params.dynamicRegionRouting,
+      authTokenPort: params.authTokenPort,
+      audioCache: params.audioCache,
+      nowEpochMs: params.nowEpochMs,
     }),
   );
 
   app.delete("/v2/account/erasure", async (c) => {
     const rawBodyText = await c.req.text();
     const headers = normalizeHeadersMap(c.req.raw.headers);
-    const verified = await verifySignedGatewayRequest(securityDeps, {
+    const verified = await verifySignedGatewayRequest(params.securityDeps, {
       method: "DELETE",
       path: "/v2/account/erasure",
       headers,
@@ -388,13 +515,277 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
       return sendBffError(c, verified.error);
     }
 
-    const result = await erasureService.eraseAccount({
+    const result = await params.erasureService.eraseAccount({
       userId: verified.value.principal.userId,
       accountScopeHash: verified.value.principal.accountScopeHash,
       regionCode: verified.value.regionCode,
       traceId: verified.value.traceId,
     });
-    return c.json(result, 200);
+    const userMarked =
+      params.persistentBundle?.userStore.markAccountErased(verified.value.principal.userId) ??
+      false;
+    params.persistentBundle?.userWorkspaceStore.deleteAccountWorkspace(
+      verified.value.principal.userId,
+    );
+
+    return c.json({ ...result, user_erased: userMarked }, 200);
+  });
+}
+
+function buildStreamServiceForRuntime(params: {
+  readonly config: BffAppConfig;
+  readonly deployRegion: RegionCode;
+  readonly edgeOriginUrl: string;
+  readonly runtimeParams: RuntimeParams;
+  readonly quotaLedger: InMemoryQuotaLedger | PersistentQuotaLedger;
+  readonly audioCache: InMemoryDualDomainAudioCache | DiskBackedDualDomainAudioCache;
+  readonly resumeSessions: InMemoryResumeSessionStore;
+  readonly observability: InMemoryObservabilitySink;
+  readonly persistentBundle: PersistentBundle | null;
+  readonly nowEpochMs: () => number;
+  readonly trackBackgroundTask: (task: Promise<void>) => void;
+}): StreamOrchestrationService {
+  const { config, deployRegion, runtimeParams, persistentBundle, observability, nowEpochMs } =
+    params;
+  const orchestrator =
+    config.orchestrator ??
+    buildResilientOrchestratorAdapter({
+      orchestratorUrl: persistentBundle?.orchestratorUrl ?? config.orchestratorUrl,
+      runtimeParams,
+      fetchImpl: config.fetchImpl,
+      onCalled: config.onOrchestratorCalled,
+    });
+
+  const hedgedTtsGateway = new HedgedTtsGateway(
+    config.primaryTtsProvider ?? buildDefaultTtsProvider(`${deployRegion}-primary-tts`, config),
+    config.secondaryTtsProvider ?? buildDefaultTtsProvider(`${deployRegion}-secondary-tts`, config),
+    {
+      t_hedge_ms: runtimeParams.synthesis.t_hedge_ms,
+      t_tts_timeout_ms: runtimeParams.synthesis.t_tts_timeout_ms,
+      failureThreshold: 3,
+      cooldownMs: 30_000,
+    },
+    observability,
+    nowEpochMs,
+  );
+
+  const useDynamicTtsRouter =
+    persistentBundle !== null && !config.primaryTtsProvider && !config.secondaryTtsProvider;
+
+  return new StreamOrchestrationService({
+    deployRegion,
+    edgeOriginUrl: params.edgeOriginUrl,
+    publicWhitelistDomains:
+      config.publicWhitelistDomains ??
+      persistentBundle?.routingPolicyStore.livePublicDomainsSet ??
+      DEFAULT_PUBLIC_DOMAINS,
+    runtimeParams,
+    quotaLedger: params.quotaLedger,
+    orchestrator,
+    hedgedTtsGateway,
+    ...(useDynamicTtsRouter && persistentBundle
+      ? {
+          resolveSessionTtsGateway: buildDynamicSessionGatewayResolver({
+            bundle: persistentBundle,
+            observability,
+            nowEpochMs,
+            fetchImpl: config.fetchImpl,
+          }),
+        }
+      : {}),
+    audioCache: params.audioCache,
+    resumeSessions: params.resumeSessions,
+    observability,
+    ...(params.persistentBundle
+      ? {
+          onStreamSynthesizedPost: (payload) => {
+            params.persistentBundle?.userWorkspaceStore.recordSynthesizedPost({
+              accountId: payload.accountId,
+              postId: payload.postId,
+              sourceDomain: payload.sourceDomain,
+              cacheDomain: payload.cacheDomain,
+              lines: payload.slices.map((s) => ({
+                line_seq: s.line_seq,
+                utterance_id: s.utterance_id,
+                utterance_kind: s.utterance_kind,
+                voice_slot: s.voice_slot,
+                emotion: s.emotion,
+                pause_before_ms: s.pause_before_ms,
+                display_text: s.display_text,
+                chapter_title: s.chapter_title,
+              })),
+              slices: payload.slices.map((s) => ({
+                line_seq: s.line_seq,
+                utterance_id: s.utterance_id,
+                voice_slot: s.voice_slot,
+                voice_used: s.voice_used,
+                provider_used: s.provider_used,
+                mime_type: s.mime_type,
+                duration_ms: s.duration_ms,
+                audio_bytes: s.audio_bytes,
+                cache_hit: s.cache_hit,
+                cost_cny: 0,
+              })),
+            });
+          },
+        }
+      : {}),
+    nowEpochMs,
+    trackBackgroundTask: params.trackBackgroundTask,
+  });
+}
+
+function mountPersistentOpsIfConfigured(params: {
+  readonly app: Hono;
+  readonly bundle: PersistentBundle | null;
+  readonly securityDeps: Parameters<typeof verifySignedGatewayRequest>[0];
+  readonly erasureService: GdprErasureService;
+  readonly authTokenPort: LocalAuthTokenAdapter;
+  readonly resumeSessions: InMemoryResumeSessionStore;
+  readonly authSecrets: Record<RegionCode, string>;
+  readonly nowEpochMs: () => number;
+  readonly fetchImpl: typeof fetch | undefined;
+}): void {
+  if (!params.bundle) {
+    return;
+  }
+  const testingSuiteRunner = new TestingSuiteRunner({
+    userStore: params.bundle.userStore,
+    quotaLedger: params.bundle.quotaLedger,
+    diskAudioCache: params.bundle.audioCache,
+    ttsVendorStore: params.bundle.ttsVendorStore,
+    routingPolicyStore: params.bundle.routingPolicyStore,
+    scriptSynthesis: params.bundle.scriptSynthesis,
+    reportStore: params.bundle.reportStore,
+    erasureService: params.erasureService,
+    authTokenPort: params.authTokenPort,
+    resumeSessions: params.resumeSessions,
+    authSecrets: params.authSecrets,
+    orchestratorUrl: params.bundle.orchestratorUrl,
+    nowEpochMs: params.nowEpochMs,
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+  });
+
+  registerWorkbenchV3OpsRoutes(params.app, {
+    userStore: params.bundle.userStore,
+    userWorkspaceStore: params.bundle.userWorkspaceStore,
+    quotaLedger: params.bundle.quotaLedger,
+    ttsVendorStore: params.bundle.ttsVendorStore,
+    routingPolicyStore: params.bundle.routingPolicyStore,
+    diskAudioCache: params.bundle.audioCache,
+    scriptSynthesis: params.bundle.scriptSynthesis,
+    reportStore: params.bundle.reportStore,
+    testingSuiteRunner,
+    securityDeps: params.securityDeps,
+    orchestratorUrl: params.bundle.orchestratorUrl,
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+  });
+}
+
+export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRuntime {
+  const config = resolveOptions(configInput);
+  const deployRegion: RegionCode = config.deployRegion ?? "Global-Region";
+  const dynamicRegionRouting = Boolean(config.dynamicRegionRouting);
+  const edgeOriginUrl = resolveEdgeOriginUrl(config, deployRegion);
+  const runtimeParams = mergeRuntimeParams(config.runtimeParamsOverrides);
+  const nowEpochMs = config.nowEpochMs ?? (() => Date.now());
+  const authSecrets = config.authSecrets ?? DEFAULT_REGION_AUTH_SECRETS;
+  const hmacSecrets = config.hmacSecrets ?? DEFAULT_REGION_HMAC_SECRETS;
+
+  const observability = new InMemoryObservabilitySink();
+  const authTokenPort = new LocalAuthTokenAdapter(authSecrets);
+  const deviceAttestPort = new LocalDeviceAttestAdapter();
+  const payloadHmacPort = new WebCryptoPayloadHmacAdapter(nowEpochMs, 300, hmacSecrets);
+  const replayNonces = new InMemoryReplayNonceStore();
+  const resumeSessions = new InMemoryResumeSessionStore();
+
+  const persistentBundle = createPersistentBundleIfConfigured({
+    config,
+    runtimeParams,
+    observability,
+    authSecrets,
+    hmacSecrets,
+    nowEpochMs,
+  });
+
+  const quotaLedger =
+    persistentBundle?.quotaLedger ?? new InMemoryQuotaLedger(runtimeParams, nowEpochMs);
+  const audioCache =
+    persistentBundle?.audioCache ?? new InMemoryDualDomainAudioCache(observability);
+
+  const pendingBackgroundTasks = new Set<Promise<void>>();
+  const trackBackgroundTask = (task: Promise<void>) => {
+    const tracked = task.finally(() => {
+      pendingBackgroundTasks.delete(tracked);
+    });
+    pendingBackgroundTasks.add(tracked);
+  };
+
+  const securityDeps = {
+    deployRegion,
+    dynamicRegionRouting,
+    authTokenPort,
+    deviceAttestPort,
+    payloadHmacPort,
+    replayNoncePort: replayNonces,
+    nonceWindowSec: 300,
+    nowEpochMs,
+  };
+
+  const streamService = buildStreamServiceForRuntime({
+    config,
+    deployRegion,
+    edgeOriginUrl,
+    runtimeParams,
+    quotaLedger,
+    audioCache,
+    resumeSessions,
+    observability,
+    persistentBundle,
+    nowEpochMs,
+    trackBackgroundTask,
+  });
+
+  const erasureService = new GdprErasureService(
+    quotaLedger,
+    resumeSessions,
+    audioCache,
+    observability,
+    nowEpochMs,
+  );
+
+  const app = new Hono();
+  app.get("/healthz", (c) =>
+    c.json({ status: "ok", region: deployRegion, dynamic_region_routing: dynamicRegionRouting }),
+  );
+
+  mountPersistentOpsIfConfigured({
+    app,
+    bundle: persistentBundle,
+    securityDeps,
+    erasureService,
+    authTokenPort,
+    resumeSessions,
+    authSecrets,
+    nowEpochMs,
+    fetchImpl: config.fetchImpl,
+  });
+
+  registerCoreGatewayRoutes({
+    app,
+    deployRegion,
+    dynamicRegionRouting,
+    edgeOriginUrl,
+    useRequestOriginForStreamUrls: Boolean(config.useRequestOriginForStreamUrls),
+    securityDeps,
+    streamService,
+    erasureService,
+    authTokenPort,
+    audioCache,
+    resumeSessions,
+    observability,
+    persistentBundle,
+    nowEpochMs,
   });
 
   return {

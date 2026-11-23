@@ -8,11 +8,80 @@ export {
   createSignedOrchestrateHeaders,
   signTestAuthToken,
 } from "./auth-hmac";
+export {
+  DiskBackedDualDomainAudioCache,
+  type PublicAudioCacheStats,
+} from "./disk-dual-domain-cache";
 export { InMemoryDualDomainAudioCache, computePublicAudioCacheKey } from "./dual-domain-cache";
 export { HttpBridgeOrchestratorAdapter } from "./http-orchestrator-bridge";
 export { LocalAnonymousOrchestratorAdapter } from "./local-orchestrator";
+export {
+  DeterministicWavTtsProvider,
+  MacOsSayTtsAdapter,
+  inspectMacOsNativeTts,
+} from "./macos-say-tts";
 export { MockTtsProvider } from "./mock-tts-provider";
 export { InMemoryObservabilitySink } from "./observability";
+export { type OpsRoutesDeps, registerWorkbenchV3OpsRoutes } from "./ops-routes";
+export { PersistentQuotaLedger } from "./persistent-quota-ledger";
+export {
+  CreateTestRunInputSchema,
+  type CreateTestRunInput,
+  type DashboardSummaryResponse,
+  GATE_VERDICTS,
+  type GateCheckItem,
+  GateCheckItemSchema,
+  type GateVerdict,
+  GateVerdictSchema,
+  PersistentTestReportStore,
+  TEST_DIMENSION_KEYS,
+  TEST_RUN_KINDS,
+  type TestDimensionKey,
+  TestDimensionKeySchema,
+  type TestRunKind,
+  TestRunKindSchema,
+  type TestRunMetrics,
+  TestRunMetricsSchema,
+  type TestRunRecord,
+  TestRunRecordSchema,
+} from "./persistent-report-store";
+export {
+  PersistentRoutingPolicyStore,
+  PersistentTtsVendorStore,
+  TTS_VENDOR_CATALOG_PRESETS,
+} from "./persistent-tts-store";
+export { PersistentUserStore } from "./persistent-user-store";
+export {
+  AddUserPostLinkRequestSchema,
+  type AddUserPostLinkRequest,
+  DEFAULT_USER_POST_RETENTION_HOURS,
+  IngestExtractedPostRequestSchema,
+  type IngestExtractedPostRequest,
+  ParseUserPostRequestSchema,
+  type ParseUserPostRequest,
+  PersistentUserWorkspaceStore,
+  type SynthesizedAudioSliceInput,
+  UpdateUserWorkspacePolicyRequestSchema,
+  type UpdateUserWorkspacePolicyRequest,
+  UpsertUserPostScriptRequestSchema,
+  type UpsertUserPostScriptRequest,
+  type UserParsedSummary,
+  type UserParsedUnit,
+  type UserPostAudioSlice,
+  type UserPostRecord,
+  type UserPostScriptLine,
+  type UserPostStatus,
+  type UserWorkspacePolicy,
+  type UserWorkspacePolicyUpdateResult,
+  type UserWorkspaceSnapshot,
+} from "./persistent-user-workspace-store";
 export { InMemoryQuotaLedger } from "./quota-ledger";
 export { InMemoryReplayNonceStore } from "./replay-nonce-store";
 export { InMemoryResumeSessionStore } from "./resume-session-store";
+export { ScriptSynthesisService } from "./script-synthesis";
+export {
+  SuiteExecutionOptionsSchema,
+  type SuiteExecutionOptions,
+  TestingSuiteRunner,
+  type TestingSuiteRunnerDeps,
+} from "./testing-suite-runner";

@@ -317,4 +317,147 @@ describe("SessionTtsIntelligentRouter & HttpNeuralTtsAdapter", () => {
     );
     expect(resolvedEn).toBe("fable");
   });
+
+  it("supports DeepSeek Native TTS (/v1/tools/tts) and Gemini 3.8 TTS (/v1beta/interactions) with explicit voice selection", async () => {
+    const wavBytes = new Uint8Array(createFakeWavBuffer(1500));
+    const wavB64 = btoa(String.fromCharCode(...wavBytes));
+    const streamingWavBytes = new Uint8Array(wavBytes);
+    const streamingView = new DataView(
+      streamingWavBytes.buffer,
+      streamingWavBytes.byteOffset,
+      streamingWavBytes.byteLength,
+    );
+    streamingView.setUint32(4, 0xffffffff, true);
+    streamingView.setUint32(40, 0xffffffff, true);
+    const seenRequests: { url: string; body: Record<string, unknown>; authHeader: string }[] = [];
+
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      const headers = new Headers(init?.headers);
+      const authHeader = headers.get("Authorization") ?? headers.get("x-goog-api-key") ?? "";
+      seenRequests.push({ url, body, authHeader });
+
+      if (url.endsWith("/v1/tools/tts")) {
+        return new Response(streamingWavBytes, { status: 200 });
+      }
+      if (url.endsWith("/v1beta/interactions")) {
+        return new Response(
+          JSON.stringify({
+            status: "completed",
+            steps: [
+              {
+                type: "model_output",
+                content: [{ type: "audio", mime_type: "audio/wav", data: wavB64 }],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const deepseekAdapter = new HttpNeuralTtsAdapter(
+      {
+        id: "deepseek-tts-cn",
+        displayName: "DeepSeek Native TTS",
+        region: "CN-Region",
+        protocol: "deepseek_tts",
+        baseUrl: "https://api.deepseek.com/v1",
+        apiKey: "sk-ds-tts-cn-test",
+        modelId: "deepseek-tts-v1",
+        enabled: true,
+        priority: 3,
+        voiceMap: { HOST_PRIMARY: "stella", OP_DEDICATED: "tide" },
+        timeoutMs: 5000,
+      },
+      mockFetch,
+    );
+
+    const dsChunk = await deepseekAdapter.synthesizeUtterance({
+      ephemeralTaskId: "tsk_ds_tts_1",
+      text: "深度求索语音试听。",
+      targetLang: "zh-CN",
+      voiceSlot: "HOST_PRIMARY",
+      emotion: "NEUTRAL",
+      explicitVoiceId: "tide",
+    });
+    expect(dsChunk.durationMs).toBe(1500);
+    const finalizedView = new DataView(
+      dsChunk.audioBytes.buffer,
+      dsChunk.audioBytes.byteOffset,
+      dsChunk.audioBytes.byteLength,
+    );
+    expect(finalizedView.getUint32(4, true)).toBe(dsChunk.audioBytes.byteLength - 8);
+    expect(finalizedView.getUint32(40, true)).toBe(dsChunk.audioBytes.byteLength - 44);
+    expect(dsChunk.audioSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(seenRequests[0]?.url).toBe("https://api.deepseek.com/v1/tools/tts");
+    expect(seenRequests[0]?.body.voice_id).toBe("tide");
+    expect(seenRequests[0]?.authHeader).toBe("Bearer sk-ds-tts-cn-test");
+
+    const geminiAdapter = new HttpNeuralTtsAdapter(
+      {
+        id: "gemini-tts-global",
+        displayName: "Google Gemini 3.8 TTS",
+        region: "Global-Region",
+        protocol: "gemini_tts",
+        baseUrl: "https://generativelanguage.googleapis.com",
+        apiKey: "AIza-gem-tts-test",
+        modelId: "models/gemini-3.8-flash-lite-tts",
+        enabled: true,
+        priority: 1,
+        voiceMap: { HOST_PRIMARY: "Kore" },
+        timeoutMs: 5000,
+      },
+      mockFetch,
+    );
+
+    const gemChunk = await geminiAdapter.synthesizeUtterance({
+      ephemeralTaskId: "tsk_gem_tts_1",
+      text: "Gemini 3.8 TTS audition check.",
+      targetLang: "en-US",
+      voiceSlot: "HOST_PRIMARY",
+      emotion: "NEUTRAL",
+      explicitVoiceId: "Puck",
+    });
+    expect(gemChunk.durationMs).toBe(1500);
+    expect(seenRequests[1]?.url).toBe(
+      "https://generativelanguage.googleapis.com/v1beta/interactions",
+    );
+    expect(seenRequests[1]?.body.model).toBe("gemini-3.8-flash-lite-tts");
+    expect(seenRequests[1]?.authHeader).toBe("AIza-gem-tts-test");
+    expect(seenRequests[1]?.body.generation_config).toEqual({
+      speech_config: [{ voice: "Puck" }],
+    });
+
+    const badGemini = new HttpNeuralTtsAdapter(
+      {
+        id: "gemini-tts-bad",
+        displayName: "Bad Gemini TTS",
+        region: "Global-Region",
+        protocol: "gemini_tts",
+        baseUrl: "https://generativelanguage.googleapis.com",
+        apiKey: "AIza-gem-tts-test",
+        modelId: "gemini-3.8-flash-lite-tts",
+        enabled: true,
+        priority: 1,
+        voiceMap: { HOST_PRIMARY: "Kore" },
+        timeoutMs: 5000,
+      },
+      async () =>
+        new Response(JSON.stringify({ steps: [{ type: "model_output", content: [] }] }), {
+          status: 200,
+        }),
+    );
+    await expect(
+      badGemini.synthesizeUtterance({
+        ephemeralTaskId: "tsk_gem_bad",
+        text: "Test missing audio block.",
+        targetLang: "en-US",
+        voiceSlot: "HOST_PRIMARY",
+        emotion: "NEUTRAL",
+      }),
+    ).rejects.toThrow("missing audio block");
+  });
 });

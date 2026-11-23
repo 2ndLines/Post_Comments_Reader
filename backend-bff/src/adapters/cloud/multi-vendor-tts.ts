@@ -4,7 +4,13 @@ import { sanitizeTtsInputText } from "../../domain/tts-sanitizer";
 import { type HedgedTtsConfig, HedgedTtsGateway } from "../../pipeline/hedged-tts";
 import type { ObservabilityPort, TtsProviderPort, TtsSynthesisChunk } from "../../ports";
 
-export type TtsProtocolKind = "openai_speech" | "elevenlabs" | "volcengine_http" | "minimax_t2a";
+export type TtsProtocolKind =
+  | "openai_speech"
+  | "elevenlabs"
+  | "volcengine_http"
+  | "minimax_t2a"
+  | "deepseek_tts"
+  | "gemini_tts";
 
 export interface CloudTtsVendorConfig {
   readonly id: string;
@@ -71,7 +77,7 @@ interface ProtocolHttpSpec {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
-  readonly responseMode: "binary" | "volcengine_json" | "minimax_json";
+  readonly responseMode: "binary" | "volcengine_json" | "minimax_json" | "gemini_interactions_json";
 }
 
 const DEFAULT_VOICE_BY_PROTOCOL: Readonly<Record<TtsProtocolKind, string>> = {
@@ -79,6 +85,8 @@ const DEFAULT_VOICE_BY_PROTOCOL: Readonly<Record<TtsProtocolKind, string>> = {
   elevenlabs: "21m00Tcm4TlvDq8ikWAM",
   volcengine_http: "BV001_streaming",
   minimax_t2a: "male-qn-qingse",
+  deepseek_tts: "stella",
+  gemini_tts: "Kore",
 };
 
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -137,6 +145,15 @@ export function resolveVendorVoiceId(
 
 function normalizeBaseUrl(rawUrl: string): string {
   return rawUrl.trim().replace(/\/+$/, "");
+}
+
+function stripUrlSuffix(baseUrl: string, suffixes: readonly string[]): string {
+  for (const suffix of suffixes) {
+    if (baseUrl.endsWith(suffix)) {
+      return baseUrl.slice(0, -suffix.length);
+    }
+  }
+  return baseUrl;
 }
 
 function buildProtocolHttpSpec(
@@ -209,6 +226,48 @@ function buildProtocolHttpSpec(
         },
       }),
       responseMode: "volcengine_json",
+    };
+  }
+
+  if (config.protocol === "deepseek_tts") {
+    const rootUrl = stripUrlSuffix(baseUrl, ["/v1/tools/tts", "/v1"]);
+    return {
+      url: `${rootUrl}/v1/tools/tts`,
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        text,
+        voice_id: voiceId,
+        format: "wav",
+        filter_markdown: true,
+      }),
+      responseMode: "binary",
+    };
+  }
+
+  if (config.protocol === "gemini_tts") {
+    const rootUrl = stripUrlSuffix(baseUrl, [
+      "/v1beta/interactions",
+      "/v1/interactions",
+      "/v1beta",
+      "/v1",
+    ]);
+    return {
+      url: `${rootUrl}/v1beta/interactions`,
+      headers: {
+        "x-goog-api-key": apiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: config.modelId.replace(/^models\//, ""),
+        store: false,
+        input: [{ type: "user_input", content: [{ type: "text", text }] }],
+        response_format: { type: "audio" },
+        generation_config: { speech_config: [{ voice: voiceId }] },
+      }),
+      responseMode: "gemini_interactions_json",
     };
   }
 
@@ -289,6 +348,58 @@ function extractMinimaxAudioBytes(payload: unknown, providerId: string): Uint8Ar
   return decodeBase64ToBytes(audioField);
 }
 
+function readAudioBlockBase64(block: unknown): string | null {
+  if (typeof block !== "object" || block === null) {
+    return null;
+  }
+  const blockRec = block as { readonly type?: unknown; readonly data?: unknown };
+  if (blockRec.type !== "audio" || typeof blockRec.data !== "string") {
+    return null;
+  }
+  return blockRec.data.trim().length > 0 ? blockRec.data : null;
+}
+
+function extractStepAudioBase64(step: unknown): string | null {
+  if (typeof step !== "object" || step === null) {
+    return null;
+  }
+  const stepRec = step as { readonly type?: unknown; readonly content?: unknown };
+  if (stepRec.type !== "model_output" || !Array.isArray(stepRec.content)) {
+    return null;
+  }
+  let latest: string | null = null;
+  for (const block of stepRec.content) {
+    const b64 = readAudioBlockBase64(block);
+    if (b64 !== null) {
+      latest = b64;
+    }
+  }
+  return latest;
+}
+
+function extractGeminiInteractionsAudioBytes(payload: unknown, providerId: string): Uint8Array {
+  if (typeof payload !== "object" || payload === null) {
+    throw new Error(`${providerId}: malformed gemini interactions response payload`);
+  }
+  const steps = (payload as { readonly steps?: unknown }).steps;
+  if (!Array.isArray(steps)) {
+    throw new Error(`${providerId}: gemini interactions response missing steps array`);
+  }
+
+  let latestAudioB64 = "";
+  for (const step of steps) {
+    const b64 = extractStepAudioBase64(step);
+    if (b64 !== null) {
+      latestAudioB64 = b64;
+    }
+  }
+
+  if (latestAudioB64.length === 0) {
+    throw new Error(`${providerId}: gemini interactions response missing audio block`);
+  }
+  return decodeBase64ToBytes(latestAudioB64);
+}
+
 function readAsciiTag(bytes: Uint8Array, offset: number): string {
   return String.fromCharCode(
     bytes[offset] ?? 0,
@@ -298,29 +409,82 @@ function readAsciiTag(bytes: Uint8Array, offset: number): string {
   );
 }
 
+function isRiffWaveHeader(audioBytes: Uint8Array): boolean {
+  return (
+    audioBytes.byteLength >= 44 &&
+    readAsciiTag(audioBytes, 0) === "RIFF" &&
+    readAsciiTag(audioBytes, 8) === "WAVE"
+  );
+}
+
+function resolveWavDataBytes(chunkBytes: number, remainingBytes: number): number {
+  return chunkBytes === 0 || chunkBytes === 0xffffffff || chunkBytes > remainingBytes
+    ? remainingBytes
+    : chunkBytes;
+}
+
+function patchWavDataChunkBytes(view: DataView, totalBytes: number): boolean {
+  let offsetBytes = 12;
+  while (offsetBytes + 8 <= totalBytes) {
+    const tag = readAsciiTag(new Uint8Array(view.buffer, view.byteOffset, totalBytes), offsetBytes);
+    const chunkBytes = view.getUint32(offsetBytes + 4, true);
+    const remainingBytes = Math.max(0, totalBytes - (offsetBytes + 8));
+    if (tag === "data") {
+      if (chunkBytes === 0xffffffff || chunkBytes > remainingBytes) {
+        view.setUint32(offsetBytes + 4, remainingBytes, true);
+        return true;
+      }
+      return false;
+    }
+    if (chunkBytes > remainingBytes) {
+      return false;
+    }
+    offsetBytes += 8 + chunkBytes + (chunkBytes % 2);
+  }
+  return false;
+}
+
+function normalizeStreamingWavHeader(audioBytes: Uint8Array): Uint8Array {
+  if (!isRiffWaveHeader(audioBytes)) {
+    return audioBytes;
+  }
+  const patchedBytes = new Uint8Array(audioBytes);
+  const view = new DataView(patchedBytes.buffer, patchedBytes.byteOffset, patchedBytes.byteLength);
+  let mutated = false;
+  if (view.getUint32(4, true) === 0xffffffff) {
+    view.setUint32(4, patchedBytes.byteLength - 8, true);
+    mutated = true;
+  }
+  if (patchWavDataChunkBytes(view, patchedBytes.byteLength)) {
+    mutated = true;
+  }
+  return mutated ? patchedBytes : audioBytes;
+}
+
 function parseWavDurationMs(audioBytes: Uint8Array): number | null {
-  if (
-    audioBytes.byteLength < 44 ||
-    readAsciiTag(audioBytes, 0) !== "RIFF" ||
-    readAsciiTag(audioBytes, 8) !== "WAVE"
-  ) {
+  if (!isRiffWaveHeader(audioBytes)) {
     return null;
   }
 
   const view = new DataView(audioBytes.buffer, audioBytes.byteOffset, audioBytes.byteLength);
-  let offset = 12;
+  let offsetBytes = 12;
   let byteRate = 0;
   let dataBytes = 0;
 
-  while (offset + 8 <= audioBytes.byteLength) {
-    const tag = readAsciiTag(audioBytes, offset);
-    const size = view.getUint32(offset + 4, true);
-    if (tag === "fmt " && offset + 20 <= audioBytes.byteLength) {
-      byteRate = view.getUint32(offset + 16, true);
+  while (offsetBytes + 8 <= audioBytes.byteLength) {
+    const tag = readAsciiTag(audioBytes, offsetBytes);
+    const chunkBytes = view.getUint32(offsetBytes + 4, true);
+    const remainingBytes = Math.max(0, audioBytes.byteLength - (offsetBytes + 8));
+    if (tag === "fmt " && offsetBytes + 20 <= audioBytes.byteLength) {
+      byteRate = view.getUint32(offsetBytes + 16, true);
     } else if (tag === "data") {
-      dataBytes = size;
+      dataBytes = resolveWavDataBytes(chunkBytes, remainingBytes);
+      break;
     }
-    offset += 8 + size + (size % 2);
+    if (chunkBytes > remainingBytes) {
+      break;
+    }
+    offsetBytes += 8 + chunkBytes + (chunkBytes % 2);
   }
 
   if (byteRate <= 0 || dataBytes <= 0) {
@@ -380,6 +544,7 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
     readonly targetLang: string;
     readonly voiceSlot: string;
     readonly emotion: string;
+    readonly explicitVoiceId?: string;
     readonly signal?: AbortSignal;
   }): Promise<TtsSynthesisChunk> {
     if (params.signal?.aborted) {
@@ -390,12 +555,16 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
     }
 
     const sanitizedText = sanitizeTtsInputText(params.text);
-    const voiceId = resolveVendorVoiceId(
-      this.config.voiceMap,
-      params.voiceSlot,
-      params.targetLang,
-      this.config.protocol,
-    );
+    const explicitVoice = params.explicitVoiceId?.trim() ?? "";
+    const voiceId =
+      explicitVoice.length > 0
+        ? explicitVoice
+        : resolveVendorVoiceId(
+            this.config.voiceMap,
+            params.voiceSlot,
+            params.targetLang,
+            this.config.protocol,
+          );
     const spec = buildProtocolHttpSpec(this.config, voiceId, sanitizedText, params.ephemeralTaskId);
     const timeoutMs = this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const { signal, cleanup } = mergeAbortSignals(params.signal, timeoutMs);
@@ -412,7 +581,8 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
         throw new Error(`${this.providerName}: upstream HTTP ${response.status} from ${spec.url}`);
       }
 
-      const audioBytes = await this.parseResponseAudioBytes(response, spec.responseMode);
+      const rawAudioBytes = await this.parseResponseAudioBytes(response, spec.responseMode);
+      const audioBytes = normalizeStreamingWavHeader(rawAudioBytes);
       if (audioBytes.byteLength === 0) {
         throw new Error(`${this.providerName}: upstream returned empty audio payload`);
       }
@@ -437,6 +607,9 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
     const parsed: unknown = await response.json();
     if (mode === "volcengine_json") {
       return extractVolcengineAudioBytes(parsed, this.providerName);
+    }
+    if (mode === "gemini_interactions_json") {
+      return extractGeminiInteractionsAudioBytes(parsed, this.providerName);
     }
     return extractMinimaxAudioBytes(parsed, this.providerName);
   }

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections.abc import Callable
 
 import httpx
 
@@ -78,13 +79,13 @@ def _sample_vendors() -> list[LlmVendorConfig]:
         ),
         LlmVendorConfig(
             id="gemini-global",
-            display_name="Google Gemini Flash",
+            display_name="Google Gemini 4 Hydrogen",
             vendor_family="gemini",
             region="Global-Region",
             protocol="gemini_native",
             base_url="https://generativelanguage.googleapis.com",
             api_key="AIza-gemini-gl-4444",
-            model_id="gemini-2.5-flash",
+            model_id="gemini-4-hydrogen",
             enabled=True,
             priority=2,
         ),
@@ -168,12 +169,32 @@ def test_all_three_llm_protocols_and_orchestration_pipeline_integration() -> Non
             )
 
         if "generativelanguage.googleapis.com" in url:
+            assert url == "https://generativelanguage.googleapis.com/v1/interactions"
+            assert request.headers.get("api-revision") == "2026-05-20"
+            req_payload = json.loads(request.content.decode("utf-8"))
+            assert req_payload["model"] == "gemini-4-hydrogen"
+            assert req_payload["store"] is False
+            assert "temperature" not in req_payload
+            assert req_payload["response_format"] == {
+                "type": "text",
+                "mime_type": "application/json",
+            }
             return httpx.Response(
                 200,
                 json={
-                    "candidates": [
-                        {"content": {"parts": [{"text": json.dumps({"equivalent": True})}]}}
-                    ]
+                    "id": "v1_test_interaction",
+                    "status": "completed",
+                    "steps": [
+                        {
+                            "type": "model_output",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": json.dumps({"equivalent": True}),
+                                }
+                            ],
+                        }
+                    ],
                 },
             )
 
@@ -206,7 +227,7 @@ def test_all_three_llm_protocols_and_orchestration_pipeline_integration() -> Non
             protocol="gemini_native",
             base_url="https://generativelanguage.googleapis.com",
             api_key="AIza-gem-gl-2222",
-            model_id="gemini-2.5-flash",
+            model_id="gemini-4-hydrogen",
             priority=2,
             supported_roles=("verifier",),
         ),
@@ -281,3 +302,206 @@ def test_network_error_falls_back_cleanly_to_deterministic_adapters() -> None:
     )
     assert "[译]" in translated
     assert "更换" in translated
+
+
+def test_probe_vendor_chinese_diagnostics_and_secret_scrubbing() -> None:
+    empty_gem = _sample_vendors()[3].model_copy(update={"api_key": ""})
+    missing_res = asyncio.run(MultiVendorLlmRouter([empty_gem]).probe_vendor("gemini-global"))
+    assert missing_res["ok"] is False
+    assert missing_res["error"] == "missing_api_key"
+    assert "API Key" in missing_res["error_detail"]
+
+    timeout_req = httpx.Request("POST", "https://generativelanguage.googleapis.com/v1/interactions")
+
+    def make_router(
+        handler_fn: Callable[[httpx.Request], httpx.Response],
+    ) -> MultiVendorLlmRouter:
+        return MultiVendorLlmRouter(
+            [_sample_vendors()[3]],
+            transport=httpx.MockTransport(handler_fn),
+        )
+
+    def raise_read_timeout(_: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out", request=timeout_req)
+
+    rt_res = asyncio.run(make_router(raise_read_timeout).probe_vendor("gemini-global"))
+    assert rt_res["error"] == "ReadTimeout"
+    assert "gemini-3.5-flash-lite" in rt_res["error_detail"]
+
+    cases: list[tuple[int, dict[str, object], str, str]] = [
+        (
+            400,
+            {
+                "error": {
+                    "code": 400,
+                    "status": "INVALID_ARGUMENT",
+                    "message": "API_KEY_INVALID for AIzaFakeSecret123456",
+                }
+            },
+            "HTTP_400_API_KEY_INVALID",
+            "无效",
+        ),
+        (
+            400,
+            {
+                "error": {
+                    "code": 400,
+                    "status": "FAILED_PRECONDITION",
+                    "message": "User location is not supported for the API use.",
+                }
+            },
+            "HTTP_400_REGION_UNSUPPORTED",
+            "代理",
+        ),
+        (
+            402,
+            {"error": {"message": "Insufficient Balance"}},
+            "HTTP_402_INSUFFICIENT_BALANCE",
+            "余额不足",
+        ),
+        (
+            404,
+            {"error": {"message": "Not found"}},
+            "HTTP_404_MODEL_NOT_FOUND",
+            "gemini-3.5-flash-lite",
+        ),
+        (429, {"error": {"message": "Quota exceeded"}}, "HTTP_429_RATE_LIMITED", "配额"),
+        (503, {"error": {"message": "High demand"}}, "HTTP_503_UPSTREAM_BUSY", "拥塞"),
+    ]
+    for status_code, body, expected_err, expected_hint in cases:
+        def _resp_handler(
+            _: httpx.Request,
+            sc: int = status_code,
+            payload: dict[str, object] = body,
+        ) -> httpx.Response:
+            return httpx.Response(sc, json=payload)
+
+        res = asyncio.run(make_router(_resp_handler).probe_vendor("gemini-global"))
+        assert res["ok"] is False
+        assert res["error"] == expected_err
+        assert expected_hint in res["error_detail"]
+        assert "AIzaFakeSecret123456" not in json.dumps(res, ensure_ascii=False)
+
+    # Generic 400 scrubbing of leaked credentials in error detail
+    def _bad_req_with_secret(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            400,
+            json={"error": {"message": "Bad payload near sk-LeakedGlobalKey998877"}},
+        )
+
+    scrub_res = asyncio.run(make_router(_bad_req_with_secret).probe_vendor("gemini-global"))
+    assert scrub_res["error"] == "HTTP_400_BAD_REQUEST"
+    assert "sk-LeakedGlobalKey998877" not in scrub_res["error_detail"]
+    assert "[REDACTED]" in scrub_res["error_detail"]
+
+
+def test_global_deepseek_heterogeneous_routing_and_cn_isolation() -> None:
+    vendors = [
+        LlmVendorConfig(
+            id="deepseek-cn",
+            display_name="DeepSeek V3 CN",
+            vendor_family="deepseek",
+            region="CN-Region",
+            protocol="openai_compatible",
+            base_url="https://api.deepseek.com/v1",
+            api_key="",
+            model_id="deepseek-chat",
+            enabled=True,
+            priority=1,
+        ),
+        LlmVendorConfig(
+            id="gemini-global",
+            display_name="Google Gemini 3.5 Flash-Lite",
+            vendor_family="gemini",
+            region="Global-Region",
+            protocol="gemini_native",
+            base_url="https://generativelanguage.googleapis.com",
+            api_key="AIza-gl-only-key",
+            model_id="gemini-3.5-flash-lite",
+            enabled=True,
+            priority=2,
+        ),
+        LlmVendorConfig(
+            id="deepseek-global",
+            display_name="DeepSeek V3 Global",
+            vendor_family="deepseek",
+            region="Global-Region",
+            protocol="openai_compatible",
+            base_url="https://api.deepseek.com/v1",
+            api_key="sk-ds-gl-only-key",
+            model_id="deepseek-chat",
+            enabled=True,
+            priority=3,
+        ),
+    ]
+    router = MultiVendorLlmRouter(vendors)
+
+    gl_plan = router.resolve_role_plan("Global-Region")
+    gl_by_role = {r.role: r for r in gl_plan.roles}
+    assert gl_by_role["translator"].vendor_id == "gemini-global"
+    assert gl_by_role["verifier"].vendor_id == "deepseek-global"
+    assert gl_plan.heterogeneous_verifier_active is True
+
+    cn_plan = router.resolve_role_plan("CN-Region")
+    assert all(not r.is_cloud and r.vendor_id == "deterministic-offline" for r in cn_plan.roles)
+    assert cn_plan.heterogeneous_verifier_active is False
+
+
+def test_deepseek_v4_disables_thinking_and_audition_script_modes() -> None:
+    captured_payloads: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content.decode("utf-8"))
+        captured_payloads.append(payload)
+        reply_text = "欢迎收听本期节目，今天聊聊咖啡机维修实战。"
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": reply_text}}]},
+        )
+
+    ds_vendor = LlmVendorConfig(
+        id="deepseek-cn",
+        display_name="DeepSeek V4.1 Flash",
+        vendor_family="deepseek",
+        region="CN-Region",
+        protocol="openai_compatible",
+        base_url="https://api.deepseek.com",
+        api_key="sk-ds-v4-test-1111",
+        model_id="deepseek-flash",
+        enabled=True,
+        priority=1,
+    )
+    router = MultiVendorLlmRouter([ds_vendor], transport=httpx.MockTransport(handler))
+
+    verbatim = asyncio.run(router.generate_audition_script("deepseek-cn", "VERBATIM", " 原文内容 "))
+    assert verbatim["ok"] is True
+    assert verbatim["output_text"] == "原文内容"
+
+    host_res = asyncio.run(
+        router.generate_audition_script(
+            "deepseek-cn", "PODCAST_HOST", "Espresso machine gasket leak repair"
+        )
+    )
+    assert host_res["ok"] is True
+    assert "咖啡机" in host_res["output_text"]
+    assert captured_payloads[0]["model"] == "deepseek-flash"
+    assert captured_payloads[0]["thinking"] == {"type": "disabled"}
+
+    empty_res = asyncio.run(router.generate_audition_script("deepseek-cn", "TRANSLATE_ZH", "   "))
+    assert empty_res["ok"] is False
+    assert empty_res["error"] == "empty_input_text"
+
+    no_key_router = MultiVendorLlmRouter([ds_vendor.model_copy(update={"api_key": ""})])
+    no_key_res = asyncio.run(
+        no_key_router.generate_audition_script("deepseek-cn", "TRANSLATE_EN", "Hello")
+    )
+    assert no_key_res["ok"] is False
+    assert no_key_res["error"] == "missing_api_key"
+
+    def _timeout_handler(req: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timeout", request=req)
+
+    err_router = MultiVendorLlmRouter([ds_vendor], transport=httpx.MockTransport(_timeout_handler))
+    err_res = asyncio.run(err_router.generate_audition_script("deepseek-cn", "TRANSLATE_ZH", "Hi"))
+    assert err_res["ok"] is False
+    assert err_res["error"] == "ReadTimeout"

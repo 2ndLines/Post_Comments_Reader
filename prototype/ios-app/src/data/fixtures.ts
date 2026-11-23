@@ -1,6 +1,5 @@
 import rawDefaultParams from '../../../../contracts/runtime_params.default.json';
 import type {
-  BookmarkItem,
   CanonicalPostItem,
   DensityTier,
   DirectorMode,
@@ -21,6 +20,46 @@ const DOMAIN_PLATFORM_MAP: Readonly<Record<string, string>> = {
   'lobste.rs': 'Lobsters',
   'news.local': '本地帖子'
 };
+
+export const SETTINGS_DOCUMENTS = {
+  terms: { title: '服务条款', url: 'https://www.example.com/legal/terms' },
+  privacy: { title: '隐私政策', url: 'https://www.example.com/legal/privacy' },
+  legal: { title: '法律声明', url: 'https://www.example.com/legal/notices' },
+  feedback: { title: '意见反馈', url: 'https://www.example.com/support/feedback' }
+} as const;
+
+export const HELP_FAQ: ReadonlyArray<{ question: string; answer: string }> = [
+  {
+    question: '为什么提示本月合成时长已用完？',
+    answer:
+      '云端合成按实际生成的音频时长计，倍速播放不额外计时，本地缓存里的复听也不计时。用完后可以升级方案，或者改用本机语音朗读。'
+  },
+  {
+    question: '站点登录信息会上传吗？',
+    answer: '不会。登录信息只保存在本机钥匙串里，只用于本机读取帖子，不会上传，也不会写入日志。'
+  },
+  {
+    question: '为什么有的帖子需要登录？',
+    answer:
+      '部分站点的内容需要登录后才能读取。在设置的“安全与访问”里登录对应站点，就可以收听这些帖子。'
+  },
+  {
+    question: '外语帖子怎么收听？',
+    answer:
+      '默认译成播报语言收听。在播放选项里可以改为朗读原文，个别语种暂不支持原文朗读。免译语言里的帖子会直接朗读原文。'
+  },
+  {
+    question: '怎么删除我的数据？',
+    answer:
+      '在设置的“账号”里选择注销账号，会删除云端账号、时长记录和本机全部数据，无法恢复。只想清理本机内容，可以到“App 存储管理”。'
+  }
+];
+
+export const PLAYBACK_RATES = [1.0, 1.25, 1.5, 2.0] as const;
+
+export function formatPlaybackRate(rate: number): string {
+  return `${Number.isInteger(rate) ? rate.toFixed(1) : String(rate)}x`;
+}
 
 export function platformNameForDomain(domain: string): string {
   const normalized = domain
@@ -120,18 +159,25 @@ export const TARGET_LANG_OPTIONS: ReadonlyArray<{
   { code: 'zh-CN', label: '简体中文', tierLabel: 'TIER_1' },
   { code: 'zh-TW', label: '繁体中文', tierLabel: 'TIER_1' },
   { code: 'en-US', label: '英语 美国', tierLabel: 'TIER_1' },
+  { code: 'en-GB', label: '英语 英国', tierLabel: 'TIER_1' },
   { code: 'ja-JP', label: '日语', tierLabel: 'TIER_1' },
   { code: 'ko-KR', label: '韩语', tierLabel: 'TIER_1' },
   { code: 'es-ES', label: '西班牙语', tierLabel: 'TIER_1' },
   { code: 'fr-FR', label: '法语', tierLabel: 'TIER_1' },
   { code: 'de-DE', label: '德语', tierLabel: 'TIER_1' },
   { code: 'pt-BR', label: '葡萄牙语', tierLabel: 'TIER_2' },
-  { code: 'vi-VN', label: '越南语', tierLabel: 'TIER_2' }
+  { code: 'it-IT', label: '意大利语', tierLabel: 'TIER_2' },
+  { code: 'ru-RU', label: '俄语', tierLabel: 'TIER_2' },
+  { code: 'id-ID', label: '印尼语', tierLabel: 'TIER_2' },
+  { code: 'th-TH', label: '泰语', tierLabel: 'TIER_2' },
+  { code: 'vi-VN', label: '越南语', tierLabel: 'TIER_2' },
+  { code: 'ar-SA', label: '阿拉伯语', tierLabel: 'TIER_2' }
 ];
 
 export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
   {
     postId: 'post-sample-en-sqlite',
+    sourceUrl: 'https://news.ycombinator.com/item?id=38421007',
     sourceDomain: 'news.ycombinator.com',
     platformName: 'Hacker News',
     postTitle: 'SQLite WAL 并发写瓶颈与移动端跨进程文件锁崩溃实测',
@@ -149,7 +195,6 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
     languageTier: 'TIER_1',
     cacheDomain: 'PUBLIC',
     videoChapterMode: 'LOCAL_ASR_TRANSLATE',
-    totalDurationSec: 386,
     isStarred: true,
     utterances: [
       {
@@ -161,6 +206,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         unitKind: 'VIDEO_TRANSCRIPT',
         speakerSlotLabel: '原帖作者',
         authorRoleTag: 'OP',
+        authorId: 'mkaplan_dev',
+        isAnonymous: false,
         emotionTag: 'NEUTRAL',
         mediaOnlyType: 'NONE',
         isReplyIndented: false,
@@ -182,6 +229,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         unitKind: 'POST_BODY',
         speakerSlotLabel: '主持人',
         authorRoleTag: 'HOST',
+        authorId: null,
+        isAnonymous: false,
         emotionTag: 'NEUTRAL',
         mediaOnlyType: 'NONE',
         isReplyIndented: false,
@@ -200,6 +249,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         unitKind: 'COMMENT',
         speakerSlotLabel: '评论者 A',
         authorRoleTag: 'COMMENTER_A',
+        authorId: 'ios_dev_lin',
+        isAnonymous: false,
         emotionTag: 'EMPHATIC',
         mediaOnlyType: 'NONE',
         isReplyIndented: false,
@@ -221,6 +272,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         unitKind: 'COMMENT',
         speakerSlotLabel: '原帖作者',
         authorRoleTag: 'OP',
+        authorId: 'mkaplan_dev',
+        isAnonymous: false,
         emotionTag: 'SOLEMN',
         mediaOnlyType: 'NONE',
         isReplyIndented: true,
@@ -242,6 +295,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         unitKind: 'COMMENT',
         speakerSlotLabel: '评论者 B',
         authorRoleTag: 'COMMENTER_B',
+        authorId: 'wal_whisperer',
+        isAnonymous: false,
         emotionTag: 'NEUTRAL',
         mediaOnlyType: 'IMAGE',
         isReplyIndented: false,
@@ -261,6 +316,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         unitKind: 'COMMENT',
         speakerSlotLabel: '评论者 C',
         authorRoleTag: 'COMMENTER_C',
+        authorId: 'anon-7',
+        isAnonymous: true,
         emotionTag: 'DOUBTFUL',
         mediaOnlyType: 'NONE',
         isReplyIndented: false,
@@ -277,6 +334,7 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
   },
   {
     postId: 'post-zh-commute-headphone',
+    sourceUrl: 'https://www.v2ex.com/t/1042913',
     sourceDomain: 'v2ex.com',
     platformName: 'V2EX',
     postTitle: '通勤步行听长帖时，多角色声线区分与硬件盲操体验复盘',
@@ -289,7 +347,6 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
     languageTier: 'TIER_1',
     cacheDomain: 'PUBLIC',
     videoChapterMode: 'SKIP_BGM',
-    totalDurationSec: 245,
     isStarred: false,
     utterances: [
       {
@@ -301,6 +358,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         unitKind: 'POST_BODY',
         speakerSlotLabel: '原帖作者',
         authorRoleTag: 'OP',
+        authorId: 'tongqin_laowang',
+        isAnonymous: false,
         emotionTag: 'NEUTRAL',
         mediaOnlyType: 'NONE',
         isReplyIndented: false,
@@ -320,6 +379,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         unitKind: 'COMMENT',
         speakerSlotLabel: '评论者 A',
         authorRoleTag: 'COMMENTER_A',
+        authorId: 'erji_xiaoli',
+        isAnonymous: false,
         emotionTag: 'EMPHATIC',
         mediaOnlyType: 'NONE',
         isReplyIndented: false,
@@ -334,6 +395,7 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
   },
   {
     postId: 'post-tier3-georgian-archive',
+    sourceUrl: 'https://forum.rust-ge.org/t/zero-copy-dma-ring-buffer/2284',
     sourceDomain: 'forum.rust-ge.org',
     platformName: 'Rust 社区',
     postTitle: '格鲁吉亚语编译器社区关于嵌入式零拷贝缓冲区的实测贴',
@@ -348,7 +410,6 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
     languageTier: 'TIER_3',
     cacheDomain: 'PUBLIC',
     videoChapterMode: 'NONE',
-    totalDurationSec: 190,
     isStarred: false,
     utterances: [
       {
@@ -360,6 +421,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         unitKind: 'POST_BODY',
         speakerSlotLabel: '原帖作者',
         authorRoleTag: 'OP',
+        authorId: 'embedded_tbilisi',
+        isAnonymous: false,
         emotionTag: 'NEUTRAL',
         mediaOnlyType: 'NONE',
         isReplyIndented: false,
@@ -375,6 +438,7 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
   },
   {
     postId: 'post-private-member-thread',
+    sourceUrl: 'https://linux.do/t/topic/812455',
     sourceDomain: 'linux.do',
     platformName: 'LINUX DO',
     postTitle: '需站点登录可见的自建家庭存储功耗与静音改造清单',
@@ -391,7 +455,6 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
     languageTier: 'TIER_1',
     cacheDomain: 'PRIVATE',
     videoChapterMode: 'NATIVE_TRACK',
-    totalDurationSec: 312,
     isStarred: false,
     utterances: [
       {
@@ -403,6 +466,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         unitKind: 'POST_BODY',
         speakerSlotLabel: '原帖作者',
         authorRoleTag: 'OP',
+        authorId: 'homelab_quiet',
+        isAnonymous: false,
         emotionTag: 'NEUTRAL',
         mediaOnlyType: 'NONE',
         isReplyIndented: false,
@@ -414,29 +479,6 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
         textSha256Preview: 'a92c4701...38fd02bc'
       }
     ]
-  }
-];
-
-export const INITIAL_BOOKMARKS: readonly BookmarkItem[] = [
-  {
-    bookmarkId: 'bm-01',
-    postId: 'post-sample-en-sqlite',
-    postTitle: 'SQLite WAL 并发写瓶颈与移动端跨进程文件锁崩溃实测',
-    chapterTitle: '跨进程文件锁的根因与替代方案',
-    speakerSlotLabel: '评论者 A',
-    excerptText: '先写入不可变临时文件，执行 fsync 刷盘后原子重命名投递至共享收件箱。',
-    positionSec: 64,
-    createdLabel: '耳机书签键记录'
-  },
-  {
-    bookmarkId: 'bm-02',
-    postId: 'post-sample-en-sqlite',
-    postTitle: 'SQLite WAL 并发写瓶颈与移动端跨进程文件锁崩溃实测',
-    chapterTitle: '跨进程文件锁的根因与替代方案',
-    speakerSlotLabel: '原帖作者',
-    excerptText: '使用 Curve25519 公钥密封每封投递文件，把解密私钥严格隔离在主程序内部。',
-    positionSec: 116,
-    createdLabel: '锁屏控件记录'
   }
 ];
 

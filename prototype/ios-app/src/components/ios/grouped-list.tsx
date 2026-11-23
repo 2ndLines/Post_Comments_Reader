@@ -54,6 +54,7 @@ export interface ListRowProps {
   readonly destructive?: boolean;
   readonly disabled?: boolean;
   readonly ariaLabel?: string;
+  readonly leading?: ReactNode;
   readonly children?: ReactNode;
 }
 
@@ -65,11 +66,13 @@ export function ListRow({
   destructive = false,
   disabled = false,
   ariaLabel,
+  leading,
   children
 }: ListRowProps): ReactNode {
   const rowContent = (
     <div className="w-full px-4 py-2.5">
       <div className="flex min-h-[28px] items-center justify-between gap-3">
+        {leading}
         <span
           className={cn(
             'min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-[15px] leading-[21px] font-medium',

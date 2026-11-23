@@ -6,15 +6,20 @@ export interface SliderProps {
   readonly valueSec: number;
   readonly maxSec: number;
   readonly disabled?: boolean;
+  /** True while more content is still arriving: the last stretch of the track is not seekable. */
+  readonly isOpenEnded?: boolean;
   readonly 'aria-label': string;
   readonly onSeekSec: (nextSec: number) => void;
   readonly className?: string;
 }
 
+const OPEN_END_TAIL_RATIO = 0.1;
+
 export function Slider({
   valueSec,
   maxSec,
   disabled = false,
+  isOpenEnded = false,
   'aria-label': ariaLabel,
   onSeekSec,
   className
@@ -25,8 +30,9 @@ export function Slider({
   const [edgeStretchPx, setEdgeStretchPx] = useState(0);
 
   const safeMax = Math.max(1, maxSec);
+  const readySpan = isOpenEnded ? 1 - OPEN_END_TAIL_RATIO : 1;
   const clampedVal = Math.max(0, Math.min(safeMax, valueSec));
-  const pct = (clampedVal / safeMax) * 100;
+  const pct = (clampedVal / safeMax) * readySpan * 100;
 
   const updateFromClientX = (clientX: number): void => {
     const el = trackRef.current;
@@ -43,7 +49,7 @@ export function Slider({
       setEdgeStretchPx(0);
     }
 
-    const ratio = Math.max(0, Math.min(1, rawOffsetPx / widthPx));
+    const ratio = Math.max(0, Math.min(1, rawOffsetPx / (widthPx * readySpan)));
     onSeekSec(Math.round(ratio * safeMax));
   };
 
@@ -98,6 +104,7 @@ export function Slider({
       aria-disabled={disabled ? 'true' : undefined}
       data-slot="slider"
       data-scrubbing={isScrubbing ? 'true' : 'false'}
+      data-open-ended={isOpenEnded ? 'true' : 'false'}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={endScrubbing}
@@ -120,6 +127,13 @@ export function Slider({
           isScrubbing ? 'scale-y-100' : 'scale-y-[0.56] group-hover:scale-y-[0.78]'
         )}
       >
+        {isOpenEnded ? (
+          <div
+            aria-hidden="true"
+            data-slot="slider-open-end"
+            className="absolute inset-y-0 right-0 w-[10%] opacity-45 bg-[repeating-linear-gradient(90deg,var(--muted-foreground)_0_2px,transparent_2px_6px)]"
+          />
+        ) : null}
         <div
           className={cn(
             'h-full w-full rounded-full bg-primary',

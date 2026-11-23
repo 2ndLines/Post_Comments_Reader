@@ -54,6 +54,10 @@ export class HedgedTtsGateway {
     private readonly nowEpochMs: () => number = () => Date.now(),
   ) {}
 
+  public get primaryProviderName(): string {
+    return this.primary.providerName;
+  }
+
   public async synthesize(
     input: TtsSynthesizeInput,
   ): Promise<Result<HedgedSynthesisOutcome, "SERVER_TTS_UNAVAILABLE_FALLBACK">> {

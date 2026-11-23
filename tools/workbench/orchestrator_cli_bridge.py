@@ -17,7 +17,11 @@ if str(ORCH_SRC) not in sys.path:
 from fastapi.testclient import TestClient  # noqa: E402
 
 from orchestrator.app import create_app  # noqa: E402
-from orchestrator.cloud_adapters import LlmVendorConfig, MultiVendorLlmRouter  # noqa: E402
+from orchestrator.cloud_adapters import (  # noqa: E402
+    AuditionScriptMode,
+    LlmVendorConfig,
+    MultiVendorLlmRouter,
+)
 from orchestrator.contracts import (  # noqa: E402
     AnonymousOrchestrateRequest,
     RegionCode,
@@ -158,6 +162,24 @@ async def _handle_probe_llm(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": bool(result.get("ok")), "probe": result}
 
 
+_AUDITION_MODE_MAP: dict[str, AuditionScriptMode] = {
+    "TRANSLATE_ZH": "TRANSLATE_ZH",
+    "TRANSLATE_EN": "TRANSLATE_EN",
+    "PODCAST_HOST": "PODCAST_HOST",
+    "VERBATIM": "VERBATIM",
+}
+
+
+async def _handle_audition_llm(payload: dict[str, Any]) -> dict[str, Any]:
+    vendors = _parse_vendors(payload.get("llm_vendors", []))
+    vendor_id = str(payload.get("vendor_id", ""))
+    mode = _AUDITION_MODE_MAP.get(str(payload.get("mode", "TRANSLATE_ZH")), "TRANSLATE_ZH")
+    input_text = str(payload.get("input_text", ""))
+    router = MultiVendorLlmRouter(vendors)
+    result = await router.generate_audition_script(vendor_id, mode, input_text)
+    return {"ok": bool(result.get("ok")), "audition": result}
+
+
 def _handle_internal_api(payload: dict[str, Any]) -> dict[str, Any]:
     method = str(payload.get("method", "GET")).upper()
     path = str(payload.get("path", "/healthz"))
@@ -193,6 +215,8 @@ async def _main() -> int:
             out = await _handle_resolve_routes(payload)
         elif cmd == "probe_llm":
             out = await _handle_probe_llm(payload)
+        elif cmd == "audition_llm":
+            out = await _handle_audition_llm(payload)
         elif cmd == "internal_api":
             out = _handle_internal_api(payload)
         else:

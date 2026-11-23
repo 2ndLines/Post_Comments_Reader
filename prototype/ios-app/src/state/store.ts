@@ -1,12 +1,12 @@
 import {
-  INITIAL_BOOKMARKS,
   INITIAL_POSTS,
   INITIAL_SITE_CREDENTIALS,
   RUNTIME_PARAMS,
-  formatTimeMmSs,
   platformNameForDomain
 } from '../data/fixtures';
 import type {
+  AppPreferences,
+  AppearanceMode,
   CanonicalPostItem,
   DensityTier,
   DirectorMode,
@@ -17,7 +17,9 @@ import type {
   PrimaryTabId,
   PrototypeAppState,
   RegionCode,
+  SettingsPageId,
   ShareTriggerScenario,
+  SignInMethod,
   SubscriptionTier,
   TargetLanguageCode
 } from '../types/contracts';
@@ -25,13 +27,25 @@ import type {
 export function createInitialPrototypeState(): PrototypeAppState {
   return {
     theme: 'light',
+    appearance: 'LIGHT',
+    signInMethod: 'APPLE',
+    settingsPage: 'ROOT',
+    appPrefs: {
+      isEarconEnabled: true,
+      isAutoPlayNextEnabled: false,
+      isPrefetchWifiOnly: true,
+      notifyFetchReady: true,
+      notifySiteLoginExpired: true,
+      notifySubscriptionReminder: true,
+      notifyAnnouncements: false
+    },
+    browserDocument: null,
     isAuthenticated: true,
     homeRegion: 'CN-Region',
     subscriptionTier: 'PLUS',
     quotaUsedSec: 8640,
     dailyCallsUsed: 9,
     activeTab: 'QUEUE',
-    bookmarkSegment: 'TIMESTAMPS',
     targetLang: 'zh-CN',
     passthroughLangs: ['zh-CN', 'zh-TW'],
     perPostOverride: 'AUTO',
@@ -41,6 +55,7 @@ export function createInitialPrototypeState(): PrototypeAppState {
     isDirectorSheetOpen: false,
     isOriginalTextShown: false,
     isSiteLoginSheetOpen: false,
+    isInAppBrowserOpen: false,
     siteLoginTargetDomain: null,
     isLockScreenPreviewOpen: false,
     shareOverlayScenario: 'NONE',
@@ -53,6 +68,7 @@ export function createInitialPrototypeState(): PrototypeAppState {
     activePostId: INITIAL_POSTS[0].postId,
     activeUtteranceIndex: 2,
     chapterElapsedSec: 18,
+    generationReadyCount: null,
     playbackRate: 1.0,
     directorPrefs: {
       mode: 'ROUNDTABLE',
@@ -66,7 +82,6 @@ export function createInitialPrototypeState(): PrototypeAppState {
     audioCacheUsedMb: 38,
     totalDiskUsedMb: 126,
     posts: [...INITIAL_POSTS],
-    bookmarks: [...INITIAL_BOOKMARKS],
     siteCredentials: [...INITIAL_SITE_CREDENTIALS]
   };
 }
@@ -75,6 +90,26 @@ export function getActivePost(state: PrototypeAppState): CanonicalPostItem {
   return (
     state.posts.find((p) => p.postId === state.activePostId) ?? state.posts[0] ?? INITIAL_POSTS[0]
   );
+}
+
+/** What "destroy the local key and cache" leaves behind: only the preset samples, no site logins. */
+function localDataWipePatch(): Partial<PrototypeAppState> {
+  return {
+    posts: INITIAL_POSTS.filter((p) => p.isPresetSample),
+    siteCredentials: INITIAL_SITE_CREDENTIALS.map((c) => ({ ...c, isAuthorizedInKeychain: false })),
+    audioCacheUsedMb: 0,
+    totalDiskUsedMb: 0
+  };
+}
+
+export function resolveAppearanceTheme(appearance: AppearanceMode): 'light' | 'dark' {
+  if (appearance === 'LIGHT') return 'light';
+  if (appearance === 'DARK') return 'dark';
+  const prefersDark =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches;
+  return prefersDark ? 'dark' : 'light';
 }
 
 export function getMonthlyQuotaTotalMin(tier: SubscriptionTier): number {
@@ -88,6 +123,36 @@ export function getMonthlyQuotaTotalMin(tier: SubscriptionTier): number {
   }
 }
 
+/** How many utterances of the active post are ready to play. Equals the total once streaming is done. */
+export function getReadyUtteranceCount(state: PrototypeAppState): number {
+  const total = getActivePost(state).utterances.length;
+  if (state.generationReadyCount === null) return total;
+  return Math.max(1, Math.min(total, state.generationReadyCount));
+}
+
+export function isScriptGenerating(state: PrototypeAppState): boolean {
+  return getReadyUtteranceCount(state) < getActivePost(state).utterances.length;
+}
+
+/** End of the ready content in seconds. The real total is unknown while generating. */
+export function getReadySec(state: PrototypeAppState): number {
+  const last = getActivePost(state).utterances[getReadyUtteranceCount(state) - 1];
+  return last ? last.startOffsetSec + last.durationSec : 0;
+}
+
+/** The playhead sits at the end of the last utterance. */
+export function isPostFinished(state: PrototypeAppState): boolean {
+  const post = getActivePost(state);
+  const last = post.utterances.length - 1;
+  const utt = post.utterances[last];
+  return (
+    !isScriptGenerating(state) &&
+    Boolean(utt) &&
+    state.activeUtteranceIndex === last &&
+    state.chapterElapsedSec >= (utt?.durationSec ?? 0)
+  );
+}
+
 export function isQuotaExhausted(state: PrototypeAppState): boolean {
   return state.quotaUsedSec >= getMonthlyQuotaTotalMin(state.subscriptionTier) * 60;
 }
@@ -99,6 +164,8 @@ export function canReadWithLocalVoice(state: PrototypeAppState, post: CanonicalP
     state.passthroughLangs.includes(post.sourceLang as TargetLanguageCode)
   );
 }
+
+export const TIER_RANK: Readonly<Record<SubscriptionTier, number>> = { FREE: 0, PLUS: 1, PRO: 2 };
 
 export function getNextTier(tier: SubscriptionTier): SubscriptionTier | null {
   return tier === 'FREE' ? 'PLUS' : tier === 'PLUS' ? 'PRO' : null;
@@ -142,14 +209,60 @@ export class PrototypeStore {
   }
 
   private commit(patch: Partial<PrototypeAppState>): void {
-    this.state = { ...this.state, ...patch };
+    const switchesPost = 'activePostId' in patch && !('generationReadyCount' in patch);
+    this.state = {
+      ...this.state,
+      ...(switchesPost ? { generationReadyCount: null } : {}),
+      ...patch
+    };
     for (const listener of this.listeners) {
       listener(this.state);
     }
   }
 
   toggleTheme(): void {
-    this.commit({ theme: this.state.theme === 'light' ? 'dark' : 'light' });
+    this.setAppearance(this.state.theme === 'light' ? 'DARK' : 'LIGHT');
+  }
+
+  setAppearance(appearance: AppearanceMode): void {
+    this.commit({ appearance, theme: resolveAppearanceTheme(appearance) });
+  }
+
+  /** Called when the system colour scheme changes while appearance follows the system. */
+  syncSystemTheme(): void {
+    if (this.state.appearance !== 'SYSTEM') return;
+    const theme = resolveAppearanceTheme('SYSTEM');
+    if (theme !== this.state.theme) this.commit({ theme });
+  }
+
+  setAppPreference<K extends keyof AppPreferences>(key: K, value: AppPreferences[K]): void {
+    this.commit({ appPrefs: { ...this.state.appPrefs, [key]: value } });
+  }
+
+  setSettingsPage(page: SettingsPageId): void {
+    this.commit({ settingsPage: page });
+  }
+
+  togglePassthroughLanguage(lang: TargetLanguageCode): void {
+    const has = this.state.passthroughLangs.includes(lang);
+    this.commit({
+      passthroughLangs: has
+        ? this.state.passthroughLangs.filter((l) => l !== lang)
+        : [...this.state.passthroughLangs, lang]
+    });
+  }
+
+  /** Stub for rows that hand off to the iOS Settings app or the App Store. */
+  openSystemHandoffForDemo(label: string): void {
+    this.commit({ lastEarconBanner: `已打开${label}` });
+  }
+
+  clearAudioCache(): void {
+    this.commit({
+      totalDiskUsedMb: Math.max(0, this.state.totalDiskUsedMb - this.state.audioCacheUsedMb),
+      audioCacheUsedMb: 0,
+      lastEarconBanner: '已清除音频缓存'
+    });
   }
 
   setHomeRegionForDemo(region: RegionCode): void {
@@ -178,10 +291,10 @@ export class PrototypeStore {
     });
   }
 
-  /** Stub: moves to the next tier and starts a fresh month of usage. */
-  upgradeTierForDemo(): void {
-    const next = getNextTier(this.state.subscriptionTier);
-    if (!next) return;
+  /** Stub: moves up to the given tier (default: the next one) and starts a fresh month of usage. */
+  upgradeTierForDemo(target?: SubscriptionTier): void {
+    const next = target ?? getNextTier(this.state.subscriptionTier);
+    if (!next || TIER_RANK[next] <= TIER_RANK[this.state.subscriptionTier]) return;
     const pending = this.state.quotaGatePostId;
     const expand = this.state.quotaGateExpand;
     this.commit({
@@ -242,14 +355,17 @@ export class PrototypeStore {
       isPlaybackOptionsOpen: false,
       isDirectorSheetOpen: false,
       isSiteLoginSheetOpen: false,
+      isInAppBrowserOpen: false,
       isLockScreenPreviewOpen: false,
+      browserDocument: null,
+      settingsPage: 'ROOT',
       shareOverlayScenario: 'NONE',
       pendingShareIntent: null,
       highRiskDialog: 'NONE'
     });
   }
 
-  completeSignIn(): void {
+  completeSignIn(method: SignInMethod = 'APPLE'): void {
     const pending = this.state.pendingShareIntent;
     let nextPosts = this.state.posts;
     let nextBanner: string | null = null;
@@ -259,6 +375,7 @@ export class PrototypeStore {
       const isSameLang = pending.sourceLang === 'zh-CN' || pending.sourceLang === 'zh-TW';
       const recoveredItem: CanonicalPostItem = {
         postId: recoveredId,
+        sourceUrl: `https://${pending.sourceDomain}/t/shared-link`,
         sourceDomain: pending.sourceDomain,
         platformName: platformNameForDomain(pending.sourceDomain),
         postTitle: pending.postTitle,
@@ -274,7 +391,6 @@ export class PrototypeStore {
         languageTier: pending.languageTier,
         cacheDomain: pending.requiresSiteCredential ? 'PRIVATE' : 'PUBLIC',
         videoChapterMode: 'NONE',
-        totalDurationSec: 215,
         isStarred: false,
         utterances: [
           {
@@ -286,6 +402,8 @@ export class PrototypeStore {
             unitKind: 'POST_BODY',
             speakerSlotLabel: '原帖作者',
             authorRoleTag: 'OP',
+            authorId: 'link_author',
+            isAnonymous: false,
             emotionTag: 'NEUTRAL',
             mediaOnlyType: 'NONE',
             isReplyIndented: false,
@@ -307,6 +425,8 @@ export class PrototypeStore {
 
     this.commit({
       isAuthenticated: true,
+      signInMethod: method,
+      settingsPage: 'ROOT',
       activeTab: 'QUEUE',
       shareOverlayScenario: 'NONE',
       pendingShareIntent: null,
@@ -350,6 +470,7 @@ export class PrototypeStore {
     const domain = isAuthSite ? 'linux.do' : 'lobste.rs';
     const newPost: CanonicalPostItem = {
       postId: newId,
+      sourceUrl: `https://${domain}/t/shared-link`,
       sourceDomain: domain,
       platformName: platformNameForDomain(domain),
       postTitle: isAuthSite ? '容器网络排障实录' : '现代编译器增量链接内存开销对比',
@@ -366,7 +487,6 @@ export class PrototypeStore {
       languageTier: 'TIER_1',
       cacheDomain: isAuthSite ? 'PRIVATE' : 'PUBLIC',
       videoChapterMode: 'NONE',
-      totalDurationSec: 228,
       isStarred: false,
       utterances: [
         {
@@ -378,6 +498,8 @@ export class PrototypeStore {
           unitKind: 'POST_BODY',
           speakerSlotLabel: '原帖作者',
           authorRoleTag: 'OP',
+          authorId: 'link_author',
+          isAnonymous: false,
           emotionTag: 'NEUTRAL',
           mediaOnlyType: 'NONE',
           isReplyIndented: false,
@@ -436,6 +558,7 @@ export class PrototypeStore {
     const pastedId = `post-paste-${this.state.posts.length + 1}`;
     const pastedPost: CanonicalPostItem = {
       postId: pastedId,
+      sourceUrl: 'https://lwn.net/Articles/pasted-link',
       sourceDomain: 'lwn.net',
       platformName: platformNameForDomain('lwn.net'),
       postTitle: '内核异步音频环形缓冲延迟调优纪要',
@@ -450,7 +573,6 @@ export class PrototypeStore {
       languageTier: 'TIER_1',
       cacheDomain: 'PUBLIC',
       videoChapterMode: 'NONE',
-      totalDurationSec: 264,
       isStarred: false,
       utterances: [
         {
@@ -462,6 +584,8 @@ export class PrototypeStore {
           unitKind: 'POST_BODY',
           speakerSlotLabel: '原帖作者',
           authorRoleTag: 'OP',
+          authorId: 'link_author',
+          isAnonymous: false,
           emotionTag: 'NEUTRAL',
           mediaOnlyType: 'NONE',
           isReplyIndented: false,
@@ -491,11 +615,11 @@ export class PrototypeStore {
   }
 
   selectTab(tab: PrimaryTabId): void {
-    this.commit({ activeTab: tab, deepTierUpgradeNoticeVisible: false });
-  }
-
-  setBookmarkSegment(segment: 'TIMESTAMPS' | 'STARRED_POSTS'): void {
-    this.commit({ bookmarkSegment: segment });
+    this.commit({
+      activeTab: tab,
+      deepTierUpgradeNoticeVisible: false,
+      ...(tab === 'SETTINGS' && this.state.activeTab === 'SETTINGS' ? { settingsPage: 'ROOT' } : {})
+    });
   }
 
   selectPostForPlayback(postId: string, expandSheet: boolean): void {
@@ -541,7 +665,9 @@ export class PrototypeStore {
   setNowPlayingExpanded(expanded: boolean): void {
     this.commit({
       isNowPlayingExpanded: expanded,
-      ...(expanded ? {} : { isDirectorSheetOpen: false, isPlaybackOptionsOpen: false })
+      ...(expanded
+        ? {}
+        : { isDirectorSheetOpen: false, isPlaybackOptionsOpen: false, isInAppBrowserOpen: false })
     });
   }
 
@@ -553,14 +679,21 @@ export class PrototypeStore {
     if (this.state.playbackKind === 'HALTED_INTEGRITY_VIOLATION') {
       return;
     }
+    if (isPostFinished(this.state) && this.state.playbackKind === 'PAUSED') {
+      this.commit({
+        activeUtteranceIndex: 0,
+        chapterElapsedSec: 0,
+        playbackKind: 'PLAYING_CLOUD_PRIMARY'
+      });
+      return;
+    }
     const nextKind: PlaybackSessionKind =
       this.state.playbackKind === 'PAUSED' ? 'PLAYING_CLOUD_PRIMARY' : 'PAUSED';
     this.commit({ playbackKind: nextKind });
   }
 
   selectUtteranceIndex(idx: number): void {
-    const post = getActivePost(this.state);
-    if (idx < 0 || idx >= post.utterances.length) return;
+    if (idx < 0 || idx >= getReadyUtteranceCount(this.state)) return;
     this.commit({
       activeUtteranceIndex: idx,
       chapterElapsedSec: 8,
@@ -572,8 +705,10 @@ export class PrototypeStore {
 
   nextChapterOrUtterance(): void {
     if (this.state.playbackKind === 'HALTED_INTEGRITY_VIOLATION') return;
-    const post = getActivePost(this.state);
-    const nextIdx = Math.min(post.utterances.length - 1, this.state.activeUtteranceIndex + 1);
+    const nextIdx = Math.min(
+      getReadyUtteranceCount(this.state) - 1,
+      this.state.activeUtteranceIndex + 1
+    );
     this.commit({
       activeUtteranceIndex: nextIdx,
       chapterElapsedSec: 0
@@ -603,9 +738,10 @@ export class PrototypeStore {
   seekToAbsolutePostSec(targetAbsSec: number): void {
     if (this.state.playbackKind === 'HALTED_INTEGRITY_VIOLATION') return;
     const post = getActivePost(this.state);
-    const clampedSec = Math.max(0, Math.min(post.totalDurationSec, targetAbsSec));
+    const clampedSec = Math.max(0, Math.min(getReadySec(this.state), targetAbsSec));
+    const readyCount = getReadyUtteranceCount(this.state);
     let nextIdx = 0;
-    post.utterances.forEach((u, idx) => {
+    post.utterances.slice(0, readyCount).forEach((u, idx) => {
       if (clampedSec >= u.startOffsetSec) {
         nextIdx = idx;
       }
@@ -631,17 +767,82 @@ export class PrototypeStore {
     const currentUtt = post.utterances[this.state.activeUtteranceIndex];
     if (!currentUtt) return;
 
-    const nextInUtt = this.state.chapterElapsedSec + deltaSec;
+    // Round first: reaching the last second counts as finished, so no blank frame sits between lines.
+    const nextInUtt = Math.round(this.state.chapterElapsedSec + deltaSec);
     if (nextInUtt < currentUtt.durationSec) {
-      this.commit({ chapterElapsedSec: Math.round(nextInUtt) });
-    } else if (this.state.activeUtteranceIndex + 1 < post.utterances.length) {
+      this.commit({ chapterElapsedSec: nextInUtt });
+    } else if (this.state.activeUtteranceIndex + 1 < getReadyUtteranceCount(this.state)) {
       this.commit({
         activeUtteranceIndex: this.state.activeUtteranceIndex + 1,
         chapterElapsedSec: 0
       });
+    } else if (isScriptGenerating(this.state)) {
+      // Caught up with the stream: wait for the next utterance instead of ending.
+      this.commit({
+        playbackKind: 'BUFFERING_TUNING_WAIT',
+        chapterElapsedSec: currentUtt.durationSec
+      });
+    } else if (this.state.appPrefs.isAutoPlayNextEnabled && getAdjacentPostId(this.state, 1)) {
+      this.skipToAdjacentPost(1);
     } else {
-      this.commit({ playbackKind: 'PAUSED' });
+      this.commit({ playbackKind: 'PAUSED', chapterElapsedSec: currentUtt.durationSec });
     }
+  }
+
+  /** Demo: show the script arriving piece by piece. */
+  startStreamingDemo(): void {
+    const total = getActivePost(this.state).utterances.length;
+    this.commit({
+      isAuthenticated: true,
+      isNowPlayingExpanded: true,
+      generationReadyCount: Math.max(1, Math.min(3, total - 1)),
+      activeUtteranceIndex: 0,
+      chapterElapsedSec: 0,
+      playbackKind: 'PLAYING_CLOUD_PRIMARY'
+    });
+  }
+
+  finishStreamingDemo(): void {
+    this.commit({ generationReadyCount: null });
+  }
+
+  /** One more utterance finished synthesis. Resumes playback if it was waiting for exactly this one. */
+  markNextUtteranceReady(): void {
+    if (!isScriptGenerating(this.state)) return;
+    const post = getActivePost(this.state);
+    const nextCount = getReadyUtteranceCount(this.state) + 1;
+    const current = post.utterances[this.state.activeUtteranceIndex];
+    const wasWaiting =
+      this.state.playbackKind === 'BUFFERING_TUNING_WAIT' &&
+      Boolean(current) &&
+      this.state.chapterElapsedSec >= (current?.durationSec ?? 0) &&
+      this.state.activeUtteranceIndex + 1 < nextCount;
+    this.commit({
+      generationReadyCount: nextCount >= post.utterances.length ? null : nextCount,
+      ...(wasWaiting
+        ? {
+            activeUtteranceIndex: this.state.activeUtteranceIndex + 1,
+            chapterElapsedSec: 0,
+            playbackKind: 'PLAYING_CLOUD_PRIMARY' as const
+          }
+        : {})
+    });
+  }
+
+  setPlaybackRate(rate: PrototypeAppState['playbackRate']): void {
+    this.commit({ playbackRate: rate });
+  }
+
+  openInAppBrowser(): void {
+    this.commit({ isInAppBrowserOpen: true, isPlaybackOptionsOpen: false, browserDocument: null });
+  }
+
+  openDocumentInAppBrowser(document: { title: string; url: string }): void {
+    this.commit({ isInAppBrowserOpen: true, browserDocument: document });
+  }
+
+  closeInAppBrowser(): void {
+    this.commit({ isInAppBrowserOpen: false });
   }
 
   cyclePlaybackRate(): void {
@@ -659,60 +860,6 @@ export class PrototypeStore {
       return;
     }
     this.commit({ perPostOverride: override });
-  }
-
-  addBookmarkAtCurrentPosition(): void {
-    const post = getActivePost(this.state);
-    const utt = post.utterances[this.state.activeUtteranceIndex] ?? post.utterances[0];
-    if (!utt) return;
-
-    const absSec = utt.startOffsetSec + this.state.chapterElapsedSec;
-    const newBookmark = {
-      bookmarkId: `bm-${this.state.bookmarks.length + 1}-${absSec}`,
-      postId: post.postId,
-      postTitle: post.postTitle,
-      chapterTitle: utt.chapterTitle,
-      speakerSlotLabel: utt.speakerSlotLabel,
-      excerptText: utt.translatedText ?? utt.cleanSourceText,
-      positionSec: absSec,
-      createdLabel: `已记录于 ${formatTimeMmSs(absSec)}`
-    };
-
-    this.commit({
-      bookmarks: [newBookmark, ...this.state.bookmarks],
-      lastEarconBanner: `已添加书签 ${formatTimeMmSs(absSec)}`
-    });
-  }
-
-  jumpToBookmark(bookmarkId: string): void {
-    const bm = this.state.bookmarks.find((item) => item.bookmarkId === bookmarkId);
-    if (!bm) return;
-    const targetPost = this.state.posts.find((p) => p.postId === bm.postId);
-    if (!targetPost) return;
-    if (this.applyQuotaGate(targetPost.postId, true)) return;
-
-    let matchIdx = 0;
-    targetPost.utterances.forEach((u, idx) => {
-      if (bm.positionSec >= u.startOffsetSec) {
-        matchIdx = idx;
-      }
-    });
-    const matchedUtt = targetPost.utterances[matchIdx];
-    const offsetInUtt = matchedUtt ? Math.max(0, bm.positionSec - matchedUtt.startOffsetSec) : 0;
-
-    this.commit({
-      activePostId: targetPost.postId,
-      activeUtteranceIndex: matchIdx,
-      chapterElapsedSec: offsetInUtt,
-      playbackKind: 'PLAYING_CLOUD_PRIMARY',
-      isNowPlayingExpanded: true
-    });
-  }
-
-  deleteBookmark(bookmarkId: string): void {
-    this.commit({
-      bookmarks: this.state.bookmarks.filter((b) => b.bookmarkId !== bookmarkId)
-    });
   }
 
   toggleStarActivePost(): void {
@@ -764,7 +911,7 @@ export class PrototypeStore {
       isDirectorSheetOpen: false,
       dailyCallsUsed: Math.min(RUNTIME_PARAMS.rDailyFupLimit, this.state.dailyCallsUsed + 1),
       playbackKind: 'PLAYING_CLOUD_PRIMARY',
-      lastEarconBanner: '已应用导播偏好'
+      lastEarconBanner: '已应用编导偏好'
     });
   }
 
@@ -842,7 +989,6 @@ export class PrototypeStore {
         highRiskDialog: 'NONE',
         audioCacheUsedMb: 0,
         totalDiskUsedMb: 4,
-        bookmarks: [],
         posts: INITIAL_POSTS.filter((p) => p.isPresetSample),
         activePostId: INITIAL_POSTS[0].postId,
         activeUtteranceIndex: 0,
@@ -852,16 +998,46 @@ export class PrototypeStore {
       return;
     }
 
+    if (dialog === 'REVOKE_ALL_SITES') {
+      this.commit({
+        highRiskDialog: 'NONE',
+        siteCredentials: this.state.siteCredentials.map((c) => ({
+          ...c,
+          isAuthorizedInKeychain: false
+        })),
+        lastEarconBanner: '已清除全部站点登录信息'
+      });
+      return;
+    }
+
+    if (dialog === 'SIGN_OUT') {
+      // Local key and cache are destroyed; the cloud account, tier and usage stay.
+      const resetState = createInitialPrototypeState();
+      this.commit({
+        ...resetState,
+        theme: this.state.theme,
+        appearance: this.state.appearance,
+        homeRegion: this.state.homeRegion,
+        subscriptionTier: this.state.subscriptionTier,
+        quotaUsedSec: this.state.quotaUsedSec,
+        dailyCallsUsed: this.state.dailyCallsUsed,
+        ...localDataWipePatch(),
+        isAuthenticated: false,
+        highRiskDialog: 'NONE',
+        lastEarconBanner: '已退出登录'
+      });
+      return;
+    }
+
     if (dialog === 'ACCOUNT_ERASURE') {
       const resetState = createInitialPrototypeState();
       this.commit({
         ...resetState,
         theme: this.state.theme,
+        appearance: this.state.appearance,
         homeRegion: this.state.homeRegion,
+        ...localDataWipePatch(),
         isAuthenticated: false,
-        audioCacheUsedMb: 0,
-        totalDiskUsedMb: 0,
-        bookmarks: [],
         highRiskDialog: 'NONE',
         lastEarconBanner: '账号已注销'
       });

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Post&amp;Comments Reader 端侧贴文采集器</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <div>
+          <h1 class="title">端侧自动采集器</h1>
+          <p class="subtitle">模拟 iOS 自动锁定主帖并下滑抓取评论，不读取登录凭证</p>
+        </div>
+        <span id="platform-badge" class="badge">检测中…</span>
+      </header>
+
+      <div id="alert-box" class="alert hidden"></div>
+
+      <section class="card">
+        <div class="row-between">
+          <span class="section-label">当前页面与采集进度</span>
+          <span id="phase-pill" class="phase-pill idle">待采集</span>
+        </div>
+        <div id="post-title" class="post-title">正在读取当前页面信息…</div>
+        <div id="post-stats" class="stats">点击下方按钮后将自动锁定主帖并下滑抓取评论</div>
+        <div id="progress-wrap" class="progress-wrap hidden">
+          <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <div id="preview-list" class="preview-list"></div>
+      </section>
+
+      <section class="card form-grid">
+        <div class="field">
+          <label for="account-select">推送至测试账号</label>
+          <select id="account-select"></select>
+        </div>
+
+        <div class="two-col">
+          <div class="field">
+            <label for="push-mode-select">推送方式（模拟 iOS）</label>
+            <select id="push-mode-select">
+              <option value="INCREMENTAL">增量流式推送（首包快轨）</option>
+              <option value="ONE_SHOT">采完一次性推送</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="max-comments-select">评论采集上限</label>
+            <select id="max-comments-select">
+              <option value="30">最多 30 条</option>
+              <option value="60" selected>最多 60 条（默认）</option>
+              <option value="80">最多 80 条</option>
+              <option value="120">最多 120 条</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="cache-domain-select">缓存域</label>
+          <select id="cache-domain-select">
+            <option value="PRIVATE">私有隔离缓存（推荐 · 需登录内容）</option>
+            <option value="PUBLIC">公开共享缓存（仅公开免登录帖）</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="bff-url-input">本机测试台架网关地址</label>
+          <input id="bff-url-input" type="url" value="http://127.0.0.1:8787" />
+        </div>
+      </section>
+
+      <footer class="actions">
+        <button id="capture-btn" type="button" class="btn-primary" disabled>
+          一键自动采集并推送
+        </button>
+        <a
+          id="open-workbench-link"
+          class="btn-secondary"
+          href="http://127.0.0.1:5179/?tab=accounts"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          打开测试台架
+        </a>
+      </footer>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

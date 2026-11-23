@@ -1,0 +1,481 @@
+import {
+  Activity,
+  BarChart3,
+  Calculator,
+  CheckCheck,
+  ChevronRight,
+  Clock,
+  FileAudio,
+  FileSearch,
+  FlaskConical,
+  GlobeLock,
+  Headphones,
+  Lock,
+  Moon,
+  Network,
+  OctagonAlert,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  ScrollText,
+  Search,
+  SearchCheck,
+  ShieldAlert,
+  SlidersHorizontal,
+  Sun,
+  Trash2,
+  UserCog,
+  Users,
+} from "lucide-react";
+import { type ReactNode, createContext, useContext, useEffect, useState } from "react";
+import type { ClientConnectionMode } from "../protocols/api-client";
+import {
+  ADMIN_ROLE_LABELS,
+  GATE_AND_SECURITY_COPY,
+  SHELL_COPY,
+  interpolateCopy,
+} from "../protocols/copy-dict";
+import { filterNavGroupsForRoles, findNavContextByPath } from "../protocols/rbac-nav";
+import type {
+  AdminBearerTokenPayload,
+  NavIconName,
+  NavRoutePath,
+  RegionCode,
+} from "../protocols/types";
+import { ModalDialog, RegionLockBadge } from "./ui-primitives";
+
+interface SidebarContextValue {
+  readonly collapsed: boolean;
+  readonly toggleCollapsed: () => void;
+}
+
+const SidebarContext = createContext<SidebarContextValue>({
+  collapsed: false,
+  toggleCollapsed: () => undefined,
+});
+
+export function SidebarProvider(props: { readonly children: ReactNode }): ReactNode {
+  const [collapsed, setCollapsed] = useState(false);
+  return (
+    <SidebarContext.Provider
+      value={{
+        collapsed,
+        toggleCollapsed: () => setCollapsed((prev) => !prev),
+      }}
+    >
+      {props.children}
+    </SidebarContext.Provider>
+  );
+}
+
+const ICON_COMPONENTS: Record<NavIconName, typeof Activity> = {
+  Activity,
+  ShieldAlert,
+  Network,
+  GlobeLock,
+  FileSearch,
+  Users,
+  Calculator,
+  BarChart3,
+  FileAudio,
+  Headphones,
+  SlidersHorizontal,
+  FlaskConical,
+  SearchCheck,
+  Trash2,
+  CheckCheck,
+  ScrollText,
+};
+
+export function NavMenuIcon(props: { readonly iconName: NavIconName }): ReactNode {
+  const IconComp = ICON_COMPONENTS[props.iconName];
+  return <IconComp size={16} strokeWidth={1.75} aria-hidden="true" />;
+}
+
+export function ComplianceRegionBanner(props: { readonly regionCode: RegionCode }): ReactNode {
+  const isCn = props.regionCode === "CN-Region";
+  const bannerText = isCn ? SHELL_COPY.bannerCnRegion : SHELL_COPY.bannerGlobalRegion;
+  return (
+    <header
+      className={`region-isolation-banner ${isCn ? "region-isolation-banner--cn" : "region-isolation-banner--global"}`}
+      aria-label="合规区域物理强隔离横幅"
+    >
+      <span>{bannerText}</span>
+      <RegionLockBadge regionCode={props.regionCode} />
+    </header>
+  );
+}
+
+function formatCountdownSec(remainingSec: number): string {
+  const clamped = Math.max(0, Math.floor(remainingSec));
+  const mm = String(Math.floor(clamped / 60)).padStart(2, "0");
+  const ss = String(clamped % 60).padStart(2, "0");
+  return `${mm}:${ss}`;
+}
+
+export function GlobalStatusTopbar(props: {
+  readonly activeRoute: string;
+  readonly idleTimeoutMin: number;
+  readonly remainingIdleSec: number;
+  readonly lastRefreshTimeText: string;
+  readonly connectionMode: ClientConnectionMode;
+  readonly themeMode: "light" | "dark";
+  readonly currentPersona: AdminBearerTokenPayload;
+  readonly personas: readonly AdminBearerTokenPayload[];
+  readonly onSelectPersona: (persona: AdminBearerTokenPayload) => void;
+  readonly onToggleTheme: () => void;
+  readonly onManualRefresh: () => void;
+  readonly onOpenCommandPalette: () => void;
+}): ReactNode {
+  const { collapsed, toggleCollapsed } = useContext(SidebarContext);
+  const navCtx = findNavContextByPath(props.activeRoute);
+  const isLive = props.connectionMode === "LIVE_BACKEND";
+
+  return (
+    <div className="global-status-topbar">
+      <div className="topbar-left">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={collapsed ? "展开侧边导航栏" : "折叠侧边导航栏"}
+          onClick={toggleCollapsed}
+        >
+          {collapsed ? (
+            <PanelLeftOpen size={16} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <PanelLeftClose size={16} strokeWidth={1.75} aria-hidden="true" />
+          )}
+        </button>
+        <nav aria-label="当前模块面包屑" className="breadcrumb-trail">
+          <span>{navCtx?.group.label ?? "安全门禁"}</span>
+          <ChevronRight size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span className="breadcrumb-current">{navCtx?.item.label ?? "权限拦截视图"}</span>
+        </nav>
+      </div>
+
+      <div className="topbar-right">
+        <button
+          type="button"
+          className="cmd-trigger-btn"
+          aria-label="打开授权模块快速跳转面板"
+          onClick={props.onOpenCommandPalette}
+        >
+          <Search size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span>快速跳转</span>
+          <kbd className="kbd-chip">⌘K</kbd>
+        </button>
+
+        <span className="topbar-divider" aria-hidden="true" />
+
+        <span
+          className="status-badge"
+          title={isLive ? "已连接区域实时管理接口" : "当前处于本地演练态"}
+        >
+          <span
+            className={isLive ? "live-dot" : "live-dot live-dot--fallback"}
+            aria-hidden="true"
+          />
+          <span>{isLive ? "实时 API" : "本地演练"}</span>
+        </span>
+
+        <button
+          type="button"
+          className="btn tabular-nums"
+          onClick={props.onManualRefresh}
+          aria-label="刷新当前视图指标数据"
+        >
+          <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span>{props.lastRefreshTimeText}</span>
+        </button>
+
+        <span
+          className="status-badge tabular-nums"
+          title={interpolateCopy(SHELL_COPY.idleCountdownHint, {
+            t_admin_idle_min: props.idleTimeoutMin,
+          })}
+        >
+          <Clock size={13} strokeWidth={1.75} aria-hidden="true" />
+          <span>{formatCountdownSec(props.remainingIdleSec)}</span>
+        </span>
+
+        <span className="topbar-divider" aria-hidden="true" />
+
+        <label
+          style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px" }}
+        >
+          <UserCog size={15} strokeWidth={1.75} aria-hidden="true" />
+          <select
+            aria-label="切换演示会话管理员账号与角色"
+            className="select-control"
+            style={{ minHeight: "32px", padding: "3px 8px", fontSize: "12px", fontWeight: 600 }}
+            value={props.currentPersona.admin_id}
+            onChange={(ev) => {
+              const chosen = props.personas.find((p) => p.admin_id === ev.target.value);
+              if (chosen) props.onSelectPersona(chosen);
+            }}
+          >
+            {props.personas.map((p) => {
+              const rCode = p.roles[0] ?? "DEVOPS";
+              return (
+                <option key={p.admin_id} value={p.admin_id}>
+                  {`${rCode} · ${p.display_name} (${ADMIN_ROLE_LABELS[rCode]})`}
+                </option>
+              );
+            })}
+          </select>
+        </label>
+
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={props.themeMode === "light" ? "切换至暗色模式" : "切换至亮色模式"}
+          onClick={props.onToggleTheme}
+        >
+          {props.themeMode === "light" ? (
+            <Moon size={16} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <Sun size={16} strokeWidth={1.75} aria-hidden="true" />
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function QuickCommandPalette(props: {
+  readonly open: boolean;
+  readonly currentPersona: AdminBearerTokenPayload;
+  readonly onClose: () => void;
+  readonly onNavigate: (route: NavRoutePath) => void;
+}): ReactNode {
+  const [query, setQuery] = useState("");
+  const [selectedIdx, setSelectedIdx] = useState(0);
+
+  const allItems = filterNavGroupsForRoles(props.currentPersona.roles).flatMap((group) =>
+    group.items.map((item) => ({
+      groupLabel: group.label,
+      label: item.label,
+      routePath: item.routePath,
+      iconName: item.iconName,
+    })),
+  );
+  const trimmed = query.trim().toLowerCase();
+  const filtered = trimmed
+    ? allItems.filter(
+        (it) =>
+          it.label.toLowerCase().includes(trimmed) ||
+          it.groupLabel.toLowerCase().includes(trimmed) ||
+          it.routePath.toLowerCase().includes(trimmed),
+      )
+    : allItems;
+
+  useEffect(() => {
+    if (!props.open) {
+      setQuery("");
+      setSelectedIdx(0);
+    }
+  }, [props.open]);
+
+  if (!props.open) return null;
+
+  const clampedIdx = Math.min(selectedIdx, Math.max(0, filtered.length - 1));
+
+  return (
+    <div
+      className="overlay-backdrop overlay-backdrop--open"
+      role="presentation"
+      onMouseDown={(ev) => {
+        if (ev.target === ev.currentTarget) props.onClose();
+      }}
+    >
+      <dialog
+        open
+        className="cmd-palette-panel cmd-palette-panel--open"
+        aria-modal="true"
+        aria-label="授权模块快速跳转"
+      >
+        <div className="cmd-palette-input-row">
+          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+          <input
+            type="text"
+            className="cmd-palette-input"
+            placeholder="输入模块名称或路由路径，仅列出当前角色已授权页面"
+            value={query}
+            onChange={(ev) => {
+              setQuery(ev.target.value);
+              setSelectedIdx(0);
+            }}
+            onKeyDown={(ev) => {
+              if (ev.key === "Escape") props.onClose();
+              if (ev.key === "ArrowDown") {
+                ev.preventDefault();
+                setSelectedIdx((i) => Math.min(filtered.length - 1, i + 1));
+              }
+              if (ev.key === "ArrowUp") {
+                ev.preventDefault();
+                setSelectedIdx((i) => Math.max(0, i - 1));
+              }
+              if (ev.key === "Enter" && filtered[clampedIdx]) {
+                props.onNavigate(filtered[clampedIdx].routePath);
+                props.onClose();
+              }
+            }}
+          />
+          <kbd className="kbd-chip">ESC</kbd>
+        </div>
+        <div className="cmd-palette-list">
+          {filtered.length === 0 ? (
+            <div style={{ padding: "20px 12px", fontSize: "13px", color: "var(--text-muted)" }}>
+              未匹配到当前角色有权访问的模块。
+            </div>
+          ) : (
+            filtered.map((item, idx) => (
+              <button
+                key={item.routePath}
+                type="button"
+                className={
+                  idx === clampedIdx
+                    ? "cmd-palette-item cmd-palette-item--selected"
+                    : "cmd-palette-item"
+                }
+                onMouseEnter={() => setSelectedIdx(idx)}
+                onClick={() => {
+                  props.onNavigate(item.routePath);
+                  props.onClose();
+                }}
+              >
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
+                  <NavMenuIcon iconName={item.iconName} />
+                  <span>{item.label}</span>
+                </span>
+                <span className="mono-code" style={{ color: "var(--text-muted)" }}>
+                  {item.groupLabel}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+        <div className="cmd-palette-footer">
+          <span>上下方向键选择，回车跳转</span>
+          <span className="mono-code">{`已授权 ${allItems.length} 项模块`}</span>
+        </div>
+      </dialog>
+    </div>
+  );
+}
+
+export function RbacSidebar(props: {
+  readonly currentPersona: AdminBearerTokenPayload;
+  readonly activeRoute: string;
+  readonly onNavigate: (route: NavRoutePath) => void;
+}): ReactNode {
+  const { collapsed } = useContext(SidebarContext);
+  const visibleGroups = filterNavGroupsForRoles(props.currentPersona.roles);
+
+  return (
+    <aside
+      className={collapsed ? "console-sidebar console-sidebar--collapsed" : "console-sidebar"}
+      aria-label="基于角色的侧边模块导航栏"
+    >
+      {visibleGroups.map((group) => (
+        <div key={group.groupKey} className="sidebar-group">
+          {collapsed ? null : <div className="sidebar-group-title">{group.label}</div>}
+          {group.items.map((item) => {
+            const isActive = props.activeRoute === item.routePath;
+            return (
+              <button
+                key={item.itemKey}
+                type="button"
+                aria-current={isActive ? "page" : undefined}
+                aria-label={collapsed ? `${group.label} ${item.label}` : undefined}
+                title={collapsed ? item.label : undefined}
+                className={isActive ? "sidebar-nav-btn sidebar-nav-btn--active" : "sidebar-nav-btn"}
+                onClick={() => props.onNavigate(item.routePath)}
+              >
+                <NavMenuIcon iconName={item.iconName} />
+                {collapsed ? null : <span>{item.label}</span>}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+      {collapsed ? null : (
+        <div className="sidebar-footer-note">
+          <Lock
+            size={14}
+            strokeWidth={1.75}
+            aria-hidden="true"
+            style={{ flexShrink: 0, marginTop: "2px" }}
+          />
+          <span>独立加密合规审计库与本后台隔离，常规角色无访问权限。</span>
+        </div>
+      )}
+    </aside>
+  );
+}
+
+export function CrossRegionMismatchFullScreen(props: {
+  readonly instanceRegion: RegionCode;
+  readonly tokenRegion: RegionCode;
+  readonly onResetToValidPersona: () => void;
+}): ReactNode {
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <ComplianceRegionBanner regionCode={props.instanceRegion} />
+      <div
+        style={{
+          flex: 1,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: "24px",
+        }}
+      >
+        <div className="surface-card surface-card--p0" style={{ maxWidth: "620px" }} role="alert">
+          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+            <OctagonAlert size={22} strokeWidth={1.75} aria-hidden="true" />
+            <h1 className="page-title">403 ADMIN_REGION_MISMATCH</h1>
+          </div>
+          <p className="alert-desc">
+            {interpolateCopy(GATE_AND_SECURITY_COPY.crossRegionTokenBlocked, {
+              token_region: props.tokenRegion,
+              region_code: props.instanceRegion,
+            })}
+          </p>
+          <div>
+            <button type="button" className="btn btn-primary" onClick={props.onResetToValidPersona}>
+              切换回本合规区域授权演示会话
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function IdleExpiredModal(props: {
+  readonly open: boolean;
+  readonly regionCode: RegionCode;
+  readonly idleTimeoutMin: number;
+  readonly onReauthenticate: () => void;
+}): ReactNode {
+  return (
+    <ModalDialog
+      open={props.open}
+      title="会话超时锁定 (ADMIN_SESSION_IDLE_EXPIRED)"
+      regionCode={props.regionCode}
+      onClose={props.onReauthenticate}
+      footer={
+        <button type="button" className="btn btn-primary" onClick={props.onReauthenticate}>
+          完成 MFA 多因素重认证并恢复会话
+        </button>
+      }
+    >
+      <p className="alert-desc">
+        {interpolateCopy(SHELL_COPY.idleExpiredReauthPrompt, {
+          t_admin_idle_min: props.idleTimeoutMin,
+        })}
+      </p>
+    </ModalDialog>
+  );
+}

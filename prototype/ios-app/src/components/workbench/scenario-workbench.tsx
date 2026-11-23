@@ -173,6 +173,22 @@ export function ScenarioWorkbench({
                   小语种帖子
                 </Button>
                 <Button
+                  variant={state.generationReadyCount !== null ? 'default' : 'outline'}
+                  size="sm"
+                  className="justify-start"
+                  onClick={() => store.startStreamingDemo()}
+                >
+                  边生成边播
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="justify-start"
+                  onClick={() => store.finishStreamingDemo()}
+                >
+                  生成完成
+                </Button>
+                <Button
                   variant={state.isLockScreenPreviewOpen ? 'default' : 'outline'}
                   size="sm"
                   className="justify-start"

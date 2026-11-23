@@ -70,9 +70,43 @@ export type PlaybackSessionKind =
   | 'PAUSED'
   | 'HALTED_INTEGRITY_VIOLATION';
 
-export type PrimaryTabId = 'QUEUE' | 'BOOKMARKS' | 'SETTINGS';
+export type PrimaryTabId = 'QUEUE' | 'STARRED' | 'SETTINGS';
 export type ShareTriggerScenario = 'NONE' | 'PUBLIC_DIRECT_OK' | 'AUTH_SITE_DEFERRED';
-export type HighRiskDialogKind = 'NONE' | 'CRYPTO_WIPE_LOCAL' | 'ACCOUNT_ERASURE';
+export type HighRiskDialogKind =
+  | 'NONE'
+  | 'CRYPTO_WIPE_LOCAL'
+  | 'ACCOUNT_ERASURE'
+  | 'SIGN_OUT'
+  | 'REVOKE_ALL_SITES';
+
+export type SettingsPageId =
+  | 'ROOT'
+  | 'ACCOUNT'
+  | 'PLAYBACK'
+  | 'NOTIFICATIONS'
+  | 'APPEARANCE'
+  | 'STORAGE'
+  | 'SECURITY'
+  | 'SUBSCRIPTION'
+  | 'HELP';
+
+export type AppearanceMode = 'SYSTEM' | 'LIGHT' | 'DARK';
+export type SignInMethod = 'APPLE' | 'EMAIL';
+
+export interface AppPreferences {
+  readonly isEarconEnabled: boolean;
+  readonly isAutoPlayNextEnabled: boolean;
+  readonly isPrefetchWifiOnly: boolean;
+  readonly notifyFetchReady: boolean;
+  readonly notifySiteLoginExpired: boolean;
+  readonly notifySubscriptionReminder: boolean;
+  readonly notifyAnnouncements: boolean;
+}
+
+export interface BrowserDocument {
+  readonly title: string;
+  readonly url: string;
+}
 
 export interface RuntimeDisplayParams {
   readonly nBriefCount: number;
@@ -122,6 +156,8 @@ export interface UtteranceNode {
     | 'COMMENTER_B'
     | 'COMMENTER_C'
     | 'COMMENTER_D';
+  readonly authorId: string | null;
+  readonly isAnonymous: boolean;
   readonly emotionTag: EmotionTag;
   readonly mediaOnlyType: MediaOnlyType;
   readonly isReplyIndented: boolean;
@@ -141,6 +177,7 @@ export interface PostImage {
 
 export interface CanonicalPostItem {
   readonly postId: string;
+  readonly sourceUrl: string;
   readonly sourceDomain: string;
   readonly platformName: string;
   readonly postTitle: string;
@@ -153,20 +190,8 @@ export interface CanonicalPostItem {
   readonly languageTier: LanguageTier;
   readonly cacheDomain: CacheDomain;
   readonly videoChapterMode: VideoChapterMode;
-  readonly totalDurationSec: number;
   readonly isStarred: boolean;
   readonly utterances: readonly UtteranceNode[];
-}
-
-export interface BookmarkItem {
-  readonly bookmarkId: string;
-  readonly postId: string;
-  readonly postTitle: string;
-  readonly chapterTitle: string;
-  readonly speakerSlotLabel: string;
-  readonly excerptText: string;
-  readonly positionSec: number;
-  readonly createdLabel: string;
 }
 
 export interface SiteCredentialRecord {
@@ -185,13 +210,17 @@ export interface PendingShareIntent {
 
 export interface PrototypeAppState {
   readonly theme: 'light' | 'dark';
+  readonly appearance: AppearanceMode;
+  readonly signInMethod: SignInMethod;
+  readonly settingsPage: SettingsPageId;
+  readonly appPrefs: AppPreferences;
+  readonly browserDocument: BrowserDocument | null;
   readonly isAuthenticated: boolean;
   readonly homeRegion: RegionCode;
   readonly subscriptionTier: SubscriptionTier;
   readonly quotaUsedSec: number;
   readonly dailyCallsUsed: number;
   readonly activeTab: PrimaryTabId;
-  readonly bookmarkSegment: 'TIMESTAMPS' | 'STARRED_POSTS';
   readonly targetLang: TargetLanguageCode;
   readonly passthroughLangs: readonly TargetLanguageCode[];
   readonly perPostOverride: PerPostOverride;
@@ -201,6 +230,7 @@ export interface PrototypeAppState {
   readonly isDirectorSheetOpen: boolean;
   readonly isOriginalTextShown: boolean;
   readonly isSiteLoginSheetOpen: boolean;
+  readonly isInAppBrowserOpen: boolean;
   readonly siteLoginTargetDomain: string | null;
   readonly isLockScreenPreviewOpen: boolean;
   readonly shareOverlayScenario: ShareTriggerScenario;
@@ -213,6 +243,8 @@ export interface PrototypeAppState {
   readonly activePostId: string;
   readonly activeUtteranceIndex: number;
   readonly chapterElapsedSec: number;
+  /** null means every utterance is ready; a number means the script is still streaming in. */
+  readonly generationReadyCount: number | null;
   readonly playbackRate: 1.0 | 1.25 | 1.5 | 2.0;
   readonly directorPrefs: DirectorPreferences;
   readonly deepTierUpgradeNoticeVisible: boolean;
@@ -220,6 +252,5 @@ export interface PrototypeAppState {
   readonly audioCacheUsedMb: number;
   readonly totalDiskUsedMb: number;
   readonly posts: readonly CanonicalPostItem[];
-  readonly bookmarks: readonly BookmarkItem[];
   readonly siteCredentials: readonly SiteCredentialRecord[];
 }
