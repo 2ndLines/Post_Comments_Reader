@@ -74,10 +74,13 @@ export type PlaybackSessionKind =
 export type PrimaryTabId = 'HOME' | 'SETTINGS' | 'SEARCH' | 'NOTIFICATIONS';
 export type HomeTabId = 'FEED' | 'STARRED';
 export type FeedStatus = 'READY' | 'LOADING' | 'EMPTY' | 'ERROR' | 'OFFLINE';
-/** INPUT: link field and scan button. SCAN: camera. SCAN_RESULT: what the scan resolved to. */
-export type AddLinkSheetMode = 'CLOSED' | 'INPUT' | 'SCAN' | 'SCAN_RESULT';
+/**
+ * INPUT: bottom sheet with the link field and scan button. SCAN: full-screen camera.
+ * CONFIRM: bottom sheet shown after a link passes its check, offering 加入播放列表 / 立即播放.
+ */
+export type AddLinkSheetMode = 'CLOSED' | 'INPUT' | 'SCAN' | 'CONFIRM';
 /** Demo-only conditions the workbench can force. */
-export type AddLinkIssue = 'NONE' | 'EMPTY_CLIPBOARD' | 'CAMERA_DENIED' | 'NOT_POST_QR';
+export type AddLinkIssue = 'NONE' | 'CAMERA_DENIED' | 'NOT_POST_QR';
 export type LinkCheckStatus = 'IDLE' | 'CHECKING' | 'PASSED' | 'FAILED';
 export type LinkCheckFailure = 'INVALID_LINK' | 'NOT_POST_QR';
 
@@ -259,6 +262,8 @@ export interface PrototypeAppState {
   readonly notifications: readonly AppNotification[];
   readonly addLinkMode: AddLinkSheetMode;
   readonly addLinkIssue: AddLinkIssue;
+  /** Whether the clipboard holds a post link. Without one the field shows no 粘贴 button. */
+  readonly clipboardHasPostLink: boolean;
   /** Text in the link field. */
   readonly linkDraft: string;
   readonly linkCheck: LinkCheckState;

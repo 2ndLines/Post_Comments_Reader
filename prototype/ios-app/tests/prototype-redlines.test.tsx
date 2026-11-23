@@ -505,7 +505,24 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
           s.checkLink('not a link', 'INPUT');
         }
       ],
-      ['add link empty clipboard', (s) => s.setAddLinkIssueForDemo('EMPTY_CLIPBOARD')],
+      [
+        'add link no clipboard link',
+        (s) => {
+          s.setClipboardHasPostLinkForDemo(false);
+          s.openAddLinkSheet();
+          s.setLinkDraft('https://lwn.net/Articles/1/');
+        }
+      ],
+      [
+        'add link confirm',
+        (s) => {
+          vi.useFakeTimers();
+          s.openAddLinkSheet();
+          s.pasteLinkFromClipboard();
+          vi.advanceTimersByTime(LINK_CHECK_MS);
+          vi.useRealTimers();
+        }
+      ],
       [
         'add link scan',
         (s) => {
@@ -979,7 +996,7 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(getAdjacentPostId(store.getState(), 1)).toBe(playlist[0]?.postId);
   });
 
-  it('checks typed, pasted and scanned links before offering 加入播放 and 立即播放, and reports bad links, empty clipboard and camera issues', () => {
+  it('checks typed, pasted and scanned links, then opens the confirm sheet; shows 粘贴 only with a clipboard link and 添加 once typed', () => {
     vi.useFakeTimers();
     try {
       const store = new PrototypeStore();
@@ -989,23 +1006,35 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
 
       store.openAddLinkSheet();
       expect(store.getState().addLinkMode).toBe('INPUT');
-      expect(renderSheet()).toContain('扫描二维码');
+      const emptyHtml = renderSheet();
+      expect(emptyHtml).toContain('扫描二维码');
+      expect(emptyHtml).toContain('粘贴');
 
-      store.checkLink('not a link', 'INPUT');
-      expect(store.getState().linkCheck.status).toBe('FAILED');
-      expect(renderSheet()).toContain('这不是有效的帖子链接');
-
-      store.setAddLinkIssueForDemo('EMPTY_CLIPBOARD');
+      store.setClipboardHasPostLinkForDemo(false);
+      expect(renderSheet()).not.toContain('>粘贴<');
       expect(store.pasteLinkFromClipboard()).toBe(false);
+      store.setLinkDraft('not a link');
+      expect(renderSheet()).toContain('>添加<');
+      store.submitLinkDraft();
+      expect(store.getState().linkCheck.status).toBe('FAILED');
+      expect(store.getState().addLinkMode).toBe('INPUT');
+      expect(renderSheet()).toContain('这不是有效的帖子链接');
+      store.setLinkDraft('not a link!');
+      expect(renderSheet()).not.toContain('这不是有效的帖子链接');
+      store.setClipboardHasPostLinkForDemo(true);
 
       store.openAddLinkSheet();
       expect(store.pasteLinkFromClipboard()).toBe(true);
       expect(store.getState().linkCheck.status).toBe('CHECKING');
-      expect(renderSheet()).not.toContain('立即播放');
+      const checkingHtml = renderSheet();
+      expect(checkingHtml).toContain('正在检测链接');
+      expect(checkingHtml).not.toContain('>粘贴<');
+      expect(checkingHtml).not.toContain('立即播放');
       vi.advanceTimersByTime(LINK_CHECK_MS);
       expect(store.getState().linkCheck.status).toBe('PASSED');
+      expect(store.getState().addLinkMode).toBe('CONFIRM');
       const passedHtml = renderSheet();
-      expect(passedHtml).toContain('加入播放');
+      expect(passedHtml).toContain('加入播放列表');
       expect(passedHtml).toContain('立即播放');
 
       store.confirmCheckedLink(false);
@@ -1016,18 +1045,23 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
       store.setAddLinkIssueForDemo('CAMERA_DENIED');
       store.completeQrScanForDemo();
       expect(store.getState().addLinkMode).toBe('SCAN');
+      expect(renderSheet()).toContain('没有相机权限');
 
       store.setAddLinkIssueForDemo('NOT_POST_QR');
       store.completeQrScanForDemo();
-      expect(store.getState().addLinkMode).toBe('SCAN_RESULT');
+      expect(store.getState().addLinkMode).toBe('SCAN');
       expect(store.getState().linkCheck.failure).toBe('NOT_POST_QR');
       expect(renderSheet()).toContain('重新扫描');
+      store.rescanQr();
+      expect(store.getState().linkCheck.status).toBe('IDLE');
 
       store.openAddLinkSheet();
       store.setAddLinkMode('SCAN');
       store.completeQrScanForDemo();
-      expect(store.getState().addLinkMode).toBe('SCAN_RESULT');
+      expect(store.getState().addLinkMode).toBe('SCAN');
+      expect(renderSheet()).toContain('正在检测链接');
       vi.advanceTimersByTime(LINK_CHECK_MS);
+      expect(store.getState().addLinkMode).toBe('CONFIRM');
       store.confirmCheckedLink(true);
       const playlist = getPlaylistPosts(store.getState());
       expect(playlist.length).toBe(before + 2);

@@ -97,12 +97,15 @@ export function EmptyStatesBench({
             onClick={() => {
               store.openAddLinkSheet();
               store.setLinkDraft('lwn.net 文章');
-              store.checkLink('lwn.net 文章', 'INPUT');
+              store.submitLinkDraft();
             }}
           />
           <BenchButton
-            label="剪贴板为空"
-            onClick={() => store.setAddLinkIssueForDemo('EMPTY_CLIPBOARD')}
+            label={state.clipboardHasPostLink ? '剪贴板无链接' : '剪贴板有链接'}
+            onClick={() => {
+              store.setClipboardHasPostLinkForDemo(!state.clipboardHasPostLink);
+              store.openAddLinkSheet();
+            }}
           />
           <BenchButton
             label="无相机权限"

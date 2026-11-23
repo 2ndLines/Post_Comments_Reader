@@ -75,6 +75,7 @@ export function createInitialPrototypeState(): PrototypeAppState {
     notifications: [...INITIAL_NOTIFICATIONS],
     addLinkMode: 'CLOSED',
     addLinkIssue: 'NONE',
+    clipboardHasPostLink: true,
     linkDraft: '',
     linkCheck: IDLE_LINK_CHECK,
     isPlaylistSheetOpen: false,
@@ -805,46 +806,60 @@ export class PrototypeStore {
     });
   }
 
-  /** Moves between the sheet's pages. Closing discards the draft and any check. */
+  /**
+   * Switches between the input sheet, the full-screen scanner and the confirm sheet. Any switch
+   * drops the pending check; closing also discards the draft.
+   */
   setAddLinkMode(mode: AddLinkSheetMode): void {
     this.clearLinkCheckTimer();
     this.commit({
       addLinkMode: mode,
-      ...(mode === 'CLOSED' || mode === 'SCAN'
-        ? {
-            linkCheck: IDLE_LINK_CHECK,
-            ...(mode === 'CLOSED' ? { linkDraft: '', addLinkIssue: 'NONE' as const } : {})
-          }
-        : {})
+      linkCheck: mode === 'CONFIRM' ? this.state.linkCheck : IDLE_LINK_CHECK,
+      ...(mode === 'CLOSED' ? { linkDraft: '', addLinkIssue: 'NONE' as const } : {})
     });
   }
 
-  /** Workbench: forces an empty clipboard, denied camera or a QR code that is not a post link. */
+  /** Workbench: forces a denied camera or a QR code that is not a post link. */
   setAddLinkIssueForDemo(issue: AddLinkIssue): void {
     this.clearLinkCheckTimer();
-    const mode: AddLinkSheetMode = issue === 'EMPTY_CLIPBOARD' ? 'INPUT' : 'SCAN';
-    this.commit({ addLinkMode: mode, addLinkIssue: issue, linkCheck: IDLE_LINK_CHECK });
+    this.commit({ addLinkMode: 'SCAN', addLinkIssue: issue, linkCheck: IDLE_LINK_CHECK });
   }
 
+  /** Workbench: whether the clipboard holds a post link, which decides if 粘贴 is offered. */
+  setClipboardHasPostLinkForDemo(hasLink: boolean): void {
+    this.commit({ clipboardHasPostLink: hasLink });
+  }
+
+  /** Editing the field drops the last result, so the failure line clears and 添加 returns. */
   setLinkDraft(text: string): void {
-    this.commit({ linkDraft: text });
-    if (text.trim() === '') {
-      this.clearLinkCheckTimer();
-      this.commit({ linkCheck: IDLE_LINK_CHECK });
-    }
+    this.clearLinkCheckTimer();
+    this.commit({ linkDraft: text, linkCheck: IDLE_LINK_CHECK });
   }
 
   /** One explicit read of the clipboard; fills the field and checks it. Returns false when empty. */
   pasteLinkFromClipboard(): boolean {
-    if (this.state.addLinkIssue === 'EMPTY_CLIPBOARD') return false;
-    this.commit({ addLinkIssue: 'NONE', linkDraft: DEMO_LINK_URL });
+    if (!this.state.clipboardHasPostLink) return false;
+    this.commit({ linkDraft: DEMO_LINK_URL });
     this.checkLink(DEMO_LINK_URL, 'INPUT');
     return true;
   }
 
+  /** 添加: checks what the user typed. */
+  submitLinkDraft(): void {
+    if (this.state.linkDraft.trim() === '') return;
+    this.checkLink(this.state.linkDraft, 'INPUT');
+  }
+
+  /** 重新扫描 after a failed scan. */
+  rescanQr(): void {
+    this.clearLinkCheckTimer();
+    this.commit({ linkCheck: IDLE_LINK_CHECK });
+  }
+
   /**
    * Checks a link before it can be added. A malformed link fails at once; a well-formed one
-   * resolves after LINK_CHECK_MS with the post's title and platform.
+   * resolves after LINK_CHECK_MS, then the input sheet or scanner closes and the confirm sheet
+   * opens with the post's title and platform.
    */
   checkLink(rawUrl: string, source: 'INPUT' | 'SCAN'): void {
     this.clearLinkCheckTimer();
@@ -862,6 +877,7 @@ export class PrototypeStore {
       if (current.status !== 'CHECKING' || current.url !== url) return;
       const preview = buildLinkPost('preview', url);
       this.commit({
+        addLinkMode: 'CONFIRM',
         linkCheck: {
           ...current,
           status: 'PASSED',
@@ -872,13 +888,13 @@ export class PrototypeStore {
     }, LINK_CHECK_MS);
   }
 
-  /** The camera recognised a code. Opens the result page and checks what it holds. */
+  /** The camera recognised a code. The scanner stays open while what it holds is checked. */
   completeQrScanForDemo(): void {
     if (this.state.addLinkIssue === 'CAMERA_DENIED') return;
     this.clearLinkCheckTimer();
     if (this.state.addLinkIssue === 'NOT_POST_QR') {
       this.commit({
-        addLinkMode: 'SCAN_RESULT',
+        addLinkMode: 'SCAN',
         linkCheck: {
           ...IDLE_LINK_CHECK,
           status: 'FAILED',
@@ -889,12 +905,12 @@ export class PrototypeStore {
       });
       return;
     }
-    this.commit({ addLinkMode: 'SCAN_RESULT' });
+    this.commit({ addLinkMode: 'SCAN' });
     this.checkLink(DEMO_LINK_URL, 'SCAN');
   }
 
   /**
-   * Acts on a passed check. 加入播放 only adds to the playlist; 立即播放 adds it and starts it
+   * Acts on the confirm sheet. 加入播放列表 only adds to the playlist; 立即播放 adds it and starts it
    * through selectPostForPlayback, so the quota and site-login gates still apply.
    */
   confirmCheckedLink(shouldPlay: boolean): void {

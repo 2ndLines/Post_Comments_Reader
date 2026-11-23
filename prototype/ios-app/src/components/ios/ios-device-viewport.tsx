@@ -1,4 +1,4 @@
-import { AddLinkSheet } from '@/components/ios/add-link-sheet';
+import { AddLinkSheet, LinkConfirmSheet } from '@/components/ios/add-link-sheet';
 import { AddLinkFab, HomeScreen } from '@/components/ios/home-screen';
 import { NotificationsScreen } from '@/components/ios/notifications-screen';
 import {
@@ -12,6 +12,7 @@ import {
   SiteKeychainAuthSheet
 } from '@/components/ios/now-playing-sheets';
 import { PlaylistSheet } from '@/components/ios/playlist-sheet';
+import { QrScanSheet } from '@/components/ios/qr-scan-sheet';
 import { QuotaGateSheet } from '@/components/ios/quota-gate';
 import { SearchScreen } from '@/components/ios/search-screen';
 import { SettingsScreen } from '@/components/ios/settings-screens';
@@ -333,6 +334,8 @@ export function IosDeviceViewport({
         <NowPlayingSheet state={state} store={store} />
         <PlaylistSheet state={state} store={store} />
         <AddLinkSheet state={state} store={store} />
+        <QrScanSheet state={state} store={store} />
+        <LinkConfirmSheet state={state} store={store} />
         <InAppBrowserSheet state={state} store={store} />
         <PlaybackOptionsSheet state={state} store={store} />
         <DirectorPreferencesSheet state={state} store={store} />
