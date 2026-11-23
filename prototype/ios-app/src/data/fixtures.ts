@@ -196,8 +196,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
     languageTier: 'TIER_1',
     cacheDomain: 'PUBLIC',
     videoChapterMode: 'LOCAL_ASR_TRANSLATE',
-    // The sample starts in 我的收藏 so a new user has something to play there.
-    isStarred: true,
+    // The sample is shown at the top of 推荐 with its 样帖试听 ribbon, not in 收藏.
+    isStarred: false,
     utterances: [
       {
         utteranceId: 'utt-101',
@@ -349,7 +349,7 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
     languageTier: 'TIER_1',
     cacheDomain: 'PUBLIC',
     videoChapterMode: 'SKIP_BGM',
-    isStarred: false,
+    isStarred: true,
     utterances: [
       {
         utteranceId: 'utt-201',
@@ -405,14 +405,19 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
       'ნულოვანი ასლის ბუფერი ამცირებს დაყოვნებას მიკროკონტროლერზე DMA გადაცემის დროს.',
     highlightTranslated:
       '实测微控制器在 DMA 传输路径启用零拷贝环形缓冲区后，高并发串口采集的中断延迟显著降低。',
-    images: [],
+    images: [
+      {
+        ...makePostImage('vid-ka-1', 'Rust 社区 帖子视频封面', '#3f2b96', '#7c3aed', 'device'),
+        videoDurationSec: 254
+      }
+    ],
     isPresetSample: false,
     requiresSiteCredential: false,
     sourceLang: 'ka-GE',
     languageTier: 'TIER_3',
     cacheDomain: 'PUBLIC',
     videoChapterMode: 'NONE',
-    isStarred: false,
+    isStarred: true,
     utterances: [
       {
         utteranceId: 'utt-301',
@@ -546,7 +551,7 @@ function seedUtterances(
   });
 }
 
-/** Prototype recommendations. Cards show title, summary and platform only. */
+/** Prototype recommendations: one with an image, one with a video, one text only. No counts or rank. */
 export const RECOMMENDED_POSTS: readonly CanonicalPostItem[] = [
   {
     postId: 'post-rec-hn-sqlite-backup',
@@ -558,7 +563,7 @@ export const RECOMMENDED_POSTS: readonly CanonicalPostItem[] = [
       'Streaming WAL frames to object storage gives point-in-time restore, but battery cost on mobile is the open question.',
     highlightTranslated:
       '把 WAL 帧流式写到对象存储可以按时间点恢复，但在手机上的耗电代价仍有争议。',
-    images: [],
+    images: [makePostImage('img-rec-hn-1', 'Hacker News 帖子配图', '#1e3a8a', '#0ea5e9', 'grid')],
     isPresetSample: false,
     requiresSiteCredential: false,
     sourceLang: 'en-US',
@@ -626,7 +631,18 @@ export const RECOMMENDED_POSTS: readonly CanonicalPostItem[] = [
     highlightOriginal:
       'Any allocation inside the audio callback can block on a lock, and one missed deadline is an audible click.',
     highlightTranslated: '音频回调里的任何内存分配都可能卡在锁上，错过一次截止时间就是一声爆音。',
-    images: [],
+    images: [
+      {
+        ...makePostImage(
+          'vid-rec-lobsters-1',
+          'Lobsters 帖子视频封面',
+          '#7c2d12',
+          '#ea580c',
+          'wave'
+        ),
+        videoDurationSec: 312
+      }
+    ],
     isPresetSample: false,
     requiresSiteCredential: false,
     sourceLang: 'en-US',

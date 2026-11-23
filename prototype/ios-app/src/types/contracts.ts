@@ -207,6 +207,16 @@ export interface PostImage {
   readonly imageId: string;
   readonly src: string;
   readonly alt: string;
+  /** Prototype only: set when this image is a video poster; the card shows a play mark and length. */
+  readonly videoDurationSec?: number;
+}
+
+/** Where a card's 更多 sheet was opened. 删除 is offered only from 收藏. */
+export type PostActionSource = 'FEED' | 'STARRED' | 'SEARCH';
+
+export interface PostActionTarget {
+  readonly postId: string;
+  readonly source: PostActionSource;
 }
 
 export interface CanonicalPostItem {
@@ -268,6 +278,14 @@ export interface PrototypeAppState {
   readonly linkDraft: string;
   readonly linkCheck: LinkCheckState;
   readonly isPlaylistSheetOpen: boolean;
+  /** Samples the user put in the playlist. Other samples stay out of next and previous. */
+  readonly playlistSampleIds: readonly string[];
+  /** The card whose 更多 sheet is open. */
+  readonly postActionTarget: PostActionTarget | null;
+  /** The starred post waiting for the delete confirmation. */
+  readonly pendingUnstarPostId: string | null;
+  /** The post 查看原文 opened in the in-app browser; null falls back to the playing post. */
+  readonly browserPostId: string | null;
   readonly targetLang: TargetLanguageCode;
   readonly passthroughLangs: readonly TargetLanguageCode[];
   readonly perPostOverride: PerPostOverride;

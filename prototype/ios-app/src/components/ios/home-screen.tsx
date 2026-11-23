@@ -1,5 +1,5 @@
 import { EmptyState } from '@/components/ios/empty-state';
-import { FeedCard, PostCard } from '@/components/ios/post-card';
+import { PostCard } from '@/components/ios/post-card';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
@@ -155,7 +155,9 @@ function FeedTab({ state, store }: Props): ReactNode {
     default:
       break;
   }
-  if (state.feedStatus === 'EMPTY' || state.recommendedPosts.length === 0) {
+  // The preset sample leads 推荐 with its ribbon; recommendations follow.
+  const feed = [...state.posts.filter((p) => p.isPresetSample), ...state.recommendedPosts];
+  if (state.feedStatus === 'EMPTY' || feed.length === 0) {
     return (
       <EmptyState
         kind="feed-empty"
@@ -168,23 +170,22 @@ function FeedTab({ state, store }: Props): ReactNode {
   }
   return (
     <div className="space-y-3">
-      {state.recommendedPosts.map((post) => (
-        <FeedCard
+      {feed.map((post) => (
+        <PostCard
           key={post.postId}
           post={post}
           state={state}
-          onPlay={() => store.addRecommendedToPlaylist(post.postId, true)}
-          onAdd={() => store.addRecommendedToPlaylist(post.postId, false)}
+          onSelect={() => store.playPostNow(post.postId)}
+          onMore={() => store.openPostActions(post.postId, 'FEED')}
         />
       ))}
     </div>
   );
 }
 
-/** Every starred post. The sample is starred by default and carries the 样帖试听 ribbon. */
+/** Every starred post. 更多 here also offers 删除. */
 function StarredTab({ state, store }: Props): ReactNode {
   const starred = state.posts.filter((p) => p.isStarred);
-  const play = (postId: string) => () => store.selectPostForPlayback(postId, true);
   return (
     <section aria-label="我的收藏">
       {starred.length === 0 ? (
@@ -196,7 +197,13 @@ function StarredTab({ state, store }: Props): ReactNode {
       ) : (
         <div className="space-y-3">
           {starred.map((post) => (
-            <PostCard key={post.postId} post={post} state={state} onSelect={play(post.postId)} />
+            <PostCard
+              key={post.postId}
+              post={post}
+              state={state}
+              onSelect={() => store.playPostNow(post.postId)}
+              onMore={() => store.openPostActions(post.postId, 'STARRED')}
+            />
           ))}
         </div>
       )}

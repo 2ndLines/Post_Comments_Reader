@@ -1,7 +1,7 @@
 import { cn } from '@/lib/utils';
 import { isSiteDomainAuthorized } from '@/state/store';
 import type { CanonicalPostItem, PrototypeAppState } from '@/types/contracts';
-import { Images, Lock } from 'lucide-react';
+import { Ellipsis, Images, Lock, Play } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 function highlightFor(post: CanonicalPostItem, state: PrototypeAppState): string {
@@ -10,19 +10,42 @@ function highlightFor(post: CanonicalPostItem, state: PrototypeAppState): string
     : post.highlightOriginal;
 }
 
-function PostThumb({ post }: { readonly post: CanonicalPostItem }): ReactNode {
-  const firstImage = post.images[0];
-  if (!firstImage) return null;
+function formatDurationSec(totalSec: number): string {
+  const min = Math.floor(totalSec / 60);
+  const sec = Math.floor(totalSec % 60);
+  return `${min}:${String(sec).padStart(2, '0')}`;
+}
+
+/** First image or video poster, to the right of the summary. Extra images collapse into +N. */
+function PostMedia({ post }: { readonly post: CanonicalPostItem }): ReactNode {
+  const first = post.images[0];
+  if (!first) return null;
+  const isVideo = first.videoDurationSec !== undefined;
   const extraImageCount = Math.max(0, post.images.length - 1);
   return (
-    <div className="relative h-[72px] w-[72px] shrink-0 overflow-hidden rounded-[16px] bg-secondary">
+    <div className="relative h-[60px] w-[80px] shrink-0 overflow-hidden rounded-[12px] bg-secondary">
       <img
-        data-slot="post-card-image"
-        src={firstImage.src}
-        alt={firstImage.alt}
+        data-slot={isVideo ? 'post-card-video' : 'post-card-image'}
+        src={first.src}
+        alt={first.alt}
         className="h-full w-full object-cover"
       />
-      {extraImageCount > 0 ? (
+      {isVideo ? (
+        <>
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 m-auto inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/45 text-white"
+          >
+            <Play size={13} strokeWidth={2.4} fill="currentColor" className="translate-x-[1px]" />
+          </span>
+          <span
+            aria-label={`视频 ${formatDurationSec(first.videoDurationSec ?? 0)}`}
+            className="absolute right-1 bottom-1 rounded-full bg-black/55 px-1.5 text-[11px] leading-[14px] font-semibold tabular-nums text-white"
+          >
+            {formatDurationSec(first.videoDurationSec ?? 0)}
+          </span>
+        </>
+      ) : extraImageCount > 0 ? (
         <span
           aria-label={`还有 ${extraImageCount} 张图片`}
           className="glass-chip pointer-events-none absolute right-1 bottom-1 inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-micro-label font-semibold text-foreground"
@@ -35,52 +58,31 @@ function PostThumb({ post }: { readonly post: CanonicalPostItem }): ReactNode {
   );
 }
 
-function PostCardBody({
-  post,
-  state
-}: {
-  readonly post: CanonicalPostItem;
-  readonly state: PrototypeAppState;
-}): ReactNode {
-  return (
-    <div className="flex items-start gap-3">
-      <div className="min-w-0 flex-1">
-        <div className="text-card-title text-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
-          {post.postTitle}
-        </div>
-        <p className="mt-1.5 text-[14px] leading-[20px] text-muted-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
-          {highlightFor(post, state)}
-        </p>
-      </div>
-      <PostThumb post={post} />
-    </div>
-  );
-}
-
-const CARD_CLASS =
-  'w-full rounded-[24px] bg-card text-left shadow-[0_1px_2px_rgba(0,0,0,0.035)] touch-manipulation transition-[transform,background-color] duration-100 ease-out cursor-pointer hover:bg-card/90 active:scale-[0.985] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring';
-
-/** A post the user already has (playlist, sample or starred). Tapping plays it. */
+/**
+ * The one post card used in 推荐, 收藏 and search. Title on top; summary below with the image or
+ * video on its right; platform and a horizontal 更多 button in the footer. Tapping the card plays
+ * it. Shows no counts, heat or rank (AGENTS.md section 2).
+ */
 export function PostCard({
   post,
   state,
-  onSelect
+  onSelect,
+  onMore
 }: {
   readonly post: CanonicalPostItem;
   readonly state: PrototypeAppState;
   readonly onSelect: () => void;
+  readonly onMore?: () => void;
 }): ReactNode {
   const siteAuthorized =
     !post.requiresSiteCredential || isSiteDomainAuthorized(state, post.sourceDomain);
   return (
-    <button
-      type="button"
+    <div
       data-slot="post-card"
-      onClick={onSelect}
-      className={cn(CARD_CLASS, 'relative overflow-hidden px-4 py-3.5')}
+      className="relative overflow-hidden rounded-[24px] bg-card shadow-[0_1px_2px_rgba(0,0,0,0.035)]"
     >
       {post.isPresetSample ? (
-        // Diagonal ribbon across the top-right corner, above the thumbnail.
+        // Diagonal ribbon across the top-right corner.
         <span
           data-slot="sample-ribbon"
           className="pointer-events-none absolute top-[14px] right-[-34px] z-10 w-[124px] rotate-45 border-y border-white/85 bg-primary py-[2px] text-center text-[11px] leading-[14px] font-semibold tracking-[0.04em] text-primary-foreground shadow-[0_1px_3px_rgba(0,0,0,0.18)]"
@@ -88,52 +90,50 @@ export function PostCard({
           样帖试听
         </span>
       ) : null}
-      <PostCardBody post={post} state={state} />
+      <button
+        type="button"
+        onClick={onSelect}
+        className="block w-full px-4 pt-3.5 pb-1 text-left touch-manipulation cursor-pointer transition-colors duration-100 ease-out active:bg-secondary/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <div
+          className={cn(
+            'text-card-title text-foreground line-clamp-2 break-words [overflow-wrap:anywhere]',
+            post.isPresetSample && 'pr-9'
+          )}
+        >
+          {post.postTitle}
+        </div>
+        <div className="mt-1.5 flex items-start gap-3">
+          <p className="min-w-0 flex-1 text-[14px] leading-[20px] text-muted-foreground line-clamp-3 break-words [overflow-wrap:anywhere]">
+            {highlightFor(post, state)}
+          </p>
+          <PostMedia post={post} />
+        </div>
+      </button>
       <div
         data-slot="post-card-footer"
-        className="mt-2.5 flex items-center justify-between gap-2 text-meta-caption"
+        className="flex min-h-[44px] items-center justify-between gap-2 pr-1.5 pl-4 text-meta-caption"
       >
-        <span className="truncate font-medium text-muted-foreground">{post.platformName}</span>
-        {!siteAuthorized ? (
-          <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary">
-            <Lock size={12} strokeWidth={2} aria-hidden="true" />
-            <span>需要登录</span>
-          </span>
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium text-muted-foreground">{post.platformName}</span>
+          {siteAuthorized ? null : (
+            <span className="inline-flex shrink-0 items-center gap-1 font-medium text-primary">
+              <Lock size={12} strokeWidth={2} aria-hidden="true" />
+              <span>需要登录</span>
+            </span>
+          )}
+        </span>
+        {onMore ? (
+          <button
+            type="button"
+            data-slot="post-card-more"
+            aria-label="更多操作"
+            onClick={onMore}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground touch-manipulation cursor-pointer transition-[transform,background-color] duration-100 ease-out hover:bg-secondary/60 active:scale-[0.94] active:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            <Ellipsis size={20} strokeWidth={1.85} />
+          </button>
         ) : null}
-      </div>
-    </button>
-  );
-}
-
-/**
- * A recommended post. Tapping the card adds it to the playlist and plays it; the text button
- * only adds it. Shows no counts, heat or rank (AGENTS.md section 2).
- */
-export function FeedCard({
-  post,
-  state,
-  onPlay,
-  onAdd
-}: {
-  readonly post: CanonicalPostItem;
-  readonly state: PrototypeAppState;
-  readonly onPlay: () => void;
-  readonly onAdd: () => void;
-}): ReactNode {
-  return (
-    <div data-slot="feed-card" className="rounded-[24px] bg-card">
-      <button type="button" onClick={onPlay} className={cn(CARD_CLASS, 'px-4 pt-3.5 pb-1')}>
-        <PostCardBody post={post} state={state} />
-      </button>
-      <div className="flex items-center justify-between gap-2 pr-2 pl-4 text-meta-caption">
-        <span className="truncate font-medium text-muted-foreground">{post.platformName}</span>
-        <button
-          type="button"
-          onClick={onAdd}
-          className="inline-flex min-h-[44px] items-center rounded-lg px-2 text-[13px] font-medium text-primary touch-manipulation cursor-pointer hover:opacity-80 active:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          加入播放列表
-        </button>
       </div>
     </div>
   );

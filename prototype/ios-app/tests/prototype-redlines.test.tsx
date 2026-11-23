@@ -18,6 +18,7 @@ import {
   TARGET_LANG_OPTIONS
 } from '../src/data/fixtures';
 import { FluidSpring, VelocityTracker, projectMomentum, rubberband } from '../src/lib/fluid-spring';
+import { cn } from '../src/lib/utils';
 import {
   LINK_CHECK_MS,
   PrototypeStore,
@@ -1108,27 +1109,95 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(getPlaylistPosts(store.getState())).toHaveLength(0);
   });
 
-  it('stars the sample by default with a 样帖试听 ribbon, lists every starred post, and closes new sheets on the sign-in gate', () => {
+  it('leads 推荐 with the ribbon sample, keeps it out of 收藏, and deletes from 收藏 only after confirming', () => {
     const store = new PrototypeStore();
-    store.selectHomeTab('STARRED');
     const render = () =>
       renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
     expect(store.getState().activePostId).toBe('post-sample-en-sqlite');
-    const html = render();
-    expect(html).not.toContain('data-state="starred-empty"');
-    expect(html).toContain('data-slot="sample-ribbon"');
-    expect(html).toContain('样帖试听');
-    expect(html).not.toContain('体验样帖');
-    store.toggleStarActivePost();
-    expect(render()).toContain('data-state="starred-empty"');
-    store.toggleStarActivePost();
-    expect(render()).not.toContain('data-state="starred-empty"');
+    const feedHtml = render();
+    expect(feedHtml).toContain('data-slot="sample-ribbon"');
+    expect(feedHtml.indexOf('样帖试听')).toBeLessThan(feedHtml.indexOf('Lobsters'));
+    expect(feedHtml).toContain('data-slot="post-card-video"');
+    expect(feedHtml).not.toContain('体验样帖');
+
+    store.selectHomeTab('STARRED');
+    const starredHtml = render();
+    expect(starredHtml).not.toContain('data-slot="sample-ribbon"');
+    expect(starredHtml).not.toContain('data-state="starred-empty"');
+    expect(starredHtml).toContain('data-slot="post-card-more"');
+
+    const starredId = 'post-zh-commute-headphone';
+    store.openPostActions(starredId, 'STARRED');
+    const sheetHtml = render();
+    const order = ['加入播放列表', '接下来播放', '查看原文', '立即播放', '删除'].map((label) =>
+      sheetHtml.indexOf(label === '加入播放列表' ? '已在播放列表' : `<span>${label}</span>`)
+    );
+    expect(order.every((idx) => idx > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+
+    store.requestUnstar(starredId);
+    expect(store.getState().postActionTarget).toBeNull();
+    expect(render()).toContain('从收藏中删除这篇帖子？');
+    store.cancelUnstar();
+    expect(store.getState().posts.find((p) => p.postId === starredId)?.isStarred).toBe(true);
+    store.requestUnstar(starredId);
+    store.confirmUnstar();
+    expect(store.getState().posts.find((p) => p.postId === starredId)?.isStarred).toBe(false);
+    expect(getPlaylistPosts(store.getState()).some((p) => p.postId === starredId)).toBe(true);
+
+    store.openPostActions('post-rec-v2ex-earbuds', 'FEED');
+    expect(render()).not.toContain('<span>删除</span>');
 
     store.setAddLinkMode('SCAN');
     store.setPlaylistSheetOpen(true);
     store.enterUnauthenticatedGate();
     expect(store.getState().addLinkMode).toBe('CLOSED');
     expect(store.getState().isPlaylistSheetOpen).toBe(false);
+  });
+
+  it('queues from 更多 at the end or next, lets a sample join the playlist, and opens that card in the browser', () => {
+    const store = new PrototypeStore();
+    const sampleId = 'post-sample-en-sqlite';
+    const recId = 'post-rec-lobsters-rust-audio';
+
+    store.queuePost(recId, 'NEXT');
+    let playlist = getPlaylistPosts(store.getState());
+    expect(playlist[0]?.postId).toBe(recId);
+    expect(store.getState().recommendedPosts.some((p) => p.postId === recId)).toBe(false);
+
+    store.queuePost(sampleId, 'END');
+    playlist = getPlaylistPosts(store.getState());
+    expect(playlist.at(-1)?.postId).toBe(sampleId);
+    expect(store.getState().posts.find((p) => p.postId === sampleId)?.isPresetSample).toBe(true);
+    const before = getPlaylistPosts(store.getState()).length;
+    store.queuePost(sampleId, 'END');
+    expect(getPlaylistPosts(store.getState()).length).toBe(before);
+    expect(store.getState().lastEarconBanner).toBe('已在播放列表');
+
+    store.selectPostForPlayback('post-zh-commute-headphone', false);
+    store.queuePost('post-rec-hn-sqlite-backup', 'NEXT');
+    playlist = getPlaylistPosts(store.getState());
+    const activeIdx = playlist.findIndex((p) => p.postId === 'post-zh-commute-headphone');
+    expect(playlist[activeIdx + 1]?.postId).toBe('post-rec-hn-sqlite-backup');
+
+    store.openPostSource('post-rec-v2ex-earbuds');
+    expect(store.getState().isInAppBrowserOpen).toBe(true);
+    const html = renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    const browser = html.slice(html.indexOf('aria-label="内置浏览器"'));
+    expect(browser).toContain('降噪耳机通透模式下听长内容');
+    store.closeInAppBrowser();
+    store.openInAppBrowser();
+    expect(store.getState().browserPostId).toBeNull();
+
+    store.playPostNow('post-rec-v2ex-earbuds');
+    expect(store.getState().activePostId).toBe('post-rec-v2ex-earbuds');
+    expect(getPlaylistPosts(store.getState()).at(-1)?.postId).toBe('post-rec-v2ex-earbuds');
+  });
+
+  it('keeps the custom type styles when cn merges them with a colour', () => {
+    expect(cn('text-section-title text-foreground')).toBe('text-section-title text-foreground');
+    expect(cn('text-card-title', 'text-muted-foreground')).toContain('text-card-title');
+    expect(cn('text-[13px]', 'text-meta-caption')).toBe('text-meta-caption');
   });
 
   it('uses text-only buttons in the player toolbar, including the playlist entry', () => {

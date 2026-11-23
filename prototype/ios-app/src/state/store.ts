@@ -22,6 +22,7 @@ import type {
   OfflineFallbackReason,
   PerPostOverride,
   PlaybackSessionKind,
+  PostActionSource,
   PrimaryTabId,
   PrototypeAppState,
   RegionCode,
@@ -79,6 +80,10 @@ export function createInitialPrototypeState(): PrototypeAppState {
     linkDraft: '',
     linkCheck: IDLE_LINK_CHECK,
     isPlaylistSheetOpen: false,
+    playlistSampleIds: [],
+    postActionTarget: null,
+    pendingUnstarPostId: null,
+    browserPostId: null,
     targetLang: 'zh-CN',
     passthroughLangs: ['zh-CN', 'zh-TW'],
     perPostOverride: 'AUTO',
@@ -129,6 +134,7 @@ export function getActivePost(state: PrototypeAppState): CanonicalPostItem {
 function localDataWipePatch(): Partial<PrototypeAppState> {
   return {
     posts: INITIAL_POSTS.filter((p) => p.isPresetSample),
+    playlistSampleIds: [],
     recommendedPosts: [...RECOMMENDED_POSTS],
     notifications: [],
     siteCredentials: INITIAL_SITE_CREDENTIALS.map((c) => ({ ...c, isAuthorizedInKeychain: false })),
@@ -191,9 +197,24 @@ function buildLinkPost(postId: string, url: string): CanonicalPostItem {
   };
 }
 
-/** The playlist: every post the user added. Preset samples live in the 收藏 tab instead. */
+/** The playlist: every post the user added. Samples sit in 推荐 until the user queues one. */
 export function getPlaylistPosts(state: PrototypeAppState): readonly CanonicalPostItem[] {
-  return state.posts.filter((p) => !p.isPresetSample);
+  return state.posts.filter((p) => !p.isPresetSample || state.playlistSampleIds.includes(p.postId));
+}
+
+export function isInPlaylist(state: PrototypeAppState, postId: string): boolean {
+  return getPlaylistPosts(state).some((p) => p.postId === postId);
+}
+
+/** A post the user has or a recommendation, by id. */
+export function findAnyPost(
+  state: PrototypeAppState,
+  postId: string
+): CanonicalPostItem | undefined {
+  return (
+    state.posts.find((p) => p.postId === postId) ??
+    state.recommendedPosts.find((p) => p.postId === postId)
+  );
 }
 
 export function resolveAppearanceTheme(appearance: AppearanceMode): 'light' | 'dark' {
@@ -464,7 +485,9 @@ export class PrototypeStore {
       addLinkIssue: 'NONE',
       linkDraft: '',
       linkCheck: IDLE_LINK_CHECK,
-      isPlaylistSheetOpen: false
+      isPlaylistSheetOpen: false,
+      postActionTarget: null,
+      pendingUnstarPostId: null
     });
   }
 
@@ -942,6 +965,7 @@ export class PrototypeStore {
     const samples = this.state.posts.filter((p) => p.isPresetSample);
     this.commit({
       posts: samples,
+      playlistSampleIds: [],
       activePostId: samples[0]?.postId ?? this.state.activePostId,
       activeUtteranceIndex: 0,
       chapterElapsedSec: 0
@@ -950,6 +974,88 @@ export class PrototypeStore {
 
   setPlaylistSheetOpen(open: boolean): void {
     this.commit({ isPlaylistSheetOpen: open });
+  }
+
+  openPostActions(postId: string, source: PostActionSource): void {
+    this.commit({ postActionTarget: { postId, source } });
+  }
+
+  closePostActions(): void {
+    this.commit({ postActionTarget: null });
+  }
+
+  /**
+   * 加入播放列表 (END) or 接下来播放 (NEXT). A recommendation moves out of 推荐; a sample joins the
+   * playlist but keeps its place in 推荐. NEXT goes right after the playing post, or first when the
+   * playing post is outside the playlist. END on a post already queued changes nothing.
+   */
+  queuePost(postId: string, placement: 'END' | 'NEXT'): void {
+    const state = this.state;
+    const target = findAnyPost(state, postId);
+    if (!target) return;
+    if (placement === 'END' && isInPlaylist(state, postId)) {
+      this.commit({ postActionTarget: null, lastEarconBanner: '已在播放列表' });
+      return;
+    }
+    const sampleIds =
+      target.isPresetSample && !state.playlistSampleIds.includes(postId)
+        ? [...state.playlistSampleIds, postId]
+        : state.playlistSampleIds;
+    const rest = state.posts.filter((p) => p.postId !== postId);
+    let insertAt = rest.length;
+    if (placement === 'NEXT') {
+      const restPlaylist = rest.filter((p) => !p.isPresetSample || sampleIds.includes(p.postId));
+      const activeIdx = restPlaylist.findIndex((p) => p.postId === state.activePostId);
+      const anchor = activeIdx >= 0 ? restPlaylist[activeIdx + 1] : restPlaylist[0];
+      insertAt = anchor ? rest.indexOf(anchor) : rest.length;
+    }
+    this.commit({
+      posts: [...rest.slice(0, insertAt), target, ...rest.slice(insertAt)],
+      recommendedPosts: state.recommendedPosts.filter((p) => p.postId !== postId),
+      playlistSampleIds: sampleIds,
+      postActionTarget: null,
+      lastEarconBanner: placement === 'NEXT' ? '将在下一篇播放' : '已加入播放列表'
+    });
+  }
+
+  /** 立即播放 and a tap on a card. A recommendation joins the end of the playlist first. */
+  playPostNow(postId: string): void {
+    this.commit({ postActionTarget: null });
+    if (this.state.recommendedPosts.some((p) => p.postId === postId)) {
+      this.addRecommendedToPlaylist(postId, true);
+      return;
+    }
+    this.selectPostForPlayback(postId, true);
+  }
+
+  /** 查看原文: opens that card's post in the in-app browser, not the playing one. */
+  openPostSource(postId: string): void {
+    if (!findAnyPost(this.state, postId)) return;
+    this.commit({
+      postActionTarget: null,
+      isInAppBrowserOpen: true,
+      browserDocument: null,
+      browserPostId: postId
+    });
+  }
+
+  /** 删除 in 收藏 asks first; confirming only removes the star. */
+  requestUnstar(postId: string): void {
+    this.commit({ postActionTarget: null, pendingUnstarPostId: postId });
+  }
+
+  cancelUnstar(): void {
+    this.commit({ pendingUnstarPostId: null });
+  }
+
+  confirmUnstar(): void {
+    const postId = this.state.pendingUnstarPostId;
+    if (!postId) return;
+    this.commit({
+      pendingUnstarPostId: null,
+      posts: this.state.posts.map((p) => (p.postId === postId ? { ...p, isStarred: false } : p)),
+      lastEarconBanner: '已从收藏删除'
+    });
   }
 
   selectPostForPlayback(postId: string, expandSheet: boolean): void {
@@ -1164,7 +1270,12 @@ export class PrototypeStore {
   }
 
   openInAppBrowser(): void {
-    this.commit({ isInAppBrowserOpen: true, isPlaybackOptionsOpen: false, browserDocument: null });
+    this.commit({
+      isInAppBrowserOpen: true,
+      isPlaybackOptionsOpen: false,
+      browserDocument: null,
+      browserPostId: null
+    });
   }
 
   openDocumentInAppBrowser(document: { title: string; url: string }): void {
@@ -1320,6 +1431,7 @@ export class PrototypeStore {
         audioCacheUsedMb: 0,
         totalDiskUsedMb: 4,
         posts: INITIAL_POSTS.filter((p) => p.isPresetSample),
+        playlistSampleIds: [],
         recommendedPosts: [...RECOMMENDED_POSTS],
         notifications: [],
         activePostId: INITIAL_POSTS[0].postId,

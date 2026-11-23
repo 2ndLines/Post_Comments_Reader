@@ -31,6 +31,7 @@ import {
 import { cn } from '@/lib/utils';
 import {
   type PrototypeStore,
+  findAnyPost,
   getActivePost,
   getAdjacentPostId,
   getReadySec,
@@ -1295,7 +1296,10 @@ export function InAppBrowserSheet({
   readonly state: PrototypeAppState;
   readonly store: PrototypeStore;
 }): ReactNode {
-  const post = getActivePost(state);
+  // 查看原文 on a card opens that post; the player's 原文 opens the playing one.
+  const post =
+    (state.browserPostId ? findAnyPost(state, state.browserPostId) : undefined) ??
+    getActivePost(state);
   const doc = state.browserDocument;
   const host = doc ? hostOf(doc.url, 'example.com') : hostOf(post.sourceUrl, post.sourceDomain);
 

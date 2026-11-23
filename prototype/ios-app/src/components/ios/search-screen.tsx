@@ -1,5 +1,5 @@
 import { EmptyState } from '@/components/ios/empty-state';
-import { FeedCard, PostCard } from '@/components/ios/post-card';
+import { PostCard } from '@/components/ios/post-card';
 import { SettingsPage } from '@/components/ios/settings-frame';
 import type { PrototypeStore } from '@/state/store';
 import type { CanonicalPostItem, PrototypeAppState } from '@/types/contracts';
@@ -20,8 +20,11 @@ function matches(post: CanonicalPostItem, query: string): boolean {
 }
 
 function Results({ state, store, query }: Props & { readonly query: string }): ReactNode {
-  const own = state.posts.filter((p) => matches(p, query));
-  const recommended = state.recommendedPosts.filter((p) => matches(p, query));
+  const own = state.posts.filter((p) => !p.isPresetSample && matches(p, query));
+  const recommended = [
+    ...state.posts.filter((p) => p.isPresetSample),
+    ...state.recommendedPosts
+  ].filter((p) => matches(p, query));
   if (own.length === 0 && recommended.length === 0) {
     return (
       <EmptyState
@@ -42,7 +45,8 @@ function Results({ state, store, query }: Props & { readonly query: string }): R
                 key={post.postId}
                 post={post}
                 state={state}
-                onSelect={() => store.selectPostForPlayback(post.postId, true)}
+                onSelect={() => store.playPostNow(post.postId)}
+                onMore={() => store.openPostActions(post.postId, 'SEARCH')}
               />
             ))}
           </div>
@@ -53,12 +57,12 @@ function Results({ state, store, query }: Props & { readonly query: string }): R
           <h2 className="px-1 text-[13px] font-medium text-muted-foreground">推荐</h2>
           <div className="space-y-3">
             {recommended.map((post) => (
-              <FeedCard
+              <PostCard
                 key={post.postId}
                 post={post}
                 state={state}
-                onPlay={() => store.addRecommendedToPlaylist(post.postId, true)}
-                onAdd={() => store.addRecommendedToPlaylist(post.postId, false)}
+                onSelect={() => store.playPostNow(post.postId)}
+                onMore={() => store.openPostActions(post.postId, 'SEARCH')}
               />
             ))}
           </div>

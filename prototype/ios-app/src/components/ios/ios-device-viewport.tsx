@@ -12,6 +12,7 @@ import {
   SiteKeychainAuthSheet
 } from '@/components/ios/now-playing-sheets';
 import { PlaylistSheet } from '@/components/ios/playlist-sheet';
+import { PostActionsSheet, UnstarConfirmDialog } from '@/components/ios/post-actions-sheet';
 import { QrScanSheet } from '@/components/ios/qr-scan-sheet';
 import { QuotaGateSheet } from '@/components/ios/quota-gate';
 import { SearchScreen } from '@/components/ios/search-screen';
@@ -343,6 +344,8 @@ export function IosDeviceViewport({
         <ShareExtensionSheet state={state} store={store} />
         <QuotaGateSheet state={state} store={store} />
         <HighRiskConfirmDialog state={state} store={store} />
+        <PostActionsSheet state={state} store={store} />
+        <UnstarConfirmDialog state={state} store={store} />
 
         {state.lastEarconBanner ? (
           <div
