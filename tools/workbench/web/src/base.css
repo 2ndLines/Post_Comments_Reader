@@ -12,7 +12,26 @@ body {
 html {
   font-size: 100%;
   scrollbar-color: var(--color-rule-2) transparent;
+  scrollbar-width: thin;
   scroll-padding-top: 5rem;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-rule-2);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-muted);
 }
 
 body {

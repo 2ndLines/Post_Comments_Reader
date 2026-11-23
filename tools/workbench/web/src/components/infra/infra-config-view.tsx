@@ -14,6 +14,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -21,6 +28,8 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableNumCell,
+  TableNumHead,
   TableRow,
 } from "@/components/ui/table";
 import {
@@ -59,6 +68,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Edit3,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   Trash2,
@@ -424,9 +434,9 @@ function LlmVendorRow(props: {
           ))}
         </div>
       </TableCell>
-      <TableCell className="measured px-1.5 py-2 text-[11px] whitespace-normal text-ink-2">
+      <TableNumCell className="px-1.5 py-2 text-[11px] whitespace-normal text-ink-2">
         {billingText}
-      </TableCell>
+      </TableNumCell>
       <TableCell className="px-1.5 py-2 text-[11px]">
         <VendorKeyCell
           enabled={v.enabled}
@@ -435,7 +445,7 @@ function LlmVendorRow(props: {
         />
       </TableCell>
       <TableCell className="px-1.5 py-2 text-right">
-        <div className="inline-flex items-center gap-0.5">
+        <div className="inline-flex items-center gap-1">
           <Button
             type="button"
             variant="outline"
@@ -446,24 +456,33 @@ function LlmVendorRow(props: {
             <Activity aria-hidden="true" className="size-3" />
             {props.isProbing ? "检测中…" : "连通测试"}
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`编辑 ${v.display_name}`}
-            onClick={props.onEdit}
-          >
-            <Edit3 className="size-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`删除 ${v.display_name}`}
-            onClick={props.onRequestDelete}
-          >
-            <Trash2 className="size-3.5 text-destructive" />
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`更多操作 ${v.display_name}`}
+              >
+                <MoreHorizontal className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem onSelect={props.onEdit}>
+                <Edit3 aria-hidden="true" />
+                编辑配置
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => props.onToggleEnabled(!v.enabled)}>
+                <RefreshCw aria-hidden="true" />
+                {v.enabled ? "停用该模型" : "启用该模型"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={props.onRequestDelete}>
+                <Trash2 aria-hidden="true" />
+                删除配置
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </TableCell>
     </TableRow>
@@ -528,7 +547,7 @@ function LlmVendorsCard(props: {
                 <TableHead className="w-24 px-1.5">启用 / 顺序</TableHead>
                 <TableHead className="px-1.5">名称与模型</TableHead>
                 <TableHead className="px-1.5">区域与角色</TableHead>
-                <TableHead className="px-1.5">计费标准</TableHead>
+                <TableNumHead className="px-1.5">计费标准</TableNumHead>
                 <TableHead className="px-1.5">密钥状态</TableHead>
                 <TableHead className="px-1.5 text-right">操作</TableHead>
               </TableRow>
@@ -591,15 +610,15 @@ function TtsVendorRow(props: {
         <div className="measured text-[11px] text-ink-muted break-all">{v.model_id}</div>
         <VendorProbeStatusBadge check={props.check} />
       </TableCell>
-      <TableCell className="px-1.5 py-2 text-[11px] whitespace-normal">
-        <div className="font-medium text-ink-2">{REGION_LABELS[v.region]}</div>
+      <TableNumCell className="px-1.5 py-2 text-[11px] whitespace-normal">
+        <div className="font-sans font-medium text-ink-2">{REGION_LABELS[v.region]}</div>
         <div className="text-ink-muted">
-          <span className="measured">
+          <span>
             {v.billing.currency} {v.billing.price_rate}
           </span>
           （{TTS_BILLING_MODE_LABELS[v.billing.billing_mode]}）
         </div>
-      </TableCell>
+      </TableNumCell>
       <TableCell className="px-1.5 py-2 text-[11px] whitespace-normal">
         <VendorKeyCell
           enabled={v.enabled}
@@ -609,7 +628,7 @@ function TtsVendorRow(props: {
         />
       </TableCell>
       <TableCell className="px-1.5 py-2 text-right">
-        <div className="inline-flex items-center gap-0.5">
+        <div className="inline-flex items-center gap-1">
           <Button
             type="button"
             variant="outline"
@@ -620,24 +639,33 @@ function TtsVendorRow(props: {
             <Volume2 aria-hidden="true" className="size-3" />
             {props.isAuditioning ? "试听中…" : "试听"}
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`编辑 ${v.display_name}`}
-            onClick={props.onEdit}
-          >
-            <Edit3 className="size-3.5" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label={`删除 ${v.display_name}`}
-            onClick={props.onRequestDelete}
-          >
-            <Trash2 className="size-3.5 text-destructive" />
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`更多操作 ${v.display_name}`}
+              >
+                <MoreHorizontal className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem onSelect={props.onEdit}>
+                <Edit3 aria-hidden="true" />
+                编辑配置
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => props.onToggleEnabled(!v.enabled)}>
+                <RefreshCw aria-hidden="true" />
+                {v.enabled ? "停用该供应商" : "启用该供应商"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={props.onRequestDelete}>
+                <Trash2 aria-hidden="true" />
+                删除配置
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </TableCell>
     </TableRow>
@@ -672,7 +700,7 @@ function TtsVendorSubTable(props: {
         <TableRow>
           <TableHead className="w-24 px-1.5">启用 / 顺序</TableHead>
           <TableHead className="px-1.5">名称与模型</TableHead>
-          <TableHead className="px-1.5">区域与计费</TableHead>
+          <TableNumHead className="px-1.5">区域与计费</TableNumHead>
           <TableHead className="px-1.5">密钥状态</TableHead>
           <TableHead className="px-1.5 text-right">操作</TableHead>
         </TableRow>

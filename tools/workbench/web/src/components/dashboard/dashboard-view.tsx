@@ -15,7 +15,12 @@ import {
 } from "@/lib/api-client";
 import { formatBytes, formatClientError, formatDualCurrencyFromCny } from "@/lib/formatters";
 import { VERDICT_LABELS } from "@/lib/report-recorder";
-import type { DashboardAnalyticsResponse, DashboardKpis, GateVerdict } from "@/types/workbench";
+import type {
+  DashboardAnalyticsResponse,
+  DashboardKpis,
+  DashboardLatencyPoint,
+  GateVerdict,
+} from "@/types/workbench";
 import {
   ArrowRight,
   Database,
@@ -256,15 +261,39 @@ function VerdictHeroCard({
   );
 }
 
+function computeLatencyTrendPill(series: readonly DashboardLatencyPoint[]): {
+  label: string;
+  variant: "ok" | "warn";
+} | null {
+  if (series.length < 2) {
+    return null;
+  }
+  const prev = series.at(-2)?.p95_latency_ms ?? 0;
+  const curr = series.at(-1)?.p95_latency_ms ?? 0;
+  if (prev <= 0 || curr === prev) {
+    return null;
+  }
+  const deltaPct = Math.round(((curr - prev) / prev) * 100);
+  if (deltaPct === 0) {
+    return null;
+  }
+  return deltaPct < 0
+    ? { label: `↓ ${Math.abs(deltaPct)}%`, variant: "ok" }
+    : { label: `↑ ${deltaPct}%`, variant: "warn" };
+}
+
 function DashboardSignalGrid({
   hasRealRuns,
   kpis,
+  latencyTrendSeries,
 }: {
   hasRealRuns: boolean;
   kpis: DashboardKpis;
+  latencyTrendSeries: readonly DashboardLatencyPoint[];
 }) {
   const rate = kpis.usd_to_cny_rate > 0 ? kpis.usd_to_cny_rate : 7.2;
   const latencySig = resolveLatencySignal(hasRealRuns, kpis.latest_p95_latency_ms);
+  const latencyDeltaPill = hasRealRuns ? computeLatencyTrendPill(latencyTrendSeries) : null;
   const grossCostCny = kpis.cumulative_net_cost_cny + kpis.cumulative_saved_cost_cny;
   const savingsRatioPct =
     grossCostCny > 0 ? (kpis.cumulative_saved_cost_cny / grossCostCny) * 100 : 0;
@@ -278,7 +307,14 @@ function DashboardSignalGrid({
             <Gauge aria-hidden="true" className="size-3.5 text-signal" />
             最新 P95 响应延迟
           </span>
-          <Badge variant={latencySig.badgeVariant}>{latencySig.badgeLabel}</Badge>
+          <div className="flex items-center gap-1.5">
+            {latencyDeltaPill && (
+              <Badge variant={latencyDeltaPill.variant} className="measured">
+                {latencyDeltaPill.label}
+              </Badge>
+            )}
+            <Badge variant={latencySig.badgeVariant}>{latencySig.badgeLabel}</Badge>
+          </div>
         </div>
 
         <div className="measured mt-2 text-3xl font-semibold tracking-tight text-ink">
@@ -395,16 +431,22 @@ function DashboardSignalGrid({
 function DashboardKpiOverview({
   hasRealRuns,
   kpis,
+  latencyTrendSeries,
   onOpenReports,
 }: {
   hasRealRuns: boolean;
   kpis: DashboardKpis;
+  latencyTrendSeries: readonly DashboardLatencyPoint[];
   onOpenReports: () => void;
 }) {
   return (
     <section aria-label="核心验收与性能指标" className="grid gap-4 lg:grid-cols-12">
       <VerdictHeroCard hasRealRuns={hasRealRuns} kpis={kpis} onOpenReports={onOpenReports} />
-      <DashboardSignalGrid hasRealRuns={hasRealRuns} kpis={kpis} />
+      <DashboardSignalGrid
+        hasRealRuns={hasRealRuns}
+        kpis={kpis}
+        latencyTrendSeries={latencyTrendSeries}
+      />
     </section>
   );
 }
@@ -593,6 +635,7 @@ export function DashboardView() {
       <DashboardKpiOverview
         hasRealRuns={analytics.has_real_runs}
         kpis={analytics.kpis}
+        latencyTrendSeries={analytics.latency_trend_series}
         onOpenReports={() => openReportCenter()}
       />
 

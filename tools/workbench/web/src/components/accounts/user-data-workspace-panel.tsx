@@ -14,6 +14,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -65,6 +72,7 @@ import {
   FileText,
   Link2,
   ListMusic,
+  MoreHorizontal,
   Plus,
   Puzzle,
   RefreshCw,
@@ -379,55 +387,56 @@ function UserPostItemCard(props: {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5">
         <Button type="button" size="xs" onClick={props.onOpenInQualityLab}>
           去调优台架
           <ArrowRight aria-hidden="true" className="ml-1 size-3" />
         </Button>
 
-        {parsedCount > 0 ? (
-          <Button type="button" variant="outline" size="xs" onClick={props.onOpenParsedDetail}>
-            <FileSearch aria-hidden="true" className="mr-1 size-3" />
-            查看解析
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            disabled={parsing}
-            onClick={props.onParseAndOpen}
-          >
-            <FileSearch aria-hidden="true" className="mr-1 size-3" />
-            {parsing ? "解析中…" : "解析贴文"}
-          </Button>
-        )}
-
-        {post.script_lines.length > 0 && (
-          <Button type="button" variant="ghost" size="xs" onClick={props.onInspectScript}>
-            <FileText aria-hidden="true" className="mr-1 size-3" />
-            脚本
-          </Button>
-        )}
-
-        {post.audio_slices.length > 0 && (
-          <Button type="button" variant="ghost" size="xs" onClick={props.onInspectAudio}>
-            <FileAudio aria-hidden="true" className="mr-1 size-3" />
-            试听
-          </Button>
-        )}
-
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          aria-label={`删除贴文 ${post.title}`}
-          title="删除贴文"
-          className="text-ink-muted hover:text-bad"
-          onClick={props.onDeletePost}
-        >
-          <Trash2 aria-hidden="true" className="size-3.5" />
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-xs"
+              aria-label={`更多操作 ${post.title}`}
+            >
+              <MoreHorizontal className="size-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            {parsedCount > 0 ? (
+              <DropdownMenuItem onSelect={props.onOpenParsedDetail}>
+                <FileSearch aria-hidden="true" />
+                查看解析正文与评论
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem disabled={parsing} onSelect={props.onParseAndOpen}>
+                <FileSearch aria-hidden="true" />
+                {parsing ? "正在解析贴文…" : "立即解析贴文"}
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem
+              disabled={post.script_lines.length === 0}
+              onSelect={props.onInspectScript}
+            >
+              <FileText aria-hidden="true" />
+              查看朗读脚本
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={post.audio_slices.length === 0}
+              onSelect={props.onInspectAudio}
+            >
+              <FileAudio aria-hidden="true" />
+              试听合成语音
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={props.onDeletePost}>
+              <Trash2 aria-hidden="true" />
+              删除贴文
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );

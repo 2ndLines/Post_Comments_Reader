@@ -19,6 +19,8 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableNumCell,
+  TableNumHead,
   TableRow,
 } from "@/components/ui/table";
 import { useWorkbench } from "@/context/workbench-context";
@@ -175,15 +177,16 @@ function RoutingSimulationResultBlock({
             <TableHead className="px-1.5">语音供应商</TableHead>
             <TableHead className="px-1.5">服务类型与区域</TableHead>
             <TableHead className="px-1.5">线路角色</TableHead>
-            <TableHead className="px-1.5">单帖原价</TableHead>
-            <TableHead className="px-1.5">单帖净成本与节省</TableHead>
-            <TableHead className="px-1.5">万帖净成本</TableHead>
+            <TableNumHead className="px-1.5">单帖原价</TableNumHead>
+            <TableNumHead className="px-1.5">单帖净成本与节省</TableNumHead>
+            <TableNumHead className="px-1.5">万帖净成本</TableNumHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {result.candidates.map((row) => (
             <TableRow
               key={row.vendor_id}
+              data-state={row.vendor_id === result.primary_vendor_id ? "selected" : undefined}
               className={getCandidateRowClass(row, result.primary_vendor_id)}
             >
               <TableCell className="px-1.5 py-2 text-xs font-medium whitespace-normal text-ink">
@@ -202,19 +205,19 @@ function RoutingSimulationResultBlock({
                   {formatRouteRoleLabel(row.role_in_chain)}
                 </Badge>
               </TableCell>
-              <TableCell className="measured px-1.5 py-2 text-[11px] text-ink-muted">
+              <TableNumCell className="px-1.5 py-2 text-[11px] text-ink-muted">
                 ¥{row.single_post_raw_cost_cny.toFixed(4)}
-              </TableCell>
-              <TableCell className="measured px-1.5 py-2 text-[11px] whitespace-normal">
+              </TableNumCell>
+              <TableNumCell className="px-1.5 py-2 text-[11px] whitespace-normal">
                 <span className="font-medium text-ink">
                   ¥{row.single_post_net_cost_cny.toFixed(4)}
                 </span>{" "}
                 <span className="text-ok">（省 ¥{row.single_post_saved_cny.toFixed(4)}）</span>
-              </TableCell>
-              <TableCell className="measured px-1.5 py-2 text-[11px] text-ink">
+              </TableNumCell>
+              <TableNumCell className="px-1.5 py-2 text-[11px] text-ink">
                 ¥{row.ten_k_posts_net_cost_cny.toFixed(2)} / $
                 {row.ten_k_posts_net_cost_usd.toFixed(2)}
-              </TableCell>
+              </TableNumCell>
             </TableRow>
           ))}
         </TableBody>

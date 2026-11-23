@@ -53,7 +53,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b border-rule transition-colors hover:bg-paper-2/70 has-aria-expanded:bg-paper-2 data-[state=selected]:bg-cool-soft",
+        "border-b border-rule transition-colors duration-150 hover:bg-paper-2/65 has-aria-expanded:bg-paper-2 data-[state=selected]:border-l-2 data-[state=selected]:border-l-primary data-[state=selected]:bg-signal-soft/45",
         className,
       )}
       {...props}
@@ -66,9 +66,18 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
     <th
       data-slot="table-head"
       className={cn(
-        "h-9 px-3 text-left align-middle text-xs font-medium whitespace-nowrap text-ink-muted [&:has([role=checkbox])]:pr-0",
+        "h-8 px-3 text-left align-middle text-[11px] font-semibold tracking-wide whitespace-nowrap text-ink-muted [&:has([role=checkbox])]:pr-0",
         className,
       )}
+      {...props}
+    />
+  );
+}
+
+function TableNumHead({ className, ...props }: React.ComponentProps<"th">) {
+  return (
+    <TableHead
+      className={cn("text-right", className)}
       {...props}
     />
   );
@@ -82,6 +91,15 @@ function TableCell({ className, ...props }: React.ComponentProps<"td">) {
         "px-3 py-2.5 align-middle whitespace-nowrap text-ink [&:has([role=checkbox])]:pr-0",
         className,
       )}
+      {...props}
+    />
+  );
+}
+
+function TableNumCell({ className, ...props }: React.ComponentProps<"td">) {
+  return (
+    <TableCell
+      className={cn("measured text-right", className)}
       {...props}
     />
   );
@@ -106,7 +124,9 @@ export {
   TableBody,
   TableFooter,
   TableHead,
+  TableNumHead,
   TableRow,
   TableCell,
+  TableNumCell,
   TableCaption,
 };

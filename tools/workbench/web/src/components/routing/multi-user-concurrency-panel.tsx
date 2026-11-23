@@ -18,6 +18,8 @@ import {
   TableCell,
   TableHead,
   TableHeader,
+  TableNumCell,
+  TableNumHead,
   TableRow,
 } from "@/components/ui/table";
 import { useWorkbench } from "@/context/workbench-context";
@@ -387,13 +389,13 @@ function ConcurrencyMetricsAndOutcomes(props: {
           <Table className="text-xs">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-10 px-2">序号</TableHead>
+                <TableNumHead className="w-12 px-2">序号</TableNumHead>
                 <TableHead className="px-1.5">测试账号与区域档位</TableHead>
                 <TableHead className="px-1.5">测试场景</TableHead>
                 <TableHead className="px-1.5">请求结果与错误码</TableHead>
-                <TableHead className="px-1.5">耗时</TableHead>
-                <TableHead className="px-1.5">缓存命中</TableHead>
-                <TableHead className="px-1.5">扣减时长与剩余额度</TableHead>
+                <TableNumHead className="px-1.5">耗时</TableNumHead>
+                <TableNumHead className="px-1.5">缓存命中</TableNumHead>
+                <TableNumHead className="px-1.5">扣减时长与剩余额度</TableNumHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -401,7 +403,7 @@ function ConcurrencyMetricsAndOutcomes(props: {
                 const isFailed = o.httpStatus !== 200;
                 return (
                   <TableRow key={o.runSeq} className={isFailed ? "bg-bad-soft/35" : ""}>
-                    <TableCell className="measured px-2 py-1.5 text-[11px]">{o.runSeq}</TableCell>
+                    <TableNumCell className="px-2 py-1.5 text-[11px]">{o.runSeq}</TableNumCell>
                     <TableCell className="max-w-[200px] px-1.5 py-1.5 text-xs whitespace-normal">
                       <div className="font-medium text-ink break-all">{o.email}</div>
                       <div className="text-[11px] text-ink-muted">
@@ -423,22 +425,20 @@ function ConcurrencyMetricsAndOutcomes(props: {
                         </div>
                       )}
                     </TableCell>
-                    <TableCell className="px-1.5 py-1.5 text-[11px]">
-                      <span className="measured">{o.latencyMs}</span> ms
-                    </TableCell>
-                    <TableCell className="measured px-1.5 py-1.5 text-[11px]">
+                    <TableNumCell className="px-1.5 py-1.5 text-[11px]">
+                      {o.latencyMs} ms
+                    </TableNumCell>
+                    <TableNumCell className="px-1.5 py-1.5 text-[11px]">
                       {o.cacheHits}/{o.totalSlices}
-                    </TableCell>
-                    <TableCell className="px-1.5 py-1.5 text-[11px] whitespace-normal">
-                      <div className="measured">
-                        扣减 {(o.billedDurationMs / 1000).toFixed(1)} 秒
-                      </div>
-                      <div className="measured text-ink-muted">
+                    </TableNumCell>
+                    <TableNumCell className="px-1.5 py-1.5 text-[11px] whitespace-normal">
+                      <div>扣减 {(o.billedDurationMs / 1000).toFixed(1)} 秒</div>
+                      <div className="text-ink-muted">
                         {o.remainingQuotaMsAfter !== null
                           ? `剩余 ${formatReadableDurationMs(o.remainingQuotaMsAfter)}`
                           : "未扣减"}
                       </div>
-                    </TableCell>
+                    </TableNumCell>
                   </TableRow>
                 );
               })}
@@ -966,7 +966,7 @@ export function MultiUserConcurrencyPanel() {
               <TableRow>
                 <TableHead className="w-10 px-2">参与</TableHead>
                 <TableHead className="px-1.5">测试账号与所属区域</TableHead>
-                <TableHead className="px-1.5">可用时长</TableHead>
+                <TableNumHead className="px-1.5">可用时长</TableNumHead>
                 <TableHead className="px-1.5">测试场景</TableHead>
                 <TableHead className="px-1.5">压测数据（优先真实贴文）</TableHead>
               </TableRow>
@@ -984,7 +984,11 @@ export function MultiUserConcurrencyPanel() {
                 const isExhausted = u.remainingQuotaMs <= 0;
 
                 return (
-                  <TableRow key={u.accountId} className={checked ? "" : "opacity-60"}>
+                  <TableRow
+                    key={u.accountId}
+                    data-state={checked ? "selected" : undefined}
+                    className={checked ? "" : "opacity-60"}
+                  >
                     <TableCell className="px-2 py-1.5">
                       <Checkbox
                         checked={checked}
@@ -999,13 +1003,13 @@ export function MultiUserConcurrencyPanel() {
                         {TIER_LABELS[u.subscriptionTier]}
                       </div>
                     </TableCell>
-                    <TableCell
-                      className={`measured px-1.5 py-1.5 text-[11px] ${
+                    <TableNumCell
+                      className={`px-1.5 py-1.5 text-[11px] ${
                         isExhausted ? "font-medium text-bad" : "text-ink-2"
                       }`}
                     >
                       {formatReadableDurationMs(u.remainingQuotaMs)}
-                    </TableCell>
+                    </TableNumCell>
                     <TableCell className="px-1.5 py-1.5">
                       <Select
                         value={u.mountedTask.workflow_kind}
