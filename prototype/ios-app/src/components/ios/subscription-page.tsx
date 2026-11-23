@@ -1,6 +1,7 @@
+import { SpeakingWave } from '@/components/ios/now-playing-sheets';
 import { SettingsPage } from '@/components/ios/settings-frame';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
+import { SETTINGS_DOCUMENTS } from '@/data/fixtures';
 import { cn } from '@/lib/utils';
 import {
   type PrototypeStore,
@@ -9,7 +10,6 @@ import {
   getNextTier
 } from '@/state/store';
 import type { PrototypeAppState, SubscriptionTier } from '@/types/contracts';
-import { Check } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 interface Props {
@@ -19,95 +19,77 @@ interface Props {
 
 const TIERS: readonly SubscriptionTier[] = ['FREE', 'PLUS', 'PRO'];
 
-const HERO_COPY: Readonly<
-  Record<SubscriptionTier, { badge: string; title: string; body: string }>
-> = {
-  FREE: {
-    badge: '升级体验',
-    title: '把整个讨论区，听完',
-    body: '更长的合成时长，更细的编导，更好听的声音，通勤路上不用再盯屏幕。'
-  },
-  PLUS: {
-    badge: '再进一步',
-    title: '听得更深，听得更久',
-    body: 'PRO 解锁深度详略、全部播报风格、精译和高保真多情绪音色。'
-  },
-  PRO: {
-    badge: 'PRO 会员',
-    title: '你已解锁全部能力',
-    body: '时长用完后，仍可以用本机语音朗读继续收听。'
-  }
+const SLOGAN = '好讨论，值得被听见';
+
+/** The supporting line under the slogan changes with the plan; the slogan never does. */
+const HERO_BODY: Readonly<Record<SubscriptionTier, string>> = {
+  FREE: '把帖子和评论读给你听。通勤、做饭、散步，都能跟上讨论。',
+  PLUS: '想听得更细？PRO 解锁深度详略、全部播报风格和高保真音色。',
+  PRO: '你已解锁全部能力。时长用完后，仍可用本机语音继续收听。'
 };
 
-const MATRIX_ROWS: ReadonlyArray<{
+const EYEBROW: Readonly<Record<SubscriptionTier, string>> = {
+  FREE: '升级订阅',
+  PLUS: 'PLUS 会员',
+  PRO: 'PRO 会员'
+};
+
+/** Plan differences from PRD 11.1: short, concrete values that fit a three-column table. */
+const ROWS: ReadonlyArray<{
   readonly label: string;
-  readonly cells: readonly [string, string, string] | 'ALL_CHECK';
+  readonly value: (tier: SubscriptionTier) => string;
 }> = [
-  { label: '内容详略', cells: ['精简、标准', '精简、标准', '精简、标准、深度'] },
-  { label: '偏好控制', cells: ['基础过滤', '加权开关', '全部风格'] },
-  { label: '跨语种翻译', cells: ['基础翻译', '标准口语翻译', '精译'] },
-  { label: '声音', cells: ['基础神经音色', '多语种自然音色', '高保真多情绪音色'] },
-  { label: '多角色声线', cells: 'ALL_CHECK' }
+  { label: '每月合成', value: (t) => `${getMonthlyQuotaTotalMin(t)} 分钟` },
+  { label: '内容详略', value: (t) => (t === 'PRO' ? '含深度' : '精简、标准') },
+  {
+    label: '偏好控制',
+    value: (t) => (t === 'FREE' ? '基础过滤' : t === 'PLUS' ? '加权开关' : '全部风格')
+  },
+  {
+    label: '跨语种翻译',
+    value: (t) => (t === 'FREE' ? '基础翻译' : t === 'PLUS' ? '口语翻译' : '精译')
+  },
+  {
+    label: '声音',
+    value: (t) => (t === 'FREE' ? '基础音色' : t === 'PLUS' ? '自然音色' : '高保真多情绪')
+  }
 ];
 
-function WaveBars(): ReactNode {
+/** The real player's body block, shown as proof of what the plan plays. Sample text only. */
+function PlayerPreview(): ReactNode {
   return (
-    <div className="flex h-9 items-center justify-between" aria-hidden="true">
-      {Array.from({ length: 34 }, (_, i) => (
+    <div
+      data-slot="player-preview"
+      className="rounded-[20px] border-l-[3px] border-primary bg-card px-4 py-3.5"
+    >
+      <div className="flex items-center gap-2">
         <span
-          // The bars are purely decorative and never reorder.
-          // biome-ignore lint/suspicious/noArrayIndexKey: static decorative list
-          key={i}
-          className="hero-wave-bar"
-          style={{
-            animationDuration: `${0.7 + ((i * 7) % 5) * 0.13}s`,
-            animationDelay: `${-((i * 0.17) % 1.3)}s`
-          }}
-        />
-      ))}
+          aria-hidden="true"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-[12px] leading-none font-bold text-primary"
+        >
+          M
+        </span>
+        <span className="text-[14px] leading-[18px] font-semibold text-foreground">Mia</span>
+        <SpeakingWave />
+      </div>
+      <p className="mt-2 text-[16px] leading-[24px] text-foreground">
+        这个观点我不太同意，不过样本量确实值得再看一眼。
+      </p>
     </div>
   );
 }
 
-function Hero({ state }: { readonly state: PrototypeAppState }): ReactNode {
-  const copy = HERO_COPY[state.subscriptionTier];
-  const total = getMonthlyQuotaTotalMin(state.subscriptionTier);
-  const used = Math.round(state.quotaUsedSec / 60);
-  const pct = Math.min(100, Math.round((used / Math.max(1, total)) * 100));
-
+function Hero({ tier }: { readonly tier: SubscriptionTier }): ReactNode {
   return (
-    <section
-      data-slot="subscription-hero"
-      className="overflow-hidden rounded-[28px] border border-white/10 bg-[#0f1115] px-5 pt-5 pb-5 text-white"
-      style={{
-        backgroundImage:
-          'radial-gradient(120% 90% at 100% 0%, rgba(10, 132, 255, 0.42), transparent 62%)'
-      }}
-    >
-      <span className="inline-flex rounded-full bg-white/14 px-2.5 py-1 text-[11px] leading-[14px] font-semibold tracking-wide">
-        {copy.badge}
-      </span>
-      <h2 className="mt-3 text-[27px] leading-[33px] font-bold tracking-tight">{copy.title}</h2>
-      <p className="mt-2 text-[14px] leading-[21px] text-white/72">{copy.body}</p>
-
-      <div className="mt-5">
-        <WaveBars />
+    <section data-slot="subscription-hero" className="space-y-3 px-0.5 pt-1">
+      <div>
+        <div className="text-[12px] leading-[16px] font-semibold text-primary">{EYEBROW[tier]}</div>
+        <h2 className="mt-1 text-[28px] leading-[34px] font-bold tracking-tight text-foreground">
+          {SLOGAN}
+        </h2>
+        <p className="mt-1.5 text-[14px] leading-[21px] text-muted-foreground">{HERO_BODY[tier]}</p>
       </div>
-
-      <div className="mt-5">
-        <div className="flex items-baseline justify-between text-[12px] leading-[16px] text-white/72">
-          <span>本月合成时长</span>
-          <span className="tabular-nums">
-            {used} / {total} 分钟
-          </span>
-        </div>
-        <Progress
-          value={pct}
-          aria-label="本月合成时长进度"
-          className="mt-2 h-1 bg-white/16"
-          indicatorClassName="bg-white"
-        />
-      </div>
+      <PlayerPreview />
     </section>
   );
 }
@@ -118,145 +100,140 @@ function planTag(tier: SubscriptionTier, current: SubscriptionTier): string | nu
   return tier === 'PLUS' ? '推荐' : '全部解锁';
 }
 
-function PlanPicker({
-  state,
+function PlanHead({
+  tier,
+  current,
+  isSelected,
+  onSelect
+}: {
+  readonly tier: SubscriptionTier;
+  readonly current: SubscriptionTier;
+  readonly isSelected: boolean;
+  readonly onSelect: (tier: SubscriptionTier) => void;
+}): ReactNode {
+  const isBelow = TIER_RANK[tier] <= TIER_RANK[current];
+  const tag = planTag(tier, current);
+  return (
+    <button
+      type="button"
+      data-slot="plan-card"
+      aria-pressed={isSelected}
+      disabled={isBelow}
+      onClick={() => onSelect(tier)}
+      className={cn(
+        'flex min-h-[60px] flex-col items-center justify-center gap-0.5 rounded-t-[16px] px-1 py-2 touch-manipulation cursor-pointer transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:active:scale-100',
+        isSelected ? 'bg-primary text-primary-foreground' : 'bg-transparent text-foreground'
+      )}
+    >
+      <span className="text-[16px] leading-[20px] font-bold">{tier}</span>
+      {tag ? (
+        <span
+          className={cn(
+            'text-[11px] leading-[14px] font-medium',
+            isSelected ? 'text-primary-foreground/85' : 'text-muted-foreground'
+          )}
+        >
+          {tag}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+function RowCells({
+  label,
+  value,
+  current,
+  selected
+}: {
+  readonly label: string;
+  readonly value: (tier: SubscriptionTier) => string;
+  readonly current: SubscriptionTier;
+  readonly selected: SubscriptionTier | null;
+}): ReactNode {
+  return (
+    <>
+      <div className="flex min-h-[48px] items-center border-t border-border pl-3.5 text-[12px] leading-[16px] text-muted-foreground">
+        {label}
+      </div>
+      {TIERS.map((tier) => {
+        const isCol = tier === selected;
+        const isGain = isCol && value(tier) !== value(current);
+        return (
+          <div
+            key={tier}
+            className={cn(
+              'flex min-h-[48px] items-center justify-center border-t border-border px-1 text-center text-[13px] leading-[17px] transition-colors duration-150 ease-out',
+              isCol && 'bg-primary/[0.07]',
+              isGain ? 'font-semibold text-primary' : 'text-foreground'
+            )}
+          >
+            {value(tier)}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function PlanTable({
+  current,
   selected,
   onSelect
 }: {
-  readonly state: PrototypeAppState;
+  readonly current: SubscriptionTier;
   readonly selected: SubscriptionTier;
   readonly onSelect: (tier: SubscriptionTier) => void;
 }): ReactNode {
-  const current = state.subscriptionTier;
-
+  const hasPick = TIER_RANK[selected] > TIER_RANK[current];
   return (
-    <div className="grid grid-cols-3 gap-2">
-      {TIERS.map((tier) => {
-        const isBelow = TIER_RANK[tier] <= TIER_RANK[current];
-        const isSelected = !isBelow && tier === selected;
-        const tag = planTag(tier, current);
-        return (
-          <button
+    <fieldset className="mx-0 min-w-0 border-0 p-0">
+      <legend className="sr-only">选择方案</legend>
+      <div
+        data-slot="plan-table"
+        className="grid grid-cols-[76px_repeat(3,minmax(0,1fr))] overflow-hidden rounded-[22px] bg-card"
+      >
+        <div aria-hidden="true" />
+        {TIERS.map((tier) => (
+          <PlanHead
             key={tier}
-            type="button"
-            data-slot="plan-card"
-            aria-pressed={isSelected}
-            disabled={isBelow}
-            onClick={() => onSelect(tier)}
-            className={cn(
-              'relative flex min-h-[116px] flex-col items-start rounded-[20px] border-2 bg-card px-3 pt-4 pb-3 text-left touch-manipulation transition-[border-color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:active:scale-100',
-              isSelected ? 'border-primary' : 'border-transparent',
-              isBelow && 'opacity-75'
-            )}
-          >
-            {tag ? (
-              <span
-                className={cn(
-                  'absolute -top-2.5 left-3 rounded-full px-2 py-0.5 text-[11px] leading-[14px] font-semibold',
-                  tier === current
-                    ? 'bg-secondary text-muted-foreground'
-                    : 'bg-primary text-primary-foreground'
-                )}
-              >
-                {tag}
-              </span>
-            ) : null}
-            <span className="text-[13px] leading-[18px] font-semibold text-foreground">{tier}</span>
-            <span className="mt-2 text-[26px] leading-[30px] font-bold tabular-nums tracking-tight text-foreground">
-              {getMonthlyQuotaTotalMin(tier)}
-            </span>
-            <span className="text-[11px] leading-[15px] text-muted-foreground">分钟 / 月</span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function MatrixCell({
-  value,
-  isSelected
-}: {
-  readonly value: string | 'CHECK';
-  readonly isSelected: boolean;
-}): ReactNode {
-  return (
-    <div
-      className={cn(
-        'flex justify-center px-0.5 text-center text-[12px] leading-[17px]',
-        isSelected ? 'font-semibold text-foreground' : 'text-muted-foreground'
-      )}
-    >
-      {value === 'CHECK' ? (
-        <Check size={16} strokeWidth={2.2} className="text-primary" aria-label="包含" role="img" />
-      ) : (
-        value
-      )}
-    </div>
-  );
-}
-
-function BenefitMatrix({
-  state,
-  selected
-}: {
-  readonly state: PrototypeAppState;
-  readonly selected: SubscriptionTier;
-}): ReactNode {
-  const gridClass = 'grid grid-cols-[56px_repeat(3,minmax(0,1fr))] items-start gap-x-1.5';
-  return (
-    <section className="space-y-1.5">
-      <h2 className="px-4 text-[13px] leading-[18px] font-medium text-muted-foreground">
-        权益对比
-      </h2>
-      <div className="rounded-[24px] bg-card px-3 pt-3 pb-1">
-        <div className={cn(gridClass, 'pb-2.5')}>
-          <span />
-          {TIERS.map((tier) => (
-            <span
-              key={tier}
-              className={cn(
-                'text-center text-[12px] leading-[16px] font-semibold',
-                tier === selected ? 'text-primary' : 'text-foreground'
-              )}
-            >
-              {tier}
-              {tier === state.subscriptionTier ? (
-                <span className="block text-[10px] leading-[13px] font-normal text-muted-foreground">
-                  当前
-                </span>
-              ) : null}
-            </span>
-          ))}
-        </div>
-
-        <div className={cn(gridClass, 'border-t border-border py-2.5')}>
-          <span className="text-[12px] leading-[17px] font-medium text-foreground">合成时长</span>
-          {TIERS.map((tier) => (
-            <MatrixCell
-              key={tier}
-              value={`${getMonthlyQuotaTotalMin(tier)} 分钟`}
-              isSelected={tier === selected}
-            />
-          ))}
-        </div>
-
-        {MATRIX_ROWS.map((row) => (
-          <div key={row.label} className={cn(gridClass, 'border-t border-border py-2.5')}>
-            <span className="text-[12px] leading-[17px] font-medium text-foreground">
-              {row.label}
-            </span>
-            {TIERS.map((tier, i) => (
-              <MatrixCell
-                key={tier}
-                value={row.cells === 'ALL_CHECK' ? 'CHECK' : (row.cells[i] ?? '')}
-                isSelected={tier === selected}
-              />
-            ))}
-          </div>
+            tier={tier}
+            current={current}
+            isSelected={hasPick && tier === selected}
+            onSelect={onSelect}
+          />
+        ))}
+        {ROWS.map((row) => (
+          <RowCells
+            key={row.label}
+            label={row.label}
+            current={current}
+            selected={hasPick ? selected : null}
+            value={row.value}
+          />
         ))}
       </div>
-    </section>
+    </fieldset>
+  );
+}
+
+/** One sentence on what changes, so the choice does not rely on reading the table. */
+function UpgradeSummary({
+  current,
+  selected
+}: {
+  readonly current: SubscriptionTier;
+  readonly selected: SubscriptionTier;
+}): ReactNode {
+  if (TIER_RANK[selected] <= TIER_RANK[current]) return null;
+  const gains = ROWS.filter((r) => r.value(selected) !== r.value(current)).map((r) => r.label);
+  return (
+    <p
+      data-slot="upgrade-summary"
+      className="px-1 text-[13px] leading-[20px] text-muted-foreground"
+    >
+      升级到 {selected} 后提升：{gains.join('、')}。
+    </p>
   );
 }
 
@@ -267,8 +244,10 @@ function UpgradeBar({
   readonly store: PrototypeStore;
   readonly target: SubscriptionTier | null;
 }): ReactNode {
+  const linkClass =
+    'inline-flex min-h-[40px] items-center text-[13px] font-medium text-primary touch-manipulation cursor-pointer hover:opacity-80 active:opacity-65 focus-visible:outline-2 focus-visible:outline-ring';
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-1.5">
       {target ? (
         <>
           <Button
@@ -284,20 +263,34 @@ function UpgradeBar({
           </p>
         </>
       ) : null}
-      <div className="flex items-center justify-center gap-8">
+      <div className="flex items-center justify-center gap-4">
         <button
           type="button"
           onClick={() => store.openSystemHandoffForDemo('App Store')}
-          className="inline-flex min-h-[44px] items-center text-[14px] font-medium text-primary touch-manipulation cursor-pointer hover:opacity-80 active:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
+          className={linkClass}
         >
           恢复购买
         </button>
         <button
           type="button"
           onClick={() => store.openSystemHandoffForDemo('App Store 订阅管理')}
-          className="inline-flex min-h-[44px] items-center text-[14px] font-medium text-primary touch-manipulation cursor-pointer hover:opacity-80 active:opacity-65 focus-visible:outline-2 focus-visible:outline-ring"
+          className={linkClass}
         >
           管理订阅
+        </button>
+        <button
+          type="button"
+          onClick={() => store.openDocumentInAppBrowser(SETTINGS_DOCUMENTS.terms)}
+          className={linkClass}
+        >
+          服务条款
+        </button>
+        <button
+          type="button"
+          onClick={() => store.openDocumentInAppBrowser(SETTINGS_DOCUMENTS.privacy)}
+          className={linkClass}
+        >
+          隐私政策
         </button>
       </div>
     </div>
@@ -305,9 +298,12 @@ function UpgradeBar({
 }
 
 export function SubscriptionPage({ state, store }: Props): ReactNode {
-  const next = getNextTier(state.subscriptionTier);
-  const [picked, setPicked] = useState<SubscriptionTier>(next ?? state.subscriptionTier);
-  const target = TIER_RANK[picked] > TIER_RANK[state.subscriptionTier] ? picked : next;
+  const current = state.subscriptionTier;
+  const next = getNextTier(current);
+  const [picked, setPicked] = useState<SubscriptionTier>(next ?? current);
+  // A pick at or below the current plan no longer counts once the plan changes.
+  const target = TIER_RANK[picked] > TIER_RANK[current] ? picked : next;
+  const selected = target ?? current;
 
   return (
     <SettingsPage
@@ -315,9 +311,9 @@ export function SubscriptionPage({ state, store }: Props): ReactNode {
       store={store}
       bottom={<UpgradeBar store={store} target={target} />}
     >
-      <Hero state={state} />
-      <PlanPicker state={state} selected={target ?? picked} onSelect={setPicked} />
-      <BenefitMatrix state={state} selected={target ?? state.subscriptionTier} />
+      <Hero tier={current} />
+      <PlanTable current={current} selected={selected} onSelect={setPicked} />
+      <UpgradeSummary current={current} selected={selected} />
     </SettingsPage>
   );
 }

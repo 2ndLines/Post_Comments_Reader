@@ -113,7 +113,7 @@ function speakerDisplayName(utt: UtteranceNode): string {
   return utt.isAnonymous ? '匿名用户' : utt.authorId;
 }
 
-function SpeakingWave(): ReactNode {
+export function SpeakingWave(): ReactNode {
   return (
     <span
       data-slot="speaking-indicator"

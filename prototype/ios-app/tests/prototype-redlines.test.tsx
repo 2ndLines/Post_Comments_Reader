@@ -728,10 +728,15 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(security).toContain('linux.do');
 
     const subscription = render('SUBSCRIPTION');
-    expect(subscription).toContain('本月合成时长');
+    expect(subscription).not.toContain('本月合成时长');
+    expect(subscription).not.toContain('role="progressbar"');
     expect(subscription).toContain('价格以 App Store 显示为准');
     expect(subscription).toContain('data-slot="subscription-hero"');
-    expect(subscription).toContain('权益对比');
+    expect(subscription).toContain('data-slot="plan-table"');
+    expect(subscription).toContain('data-slot="player-preview"');
+    expect(subscription).toContain('data-slot="upgrade-summary"');
+    expect(subscription).toContain('服务条款');
+    expect(subscription).toContain('隐私政策');
     expect(subscription).toContain('全部解锁');
     expect(subscription).toContain('data-slot="upgrade-cta"');
     expect(subscription).not.toMatch(/USD|\$\d/);
@@ -868,7 +873,7 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(freeHtml).toContain('data-slot="upgrade-cta"');
     expect(freeHtml).toContain('升级为 PLUS');
     expect(freeHtml).toContain('推荐');
-    expect(freeHtml).toContain('把整个讨论区，听完');
+    expect(freeHtml).toContain('好讨论，值得被听见');
   });
 
   it('omits playback status on queue cards, places platform name and duration in card footer, hides mini player on empty queue, and survives worst-case long-string stress states', () => {
