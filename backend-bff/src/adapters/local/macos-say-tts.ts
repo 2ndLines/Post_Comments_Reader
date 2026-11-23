@@ -276,10 +276,11 @@ export class MacOsSayTtsAdapter implements TtsProviderPort {
     );
     this.lastVoiceUsed = chosenVoice;
 
-    if (!probed.status.available) {
-      const durationMs = Math.min(45_000, Math.max(800, cleanText.length * 125));
+    if (!probed.status.available || cleanText.length === 0) {
+      const durationMs =
+        cleanText.length === 0 ? 300 : Math.min(45_000, Math.max(800, cleanText.length * 125));
       const wavBytes = synthesizeDeterministicPcmWav({
-        seedText: `${chosenVoice}|${params.emotion}|${cleanText}`,
+        seedText: `${chosenVoice}|${params.emotion}|${cleanText || "silent"}`,
         durationMs,
       });
       return {

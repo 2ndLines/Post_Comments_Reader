@@ -5,6 +5,7 @@ import { MockTtsProvider } from "../src/adapters/local/mock-tts-provider";
 import { InMemoryObservabilitySink } from "../src/adapters/local/observability";
 import { StreamEventUnionSchema, validateOutboundSseEvent } from "../src/domain/contracts";
 import { DEFAULT_RUNTIME_PARAMS } from "../src/domain/runtime-params";
+import { sanitizeTtsInputText } from "../src/domain/tts-sanitizer";
 import { createBffRuntime } from "../src/index";
 import { HedgedTtsGateway } from "../src/pipeline/hedged-tts";
 
@@ -613,5 +614,13 @@ describe("Hedged TTS Failover, Outbound SSE Contract Gate, Orchestrator Bridge &
     const utterances = events.filter((e) => e.event === "utterance_ready");
     expect(utterances.every((u) => u.emotion === "NEUTRAL")).toBe(true);
     expect(seenTtsInputs.some((t) => t.includes("break time"))).toBe(false);
+  });
+
+  it("strips Emoji sequences only at TTS synthesis sanitization while preserving digits, #, *, and natural text", () => {
+    expect(sanitizeTtsInputText("搜chudai 🤓")).toBe("搜chudai");
+    expect(sanitizeTtsInputText("实测 1️⃣ 2026年 #1 *重点* 100% 稳定 🔥👍🏽👨‍👩‍👧‍👦 🇨🇳！")).toBe(
+      "实测 2026年 #1 *重点* 100% 稳定 ！",
+    );
+    expect(sanitizeTtsInputText("🤓😂🔥")).toBe("");
   });
 });

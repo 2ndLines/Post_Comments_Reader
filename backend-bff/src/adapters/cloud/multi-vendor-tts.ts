@@ -1,3 +1,4 @@
+import { synthesizeDeterministicPcmWav } from "../../domain/audio-format";
 import type { RegionCode, SubscriptionTier } from "../../domain/contracts";
 import { bytesToHex, hexToBytes, sha256BytesSync } from "../../domain/sha256";
 import { sanitizeTtsInputText } from "../../domain/tts-sanitizer";
@@ -555,6 +556,17 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
     }
 
     const sanitizedText = sanitizeTtsInputText(params.text);
+    if (sanitizedText.length === 0) {
+      const silentWav = synthesizeDeterministicPcmWav({
+        seedText: `${this.providerName}|silent`,
+        durationMs: 300,
+      });
+      return {
+        audioBytes: silentWav,
+        durationMs: 300,
+        audioSha256: bytesToHex(sha256BytesSync(silentWav)),
+      };
+    }
     const explicitVoice = params.explicitVoiceId?.trim() ?? "";
     const voiceId =
       explicitVoice.length > 0
