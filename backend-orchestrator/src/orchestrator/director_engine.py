@@ -52,6 +52,7 @@ from orchestrator.sanity_guard import (
     select_host_safe_template,
 )
 from orchestrator.security_boundary import build_isolated_prompt_envelope, generate_boundary_token
+from orchestrator.text_cache_store import compute_canonical_sha256
 from orchestrator.vendor_catalog import compute_llm_call_cost, merge_llm_usage, to_vendor_config
 from orchestrator.workbench_models import (
     EvolvePromptRequest,
@@ -193,6 +194,23 @@ async def run_translation_test(
     _, combined_prompt = store.resolve_effective_prompt(
         "translator", override_body=req.custom_system_prompt
     )
+    resolved_vendor_id = vendor_rec.id if vendor_rec is not None else "deterministic-offline"
+    cache_key = compute_canonical_sha256(
+        {
+            "post_id": req.post_id or "",
+            "region_code": req.region_code,
+            "vendor_id": resolved_vendor_id,
+            "source_lang": canonicalize_lang_code(req.source_lang),
+            "target_lang": canonicalize_lang_code(req.target_lang),
+            "prompt_sha256": compute_canonical_sha256(combined_prompt),
+            "items": [(item.unit_id, item.clean_text) for item in req.items],
+        }
+    )
+    if req.use_cache and not req.force_refresh:
+        cached = store.get_cached_translation(cache_key)
+        if cached is not None:
+            return cached
+
     router = _build_router_from_store(
         store, req.region_code, transport=transport, translator_prompt=combined_prompt
     )
@@ -231,12 +249,21 @@ async def run_translation_test(
     vendor_used = (
         vendor_rec.id if (any_cloud and vendor_rec is not None) else "deterministic-offline"
     )
-    return TranslateTestResponse(
+    response = TranslateTestResponse(
         results=tuple(results),
         vendor_used=vendor_used,
         latency_ms=latency_ms,
         usage=merged_usage,
         cost=cost,
+    )
+    if vendor_rec is not None and not any_cloud:
+        return response
+    return store.put_cached_translation(
+        cache_key=cache_key,
+        post_id=req.post_id,
+        source_lang=req.source_lang,
+        target_lang=req.target_lang,
+        response=response,
     )
 
 
@@ -888,6 +915,27 @@ async def generate_reading_script(
 
     routing = _route_session_language(session.units, session.detected_source_lang, req)
     vendor_rec = resolve_region_vendor_record(store, req.region_code, "selector", req.vendor_id)
+    resolved_vendor_id = vendor_rec.id if vendor_rec is not None else "deterministic-offline"
+    script_cache_key = compute_canonical_sha256(
+        {
+            "post_id": session.post_id,
+            "units_sha256": [u.text_sha256 for u in session.units],
+            "region_code": req.region_code,
+            "vendor_id": resolved_vendor_id,
+            "target_lang": routing.effective_target_lang,
+            "passthrough_langs": list(req.passthrough_langs),
+            "per_post_override": req.per_post_override,
+            "director_prefs": req.director_prefs.model_dump(),
+            "prompt_version_id": resolved_ver_id,
+            "director_prompt_sha256": compute_canonical_sha256(combined_director_prompt),
+            "translator_prompt_sha256": compute_canonical_sha256(combined_translator_prompt),
+        }
+    )
+    if req.use_cache and not req.force_refresh:
+        cached_script = store.get_cached_script(script_cache_key)
+        if cached_script is not None:
+            return cached_script
+
     vendor_cfg = to_vendor_config(vendor_rec) if vendor_rec is not None else None
     router = _build_router_from_store(
         store,
@@ -986,7 +1034,7 @@ async def generate_reading_script(
         else LlmCostEstimate(currency="CNY", amount=0.0)
     )
     latency_ms = max(1, round((time.monotonic() - started_sec) * 1000))
-    return GeneratedScriptResponse(
+    response = GeneratedScriptResponse(
         script_id=f"scr_{secrets.token_hex(6)}",
         session_id=session_id,
         detected_source_lang=routing.detected_source_lang,
@@ -1002,6 +1050,15 @@ async def generate_reading_script(
         cost=cost,
         guard_metrics=counters.to_model(),
         lines=lines,
+    )
+    if fallback_to_offline and vendor_rec is not None:
+        return response
+    return store.put_cached_script(
+        cache_key=script_cache_key,
+        post_id=session.post_id,
+        target_lang=routing.effective_target_lang,
+        prompt_version_id=resolved_ver_id,
+        response=response,
     )
 
 

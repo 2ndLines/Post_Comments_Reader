@@ -381,6 +381,7 @@ class TranslateItemInput(BaseModel):
 class TranslateTestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    post_id: str | None = Field(default=None, max_length=128)
     region_code: RegionCode = "Global-Region"
     vendor_id: str | None = Field(default=None, max_length=64)
     source_lang: str = Field(default="en-US", min_length=2, max_length=16)
@@ -388,6 +389,8 @@ class TranslateTestRequest(BaseModel):
     items: tuple[TranslateItemInput, ...] = Field(min_length=1, max_length=200)
     custom_system_prompt: str | None = Field(default=None, max_length=32768)
     inference_params: LlmInferenceParams | None = None
+    use_cache: bool = True
+    force_refresh: bool = False
 
 
 class TranslateItemResult(BaseModel):
@@ -408,6 +411,9 @@ class TranslateTestResponse(BaseModel):
     latency_ms: int = Field(ge=0)
     usage: LlmUsageMetrics
     cost: LlmCostEstimate
+    cache_hit: bool = False
+    cached_at_ms: int | None = None
+    expires_at_ms: int | None = None
 
 
 class DirectorPrefsInput(BaseModel):
@@ -466,6 +472,8 @@ class GenerateScriptRequest(BaseModel):
     prompt_version_id: str | None = Field(default=None, max_length=64)
     system_prompt_override: str | None = Field(default=None, max_length=32768)
     inference_params_override: LlmInferenceParams | None = None
+    use_cache: bool = False
+    force_refresh: bool = False
 
 
 class GeneratedScriptResponse(BaseModel):
@@ -486,6 +494,9 @@ class GeneratedScriptResponse(BaseModel):
     cost: LlmCostEstimate
     guard_metrics: GuardAuditMetrics
     lines: tuple[ScriptLine, ...]
+    cache_hit: bool = False
+    cached_at_ms: int | None = None
+    expires_at_ms: int | None = None
 
 
 class EvolvePromptRequest(BaseModel):
@@ -512,3 +523,43 @@ class EvolvePromptResponse(BaseModel):
     latency_ms: int = Field(ge=0)
     usage: LlmUsageMetrics
     cost: LlmCostEstimate
+
+
+DEFAULT_TEXT_CACHE_TTL_HOURS = 168
+
+
+class TextCachePolicyState(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    translation_ttl_hours: int = Field(default=DEFAULT_TEXT_CACHE_TTL_HOURS, ge=1, le=8760)
+    script_ttl_hours: int = Field(default=DEFAULT_TEXT_CACHE_TTL_HOURS, ge=1, le=8760)
+    default_ttl_hours: int = DEFAULT_TEXT_CACHE_TTL_HOURS
+    updated_at_ms: int = Field(default=0, ge=0)
+    translation_entry_count: int = Field(default=0, ge=0)
+    script_entry_count: int = Field(default=0, ge=0)
+
+
+class UpdateTextCachePolicyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    translation_ttl_hours: int | None = Field(default=None, ge=1, le=8760)
+    script_ttl_hours: int | None = Field(default=None, ge=1, le=8760)
+
+
+class UpdateTextCachePolicyResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    policy: TextCachePolicyState
+    pruned_translations: int = Field(default=0, ge=0)
+    pruned_scripts: int = Field(default=0, ge=0)
+
+
+class PostCacheAssociationsResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    post_id: str
+    target_lang: str
+    translation: TranslateTestResponse | None = None
+    scripts: tuple[GeneratedScriptResponse, ...] = ()
+    translation_ttl_hours: int = Field(default=DEFAULT_TEXT_CACHE_TTL_HOURS, ge=1, le=8760)
+    script_ttl_hours: int = Field(default=DEFAULT_TEXT_CACHE_TTL_HOURS, ge=1, le=8760)

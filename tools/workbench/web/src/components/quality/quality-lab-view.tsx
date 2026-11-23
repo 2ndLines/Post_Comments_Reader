@@ -3,11 +3,17 @@ import { PromptManagerSheet } from "@/components/director/prompt-manager-sheet";
 import { SampleBatchImporter } from "@/components/director/sample-batch-importer";
 import {
   buildInitialSlotsForPost,
+  makePostTargetLangKey,
+  mergeCachedScriptsIntoSlots,
   toEditableLinesFromSlot,
 } from "@/components/director/script-slots-helpers";
 import { AiScriptSlotsPanel } from "@/components/director/script-slots-panel";
 import { TranslationTab } from "@/components/director/translation-tab";
 import { AppleSegmented } from "@/components/shared/apple-segmented";
+import {
+  TextCachePolicyCard,
+  formatCacheTtlShortLabel,
+} from "@/components/shared/text-cache-policy-card";
 import { TtsStudioView } from "@/components/tts/tts-studio-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,7 +26,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useWorkbench } from "@/context/workbench-context";
-import { apiFetchPromptsStore, apiListLlmVendors, apiRunTranslationTest } from "@/lib/api-client";
+import {
+  apiFetchPostCacheAssociations,
+  apiFetchPromptsStore,
+  apiListLlmVendors,
+  apiRunTranslationTest,
+} from "@/lib/api-client";
+import type { ClientWorkspaceDraft } from "@/lib/client-storage";
 import { formatClientError } from "@/lib/formatters";
 import { isBuiltinMockPostId } from "@/lib/sample-packs";
 import {
@@ -38,8 +50,9 @@ import type {
   QualityLabStep,
   QueuedPostDraft,
   ScriptLine,
+  TargetLanguageCode,
 } from "@/types/workbench";
-import { ArrowRight, ChevronDown, FileUp, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, ChevronDown, Clock, FileUp, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type IngestVerifyMode = "clean" | "translate";
@@ -84,6 +97,57 @@ function resolveLanguageRouteHint(
     needsTranslation: true,
     label: `跨语种译制（${formatLanguageLabel(src)} → ${formatLanguageLabel(targetLang)}）`,
   };
+}
+
+function useQualityPostCacheSync(params: {
+  activePostId: string;
+  targetLang: TargetLanguageCode;
+  postLangKey: string;
+  promptsStore: PromptsStoreResponse | null;
+  updateDraft: (updater: (prev: ClientWorkspaceDraft) => ClientWorkspaceDraft) => void;
+  onTtlHoursSynced: (hours: number) => void;
+}) {
+  const { activePostId, targetLang, postLangKey, promptsStore, updateDraft, onTtlHoursSynced } =
+    params;
+
+  useEffect(() => {
+    if (!activePostId || !postLangKey) {
+      return;
+    }
+    let cancelled = false;
+    void apiFetchPostCacheAssociations(activePostId, targetLang)
+      .then((assoc) => {
+        if (cancelled) {
+          return;
+        }
+        onTtlHoursSynced(assoc.translation_ttl_hours);
+        updateDraft((prev) => {
+          const prevSlots = prev.scriptSlotsByPostId[postLangKey] ?? [];
+          const nextSlots = mergeCachedScriptsIntoSlots(prevSlots, promptsStore, assoc.scripts);
+          const nextTransMap = assoc.translation
+            ? { ...prev.translationResultsByPostId, [postLangKey]: assoc.translation }
+            : prev.translationResultsByPostId;
+          const nextSelectedId =
+            prev.selectedSynthSlotIdByPostId[postLangKey] || nextSlots[0]?.slot_id || "";
+          return {
+            ...prev,
+            translationResultsByPostId: nextTransMap,
+            scriptSlotsByPostId: {
+              ...prev.scriptSlotsByPostId,
+              [postLangKey]: nextSlots,
+            },
+            selectedSynthSlotIdByPostId: {
+              ...prev.selectedSynthSlotIdByPostId,
+              [postLangKey]: nextSelectedId,
+            },
+          };
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [activePostId, targetLang, postLangKey, promptsStore, updateDraft, onTtlHoursSynced]);
 }
 
 function QualityPostSwitcherBar(props: {
@@ -178,18 +242,19 @@ function QualityIngestTabSection(props: {
   ingestMode: IngestVerifyMode;
   llmVendors: readonly LlmVendorInstance[];
   activeTranslatorBody: string;
-  activePostId: string;
+  targetLang: TargetLanguageCode;
   postQueueLength: number;
   translating: boolean;
   translationError: string | null;
   advancedImportOpen: boolean;
   onIngestModeChange: (mode: IngestVerifyMode) => void;
+  onTargetLangChange: (lang: TargetLanguageCode) => void;
   onGoToScript: () => void;
   onExecuteTranslate: (
-    postId: string,
+    cacheKey: string,
     payload: Parameters<typeof apiRunTranslationTest>[0],
   ) => Promise<void>;
-  onClearTranslationError: (postId: string) => void;
+  onClearTranslationError: (cacheKey: string) => void;
   onOpenTranslatorPrompt: () => void;
   onAdvancedImportOpenChange: (open: boolean) => void;
 }) {
@@ -217,6 +282,8 @@ function QualityIngestTabSection(props: {
         <TranslationTab
           llmVendors={props.llmVendors}
           activeTranslatorPrompt={props.activeTranslatorBody}
+          targetLang={props.targetLang}
+          onTargetLangChange={props.onTargetLangChange}
           running={props.translating}
           externalErrMsg={props.translationError}
           onExecuteTranslate={props.onExecuteTranslate}
@@ -256,6 +323,68 @@ function QualityIngestTabSection(props: {
   );
 }
 
+function QualityStepHeaderBar(props: {
+  qualityStep: "ingest" | "script" | "tts";
+  unitCount: number;
+  langRoute: { label: string; needsTranslation: boolean };
+  selectedLineCount: number;
+  cachePolicyOpen: boolean;
+  cacheTtlHours: number;
+  onQualityStepChange: (step: "ingest" | "script" | "tts") => void;
+  onToggleCachePolicy: () => void;
+}) {
+  return (
+    <div className="apple-card-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <AppleSegmented
+        layoutId="quality-lab-step-switch"
+        ariaLabel="播客质量三步工作流切换"
+        value={props.qualityStep}
+        options={QUALITY_STEP_OPTIONS}
+        onValueChange={props.onQualityStepChange}
+      />
+
+      <div className="measured flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+        <span>
+          正文与评论 <strong className="text-ink">{props.unitCount}</strong> 条
+        </span>
+        <span aria-hidden="true" className="text-rule-2">
+          ·
+        </span>
+        <span>
+          <strong className={props.langRoute.needsTranslation ? "text-cool" : "text-ink"}>
+            {props.langRoute.label}
+          </strong>
+        </span>
+        <span aria-hidden="true" className="text-rule-2">
+          ·
+        </span>
+        <span>
+          待合成脚本 <strong className="text-ink">{props.selectedLineCount}</strong> 句
+        </span>
+        <Button
+          type="button"
+          variant={props.cachePolicyOpen ? "secondary" : "outline"}
+          size="xs"
+          onClick={props.onToggleCachePolicy}
+        >
+          <Clock aria-hidden="true" className="mr-1 size-3" />
+          缓存有效期 {formatCacheTtlShortLabel(props.cacheTtlHours)}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function resolveTranslatorPromptBody(promptsStore: PromptsStoreResponse | null): string {
+  if (!promptsStore) {
+    return "";
+  }
+  const active = promptsStore.translator.versions.find(
+    (v) => v.version_id === promptsStore.translator.active_version_id,
+  );
+  return active?.system_prompt_body ?? "";
+}
+
 export function QualityLabView() {
   const {
     draft,
@@ -271,6 +400,9 @@ export function QualityLabView() {
     adoptGeneratedScript,
   } = useWorkbench();
   const [ingestMode, setIngestMode] = useState<IngestVerifyMode>("clean");
+  const [targetLang, setTargetLang] = useState<TargetLanguageCode>(
+    activeAccount.iosPrefs.language_prefs.target_lang,
+  );
   const [llmVendors, setLlmVendors] = useState<LlmVendorInstance[]>([]);
   const [promptsStore, setPromptsStore] = useState<PromptsStoreResponse | null>(null);
   const [selectedVendorId, setSelectedVendorId] = useState<string>("AUTO");
@@ -279,31 +411,37 @@ export function QualityLabView() {
   );
   const [promptSheetTarget, setPromptSheetTarget] = useState<"director" | "translator">("director");
   const [advancedImportOpen, setAdvancedImportOpen] = useState(false);
-  const [translatingByPostId, setTranslatingByPostId] = useState<Record<string, boolean>>({});
-  const [translationErrorByPostId, setTranslationErrorByPostId] = useState<
-    Record<string, string | null>
-  >({});
+  const [cachePolicyOpen, setCachePolicyOpen] = useState(false);
+  const [cacheTtlHours, setCacheTtlHours] = useState(168);
+  const [translatingByKey, setTranslatingByKey] = useState<Record<string, boolean>>({});
+  const [translationErrorByKey, setTranslationErrorByKey] = useState<Record<string, string | null>>(
+    {},
+  );
 
-  const executeTranslateForPost = useCallback(
-    async (postId: string, payload: Parameters<typeof apiRunTranslationTest>[0]) => {
-      setTranslatingByPostId((prev) => ({ ...prev, [postId]: true }));
-      setTranslationErrorByPostId((prev) => ({ ...prev, [postId]: null }));
+  useEffect(() => {
+    setTargetLang(activeAccount.iosPrefs.language_prefs.target_lang);
+  }, [activeAccount.iosPrefs.language_prefs.target_lang]);
+
+  const executeTranslateForKey = useCallback(
+    async (cacheKey: string, payload: Parameters<typeof apiRunTranslationTest>[0]) => {
+      setTranslatingByKey((prev) => ({ ...prev, [cacheKey]: true }));
+      setTranslationErrorByKey((prev) => ({ ...prev, [cacheKey]: null }));
       try {
         const res = await apiRunTranslationTest(payload);
         updateDraft((prev) => ({
           ...prev,
           translationResultsByPostId: {
             ...prev.translationResultsByPostId,
-            [postId]: res,
+            [cacheKey]: res,
           },
         }));
       } catch (err) {
-        setTranslationErrorByPostId((prev) => ({
+        setTranslationErrorByKey((prev) => ({
           ...prev,
-          [postId]: formatClientError(err, "跨语种译制请求失败"),
+          [cacheKey]: formatClientError(err, "跨语种译制请求失败"),
         }));
       } finally {
-        setTranslatingByPostId((prev) => ({ ...prev, [postId]: false }));
+        setTranslatingByKey((prev) => ({ ...prev, [cacheKey]: false }));
       }
     },
     [updateDraft],
@@ -333,44 +471,44 @@ export function QualityLabView() {
   }, [loadQualityDeps, refreshAccountRealPosts]);
 
   const activePostId = activePost?.postId ?? "";
-  const persistedSlots = activePostId ? draft.scriptSlotsByPostId[activePostId] : undefined;
+  const postLangKey = activePostId ? makePostTargetLangKey(activePostId, targetLang) : "";
+
+  useQualityPostCacheSync({
+    activePostId,
+    targetLang,
+    postLangKey,
+    promptsStore,
+    updateDraft,
+    onTtlHoursSynced: setCacheTtlHours,
+  });
+
+  const persistedSlots = postLangKey ? draft.scriptSlotsByPostId[postLangKey] : undefined;
 
   useEffect(() => {
-    if (!activePostId || !promptsStore) {
+    if (!activePostId || !postLangKey || !promptsStore) {
       return;
     }
     if (persistedSlots && persistedSlots.length > 0) {
       return;
     }
-    const seedLines: ScriptLine[] =
-      draft.scriptPostId === activePostId
-        ? draft.editableLines.filter((l) => l.included).map(({ included: _inc, ...rest }) => rest)
-        : [];
-    const initialSlots = buildInitialSlotsForPost(promptsStore, seedLines);
+    const initialSlots = buildInitialSlotsForPost(promptsStore);
     updateDraft((prev) => {
-      if ((prev.scriptSlotsByPostId[activePostId] ?? []).length > 0) {
+      if ((prev.scriptSlotsByPostId[postLangKey] ?? []).length > 0) {
         return prev;
       }
       return {
         ...prev,
         scriptSlotsByPostId: {
           ...prev.scriptSlotsByPostId,
-          [activePostId]: initialSlots,
+          [postLangKey]: initialSlots,
         },
         selectedSynthSlotIdByPostId: {
           ...prev.selectedSynthSlotIdByPostId,
-          [activePostId]: initialSlots[0]?.slot_id ?? "",
+          [postLangKey]: initialSlots[0]?.slot_id ?? "",
         },
       };
     });
-  }, [
-    activePostId,
-    promptsStore,
-    persistedSlots,
-    draft.scriptPostId,
-    draft.editableLines,
-    updateDraft,
-  ]);
+  }, [activePostId, postLangKey, promptsStore, persistedSlots, updateDraft]);
 
   const currentSlots = useMemo(() => {
     if (persistedSlots && persistedSlots.length > 0) {
@@ -380,7 +518,7 @@ export function QualityLabView() {
   }, [persistedSlots, promptsStore]);
 
   const selectedSynthSlotId =
-    (activePostId ? draft.selectedSynthSlotIdByPostId[activePostId] : "") ||
+    (postLangKey ? draft.selectedSynthSlotIdByPostId[postLangKey] : "") ||
     currentSlots[0]?.slot_id ||
     "";
 
@@ -390,40 +528,35 @@ export function QualityLabView() {
     if (selectedSlot && selectedSlot.lines.length > 0) {
       return selectedSlot.lines.map((line, i) => ({ ...line, line_seq: i + 1 }));
     }
-    if (!activePostId || draft.scriptPostId !== activePostId) {
-      return [];
-    }
-    return draft.editableLines
-      .filter((l) => l.included)
-      .map(({ included: _inc, ...rest }, i) => ({ ...rest, line_seq: i + 1 }));
-  }, [selectedSlot, activePostId, draft.scriptPostId, draft.editableLines]);
+    return [];
+  }, [selectedSlot]);
 
   const handleSlotsChange = useCallback(
     (nextSlots: AiScriptSlot[]) => {
-      if (!activePostId) {
+      if (!postLangKey) {
         return;
       }
       updateDraft((prev) => ({
         ...prev,
         scriptSlotsByPostId: {
           ...prev.scriptSlotsByPostId,
-          [activePostId]: nextSlots,
+          [postLangKey]: nextSlots,
         },
       }));
     },
-    [activePostId, updateDraft],
+    [postLangKey, updateDraft],
   );
 
   const handleSelectSynthSlot = useCallback(
     (slotId: string) => {
-      if (!activePostId) {
+      if (!postLangKey) {
         return;
       }
       updateDraft((prev) => ({
         ...prev,
         selectedSynthSlotIdByPostId: {
           ...prev.selectedSynthSlotIdByPostId,
-          [activePostId]: slotId,
+          [postLangKey]: slotId,
         },
       }));
       const target = currentSlots.find((s) => s.slot_id === slotId);
@@ -431,19 +564,16 @@ export function QualityLabView() {
         adoptGeneratedScript(target.generated_script, toEditableLinesFromSlot(target.lines));
       }
     },
-    [activePostId, updateDraft, currentSlots, adoptGeneratedScript],
+    [postLangKey, updateDraft, currentSlots, adoptGeneratedScript],
   );
 
   const realPostIdSet = new Set(accountRealPosts.map((p) => p.post_id));
   const langRoute = resolveLanguageRouteHint(
     activePost?.detectedSourceLang,
-    activeAccount.iosPrefs.language_prefs.target_lang,
+    targetLang,
     activeAccount.iosPrefs.language_prefs.passthrough_langs,
   );
-  const activeTranslatorBody =
-    promptsStore?.translator.versions.find(
-      (v) => v.version_id === promptsStore.translator.active_version_id,
-    )?.system_prompt_body ?? "";
+  const activeTranslatorBody = resolveTranslatorPromptBody(promptsStore);
   const directorPrefs = activeAccount.iosPrefs.director_prefs;
 
   return (
@@ -474,52 +604,40 @@ export function QualityLabView() {
         />
       </div>
 
-      <div className="apple-card-surface flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-        <AppleSegmented
-          layoutId="quality-lab-step-switch"
-          ariaLabel="播客质量三步工作流切换"
-          value={qualityStep}
-          options={QUALITY_STEP_OPTIONS}
-          onValueChange={setQualityStep}
-        />
+      <QualityStepHeaderBar
+        qualityStep={qualityStep}
+        unitCount={activePost?.cleanedUnits.length ?? 0}
+        langRoute={langRoute}
+        selectedLineCount={selectedFinalLines.length}
+        cachePolicyOpen={cachePolicyOpen}
+        cacheTtlHours={cacheTtlHours}
+        onQualityStepChange={setQualityStep}
+        onToggleCachePolicy={() => setCachePolicyOpen((prev) => !prev)}
+      />
 
-        <div className="measured flex flex-wrap items-center gap-3 text-xs text-ink-muted">
-          <span>
-            正文与评论 <strong className="text-ink">{activePost?.cleanedUnits.length ?? 0}</strong>{" "}
-            条
-          </span>
-          <span aria-hidden="true" className="text-rule-2">
-            ·
-          </span>
-          <span>
-            <strong className={langRoute.needsTranslation ? "text-cool" : "text-ink"}>
-              {langRoute.label}
-            </strong>
-          </span>
-          <span aria-hidden="true" className="text-rule-2">
-            ·
-          </span>
-          <span>
-            待合成脚本 <strong className="text-ink">{selectedFinalLines.length}</strong> 句
-          </span>
-        </div>
-      </div>
+      {cachePolicyOpen && (
+        <TextCachePolicyCard
+          compact
+          onPolicySaved={(next) => setCacheTtlHours(next.translation_ttl_hours)}
+        />
+      )}
 
       {qualityStep === "ingest" && (
         <QualityIngestTabSection
           ingestMode={ingestMode}
           llmVendors={llmVendors}
           activeTranslatorBody={activeTranslatorBody}
-          activePostId={activePostId}
+          targetLang={targetLang}
           postQueueLength={draft.postQueue.length}
-          translating={activePostId ? Boolean(translatingByPostId[activePostId]) : false}
-          translationError={activePostId ? (translationErrorByPostId[activePostId] ?? null) : null}
+          translating={Boolean(translatingByKey[postLangKey])}
+          translationError={translationErrorByKey[postLangKey] ?? null}
           advancedImportOpen={advancedImportOpen}
           onIngestModeChange={setIngestMode}
+          onTargetLangChange={setTargetLang}
           onGoToScript={() => setQualityStep("script")}
-          onExecuteTranslate={executeTranslateForPost}
-          onClearTranslationError={(postId) => {
-            setTranslationErrorByPostId((prev) => ({ ...prev, [postId]: null }));
+          onExecuteTranslate={executeTranslateForKey}
+          onClearTranslationError={(key) => {
+            setTranslationErrorByKey((prev) => ({ ...prev, [key]: null }));
           }}
           onOpenTranslatorPrompt={() => {
             setPromptSheetTarget("translator");
@@ -542,6 +660,7 @@ export function QualityLabView() {
           <AiScriptSlotsPanel
             llmVendors={llmVendors}
             selectedVendorId={selectedVendorId}
+            targetLang={targetLang}
             promptsStore={promptsStore}
             slots={currentSlots}
             selectedSynthSlotId={selectedSynthSlotId}

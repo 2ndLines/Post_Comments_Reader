@@ -13,6 +13,7 @@ import type {
   GeneratedScriptResponse,
   LanguagePrefs,
   LlmInferenceParams,
+  PostCacheAssociationsResponse,
   PromptEvolutionResponse,
   PromptsStoreResponse,
   RawInputUnitItem,
@@ -20,7 +21,9 @@ import type {
   ResumeCursor,
   ScriptLine,
   SynthesizeScriptResponse,
+  TextCachePolicyResponse,
   TranslationTestResponse,
+  UpdateTextCachePolicyResponse,
   VideoChapterDescriptor,
   WorkbenchUserAccount,
 } from "@/types/workbench";
@@ -36,6 +39,7 @@ export async function apiRunCleaningTest(payload: {
 }
 
 export async function apiRunTranslationTest(payload: {
+  post_id?: string;
   region_code: RegionCode;
   vendor_id?: string;
   source_lang: string;
@@ -43,11 +47,37 @@ export async function apiRunTranslationTest(payload: {
   items: Array<{ unit_id: string; clean_text: string }>;
   custom_system_prompt?: string;
   inference_params?: LlmInferenceParams;
+  use_cache?: boolean;
+  force_refresh?: boolean;
 }): Promise<TranslationTestResponse> {
   return requestJson<TranslationTestResponse>("/v2/ops/orchestrator/testing/translate", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export async function apiFetchTextCachePolicy(): Promise<TextCachePolicyResponse> {
+  return requestJson<TextCachePolicyResponse>("/v2/ops/orchestrator/cache/policy");
+}
+
+export async function apiUpdateTextCachePolicy(payload: {
+  translation_ttl_hours?: number;
+  script_ttl_hours?: number;
+}): Promise<UpdateTextCachePolicyResponse> {
+  return requestJson<UpdateTextCachePolicyResponse>("/v2/ops/orchestrator/cache/policy", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function apiFetchPostCacheAssociations(
+  postId: string,
+  targetLang: string,
+): Promise<PostCacheAssociationsResponse> {
+  const query = new URLSearchParams({ target_lang: targetLang }).toString();
+  return requestJson<PostCacheAssociationsResponse>(
+    `/v2/ops/orchestrator/posts/${encodeURIComponent(postId)}/associations?${query}`,
+  );
 }
 
 export async function apiFetchPromptsStore(): Promise<PromptsStoreResponse> {
@@ -159,6 +189,8 @@ export async function apiGenerateReadingScript(
     prompt_version_id?: string;
     system_prompt_override?: string;
     inference_params_override?: LlmInferenceParams;
+    use_cache?: boolean;
+    force_refresh?: boolean;
   },
 ): Promise<GeneratedScriptResponse> {
   return requestJson<GeneratedScriptResponse>(

@@ -8,6 +8,8 @@ import {
   buildInitialSlotsForPost,
   createNextScriptSlot,
   estimateScriptDurationMs,
+  makePostTargetLangKey,
+  mergeCachedScriptsIntoSlots,
   toEditableLinesFromSlot,
 } from "@/components/director/script-slots-helpers";
 import { WorkbenchApiError } from "@/lib/api-client";
@@ -406,6 +408,35 @@ test("script slots: initializes two slots, appends rotated prompt slots, and con
   const editable = toEditableLinesFromSlot([sampleLine]);
   assert.equal(editable[0]?.included, true);
   assert.equal(editable[0]?.editable_text, false);
+
+  assert.equal(makePostTargetLangKey("p1", "zh-CN"), "p1::zh-CN");
+  assert.notEqual(makePostTargetLangKey("p1", "zh-CN"), makePostTargetLangKey("p1", "en-US"));
+
+  const merged = mergeCachedScriptsIntoSlots(slots, store, [
+    {
+      script_id: "scr_cached_1",
+      session_id: "dir_1",
+      detected_source_lang: "ja-JP",
+      effective_target_lang: "zh-CN",
+      need_translation: true,
+      override_rejected_reason: null,
+      llm_vendor_used: "ds",
+      fallback_to_offline: false,
+      fallback_reason: null,
+      prompt_version_id: "dir_v2",
+      latency_ms: 1,
+      usage: { input_tokens: 1, output_tokens: 1, cached_input_tokens: 0, reasoning_tokens: 0 },
+      cost: { currency: "CNY", amount: 0 },
+      guard_metrics: {},
+      lines: [sampleLine],
+      cache_hit: true,
+      cached_at_ms: 9999,
+      expires_at_ms: 999999,
+    },
+  ]);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[1]?.prompt_version_id, "dir_v2");
+  assert.equal(merged[1]?.lines.length, 1);
 });
 
 test("language detection: classifies Japanese with Kanji+Kana as ja-JP instead of zh-CN", async () => {

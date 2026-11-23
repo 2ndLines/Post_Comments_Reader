@@ -6,6 +6,7 @@ import {
   toEditableLinesFromSlot,
   toSavedUserScriptLines,
 } from "@/components/director/script-slots-helpers";
+import { formatCacheExpiryTimestamp } from "@/components/shared/text-cache-policy-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,7 @@ import {
 import type {
   AiScriptSlot,
   CanonicalUnit,
+  GeneratedScriptResponse,
   LlmVendorInstance,
   PromptsStoreResponse,
   QueuedPostDraft,
@@ -57,6 +59,7 @@ import { useState } from "react";
 export interface AiScriptSlotsPanelProps {
   llmVendors: readonly LlmVendorInstance[];
   selectedVendorId: string;
+  targetLang: string;
   promptsStore: PromptsStoreResponse | null;
   slots: readonly AiScriptSlot[];
   selectedSynthSlotId: string;
@@ -124,6 +127,30 @@ function resolveSlotGenerateLabel(generating: boolean, hasLines: boolean): strin
     return "生成中…";
   }
   return hasLines ? "重新生成" : "AI 生成脚本";
+}
+
+function SlotCacheAndFallbackMeta({ scriptMeta }: { scriptMeta: GeneratedScriptResponse }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+      <span>模型 {formatVendorHumanName(scriptMeta.llm_vendor_used)}</span>
+      <span>·</span>
+      <span className="measured">耗时 {scriptMeta.latency_ms} ms</span>
+      {scriptMeta.cache_hit && (
+        <Badge variant="ok" className="text-[10px]">
+          服务端缓存命中
+          {scriptMeta.expires_at_ms
+            ? ` · 有效期至 ${formatCacheExpiryTimestamp(scriptMeta.expires_at_ms)}`
+            : ""}
+        </Badge>
+      )}
+      {scriptMeta.fallback_reason && (
+        <Badge variant="warn" className="text-[10px]">
+          <AlertTriangle aria-hidden="true" className="mr-0.5 size-2.5" />
+          {formatFallbackReasonHumanText(scriptMeta.fallback_reason)}
+        </Badge>
+      )}
+    </div>
+  );
 }
 
 function SlotCardToolbar(props: {
@@ -223,19 +250,7 @@ function SlotCardToolbar(props: {
         </Button>
       </div>
 
-      {scriptMeta && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
-          <span>模型 {formatVendorHumanName(scriptMeta.llm_vendor_used)}</span>
-          <span>·</span>
-          <span className="measured">耗时 {scriptMeta.latency_ms} ms</span>
-          {scriptMeta.fallback_reason && (
-            <Badge variant="warn" className="text-[10px]">
-              <AlertTriangle aria-hidden="true" className="mr-0.5 size-2.5" />
-              {formatFallbackReasonHumanText(scriptMeta.fallback_reason)}
-            </Badge>
-          )}
-        </div>
-      )}
+      {scriptMeta && <SlotCacheAndFallbackMeta scriptMeta={scriptMeta} />}
     </div>
   );
 }
@@ -308,6 +323,7 @@ function AiScriptSlotCard(props: {
 export function AiScriptSlotsPanel({
   llmVendors,
   selectedVendorId,
+  targetLang,
   promptsStore,
   slots,
   selectedSynthSlotId,
@@ -377,14 +393,17 @@ export function AiScriptSlotsPanel({
 
     try {
       const prefs = activeAccount.iosPrefs;
+      const isRefresh = slot.lines.length > 0;
       const script = await requestScriptWithRetry({
         region_code: activeAccount.homeRegion,
         ...(selectedVendorId !== "AUTO" ? { vendor_id: selectedVendorId } : {}),
-        target_lang: prefs.language_prefs.target_lang,
+        target_lang: targetLang || prefs.language_prefs.target_lang,
         passthrough_langs: prefs.language_prefs.passthrough_langs,
         per_post_override: prefs.language_prefs.per_post_override,
         director_prefs: prefs.director_prefs,
         ...(slot.prompt_version_id ? { prompt_version_id: slot.prompt_version_id } : {}),
+        use_cache: true,
+        force_refresh: isRefresh,
       });
 
       const resolvedLabel = resolvePromptVersionLabel(promptsStore, script.prompt_version_id);

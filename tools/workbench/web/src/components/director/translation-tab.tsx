@@ -1,3 +1,5 @@
+import { makePostTargetLangKey } from "@/components/director/script-slots-helpers";
+import { formatCacheExpiryTimestamp } from "@/components/shared/text-cache-policy-card";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,13 +47,15 @@ export interface TranslationTabProps {
   llmVendors: readonly LlmVendorInstance[];
   activeTranslatorPrompt: string;
   onOpenPromptSheet: () => void;
+  targetLang?: TargetLanguageCode;
+  onTargetLangChange?: (next: TargetLanguageCode) => void;
   running?: boolean;
   externalErrMsg?: string | null;
   onExecuteTranslate?: (
-    postId: string,
+    cacheKey: string,
     payload: Parameters<typeof apiRunTranslationTest>[0],
   ) => Promise<void>;
-  onClearExternalError?: (postId: string) => void;
+  onClearExternalError?: (cacheKey: string) => void;
 }
 
 function TranslationResultSummaryBar(props: {
@@ -78,6 +82,14 @@ function TranslationResultSummaryBar(props: {
             {result.cost.currency} {result.cost.amount.toFixed(5)}
           </span>
         </Badge>
+        {result.cache_hit && (
+          <Badge variant="ok">
+            服务端缓存命中
+            {result.expires_at_ms
+              ? ` · 有效期至 ${formatCacheExpiryTimestamp(result.expires_at_ms)}`
+              : ""}
+          </Badge>
+        )}
       </div>
       <Button type="button" variant="outline" size="xs" onClick={props.onClear}>
         <Trash2 aria-hidden="true" className="size-3" />
@@ -148,6 +160,8 @@ export function TranslationTab({
   llmVendors,
   activeTranslatorPrompt,
   onOpenPromptSheet,
+  targetLang: controlledTargetLang,
+  onTargetLangChange,
   running: externalRunning,
   externalErrMsg,
   onExecuteTranslate,
@@ -156,13 +170,20 @@ export function TranslationTab({
   const { draft, updateDraft, activeAccount, activePost } = useWorkbench();
   const [selectedVendorId, setSelectedVendorId] = useState<string>("AUTO");
   const [sourceLang, setSourceLang] = useState<string>(activePost?.detectedSourceLang ?? "en-US");
-  const [targetLang, setTargetLang] = useState<TargetLanguageCode>(
+  const [localTargetLang, setLocalTargetLang] = useState<TargetLanguageCode>(
     activeAccount.iosPrefs.language_prefs.target_lang,
   );
   const [localRunning, setLocalRunning] = useState(false);
   const [localErrMsg, setLocalErrMsg] = useState<string | null>(null);
 
+  const targetLang = controlledTargetLang ?? localTargetLang;
+  const setTargetLang = (next: TargetLanguageCode) => {
+    setLocalTargetLang(next);
+    onTargetLangChange?.(next);
+  };
+
   const activePostId = activePost?.postId ?? "";
+  const cacheKey = activePostId ? makePostTargetLangKey(activePostId, targetLang) : "";
   const detectedSourceLang = activePost?.detectedSourceLang;
   useEffect(() => {
     if (!activePostId) {
@@ -174,7 +195,7 @@ export function TranslationTab({
     }
   }, [activePostId, detectedSourceLang]);
 
-  const result = activePostId ? (draft.translationResultsByPostId[activePostId] ?? null) : null;
+  const result = cacheKey ? (draft.translationResultsByPostId[cacheKey] ?? null) : null;
   const running = externalRunning ?? localRunning;
   const errMsg = externalErrMsg ?? localErrMsg;
 
@@ -185,7 +206,7 @@ export function TranslationTab({
     : [sourceLang, ...TARGET_LANGUAGES];
 
   const handleRunTranslate = async () => {
-    if (!activePost) {
+    if (!activePost || !cacheKey) {
       return;
     }
     const items = activePost.cleanedUnits
@@ -196,10 +217,13 @@ export function TranslationTab({
       return;
     }
     const payload: Parameters<typeof apiRunTranslationTest>[0] = {
+      post_id: activePost.postId,
       region_code: activeAccount.homeRegion,
       source_lang: sourceLang,
       target_lang: targetLang,
       items,
+      use_cache: true,
+      force_refresh: Boolean(result),
     };
     if (selectedVendorId !== "AUTO") {
       payload.vendor_id = selectedVendorId;
@@ -208,7 +232,7 @@ export function TranslationTab({
       payload.custom_system_prompt = activeTranslatorPrompt;
     }
     if (onExecuteTranslate) {
-      await onExecuteTranslate(activePost.postId, payload);
+      await onExecuteTranslate(cacheKey, payload);
       return;
     }
     setLocalRunning(true);
@@ -219,7 +243,7 @@ export function TranslationTab({
         ...prev,
         translationResultsByPostId: {
           ...prev.translationResultsByPostId,
-          [activePost.postId]: res,
+          [cacheKey]: res,
         },
       }));
     } catch (err) {
@@ -231,15 +255,15 @@ export function TranslationTab({
 
   const handleClearTranslations = () => {
     setLocalErrMsg(null);
-    if (activePostId) {
-      onClearExternalError?.(activePostId);
+    if (cacheKey) {
+      onClearExternalError?.(cacheKey);
     }
     updateDraft((prev) => {
-      if (!activePostId) {
+      if (!cacheKey) {
         return prev;
       }
       const nextMap = { ...prev.translationResultsByPostId };
-      delete nextMap[activePostId];
+      delete nextMap[cacheKey];
       return { ...prev, translationResultsByPostId: nextMap };
     });
   };

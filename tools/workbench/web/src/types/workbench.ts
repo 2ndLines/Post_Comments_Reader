@@ -405,6 +405,33 @@ export interface TranslationTestResponse {
   latency_ms: number;
   usage: TokenUsageSummary;
   cost: CostAmount;
+  cache_hit?: boolean;
+  cached_at_ms?: number | null;
+  expires_at_ms?: number | null;
+}
+
+export interface TextCachePolicyResponse {
+  translation_ttl_hours: number;
+  script_ttl_hours: number;
+  default_ttl_hours: number;
+  updated_at_ms: number;
+  translation_entry_count: number;
+  script_entry_count: number;
+}
+
+export interface UpdateTextCachePolicyResponse {
+  policy: TextCachePolicyResponse;
+  pruned_translations: number;
+  pruned_scripts: number;
+}
+
+export interface PostCacheAssociationsResponse {
+  post_id: string;
+  target_lang: string;
+  translation: TranslationTestResponse | null;
+  scripts: GeneratedScriptResponse[];
+  translation_ttl_hours: number;
+  script_ttl_hours: number;
 }
 
 export interface PromptVersionEntry {
@@ -489,6 +516,9 @@ export interface GeneratedScriptResponse {
   cost: CostAmount;
   guard_metrics: Record<string, number | boolean | string>;
   lines: ScriptLine[];
+  cache_hit?: boolean;
+  cached_at_ms?: number | null;
+  expires_at_ms?: number | null;
 }
 
 export interface AiScriptSlot {

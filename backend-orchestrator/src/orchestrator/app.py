@@ -50,11 +50,15 @@ from orchestrator.workbench_models import (
     LlmProbeRequest,
     LlmProbeResponse,
     LlmUsageMetrics,
+    PostCacheAssociationsResponse,
     PromptMutationRequest,
     PromptsStoreState,
     ResolveLinkedKeyRequest,
+    TextCachePolicyState,
     TranslateTestRequest,
     TranslateTestResponse,
+    UpdateTextCachePolicyRequest,
+    UpdateTextCachePolicyResponse,
     UpsertLlmVendorRequest,
 )
 
@@ -454,6 +458,25 @@ def _register_testing_and_session_routes(
         return _handle_delete_session(store, session_id)
 
 
+def _register_cache_routes(service: FastAPI, store: OrchestratorRuntimeStore) -> None:
+    @service.get("/internal/v2/cache/policy")
+    async def get_cache_policy() -> TextCachePolicyState:
+        return store.get_text_cache_policy()
+
+    @service.put("/internal/v2/cache/policy")
+    async def update_cache_policy(
+        req: UpdateTextCachePolicyRequest,
+    ) -> UpdateTextCachePolicyResponse:
+        return store.update_text_cache_policy(req)
+
+    @service.get("/internal/v2/posts/{post_id}/associations")
+    async def get_post_cache_associations(
+        post_id: str,
+        target_lang: str = "zh-CN",
+    ) -> PostCacheAssociationsResponse:
+        return store.get_post_cache_associations(post_id, target_lang)
+
+
 def _register_director_script_routes(
     service: FastAPI,
     store: OrchestratorRuntimeStore,
@@ -522,6 +545,7 @@ def create_app(
     _register_vendor_routes(service, store, llm_transport)
     _register_prompt_routes(service, store)
     _register_testing_and_session_routes(service, store, llm_transport)
+    _register_cache_routes(service, store)
     _register_director_script_routes(service, store, llm_transport)
     return service
 

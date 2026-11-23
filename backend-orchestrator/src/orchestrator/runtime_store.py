@@ -9,6 +9,16 @@ from pathlib import Path
 
 from orchestrator.cleaning import clean_raw_items, merge_units_deduplicated
 from orchestrator.language_router import detect_post_source_language
+from orchestrator.text_cache_store import (
+    MS_PER_HOUR,
+    PersistentTextCacheState,
+    ScriptCacheRecord,
+    TranslationCacheRecord,
+    apply_policy_update,
+    build_policy_state,
+    build_post_associations,
+    prune_expired_text_cache,
+)
 from orchestrator.vendor_catalog import migrate_legacy_llm_vendors, to_vendor_instance
 from orchestrator.workbench_models import (
     AppendDirectorBatchRequest,
@@ -16,13 +26,19 @@ from orchestrator.workbench_models import (
     BenchmarkCaseRecord,
     CreateDirectorSessionRequest,
     DirectorSessionRecord,
+    GeneratedScriptResponse,
     LlmVendorInstance,
     LlmVendorRecord,
+    PostCacheAssociationsResponse,
     PromptMutationRequest,
     PromptsStoreState,
     PromptTarget,
     PromptTrackState,
     PromptVersionRecord,
+    TextCachePolicyState,
+    TranslateTestResponse,
+    UpdateTextCachePolicyRequest,
+    UpdateTextCachePolicyResponse,
     UpsertLlmVendorRequest,
 )
 
@@ -154,6 +170,9 @@ class OrchestratorRuntimeStore:
         self._vendors: list[LlmVendorRecord] = []
         self._prompts: PromptsStoreState = _create_default_prompts_state()
         self._sessions: dict[str, DirectorSessionRecord] = {}
+        self._text_cache: PersistentTextCacheState = PersistentTextCacheState(
+            updated_at_ms=_now_ms()
+        )
         if self._data_dir is not None:
             self._load_or_init_disk_state()
 
@@ -170,12 +189,16 @@ class OrchestratorRuntimeStore:
     def _sessions_path(self) -> Path | None:
         return (self._data_dir / "batch_sessions.json") if self._data_dir else None
 
+    def _text_cache_path(self) -> Path | None:
+        return (self._data_dir / "text_cache.json") if self._data_dir else None
+
     def _load_or_init_disk_state(self) -> None:
         assert self._data_dir is not None
         self._data_dir.mkdir(parents=True, exist_ok=True)
         self._init_vendors_file()
         self._init_prompts_file()
         self._init_sessions_file()
+        self._init_text_cache_file()
 
     def _init_vendors_file(self) -> None:
         v_path = self._vendors_path()
@@ -208,6 +231,24 @@ class OrchestratorRuntimeStore:
                 self._sessions = {item.session_id: item for item in parsed}
             return
         self._persist_sessions()
+
+    def _init_text_cache_file(self) -> None:
+        c_path = self._text_cache_path()
+        assert c_path is not None
+        if c_path.exists():
+            raw_obj = json.loads(c_path.read_text(encoding="utf-8"))
+            parsed = PersistentTextCacheState.model_validate(raw_obj)
+            pruned, _, _ = prune_expired_text_cache(parsed)
+            self._text_cache = pruned
+            if pruned is not parsed:
+                self._persist_text_cache()
+            return
+        self._persist_text_cache()
+
+    def _persist_text_cache(self) -> None:
+        c_path = self._text_cache_path()
+        if c_path is not None:
+            _write_json_atomic(c_path, self._text_cache.model_dump(), secret_mode=False)
 
     def _persist_vendors(self) -> None:
         v_path = self._vendors_path()
@@ -487,3 +528,121 @@ class OrchestratorRuntimeStore:
         self._sessions[session_id] = updated
         self._persist_sessions()
         return updated
+
+    def _prune_text_cache_if_needed(self) -> None:
+        pruned, pruned_t, pruned_s = prune_expired_text_cache(self._text_cache)
+        if pruned_t > 0 or pruned_s > 0:
+            self._text_cache = pruned
+            self._persist_text_cache()
+
+    def get_text_cache_policy(self) -> TextCachePolicyState:
+        self._prune_text_cache_if_needed()
+        return build_policy_state(self._text_cache)
+
+    def update_text_cache_policy(
+        self, req: UpdateTextCachePolicyRequest
+    ) -> UpdateTextCachePolicyResponse:
+        next_state, outcome = apply_policy_update(self._text_cache, req)
+        self._text_cache = next_state
+        self._persist_text_cache()
+        return outcome
+
+    def get_cached_translation(self, cache_key: str) -> TranslateTestResponse | None:
+        self._prune_text_cache_if_needed()
+        rec = self._text_cache.translations.get(cache_key)
+        if rec is None or rec.expires_at_ms <= _now_ms():
+            return None
+        return rec.response.model_copy(
+            update={
+                "cache_hit": True,
+                "cached_at_ms": rec.created_at_ms,
+                "expires_at_ms": rec.expires_at_ms,
+                "latency_ms": 1,
+            }
+        )
+
+    def put_cached_translation(
+        self,
+        *,
+        cache_key: str,
+        post_id: str | None,
+        source_lang: str,
+        target_lang: str,
+        response: TranslateTestResponse,
+    ) -> TranslateTestResponse:
+        created_ms = _now_ms()
+        expires_ms = created_ms + self._text_cache.translation_ttl_hours * MS_PER_HOUR
+        stored_resp = response.model_copy(
+            update={
+                "cache_hit": False,
+                "cached_at_ms": created_ms,
+                "expires_at_ms": expires_ms,
+            }
+        )
+        record = TranslationCacheRecord(
+            cache_key=cache_key,
+            post_id=post_id,
+            source_lang=source_lang,
+            target_lang=target_lang,
+            created_at_ms=created_ms,
+            expires_at_ms=expires_ms,
+            response=stored_resp,
+        )
+        next_map = dict(self._text_cache.translations)
+        next_map[cache_key] = record
+        self._text_cache = self._text_cache.model_copy(update={"translations": next_map})
+        self._persist_text_cache()
+        return stored_resp
+
+    def get_cached_script(self, cache_key: str) -> GeneratedScriptResponse | None:
+        self._prune_text_cache_if_needed()
+        rec = self._text_cache.scripts.get(cache_key)
+        if rec is None or rec.expires_at_ms <= _now_ms():
+            return None
+        return rec.response.model_copy(
+            update={
+                "cache_hit": True,
+                "cached_at_ms": rec.created_at_ms,
+                "expires_at_ms": rec.expires_at_ms,
+                "latency_ms": 1,
+            }
+        )
+
+    def put_cached_script(
+        self,
+        *,
+        cache_key: str,
+        post_id: str,
+        target_lang: str,
+        prompt_version_id: str,
+        response: GeneratedScriptResponse,
+    ) -> GeneratedScriptResponse:
+        created_ms = _now_ms()
+        expires_ms = created_ms + self._text_cache.script_ttl_hours * MS_PER_HOUR
+        stored_resp = response.model_copy(
+            update={
+                "cache_hit": False,
+                "cached_at_ms": created_ms,
+                "expires_at_ms": expires_ms,
+            }
+        )
+        record = ScriptCacheRecord(
+            cache_key=cache_key,
+            post_id=post_id,
+            target_lang=target_lang,
+            prompt_version_id=prompt_version_id,
+            created_at_ms=created_ms,
+            expires_at_ms=expires_ms,
+            response=stored_resp,
+        )
+        next_map = dict(self._text_cache.scripts)
+        next_map[cache_key] = record
+        self._text_cache = self._text_cache.model_copy(update={"scripts": next_map})
+        self._persist_text_cache()
+        return stored_resp
+
+    def get_post_cache_associations(
+        self, post_id: str, target_lang: str
+    ) -> PostCacheAssociationsResponse:
+        self._prune_text_cache_if_needed()
+        return build_post_associations(self._text_cache, post_id, target_lang)

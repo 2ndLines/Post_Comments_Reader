@@ -2,9 +2,17 @@ import { WorkbenchApiError, type apiGenerateReadingScript } from "@/lib/api-clie
 import type {
   AiScriptSlot,
   EditableScriptLine,
+  GeneratedScriptResponse,
   PromptsStoreResponse,
   ScriptLine,
 } from "@/types/workbench";
+
+/**
+ * Deterministic client cache key scoped strictly by `(postId, targetLang)`.
+ */
+export function makePostTargetLangKey(postId: string, targetLang: string): string {
+  return `${postId}::${targetLang}`;
+}
 
 /**
  * Resolves display label for a prompt version ID against promptsStore.
@@ -112,4 +120,60 @@ export function toSavedUserScriptLines(
     ...(line.is_op !== undefined ? { is_op: line.is_op } : {}),
     ...(line.chapter_title ? { chapter_title: line.chapter_title } : {}),
   }));
+}
+
+/**
+ * Automatically associates server-cached reading scripts (filtered for target_lang)
+ * into matching prompt slots without overwriting fresher local generations.
+ */
+export function mergeCachedScriptsIntoSlots(
+  existingSlots: readonly AiScriptSlot[],
+  promptsStore: PromptsStoreResponse | null,
+  cachedScripts: readonly GeneratedScriptResponse[],
+): AiScriptSlot[] {
+  if (cachedScripts.length === 0) {
+    return [...existingSlots];
+  }
+  const baseSlots =
+    existingSlots.length > 0 ? [...existingSlots] : buildInitialSlotsForPost(promptsStore);
+  const usedPromptIds = new Set<string>();
+
+  const merged = baseSlots.map((slot) => {
+    const match = cachedScripts.find((s) => s.prompt_version_id === slot.prompt_version_id);
+    if (!match) {
+      return slot;
+    }
+    usedPromptIds.add(match.prompt_version_id);
+    const shouldHydrate =
+      slot.lines.length === 0 || (match.cached_at_ms ?? 0) > (slot.generated_at_ms ?? 0);
+    if (!shouldHydrate) {
+      return slot;
+    }
+    return {
+      ...slot,
+      generated_at_ms: match.cached_at_ms ?? Date.now(),
+      generated_script: match,
+      lines: [...match.lines],
+    };
+  });
+
+  for (const script of cachedScripts) {
+    if (usedPromptIds.has(script.prompt_version_id)) {
+      continue;
+    }
+    usedPromptIds.add(script.prompt_version_id);
+    const nextIdx = merged.length + 1;
+    const letter = nextIdx <= 26 ? String.fromCharCode(64 + nextIdx) : `S${String(nextIdx)}`;
+    merged.push({
+      slot_id: `slot_cached_${script.prompt_version_id}`,
+      slot_name: `槽位 ${letter}`,
+      prompt_version_id: script.prompt_version_id,
+      prompt_label: resolvePromptVersionLabel(promptsStore, script.prompt_version_id),
+      generated_at_ms: script.cached_at_ms ?? Date.now(),
+      generated_script: script,
+      lines: [...script.lines],
+    });
+  }
+
+  return merged;
 }
