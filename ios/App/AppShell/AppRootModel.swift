@@ -7,10 +7,15 @@ final class AppRootModel: ObservableObject {
   /// nil until the stored session has been read, so a signed-in user never sees the sign-in flow flash.
   @Published private(set) var phase: AuthPhase?
   let signIn: SignInViewModel
+  let home: HomeViewModel
   private let authenticator: any AccountAuthenticating
 
   init(authenticator: any AccountAuthenticating, epochMsProvider: @escaping @Sendable () -> Int64) {
     self.authenticator = authenticator
+    let stubPlayback = StubPostPlayback()
+    home = HomeViewModel(
+      library: StubPostLibrary(), queue: StubPlaybackQueue(), playback: stubPlayback,
+      quota: stubPlayback)
     signIn = SignInViewModel(authenticator: authenticator, epochMsProvider: epochMsProvider)
   }
 
@@ -29,7 +34,7 @@ struct AppRootView: View {
       case .none:
         DSColor.background.ignoresSafeArea()
       case .some(let phase) where phase.isSignedIn:
-        DeferredRootPlaceholderView()
+        HomeView(model: model.home)
       case .some:
         AuthFlowView(model: model.signIn)
       }

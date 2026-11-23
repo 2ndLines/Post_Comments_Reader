@@ -9,3 +9,10 @@
 - [x] 十一档文字、五档圆角、明暗语义色、按钮/标题栏/弹层头 — `ios/App/AppShell/Design/*.swift`、`Assets.xcassets/DS/`；`DesignTokensTests`
 - [x] 登录流程：介绍、欢迎、邮箱验证码、Apple — `ios/App/Features/SignIn/*.swift`、`ios/App/AppShell/AppRootModel.swift`；`SignInViewModelTests`（假时钟 120 秒、验证码错误/过期/网络、Apple 成功/取消/失败）
 - [x] 明暗模式截图人工核对（模拟器 iPhone 18 Pro）；swiftlint、swift-format --strict 均无告警
+
+## 票 03 首页推荐与收藏、帖子卡片与更多菜单
+- [x] 推荐首项样帖、样帖不触发配额预留 — `ios/App/Features/Home/HomeViewModel.swift`；`HomeViewModelTests.testRecommendedStartsWithSampleAndSamplePlaybackSkipsQuota`
+- [x] 更多菜单随位置不同、删除二次确认 — `HomeServices.swift`、`HomeView.swift`；`testMenuDiffersByTabAndOnlyFavoritesDelete`、`testDeleteNeedsConfirmationAndCancelKeepsPost`
+- [x] 文案无平台虚荣词 — `HomeCopy.swift`；`testCopyHasNoPlatformVanityWording`
+- [x] 正文折叠仅影响显示、空与加载状态 — `PostCardView.swift`；`testQueueActionsAndExpandOnlyChangesDisplay`、`testEmptyAndLoadingStates`
+- [ ] 已知缺口：短正文也显示“展开”；图片/视频为占位块（真实媒体加载留后续票）

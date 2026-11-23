@@ -1,0 +1,81 @@
+import SharedKit
+import SwiftUI
+
+struct HomeView: View {
+  @ObservedObject var model: HomeViewModel
+
+  var body: some View {
+    ZStack {
+      DSColor.background.ignoresSafeArea()
+      VStack(alignment: .leading, spacing: 0) {
+        tabs.padding(.horizontal, 20).padding(.top, 8)
+        content
+      }
+    }
+    .task { await model.load() }
+    .confirmationDialog(
+      HomeCopy.deleteTitle,
+      isPresented: Binding(
+        get: { model.pendingDelete != nil }, set: { if !$0 { model.cancelDelete() } }),
+      titleVisibility: .visible
+    ) {
+      Button(HomeCopy.deleteConfirm, role: .destructive) { Task { await model.confirmDelete() } }
+      Button(HomeCopy.deleteCancel, role: .cancel) { model.cancelDelete() }
+    }
+  }
+
+  private var tabs: some View {
+    HStack(spacing: 20) {
+      tabButton(.recommended, HomeCopy.recommendedTab)
+      tabButton(.favorites, HomeCopy.favoritesTab)
+      Spacer()
+    }
+  }
+
+  private func tabButton(_ tab: HomeFeedTab, _ title: String) -> some View {
+    Button {
+      Task { await model.select(tab) }
+    } label: {
+      Text(title).dsText(.homeTab)
+        .foregroundStyle(model.tab == tab ? DSColor.foreground : DSColor.mutedForeground)
+        .frame(minHeight: DSButtonStyle.minHeightPt)
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
+  }
+
+  @ViewBuilder private var content: some View {
+    switch model.phase {
+    case .loading:
+      ProgressView(HomeCopy.loading).frame(maxWidth: .infinity, maxHeight: .infinity)
+    case .failed:
+      message(HomeCopy.loadFailed, hint: nil)
+    case .loaded where model.isEmpty:
+      message(
+        model.tab == .recommended ? HomeCopy.emptyRecommended : HomeCopy.emptyFavorites,
+        hint: model.tab == .favorites ? HomeCopy.emptyFavoritesHint : nil)
+    case .loaded:
+      ScrollView {
+        LazyVStack(spacing: 12) {
+          ForEach(model.posts) { card in
+            PostCardView(
+              card: card, actions: model.menuActions(for: card),
+              isExpanded: model.expandedPostIds.contains(card.postId),
+              onToggleExpanded: { model.toggleExpanded(card) },
+              onAction: { action in Task { await model.perform(action, on: card) } })
+          }
+        }
+        .padding(20)
+      }
+    }
+  }
+
+  private func message(_ text: String, hint: String?) -> some View {
+    VStack(spacing: 6) {
+      Text(text).dsText(.barTitle).foregroundStyle(DSColor.foreground)
+      if let hint { Text(hint).dsText(.body).foregroundStyle(DSColor.mutedForeground) }
+    }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+  }
+}
