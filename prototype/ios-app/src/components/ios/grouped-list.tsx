@@ -40,7 +40,7 @@ export function GroupedSection({
       </div>
 
       {footer ? (
-        <p className="px-4 text-[12px] leading-[17px] text-muted-foreground">{footer}</p>
+        <p className="px-4 text-[12px] leading-[16px] text-muted-foreground">{footer}</p>
       ) : null}
     </section>
   );
@@ -75,7 +75,7 @@ export function ListRow({
         {leading}
         <span
           className={cn(
-            'min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-[15px] leading-[21px] font-medium',
+            'min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-[15px] leading-[20px] font-medium',
             destructive ? 'text-[var(--status-danger-fg)]' : 'text-foreground'
           )}
         >

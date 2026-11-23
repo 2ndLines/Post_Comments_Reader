@@ -85,17 +85,17 @@ export function QrScanSheet({ state, store }: Props): ReactNode {
       aria-label="扫描二维码"
     >
       <div data-slot="qr-scanner" className="flex flex-1 flex-col bg-background text-foreground">
-        <div className="relative flex items-center justify-center px-4 pt-[58px] pb-3">
+        <div className="relative mx-4 mt-[54px] flex min-h-[44px] items-center justify-center">
           <Button
             variant="glass"
             size="icon"
             aria-label="返回添加帖子"
-            className="absolute bottom-2 left-4"
+            className="absolute left-0"
             onClick={() => store.setAddLinkMode('INPUT')}
           >
             <ChevronLeft size={20} strokeWidth={1.85} />
           </Button>
-          <h3 className="text-[17px] font-semibold">扫描二维码</h3>
+          <h3 className="text-section-title">扫描二维码</h3>
         </div>
         {state.addLinkIssue === 'CAMERA_DENIED' ? (
           <CameraDenied store={store} />

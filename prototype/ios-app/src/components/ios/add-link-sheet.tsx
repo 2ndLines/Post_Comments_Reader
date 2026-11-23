@@ -151,11 +151,11 @@ export function LinkConfirmSheet({ state, store }: Props): ReactNode {
           data-slot="link-confirm"
           className="flex flex-1 flex-col justify-between gap-10 px-4 pt-6 pb-10"
         >
-          <div className="rounded-[22px] bg-card px-5 py-5">
+          <div className="rounded-[24px] bg-card px-5 py-5">
             <div className="text-[13px] leading-[18px] font-medium text-muted-foreground">
               {check.previewPlatform}
             </div>
-            <div className="mt-1.5 line-clamp-3 text-[19px] leading-[26px] font-semibold text-foreground">
+            <div className="mt-1.5 line-clamp-3 text-[20px] leading-[25px] font-semibold text-foreground">
               {check.previewTitle}
             </div>
             <div className="mt-3 truncate font-mono-metric text-[12px] text-muted-foreground">

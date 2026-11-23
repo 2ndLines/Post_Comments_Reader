@@ -48,7 +48,7 @@ function PostCardBody({
         <div className="text-card-title text-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
           {post.postTitle}
         </div>
-        <p className="mt-1.5 text-[13.5px] leading-[19px] text-muted-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
+        <p className="mt-1.5 text-[14px] leading-[20px] text-muted-foreground line-clamp-2 break-words [overflow-wrap:anywhere]">
           {highlightFor(post, state)}
         </p>
       </div>

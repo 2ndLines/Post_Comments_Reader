@@ -28,7 +28,7 @@ export function CardTitle({ className, ...props }: HTMLAttributes<HTMLHeadingEle
   return (
     <h3
       data-slot="card-title"
-      className={cn('text-[15px] leading-[22px] font-semibold tracking-tight', className)}
+      className={cn('text-[15px] leading-[20px] font-semibold tracking-tight', className)}
       {...props}
     />
   );
@@ -41,7 +41,7 @@ export function CardDescription({
   return (
     <p
       data-slot="card-description"
-      className={cn('text-[12px] leading-[18px] text-muted-foreground', className)}
+      className={cn('text-[12px] leading-[16px] text-muted-foreground', className)}
       {...props}
     />
   );

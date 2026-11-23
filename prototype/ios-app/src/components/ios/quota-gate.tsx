@@ -53,9 +53,7 @@ export function QuotaGateSheet({
           <div className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--status-warning-bg)] text-[var(--status-warning-fg)]">
             <TriangleAlert size={20} strokeWidth={1.75} aria-hidden="true" />
           </div>
-          <h3 className="text-[17px] leading-[24px] font-semibold text-foreground">
-            本月合成时长已用完
-          </h3>
+          <h3 className="text-section-title text-foreground">本月合成时长已用完</h3>
           <p className="text-[14px] leading-[20px] text-muted-foreground">
             {canRead
               ? '这篇可以用本机语音朗读，音色和断句会比云端合成简单。'

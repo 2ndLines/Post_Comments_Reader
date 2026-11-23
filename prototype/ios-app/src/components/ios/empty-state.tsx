@@ -42,7 +42,7 @@ export function EmptyState({
           {icon}
         </span>
       ) : null}
-      <p className="text-[15px] leading-[22px] text-muted-foreground">{title}</p>
+      <p className="text-[15px] leading-[20px] text-muted-foreground">{title}</p>
       {actionLabel && onAction ? (
         <Button variant="secondary" size="sm" onClick={onAction}>
           {actionLabel}

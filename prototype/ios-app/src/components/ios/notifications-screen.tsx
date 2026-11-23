@@ -48,7 +48,7 @@ export function NotificationsScreen({ state, store }: Props): ReactNode {
                 <span className="min-w-0 flex-1">
                   <span
                     className={cn(
-                      'block text-[15px] leading-[21px] text-foreground',
+                      'block text-[15px] leading-[20px] text-foreground',
                       !item.isRead && 'font-semibold'
                     )}
                   >

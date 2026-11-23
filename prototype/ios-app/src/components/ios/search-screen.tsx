@@ -73,7 +73,7 @@ export function SearchScreen({ state, store }: Props): ReactNode {
   const [query, setQuery] = useState('');
   return (
     <SettingsPage title="搜索" store={store} onBack={() => store.goHome()} backLabel="返回首页">
-      <div className="flex h-[44px] items-center gap-2 rounded-[14px] bg-secondary px-3">
+      <div className="flex h-[44px] items-center gap-2 rounded-[12px] bg-secondary px-3">
         <Search size={17} strokeWidth={1.85} className="text-muted-foreground" aria-hidden="true" />
         <input
           type="search"

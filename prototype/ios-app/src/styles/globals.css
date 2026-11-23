@@ -310,10 +310,10 @@ body[data-workbench-dark="true"] {
 }
 
 .text-section-title {
-  font-size: 18px;
-  line-height: 24px;
+  font-size: 17px;
+  line-height: 22px;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.012em;
 }
 
 .text-card-title {
@@ -340,7 +340,7 @@ body[data-workbench-dark="true"] {
 
 .text-meta-caption {
   font-size: 12px;
-  line-height: 17px;
+  line-height: 16px;
   letter-spacing: 0.012em;
 }
 

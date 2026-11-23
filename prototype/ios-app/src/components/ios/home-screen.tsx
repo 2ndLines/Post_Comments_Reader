@@ -52,7 +52,7 @@ function MoreMenu({ store }: Pick<Props, 'store'>): ReactNode {
           <div
             role="menu"
             data-slot="more-menu"
-            className="glass materialize-enter absolute top-[50px] right-0 z-40 w-[180px] overflow-hidden rounded-[18px] p-1 origin-top-right"
+            className="glass materialize-enter absolute top-[50px] right-0 z-40 w-[180px] overflow-hidden rounded-[16px] p-1 origin-top-right"
           >
             <button
               type="button"
@@ -61,7 +61,7 @@ function MoreMenu({ store }: Pick<Props, 'store'>): ReactNode {
                 setOpen(false);
                 store.selectTab('SETTINGS');
               }}
-              className="flex min-h-[44px] w-full items-center gap-3 rounded-[14px] px-3 text-left text-[15px] text-foreground touch-manipulation cursor-pointer hover:bg-secondary/60 active:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
+              className="flex min-h-[44px] w-full items-center gap-3 rounded-[12px] px-3 text-left text-[15px] text-foreground touch-manipulation cursor-pointer hover:bg-secondary/60 active:bg-secondary focus-visible:outline-2 focus-visible:outline-ring"
             >
               <Settings size={18} strokeWidth={1.75} aria-hidden="true" />
               <span>设置</span>
@@ -206,7 +206,7 @@ function StarredTab({ state, store }: Props): ReactNode {
 
 export function HomeScreen({ state, store }: Props): ReactNode {
   return (
-    <ScrollArea className="min-h-0 flex-1 px-4 pt-[58px] pb-[170px] space-y-4">
+    <ScrollArea className="min-h-0 flex-1 px-4 pt-[54px] pb-[170px] space-y-4">
       <HomeHeader state={state} store={store} />
       {state.homeTab === 'FEED' ? (
         <FeedTab state={state} store={store} />

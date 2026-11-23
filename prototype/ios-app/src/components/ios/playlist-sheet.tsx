@@ -25,11 +25,12 @@ export function PlaylistSheet({ state, store }: Props): ReactNode {
       aria-label="播放列表"
     >
       <SheetContent className="bg-background">
-        <SheetHeader className="flex items-center justify-between bg-background">
+        <SheetHeader className="relative flex items-center justify-center bg-background">
           <SheetTitle>播放列表</SheetTitle>
           <Button
             variant="glass"
             size="icon"
+            className="absolute right-4"
             aria-label="关闭播放列表"
             onClick={() => store.setPlaylistSheetOpen(false)}
           >
@@ -65,7 +66,7 @@ export function PlaylistSheet({ state, store }: Props): ReactNode {
                       <span className="min-w-0 flex-1">
                         <span
                           className={cn(
-                            'block truncate text-[15px] leading-[21px]',
+                            'block truncate text-[15px] leading-[20px]',
                             isCurrent ? 'font-semibold text-primary' : 'text-foreground'
                           )}
                         >

@@ -57,7 +57,7 @@ export function AlertDialogTitle({
   return (
     <h3
       data-slot="alert-dialog-title"
-      className={cn('text-[17px] leading-[24px] font-semibold text-foreground', className)}
+      className={cn('text-section-title text-foreground', className)}
       {...props}
     />
   );
@@ -70,7 +70,7 @@ export function AlertDialogDescription({
   return (
     <p
       data-slot="alert-dialog-description"
-      className={cn('text-[14px] leading-[21px] text-muted-foreground', className)}
+      className={cn('text-[14px] leading-[20px] text-muted-foreground', className)}
       {...props}
     />
   );

@@ -55,10 +55,10 @@ function AuthGateScreen({
         </div>
 
         <div>
-          <h1 className="text-[26px] leading-[32px] font-bold tracking-tight text-foreground">
+          <h1 className="text-[28px] leading-[34px] font-bold tracking-tight text-foreground">
             Post&amp;Comments Reader
           </h1>
-          <p className="mt-1.5 text-[15px] leading-[22px] text-muted-foreground">
+          <p className="mt-1.5 text-[15px] leading-[20px] text-muted-foreground">
             把帖子和评论变成可以收听的音频
           </p>
         </div>
@@ -99,7 +99,7 @@ function AuthGateScreen({
           使用邮箱验证码登录
         </Button>
 
-        <p className="pt-1 text-center text-[12px] leading-[17px] text-muted-foreground">
+        <p className="pt-1 text-center text-[12px] leading-[16px] text-muted-foreground">
           登录后同步你的收听队列与时长额度。
         </p>
       </div>
@@ -155,7 +155,7 @@ function MiniPlayerBar({
           {Array.from(post.platformName.trim())[0]?.toUpperCase() ?? '#'}
         </span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] leading-[18px] font-semibold text-foreground">
+          <div className="truncate text-[14px] leading-[20px] font-semibold text-foreground">
             {post.postTitle}
           </div>
           <div className="truncate text-micro-label text-muted-foreground">

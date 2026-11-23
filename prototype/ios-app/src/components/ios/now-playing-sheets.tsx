@@ -206,7 +206,7 @@ function PostBodyBlock({
             {mainText}
           </span>
           {sourceText ? (
-            <span className="mt-2.5 block break-words [overflow-wrap:anywhere] text-[14px] leading-[21px] text-muted-foreground">
+            <span className="mt-2.5 block break-words [overflow-wrap:anywhere] text-[14px] leading-[20px] text-muted-foreground">
               {sourceText}
             </span>
           ) : null}
@@ -315,7 +315,7 @@ function TranscriptLineItem({
         {mainText}
       </p>
       {shouldShowSourceBelow ? (
-        <p className="mt-1.5 break-words [overflow-wrap:anywhere] text-[14px] leading-[21px] text-muted-foreground">
+        <p className="mt-1.5 break-words [overflow-wrap:anywhere] text-[14px] leading-[20px] text-muted-foreground">
           {utt.cleanSourceText}
         </p>
       ) : null}
@@ -673,11 +673,12 @@ export function PlaybackOptionsSheet({
       aria-label="播放选项"
     >
       <SheetContent className="bg-background">
-        <SheetHeader className="flex items-center justify-between bg-background">
+        <SheetHeader className="relative flex items-center justify-center bg-background">
           <SheetTitle>播放选项</SheetTitle>
           <Button
             variant="glass"
             size="icon"
+            className="absolute right-4"
             aria-label="关闭播放选项"
             onClick={() => store.setPlaybackOptionsOpen(false)}
           >
@@ -782,11 +783,12 @@ export function DirectorPreferencesSheet({
       aria-label="编导偏好"
     >
       <SheetContent className="bg-background">
-        <SheetHeader className="flex items-center justify-between bg-background">
+        <SheetHeader className="relative flex items-center justify-center bg-background">
           <SheetTitle>编导偏好</SheetTitle>
           <Button
             variant="glass"
             size="icon"
+            className="absolute right-4"
             aria-label="关闭编导偏好"
             onClick={() => store.setDirectorSheetOpen(false)}
           >
@@ -807,7 +809,7 @@ export function DirectorPreferencesSheet({
                   <TabsTrigger value="DEEP" className="gap-1">
                     <span>{DENSITY_TIER_LABELS.DEEP.title}</span>
                     {state.subscriptionTier !== 'PRO' ? (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-secondary px-1.5 py-0.5 text-[11px] leading-[14px] font-semibold text-muted-foreground">
                         <Lock size={10} strokeWidth={1.75} aria-hidden="true" />
                         <span>PRO</span>
                       </span>
@@ -838,10 +840,10 @@ export function DirectorPreferencesSheet({
                   className="flex min-h-[54px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left touch-manipulation transition-colors cursor-pointer hover:bg-secondary/45 active:bg-secondary/65 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
                 >
                   <div className="min-w-0">
-                    <div className="text-[15px] leading-[21px] font-medium text-foreground">
+                    <div className="text-[15px] leading-[20px] font-medium text-foreground">
                       {meta.title}
                     </div>
-                    <div className="mt-0.5 text-[12px] leading-[17px] text-muted-foreground">
+                    <div className="mt-0.5 text-[12px] leading-[16px] text-muted-foreground">
                       {meta.summary}
                     </div>
                   </div>
@@ -947,7 +949,7 @@ export function ShareExtensionSheet({
           >
             {iconNode}
           </div>
-          <h3 className="text-[17px] leading-[24px] font-semibold text-foreground">{titleText}</h3>
+          <h3 className="text-section-title text-foreground">{titleText}</h3>
           <p className="text-[14px] leading-[20px] text-muted-foreground">{bodyText}</p>
         </div>
 
@@ -981,39 +983,38 @@ export function SiteKeychainAuthSheet({
       zIndexClass="z-40"
       aria-label="站点登录"
     >
-      <SheetContent className="px-4 pb-[42px] space-y-4">
-        <div className="pt-1 flex items-center justify-between gap-2">
-          <h3 className="min-w-0 flex-1 truncate text-[17px] leading-[24px] font-semibold text-foreground">
-            登录 {state.siteLoginTargetDomain}
-          </h3>
+      <SheetContent className="pb-[42px]">
+        <SheetHeader className="relative flex items-center justify-center bg-background px-16">
+          <SheetTitle className="truncate">登录 {state.siteLoginTargetDomain}</SheetTitle>
           <Button
             variant="glass"
             size="icon"
             aria-label="关闭站点登录"
             onClick={() => store.closeSiteAuthorizationSheet()}
-            className="shrink-0"
+            className="absolute right-4"
           >
             <X size={18} strokeWidth={1.75} />
           </Button>
-        </div>
+        </SheetHeader>
+        <div className="space-y-4 px-4 pt-4">
+          <p className="text-[14px] leading-[20px] text-muted-foreground">
+            登录信息只保存在本机钥匙串，不会上传。
+          </p>
 
-        <p className="text-[14px] leading-[20px] text-muted-foreground">
-          登录信息只保存在本机钥匙串，不会上传。
-        </p>
-
-        <div className="rounded-[20px] bg-secondary px-3.5 py-3">
-          <div className="break-all font-mono-metric text-[13px] text-muted-foreground">
-            https://{state.siteLoginTargetDomain}/login
+          <div className="rounded-[16px] bg-secondary px-3.5 py-3">
+            <div className="break-all font-mono-metric text-[13px] text-muted-foreground">
+              https://{state.siteLoginTargetDomain}/login
+            </div>
           </div>
-        </div>
 
-        <Button
-          size="lg"
-          className="w-full"
-          onClick={() => store.completeSiteAuthorizationInKeychain()}
-        >
-          完成登录
-        </Button>
+          <Button
+            size="lg"
+            className="w-full"
+            onClick={() => store.completeSiteAuthorizationInKeychain()}
+          >
+            完成登录
+          </Button>
+        </div>
       </SheetContent>
     </Sheet>
   );
@@ -1241,11 +1242,11 @@ function InAppBrowserPage({ post }: { readonly post: CanonicalPostItem }): React
         <div className="h-3 w-[96%] rounded-full bg-secondary" />
         <div className="h-3 w-[64%] rounded-full bg-secondary" />
       </div>
-      <p className="break-all font-mono-metric text-[12px] leading-[18px] text-muted-foreground">
+      <p className="break-all font-mono-metric text-[12px] leading-[16px] text-muted-foreground">
         {post.sourceUrl}
       </p>
       {post.requiresSiteCredential ? (
-        <p className="text-[13px] leading-[19px] text-muted-foreground">
+        <p className="text-[13px] leading-[18px] text-muted-foreground">
           已使用本机保存的站点登录信息打开此页。
         </p>
       ) : null}
@@ -1263,7 +1264,7 @@ function InAppBrowserDocumentPage({
       <h2 className="text-section-title text-foreground break-words [overflow-wrap:anywhere]">
         {document.title}
       </h2>
-      <p className="text-[14px] leading-[21px] text-muted-foreground">
+      <p className="text-[14px] leading-[20px] text-muted-foreground">
         这是占位页面，正式文本由法务提供后在此显示。
       </p>
       <div className="space-y-2.5" aria-hidden="true">
@@ -1272,7 +1273,7 @@ function InAppBrowserDocumentPage({
         <div className="h-3 w-[88%] rounded-full bg-secondary" />
         <div className="h-3 w-[60%] rounded-full bg-secondary" />
       </div>
-      <p className="break-all font-mono-metric text-[12px] leading-[18px] text-muted-foreground">
+      <p className="break-all font-mono-metric text-[12px] leading-[16px] text-muted-foreground">
         {document.url}
       </p>
     </ScrollArea>

@@ -60,7 +60,7 @@ function PlayerPreview(): ReactNode {
   return (
     <div
       data-slot="player-preview"
-      className="rounded-[20px] border-l-[3px] border-primary bg-card px-4 py-3.5"
+      className="rounded-[24px] border-l-[3px] border-primary bg-card px-4 py-3.5"
     >
       <div className="flex items-center gap-2">
         <span
@@ -69,10 +69,10 @@ function PlayerPreview(): ReactNode {
         >
           M
         </span>
-        <span className="text-[14px] leading-[18px] font-semibold text-foreground">Mia</span>
+        <span className="text-[14px] leading-[20px] font-semibold text-foreground">Mia</span>
         <SpeakingWave />
       </div>
-      <p className="mt-2 text-[16px] leading-[24px] text-foreground">
+      <p className="mt-2 text-[16px] leading-[22px] text-foreground">
         这个观点我不太同意，不过样本量确实值得再看一眼。
       </p>
     </div>
@@ -87,7 +87,7 @@ function Hero({ tier }: { readonly tier: SubscriptionTier }): ReactNode {
         <h2 className="mt-1 text-[28px] leading-[34px] font-bold tracking-tight text-foreground">
           {SLOGAN}
         </h2>
-        <p className="mt-1.5 text-[14px] leading-[21px] text-muted-foreground">{HERO_BODY[tier]}</p>
+        <p className="mt-1.5 text-[14px] leading-[20px] text-muted-foreground">{HERO_BODY[tier]}</p>
       </div>
       <PlayerPreview />
     </section>
@@ -125,7 +125,7 @@ function PlanHead({
         isSelected ? 'bg-primary text-primary-foreground' : 'bg-transparent text-foreground'
       )}
     >
-      <span className="text-[16px] leading-[20px] font-bold">{tier}</span>
+      <span className="text-[16px] leading-[22px] font-bold">{tier}</span>
       {tag ? (
         <span
           className={cn(
@@ -163,7 +163,7 @@ function RowCells({
           <div
             key={tier}
             className={cn(
-              'flex min-h-[48px] items-center justify-center border-t border-border px-1 text-center text-[13px] leading-[17px] transition-colors duration-150 ease-out',
+              'flex min-h-[48px] items-center justify-center border-t border-border px-1 text-center text-[13px] leading-[18px] transition-colors duration-150 ease-out',
               isCol && 'bg-primary/[0.07]',
               isGain ? 'font-semibold text-primary' : 'text-foreground'
             )}
@@ -191,7 +191,7 @@ function PlanTable({
       <legend className="sr-only">选择方案</legend>
       <div
         data-slot="plan-table"
-        className="grid grid-cols-[76px_repeat(3,minmax(0,1fr))] overflow-hidden rounded-[22px] bg-card"
+        className="grid grid-cols-[76px_repeat(3,minmax(0,1fr))] overflow-hidden rounded-[24px] bg-card"
       >
         <div aria-hidden="true" />
         {TIERS.map((tier) => (
@@ -230,7 +230,7 @@ function UpgradeSummary({
   return (
     <p
       data-slot="upgrade-summary"
-      className="px-1 text-[13px] leading-[20px] text-muted-foreground"
+      className="px-1 text-[13px] leading-[18px] text-muted-foreground"
     >
       升级到 {selected} 后提升：{gains.join('、')}。
     </p>
@@ -258,7 +258,7 @@ function UpgradeBar({
           >
             升级为 {target}
           </Button>
-          <p className="text-center text-[12px] leading-[17px] text-muted-foreground">
+          <p className="text-center text-[12px] leading-[16px] text-muted-foreground">
             价格以 App Store 显示为准
           </p>
         </>
