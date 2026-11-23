@@ -5,9 +5,11 @@ import {
   summarizePromptLineDiff,
 } from "@/components/director/prompt-manager-helpers";
 import {
+  applyQuickLinesToSlot,
   buildInitialSlotsForPost,
   createNextScriptSlot,
   estimateScriptDurationMs,
+  hydrateSlotsFromSavedScriptLines,
   makePostTargetLangKey,
   mergeCachedScriptsIntoSlots,
   toEditableLinesFromSlot,
@@ -437,6 +439,32 @@ test("script slots: initializes two slots, appends rotated prompt slots, and con
   assert.equal(merged.length, 2);
   assert.equal(merged[1]?.prompt_version_id, "dir_v2");
   assert.equal(merged[1]?.lines.length, 1);
+
+  const emptySlots = buildInitialSlotsForPost(store);
+  const hydratedLegacy = hydrateSlotsFromSavedScriptLines(
+    emptySlots,
+    store,
+    [
+      {
+        line_seq: 1,
+        utterance_id: "u_saved_1",
+        utterance_kind: "SAME_LANG_VERBATIM",
+        voice_slot: "OP_DEDICATED",
+        emotion: "EMPHATIC",
+        pause_before_ms: 400,
+        display_text: "从用户空间保存的历史脚本文本",
+        is_op: true,
+      },
+    ],
+    123456,
+  );
+  assert.equal(hydratedLegacy[0]?.lines.length, 1);
+  assert.equal(hydratedLegacy[0]?.lines[0]?.editable_text, false);
+  assert.equal(hydratedLegacy[0]?.lines[0]?.display_text, "从用户空间保存的历史脚本文本");
+
+  const quickApplied = applyQuickLinesToSlot(emptySlots, "slot_a", store, [sampleLine]);
+  assert.equal(quickApplied[0]?.lines.length, 1);
+  assert.equal(quickApplied[0]?.lines[0]?.utterance_id, "u_1");
 });
 
 test("language detection: classifies Japanese with Kanji+Kana as ja-JP instead of zh-CN", async () => {

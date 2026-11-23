@@ -5,6 +5,7 @@ import type {
   GeneratedScriptResponse,
   PromptsStoreResponse,
   ScriptLine,
+  UserPostScriptLine,
 } from "@/types/workbench";
 
 /**
@@ -176,4 +177,82 @@ export function mergeCachedScriptsIntoSlots(
   }
 
   return merged;
+}
+
+/**
+ * Converts saved BFF user-post script lines into read-only ScriptLine entries and hydrates
+ * the primary slot when orchestrator cache does not already have generated lines for the slot.
+ */
+export function hydrateSlotsFromSavedScriptLines(
+  existingSlots: readonly AiScriptSlot[],
+  promptsStore: PromptsStoreResponse | null,
+  savedLines: readonly UserPostScriptLine[],
+  updatedAtMs?: number,
+): AiScriptSlot[] {
+  if (savedLines.length === 0) {
+    return [...existingSlots];
+  }
+  const hasAnyLines = existingSlots.some((slot) => slot.lines.length > 0);
+  if (hasAnyLines) {
+    return [...existingSlots];
+  }
+  const converted: ScriptLine[] = savedLines.map((line, idx) => {
+    const isVerbatim = line.utterance_kind === "SAME_LANG_VERBATIM";
+    return {
+      line_seq: idx + 1,
+      utterance_id: line.utterance_id,
+      chapter_id: "ch_saved",
+      chapter_title: line.chapter_title ?? (line.is_op ? "主帖核心内容" : "社区评论"),
+      utterance_kind: line.utterance_kind,
+      unit_id: line.unit_id ?? "",
+      author_id: line.author_label ?? (line.is_op ? "op_author" : line.voice_slot),
+      is_op: Boolean(line.is_op),
+      voice_slot: line.voice_slot,
+      emotion: line.emotion,
+      pause_before_ms: line.pause_before_ms,
+      display_text: line.display_text,
+      source_clean_text: isVerbatim ? line.display_text : "",
+      text_sha256: "",
+      editable_text: !isVerbatim,
+    };
+  });
+  if (existingSlots.length === 0) {
+    return buildInitialSlotsForPost(promptsStore, converted);
+  }
+  const firstSlot = existingSlots[0];
+  if (!firstSlot) {
+    return buildInitialSlotsForPost(promptsStore, converted);
+  }
+  return [
+    {
+      ...firstSlot,
+      generated_at_ms: updatedAtMs ?? Date.now(),
+      lines: converted,
+    },
+    ...existingSlots.slice(1),
+  ];
+}
+
+/**
+ * Writes quick-extracted lines directly into the target slot so Step 2 and Step 3 stay synchronized.
+ */
+export function applyQuickLinesToSlot(
+  existingSlots: readonly AiScriptSlot[],
+  targetSlotId: string,
+  promptsStore: PromptsStoreResponse | null,
+  lines: readonly ScriptLine[],
+): AiScriptSlot[] {
+  const baseSlots =
+    existingSlots.length > 0 ? [...existingSlots] : buildInitialSlotsForPost(promptsStore);
+  const resolvedId = targetSlotId || baseSlots[0]?.slot_id || "";
+  return baseSlots.map((slot) =>
+    slot.slot_id === resolvedId
+      ? {
+          ...slot,
+          generated_at_ms: Date.now(),
+          generated_script: null,
+          lines: lines.map((line, i) => ({ ...line, line_seq: i + 1 })),
+        }
+      : slot,
+  );
 }

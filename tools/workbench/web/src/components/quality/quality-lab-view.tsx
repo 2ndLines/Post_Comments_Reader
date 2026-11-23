@@ -2,7 +2,9 @@ import { CleaningTab } from "@/components/director/cleaning-tab";
 import { PromptManagerSheet } from "@/components/director/prompt-manager-sheet";
 import { SampleBatchImporter } from "@/components/director/sample-batch-importer";
 import {
+  applyQuickLinesToSlot,
   buildInitialSlotsForPost,
+  hydrateSlotsFromSavedScriptLines,
   makePostTargetLangKey,
   mergeCachedScriptsIntoSlots,
   toEditableLinesFromSlot,
@@ -51,6 +53,7 @@ import type {
   QueuedPostDraft,
   ScriptLine,
   TargetLanguageCode,
+  UserPostRecord,
 } from "@/types/workbench";
 import { ArrowRight, ChevronDown, Clock, FileUp, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -148,6 +151,73 @@ function useQualityPostCacheSync(params: {
       cancelled = true;
     };
   }, [activePostId, targetLang, postLangKey, promptsStore, updateDraft, onTtlHoursSynced]);
+}
+
+function useLegacySavedPostScriptSlotSync(params: {
+  activePostId: string;
+  targetLang: TargetLanguageCode;
+  accountDefaultTargetLang: TargetLanguageCode;
+  postLangKey: string;
+  promptsStore: PromptsStoreResponse | null;
+  matchedRealPost: UserPostRecord | undefined;
+  updateDraft: (updater: (prev: ClientWorkspaceDraft) => ClientWorkspaceDraft) => void;
+}) {
+  const {
+    activePostId,
+    targetLang,
+    accountDefaultTargetLang,
+    postLangKey,
+    promptsStore,
+    matchedRealPost,
+    updateDraft,
+  } = params;
+
+  useEffect(() => {
+    if (
+      !activePostId ||
+      !postLangKey ||
+      targetLang !== accountDefaultTargetLang ||
+      !matchedRealPost ||
+      matchedRealPost.script_lines.length === 0
+    ) {
+      return;
+    }
+    const savedLines = matchedRealPost.script_lines;
+    const savedAtMs = matchedRealPost.updated_at_ms;
+    updateDraft((prev) => {
+      const prevSlots = prev.scriptSlotsByPostId[postLangKey] ?? [];
+      if (prevSlots.some((slot) => slot.lines.length > 0)) {
+        return prev;
+      }
+      const nextSlots = hydrateSlotsFromSavedScriptLines(
+        prevSlots,
+        promptsStore,
+        savedLines,
+        savedAtMs,
+      );
+      const nextSelectedId =
+        prev.selectedSynthSlotIdByPostId[postLangKey] || nextSlots[0]?.slot_id || "";
+      return {
+        ...prev,
+        scriptSlotsByPostId: {
+          ...prev.scriptSlotsByPostId,
+          [postLangKey]: nextSlots,
+        },
+        selectedSynthSlotIdByPostId: {
+          ...prev.selectedSynthSlotIdByPostId,
+          [postLangKey]: nextSelectedId,
+        },
+      };
+    });
+  }, [
+    activePostId,
+    targetLang,
+    accountDefaultTargetLang,
+    postLangKey,
+    promptsStore,
+    matchedRealPost,
+    updateDraft,
+  ]);
 }
 
 function QualityPostSwitcherBar(props: {
@@ -482,6 +552,17 @@ export function QualityLabView() {
     onTtlHoursSynced: setCacheTtlHours,
   });
 
+  const matchedRealPost = accountRealPosts.find((p) => p.post_id === activePostId);
+  useLegacySavedPostScriptSlotSync({
+    activePostId,
+    targetLang,
+    accountDefaultTargetLang: activeAccount.iosPrefs.language_prefs.target_lang,
+    postLangKey,
+    promptsStore,
+    matchedRealPost,
+    updateDraft,
+  });
+
   const persistedSlots = postLangKey ? draft.scriptSlotsByPostId[postLangKey] : undefined;
 
   useEffect(() => {
@@ -679,10 +760,23 @@ export function QualityLabView() {
       {qualityStep === "tts" && (
         <TtsStudioView
           embedded
+          targetLang={targetLang}
           onBackToScript={() => setQualityStep("script")}
           scriptSlots={currentSlots}
           selectedSlotId={selectedSynthSlotId}
           onSelectSlot={handleSelectSynthSlot}
+          onQuickExtractLines={(lines) => {
+            if (!postLangKey) {
+              return;
+            }
+            const nextSlots = applyQuickLinesToSlot(
+              currentSlots,
+              selectedSynthSlotId,
+              promptsStore,
+              lines,
+            );
+            handleSlotsChange(nextSlots);
+          }}
         />
       )}
 

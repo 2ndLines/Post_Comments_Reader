@@ -36,6 +36,7 @@ import {
   type QueuedPostDraft,
   type ScriptLine,
   type SynthesizeScriptResponse,
+  type TargetLanguageCode,
   type TtsVendorInstance,
   type WorkbenchUserAccount,
 } from "@/types/workbench";
@@ -80,11 +81,15 @@ function buildLinesFromQueuedPost(post: QueuedPostDraft | null): EditableScriptL
 
 function selectActiveTtsScriptLines(
   activeSlot: AiScriptSlot | null,
+  hasSlotMode: boolean,
   activePostId: string | undefined,
   scriptPostId: string | null,
   editableLines: readonly EditableScriptLine[],
 ): ScriptLine[] {
-  if (activeSlot && activeSlot.lines.length > 0) {
+  if (hasSlotMode) {
+    if (!activeSlot || activeSlot.lines.length === 0) {
+      return [];
+    }
     return activeSlot.lines.map((line, i) => ({ ...line, line_seq: i + 1 }));
   }
   if (!activePostId || scriptPostId !== activePostId) {
@@ -478,18 +483,22 @@ function TtsPlaybackWorkspaceSplit(props: {
 
 export interface TtsStudioViewProps {
   embedded?: boolean;
+  targetLang?: TargetLanguageCode;
   onBackToScript?: () => void;
   scriptSlots?: readonly AiScriptSlot[];
   selectedSlotId?: string;
   onSelectSlot?: (slotId: string) => void;
+  onQuickExtractLines?: (lines: ScriptLine[]) => void;
 }
 
 export function TtsStudioView({
   embedded = false,
+  targetLang,
   onBackToScript,
   scriptSlots,
   selectedSlotId,
   onSelectSlot,
+  onQuickExtractLines,
 }: TtsStudioViewProps = {}) {
   const {
     draft,
@@ -555,9 +564,11 @@ export function TtsStudioView({
     void loadVendors();
   }, [loadVendors]);
 
+  const hasSlotMode = scriptSlots !== undefined;
   const activeSlot = scriptSlots?.find((s) => s.slot_id === selectedSlotId) ?? null;
   const activeScriptLines = selectActiveTtsScriptLines(
     activeSlot,
+    hasSlotMode,
     activePost?.postId,
     draft.scriptPostId,
     draft.editableLines,
@@ -575,7 +586,7 @@ export function TtsStudioView({
       post_id: activePost?.postId ?? "pub_espresso_maintenance_01",
       source_domain: effectiveDomain,
       client_cache_domain: cacheDomain,
-      target_lang: activeAccount.iosPrefs.language_prefs.target_lang,
+      target_lang: targetLang ?? activeAccount.iosPrefs.language_prefs.target_lang,
       tts_mode: ttsMode,
       lines: linesToSynth,
     };
@@ -731,6 +742,9 @@ export function TtsStudioView({
               onLoadStarter={() => {
                 const derivedLines = buildLinesFromQueuedPost(activePost);
                 if (derivedLines.length > 0 && activePost) {
+                  if (onQuickExtractLines) {
+                    onQuickExtractLines(derivedLines);
+                  }
                   updateDraft((prev) => ({
                     ...prev,
                     scriptPostId: activePost.postId,
