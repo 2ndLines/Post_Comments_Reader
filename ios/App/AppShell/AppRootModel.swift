@@ -8,6 +8,9 @@ final class AppRootModel: ObservableObject {
   @Published private(set) var phase: AuthPhase?
   let signIn: SignInViewModel
   let home: HomeViewModel
+  let addLink: AddLinkViewModel
+  let shareIntents: ShareIntentCoordinator
+  @Published var isAddLinkPresented = false
   private let authenticator: any AccountAuthenticating
 
   init(authenticator: any AccountAuthenticating, epochMsProvider: @escaping @Sendable () -> Int64) {
@@ -16,12 +19,26 @@ final class AppRootModel: ObservableObject {
     home = HomeViewModel(
       library: StubPostLibrary(), queue: StubPlaybackQueue(), playback: stubPlayback,
       quota: stubPlayback)
+    let capturer = StubPostCapturer()
+    let addLink = AddLinkViewModel(
+      capturer: capturer, queue: StubPlaybackQueue(), clipboard: SystemClipboard())
+    self.addLink = addLink
+    shareIntents = ShareIntentCoordinator(
+      store: InMemoryPendingShareIntentStore(), epochMsProvider: epochMsProvider,
+      process: { url in await addLink.submit(url: url, origin: .shareHandoff) })
     signIn = SignInViewModel(authenticator: authenticator, epochMsProvider: epochMsProvider)
   }
 
   func start() async {
-    phase = await authenticator.currentPhase()
-    for await next in authenticator.phaseUpdates() { phase = next }
+    await apply(await authenticator.currentPhase())
+    for await next in authenticator.phaseUpdates() { await apply(next) }
+  }
+}
+
+extension AppRootModel {
+  fileprivate func apply(_ next: AuthPhase) async {
+    phase = next
+    await shareIntents.phaseDidChange(next)
   }
 }
 
@@ -34,7 +51,10 @@ struct AppRootView: View {
       case .none:
         DSColor.background.ignoresSafeArea()
       case .some(let phase) where phase.isSignedIn:
-        HomeView(model: model.home)
+        HomeView(model: model.home, onAdd: { model.isAddLinkPresented = true })
+          .sheet(isPresented: $model.isAddLinkPresented) {
+            AddLinkView(model: model.addLink, onClose: { model.isAddLinkPresented = false })
+          }
       case .some:
         AuthFlowView(model: model.signIn)
       }

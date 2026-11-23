@@ -16,3 +16,10 @@
 - [x] 文案无平台虚荣词 — `HomeCopy.swift`；`testCopyHasNoPlatformVanityWording`
 - [x] 正文折叠仅影响显示、空与加载状态 — `PostCardView.swift`；`testQueueActionsAndExpandOnlyChangesDisplay`、`testEmptyAndLoadingStates`
 - [ ] 已知缺口：短正文也显示“展开”；图片/视频为占位块（真实媒体加载留后续票）
+
+## 票 04 添加链接、扫码与分享意图跨登录
+- [x] 粘贴仅在点按钮时读剪贴板 — `ios/App/Features/AddLink/AddLinkViewModel.swift`；`AddLinkViewModelTests.testClipboardReadOnlyAfterPasteButton`
+- [x] 非法/拒绝/失败/成功/待站点登录各有可见状态，提示不含链接 — `AddLinkView.swift`、`AddLinkCopy.swift`；`testInvalidLinkNeverReachesCapture`、`testRejectionAndFailureAndReadyPaths`、`testSiteLoginStatusIsVisibleNotSilent`、`testMessagesNeverContainTheLink`
+- [x] 分享意图登录前不入队、登录后才处理、放弃即丢弃、过期丢弃 — `ShareIntentCoordinator.swift`；`ShareIntentCoordinatorTests`（4 条）
+- [x] 扫码仅识别二维码，不做文字识别 — `QRScannerView.swift`（DataScanner，仅 barcode），`project.yml` 增加相机用途说明
+- [ ] 未做：扫码页真机验证（模拟器无相机）；分享扩展到主 App 的真实收件箱对接；捕获服务仍为桩

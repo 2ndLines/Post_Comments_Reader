@@ -10,6 +10,7 @@ enum HomeCopy {
   static let emptyFavorites = "还没有收藏的帖子"
   static let emptyFavoritesHint = "在帖子的更多菜单里选择收藏，就会出现在这里"
   static let moreLabel = "更多"
+  static let addLabel = "添加链接"
   static let expand = "展开"
   static let collapse = "收起"
   static let deleteTitle = "删除这条收藏？"
@@ -30,7 +31,8 @@ enum HomeCopy {
   static var allStrings: [String] {
     [
       recommendedTab, favoritesTab, sampleBadge, loading, emptyRecommended, emptyFavorites,
-      emptyFavoritesHint, moreLabel, expand, collapse, deleteTitle, deleteConfirm, deleteCancel,
+      emptyFavoritesHint, moreLabel, addLabel, expand, collapse, deleteTitle, deleteConfirm,
+      deleteCancel,
       loadFailed,
     ] + PostMenuAction.allCases.map(title(for:))
   }
