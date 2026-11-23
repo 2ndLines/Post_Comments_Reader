@@ -21,6 +21,7 @@ struct UnconfiguredAccountAuthenticator: AccountAuthenticating {
 #if DEBUG
   /// Debug-only stand-in: accepts code 123456, keeps the signed-in flag across launches.
   actor DevelopmentAccountAuthenticator: AccountAuthenticating {
+    private static let codeValiditySec = 120
     private static let flagKey = "dev.account.signedIn"
     private var continuations: [UUID: AsyncStream<AuthPhase>.Continuation] = [:]
     private let summary = AccountSummary(displayName: "开发账号", homeRegion: .cnRegion, tier: .free)
@@ -38,11 +39,15 @@ struct UnconfiguredAccountAuthenticator: AccountAuthenticating {
 
     private func register(_ id: UUID, _ continuation: AsyncStream<AuthPhase>.Continuation) {
       continuations[id] = continuation
+      // Replay the current state so a change made before registration finished is not lost.
+      continuation.yield(
+        UserDefaults.standard.bool(forKey: Self.flagKey) ? .signedIn(summary) : .signedOut)
     }
 
     func requestEmailCode(email: String) async throws(SignInFailure) -> EmailCodeChallenge {
       EmailCodeChallenge(
-        resendCooldownSec: 120, issuedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1_000))
+        resendCooldownSec: Self.codeValiditySec,
+        issuedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1_000))
     }
 
     func confirmEmailCode(email: String, code: String) async throws(SignInFailure) -> AccountSummary

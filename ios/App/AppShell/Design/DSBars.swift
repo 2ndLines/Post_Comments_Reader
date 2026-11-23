@@ -3,6 +3,7 @@ import SwiftUI
 /// Page bar: round back button, centred title. Sits below the real safe area, not a fixed 54pt.
 struct DSNavBar: View {
   let title: String
+  var horizontalInsetPt: CGFloat = 20
   var onBack: (() -> Void)?
 
   var body: some View {
@@ -21,7 +22,7 @@ struct DSNavBar: View {
       }
     }
     .frame(minHeight: DSButtonStyle.minHeightPt)
-    .padding(.horizontal, 20)
+    .padding(.horizontal, horizontalInsetPt)
   }
 }
 

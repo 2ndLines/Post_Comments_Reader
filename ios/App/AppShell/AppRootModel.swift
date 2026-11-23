@@ -4,13 +4,14 @@ import SwiftUI
 /// Follows the authentication phase: signed out stays in the sign-in flow, signed in shows the main interface.
 @MainActor
 final class AppRootModel: ObservableObject {
-  @Published private(set) var phase: AuthPhase = .signedOut
+  /// nil until the stored session has been read, so a signed-in user never sees the sign-in flow flash.
+  @Published private(set) var phase: AuthPhase?
   let signIn: SignInViewModel
   private let authenticator: any AccountAuthenticating
 
-  init(authenticator: any AccountAuthenticating, clock: @escaping @Sendable () -> Int64) {
+  init(authenticator: any AccountAuthenticating, epochMsProvider: @escaping @Sendable () -> Int64) {
     self.authenticator = authenticator
-    signIn = SignInViewModel(authenticator: authenticator, clock: clock)
+    signIn = SignInViewModel(authenticator: authenticator, epochMsProvider: epochMsProvider)
   }
 
   func start() async {
@@ -24,9 +25,12 @@ struct AppRootView: View {
 
   var body: some View {
     Group {
-      if model.phase.isSignedIn {
+      switch model.phase {
+      case .none:
+        DSColor.background.ignoresSafeArea()
+      case .some(let phase) where phase.isSignedIn:
         DeferredRootPlaceholderView()
-      } else {
+      case .some:
         AuthFlowView(model: model.signIn)
       }
     }

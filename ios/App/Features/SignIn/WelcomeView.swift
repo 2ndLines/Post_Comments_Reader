@@ -6,11 +6,12 @@ struct WelcomeView: View {
   @ObservedObject var model: SignInViewModel
   let onBack: (() -> Void)?
   let onEmail: () -> Void
+  @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     VStack(spacing: 0) {
       HStack {
-        if let onBack { DSNavBar(title: "", onBack: onBack).padding(.horizontal, -20) }
+        if let onBack { DSNavBar(title: "", horizontalInsetPt: 0, onBack: onBack) }
         Spacer(minLength: 0)
       }
       .frame(minHeight: DSButtonStyle.minHeightPt)
@@ -32,7 +33,7 @@ struct WelcomeView: View {
         SignInWithAppleButton(
           .continue, onRequest: { $0.requestedScopes = [.email] }, onCompletion: handle
         )
-        .signInWithAppleButtonStyle(.black)
+        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
         .frame(height: 50)
         if model.error?.target == .apple, let message = model.error?.message {
           Text(message).dsText(.secondary).foregroundStyle(DSColor.destructive)

@@ -12,7 +12,7 @@ private final class ClockBox: Sendable {
   }
 }
 
-private actor FakeAuthenticator: AccountAuthenticating {
+actor FakeAuthenticator: AccountAuthenticating {
   var requestResult: Result<EmailCodeChallenge, SignInFailure>
   var confirmResult: Result<AccountSummary, SignInFailure> = .success(FakeAuthenticator.summary)
   var appleResult: Result<AccountSummary, SignInFailure> = .success(FakeAuthenticator.summary)
@@ -53,7 +53,7 @@ final class SignInViewModelTests: XCTestCase {
 
   private func makeModel(_ auth: FakeAuthenticator) -> SignInViewModel {
     let box = clock
-    return SignInViewModel(authenticator: auth, clock: { box.nowMs })
+    return SignInViewModel(authenticator: auth, epochMsProvider: { box.nowMs })
   }
 
   private func sentModel(_ auth: FakeAuthenticator) async -> SignInViewModel {
@@ -113,6 +113,12 @@ final class SignInViewModelTests: XCTestCase {
     model.email = "c@d.co"
     XCTAssertFalse(model.isCodeSent)
     XCTAssertEqual(model.code, "")
+    // Editing the address must not unlock an early resend.
+    XCTAssertFalse(model.canRequestCode)
+    XCTAssertTrue(model.isResendLocked)
+    clock.nowMs += 120_000
+    model.tick()
+    XCTAssertTrue(model.canRequestCode)
   }
 
   func testAppleGrantedCancelledFailed() async {
@@ -144,5 +150,18 @@ final class DesignTokensTests: XCTestCase {
   func testButtonMinimumHeight() {
     XCTAssertGreaterThanOrEqual(DSButtonStyle.minHeightPt, 44)
     XCTAssertEqual(DSButtonStyle.pressedScale, 0.97)
+  }
+}
+
+@MainActor
+final class AppRootModelTests: XCTestCase {
+  func testPhaseIsUnknownUntilStoredSessionIsRead() async {
+    let model = AppRootModel(
+      authenticator: FakeAuthenticator(issuedAtEpochMs: 0), epochMsProvider: { 0 })
+    XCTAssertNil(model.phase)
+    let task = Task { await model.start() }
+    for _ in 0..<50 where model.phase == nil { await Task.yield() }
+    XCTAssertEqual(model.phase, .signedOut)
+    task.cancel()
   }
 }

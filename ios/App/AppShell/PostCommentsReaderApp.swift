@@ -6,7 +6,7 @@ struct PostCommentsReaderApp: App {
   var body: some Scene {
     WindowGroup {
       AppRootView(
-        model: AppRootModel(authenticator: Self.makeAuthenticator(), clock: Self.epochMs))
+        model: AppRootModel(authenticator: Self.makeAuthenticator(), epochMsProvider: Self.epochMs))
     }
   }
 

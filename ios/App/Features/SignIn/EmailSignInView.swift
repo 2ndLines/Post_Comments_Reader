@@ -8,7 +8,7 @@ struct EmailSignInView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      DSNavBar(title: "", onBack: onBack).padding(.horizontal, -20)
+      DSNavBar(title: "", horizontalInsetPt: 0, onBack: onBack)
       VStack(alignment: .leading, spacing: 6) {
         Text("邮箱登录或注册").dsText(.marketingTitle).foregroundStyle(DSColor.foreground)
         Text("未注册的邮箱将自动创建账号").dsText(.listRow).foregroundStyle(DSColor.mutedForeground)
@@ -50,7 +50,7 @@ struct EmailSignInView: View {
   }
 
   @ViewBuilder private var sendControl: some View {
-    if model.isCountingDown {
+    if model.isResendLocked {
       Text(model.countdownText)
         .dsText(.body).monospacedDigit().foregroundStyle(DSColor.mutedForeground)
         .padding(.horizontal, 12)
@@ -68,10 +68,9 @@ struct EmailSignInView: View {
       CodeSlotsView(code: $model.code, isDisabled: !model.isCountingDown)
       if model.error?.target == .code {
         errorLine(for: .code)
-      } else if model.isCodeExpired {
-        Text("验证码已过期，请重新获取").dsText(.secondary).foregroundStyle(DSColor.destructive)
-      } else if model.isCodeSent {
-        Text("验证码已发送，2 分钟内有效").dsText(.secondary).foregroundStyle(DSColor.mutedForeground)
+      } else if let hint = model.codeHint {
+        Text(hint).dsText(.secondary)
+          .foregroundStyle(model.isCodeExpired ? DSColor.destructive : DSColor.mutedForeground)
       }
     }
   }

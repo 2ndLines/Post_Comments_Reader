@@ -6,6 +6,11 @@ enum SignInErrorTarget: Equatable {
   case email, code, apple
 }
 
+struct SignInError: Equatable {
+  let target: SignInErrorTarget
+  let message: String
+}
+
 enum AppleSignInOutcome: Sendable {
   case granted(AppleSignInCredential)
   case cancelled
@@ -23,59 +28,64 @@ final class SignInViewModel: ObservableObject {
     didSet {
       let digits = String(code.filter(\.isNumber).prefix(Self.codeLength))
       if digits != code { code = digits }
+      if code != oldValue, error?.target == .code { error = nil }
     }
   }
   @Published private(set) var challenge: EmailCodeChallenge?
   @Published private(set) var nowEpochMs: Int64
   @Published private(set) var isBusy = false
-  @Published private(set) var error: (target: SignInErrorTarget, message: String)?
+  @Published private(set) var error: SignInError?
 
+  /// Survives an email edit, so changing the address cannot shortcut the resend lock.
+  private var resendLock: ResendCountdown?
   private let authenticator: any AccountAuthenticating
-  private let clock: @Sendable () -> Int64
+  private let epochMsProvider: @Sendable () -> Int64
 
-  init(authenticator: any AccountAuthenticating, clock: @escaping @Sendable () -> Int64) {
+  init(
+    authenticator: any AccountAuthenticating,
+    epochMsProvider: @escaping @Sendable () -> Int64
+  ) {
     self.authenticator = authenticator
-    self.clock = clock
-    nowEpochMs = clock()
+    self.epochMsProvider = epochMsProvider
+    nowEpochMs = epochMsProvider()
   }
 
   var isEmailValid: Bool { email.range(of: #"^\S+@\S+\.\S+$"#, options: .regularExpression) != nil }
   var isCodeSent: Bool { challenge != nil }
-  var remainingSec: Int { challenge?.countdown.remainingSec(nowEpochMs: nowEpochMs) ?? 0 }
-  var isCountingDown: Bool { isCodeSent && remainingSec > 0 }
-  var isCodeExpired: Bool { isCodeSent && remainingSec == 0 }
-  var canRequestCode: Bool { isEmailValid && !isBusy && !isCountingDown }
+  var remainingSec: Int { resendLock?.remainingSec(nowEpochMs: nowEpochMs) ?? 0 }
+  var isResendLocked: Bool { remainingSec > 0 }
+  var isCountingDown: Bool { isCodeSent && isResendLocked }
+  var isCodeExpired: Bool { isCodeSent && !isResendLocked }
+  var canRequestCode: Bool { isEmailValid && !isBusy && !isResendLocked }
   var canConfirm: Bool { isCountingDown && code.count == Self.codeLength && !isBusy }
 
   /// Display form of the remaining time, mm:ss.
   var countdownText: String { String(format: "%02d:%02d", remainingSec / 60, remainingSec % 60) }
 
-  func tick() { nowEpochMs = clock() }
+  /// Hint under the code slots; the validity minutes come from the issued challenge.
+  var codeHint: String? {
+    guard let challenge else { return nil }
+    if isCodeExpired { return "验证码已过期，请重新获取" }
+    return "验证码已发送，\(challenge.resendCooldownSec / 60) 分钟内有效"
+  }
+
+  func tick() { nowEpochMs = epochMsProvider() }
 
   func requestCode() async {
     guard canRequestCode else { return }
-    isBusy = true
-    defer { isBusy = false }
-    do {
+    await perform(.email) { [self] () async throws(SignInFailure) in
       let issued = try await authenticator.requestEmailCode(email: email)
       code = ""
-      error = nil
       challenge = issued
+      resendLock = issued.countdown
       tick()
-    } catch {
-      self.error = Self.describe(error, target: .email)
     }
   }
 
   func confirm() async {
     guard canConfirm else { return }
-    isBusy = true
-    defer { isBusy = false }
-    do {
+    await perform(.code) { [self] () async throws(SignInFailure) in
       _ = try await authenticator.confirmEmailCode(email: email, code: code)
-      error = nil
-    } catch {
-      self.error = Self.describe(error, target: .code)
     }
   }
 
@@ -84,16 +94,25 @@ final class SignInViewModel: ObservableObject {
     case .cancelled:
       error = nil
     case .failed:
-      error = (.apple, "Apple 登录失败，请重试")
+      error = SignInError(target: .apple, message: "Apple 登录失败，请重试")
     case .granted(let credential):
-      isBusy = true
-      defer { isBusy = false }
-      do {
+      await perform(.apple) { [self] () async throws(SignInFailure) in
         _ = try await authenticator.signInWithApple(credential: credential)
-        error = nil
-      } catch {
-        self.error = Self.describe(error, target: .apple)
       }
+    }
+  }
+
+  private func perform(
+    _ target: SignInErrorTarget,
+    _ work: () async throws(SignInFailure) -> Void
+  ) async {
+    isBusy = true
+    defer { isBusy = false }
+    do {
+      try await work()
+      error = nil
+    } catch {
+      self.error = Self.describe(error, fallback: target)
     }
   }
 
@@ -103,17 +122,18 @@ final class SignInViewModel: ObservableObject {
     error = nil
   }
 
-  private static func describe(_ failure: SignInFailure, target: SignInErrorTarget)
-    -> (target: SignInErrorTarget, message: String)
+  private static func describe(_ failure: SignInFailure, fallback: SignInErrorTarget)
+    -> SignInError?
   {
     switch failure {
-    case .invalidEmail: return (.email, "邮箱格式不正确")
-    case .invalidCode: return (.code, "验证码不正确，请重新输入")
-    case .codeExpired: return (.code, "验证码已过期，请重新获取")
-    case .tooManyRequests: return (target, "操作太频繁，请稍后再试")
-    case .networkUnavailable: return (target, "网络不可用，请检查网络后重试")
-    case .cancelled: return (target, "")
-    case .rejected: return (target, "登录被拒绝，请重试")
+    case .cancelled: return nil
+    case .invalidEmail: return SignInError(target: .email, message: "邮箱格式不正确")
+    case .invalidCode: return SignInError(target: .code, message: "验证码不正确，请重新输入")
+    case .codeExpired: return SignInError(target: .code, message: "验证码已过期，请重新获取")
+    case .tooManyRequests: return SignInError(target: fallback, message: "操作太频繁，请稍后再试")
+    case .networkUnavailable:
+      return SignInError(target: fallback, message: "网络不可用，请检查网络后重试")
+    case .rejected: return SignInError(target: fallback, message: "登录被拒绝，请重试")
     }
   }
 }

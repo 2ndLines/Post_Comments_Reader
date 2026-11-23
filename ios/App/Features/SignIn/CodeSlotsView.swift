@@ -29,12 +29,12 @@ struct CodeSlotsView: View {
     let isActive =
       isFocused && !isDisabled && index == min(digits.count, SignInViewModel.codeLength - 1)
     return Text(index < digits.count ? String(digits[index]) : "")
-      .font(.system(size: 24, weight: .semibold).monospacedDigit())
+      .dsText(.emphasis).monospacedDigit()
       .foregroundStyle(DSColor.foreground)
       .frame(maxWidth: .infinity, minHeight: 56)
-      .background(DSColor.card, in: RoundedRectangle(cornerRadius: 14))
+      .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.inset))
       .overlay(
-        RoundedRectangle(cornerRadius: 14)
+        RoundedRectangle(cornerRadius: DSRadius.inset)
           .strokeBorder(isActive ? DSColor.primary : .clear, lineWidth: 2)
       )
       .opacity(isDisabled ? 0.6 : 1)
