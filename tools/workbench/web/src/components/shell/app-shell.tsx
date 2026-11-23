@@ -1,6 +1,5 @@
 import { useTheme } from "@/components/theme-provider";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -10,9 +9,8 @@ import {
 } from "@/components/ui/select";
 import { useWorkbench } from "@/context/workbench-context";
 import { CACHE_DOMAIN_LABELS, REGION_LABELS, TIER_LABELS } from "@/lib/ui-labels";
-import type { WorkbenchNavKey } from "@/types/workbench";
+import type { WorkbenchNavKey, WorkbenchUserAccount } from "@/types/workbench";
 import {
-  Activity,
   AudioLines,
   Cpu,
   FileCheck2,
@@ -21,7 +19,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Sun,
-  UserCheck,
   Users,
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -108,6 +105,169 @@ function formatToolbarQuotaMs(quotaMs: number): string {
   return `${(quotaMs / 1000).toFixed(1)} 秒`;
 }
 
+function resolveServiceHealthStatus(
+  bffOk: boolean,
+  orchestratorOk: boolean,
+): {
+  dotClass: string;
+  label: string;
+  toneClass: string;
+} {
+  if (bffOk && orchestratorOk) {
+    return { dotClass: "bg-ok", label: "双服务在线", toneClass: "text-ink-2" };
+  }
+  if (bffOk || orchestratorOk) {
+    return { dotClass: "bg-warn", label: "部分服务离线", toneClass: "text-warn" };
+  }
+  return { dotClass: "bg-bad", label: "服务未连通", toneClass: "text-bad" };
+}
+
+function TopUtilityToolbar(props: {
+  users: readonly WorkbenchUserAccount[];
+  activeAccount: WorkbenchUserAccount;
+  onSelectAccount: (accountId: string) => void;
+  syncingLedger: boolean;
+  onSyncLedger: () => void;
+  bffOk: boolean;
+  orchestratorOk: boolean;
+  checkingHealth: boolean;
+  onRefreshHealth: () => void;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
+}) {
+  const { activeAccount } = props;
+  const isLoggedIn = Boolean(activeAccount.session);
+  const isQuotaExhausted = activeAccount.remainingQuotaMs <= 0;
+  const healthMeta = resolveServiceHealthStatus(props.bffOk, props.orchestratorOk);
+  const fullAccountTooltip = `${activeAccount.username}（${activeAccount.email}）· ${REGION_LABELS[activeAccount.homeRegion]} · ${TIER_LABELS[activeAccount.subscriptionTier]} · 剩余 ${formatToolbarQuotaMs(activeAccount.remainingQuotaMs)} · 今日调用 ${activeAccount.dailyCallsUsed}/${activeAccount.dailyLimit} · ${CACHE_DOMAIN_LABELS[activeAccount.iosPrefs.default_cache_domain]}`;
+  const healthTooltip = `网关服务：${props.bffOk ? "在线" : "离线"} · 智能编排服务：${props.orchestratorOk ? "在线" : "待连接"}（点击重新检测）`;
+
+  return (
+    <div className="mx-auto flex h-12 max-w-[1400px] items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-w-0 items-center rounded-[8px] border border-rule bg-surface/90 p-0.5 shadow-[0_1px_2px_oklch(0%_0_0/0.04)]">
+          <div className="flex min-w-0 items-center pl-2">
+            <span
+              aria-hidden="true"
+              title={isLoggedIn ? "当前账号已登录" : "当前账号未登录"}
+              className={`size-2 shrink-0 rounded-full ${isLoggedIn ? "bg-ok" : "bg-rule-2"}`}
+            />
+            <Select value={activeAccount.accountId} onValueChange={props.onSelectAccount}>
+              <SelectTrigger
+                size="sm"
+                className="h-7 w-[148px] border-0 bg-transparent px-2 text-xs font-medium shadow-none focus-visible:ring-0 sm:w-[172px]"
+                aria-label="顶栏全局执行账号切换器"
+              >
+                <SelectValue placeholder="选择执行账号">{activeAccount.username}</SelectValue>
+              </SelectTrigger>
+              <SelectContent position="popper">
+                {props.users.map((u) => (
+                  <SelectItem key={u.accountId} value={u.accountId}>
+                    {u.username} · {u.email}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-rule" />
+
+          <button
+            type="button"
+            disabled={props.syncingLedger}
+            onClick={props.onSyncLedger}
+            title="刷新全部测试账号的剩余时长与今日调用次数"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-[6px] px-2 text-xs font-medium text-ink-2 transition-colors hover:bg-paper-2 hover:text-ink disabled:opacity-50"
+          >
+            <RefreshCw
+              aria-hidden="true"
+              strokeWidth={1.6}
+              className={`size-3 text-ink-muted ${
+                props.syncingLedger ? "motion-safe:animate-spin" : ""
+              }`}
+            />
+            <span className="hidden sm:inline">同步账本</span>
+          </button>
+        </div>
+
+        <div
+          className="hidden min-w-0 items-center gap-2 text-xs text-ink-muted lg:flex"
+          title={fullAccountTooltip}
+        >
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-[6px] bg-paper-2 px-2 py-0.5 text-[11px] font-medium text-ink-2">
+            <span>{REGION_LABELS[activeAccount.homeRegion]}</span>
+            <span aria-hidden="true" className="text-rule-2">
+              ·
+            </span>
+            <span className="text-ink">{TIER_LABELS[activeAccount.subscriptionTier]}</span>
+          </span>
+
+          <span
+            className={`measured shrink-0 text-[11px] ${
+              isQuotaExhausted ? "font-semibold text-bad" : "text-ink-2"
+            }`}
+          >
+            剩余 {formatToolbarQuotaMs(activeAccount.remainingQuotaMs)}
+          </span>
+
+          <span aria-hidden="true" className="hidden h-3 w-px shrink-0 bg-rule xl:block" />
+
+          <span className="measured hidden shrink-0 text-[11px] text-ink-muted xl:inline">
+            今日{" "}
+            <strong className="font-medium text-ink-2">
+              {activeAccount.dailyCallsUsed}/{activeAccount.dailyLimit}
+            </strong>
+          </span>
+
+          <span aria-hidden="true" className="hidden h-3 w-px shrink-0 bg-rule 2xl:block" />
+
+          <span className="hidden truncate text-[11px] text-ink-muted 2xl:inline">
+            {CACHE_DOMAIN_LABELS[activeAccount.iosPrefs.default_cache_domain]}
+          </span>
+        </div>
+      </div>
+
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          disabled={props.checkingHealth}
+          onClick={props.onRefreshHealth}
+          title={healthTooltip}
+          className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-transparent px-2.5 text-xs font-medium transition-colors hover:border-rule hover:bg-surface/80 disabled:opacity-60 ${healthMeta.toneClass}`}
+        >
+          <span
+            aria-hidden="true"
+            className={`size-2 shrink-0 rounded-full ${healthMeta.dotClass}`}
+          />
+          <span className="whitespace-nowrap">
+            {props.checkingHealth ? "检测中…" : healthMeta.label}
+          </span>
+        </button>
+
+        <span aria-hidden="true" className="h-4 w-px shrink-0 bg-rule" />
+
+        <button
+          type="button"
+          onClick={props.onToggleTheme}
+          aria-label="切换深浅色主题"
+          title="切换深浅色主题（快捷键 D）"
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-transparent px-2.5 text-xs font-medium text-ink-2 transition-colors hover:border-rule hover:bg-surface/80 hover:text-ink"
+        >
+          {props.theme === "dark" ? (
+            <Sun aria-hidden="true" strokeWidth={1.6} className="size-3.5 text-ink-muted" />
+          ) : (
+            <Moon aria-hidden="true" strokeWidth={1.6} className="size-3.5 text-ink-muted" />
+          )}
+          <span className="hidden whitespace-nowrap sm:inline">
+            {props.theme === "dark" ? "浅色" : "深色"}
+          </span>
+          <kbd className="unslop-kbd hidden md:inline-flex">D</kbd>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const {
     activeNav,
@@ -121,6 +281,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   } = useWorkbench();
   const { theme, setTheme } = useTheme();
   const [syncingLedger, setSyncingLedger] = useState(false);
+  const [checkingHealth, setCheckingHealth] = useState(false);
 
   const toggleTheme = () => {
     setTheme(theme === "dark" ? "light" : "dark");
@@ -134,6 +295,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       // ignore offline sync error
     } finally {
       setSyncingLedger(false);
+    }
+  };
+
+  const handleRefreshHealth = async () => {
+    setCheckingHealth(true);
+    try {
+      await refreshHealth();
+    } finally {
+      setCheckingHealth(false);
     }
   };
 
@@ -229,135 +399,28 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="apple-toolbar-material sticky top-0 z-30 px-4 py-2.5 md:px-8">
-          <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-ink-2">
-                <UserCheck
-                  aria-hidden="true"
-                  strokeWidth={1.5}
-                  className="size-3.5 text-ink-muted"
-                />
-                执行账号
-              </span>
-              <Select value={activeAccount.accountId} onValueChange={setActiveAccountId}>
-                <SelectTrigger
-                  size="sm"
-                  className="w-[216px] font-medium"
-                  aria-label="顶栏全局执行账号切换器"
-                >
-                  <SelectValue placeholder="选择全局执行账号" />
-                </SelectTrigger>
-                <SelectContent position="popper">
-                  {users.map((u) => (
-                    <SelectItem key={u.accountId} value={u.accountId}>
-                      {u.username} · {u.email}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={syncingLedger}
-                onClick={() => {
-                  void handleSyncLedger();
-                }}
-                title="刷新全部测试账号的剩余时长与今日调用次数"
-              >
-                <RefreshCw
-                  aria-hidden="true"
-                  strokeWidth={1.5}
-                  className={`size-3.5 text-ink-muted ${
-                    syncingLedger ? "motion-safe:animate-spin" : ""
-                  }`}
-                />
-                同步账本
-              </Button>
-
-              <div
-                className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-ink-muted"
-                title={`当前剩余可用时长：${formatToolbarQuotaMs(activeAccount.remainingQuotaMs)}`}
-              >
-                <span className="text-ink-2">{REGION_LABELS[activeAccount.homeRegion]}</span>
-                <span aria-hidden="true" className="text-rule-2">
-                  /
-                </span>
-                <span className="font-medium text-ink">
-                  {TIER_LABELS[activeAccount.subscriptionTier]}
-                </span>
-                <span aria-hidden="true" className="text-rule-2">
-                  /
-                </span>
-                <span
-                  className={
-                    activeAccount.remainingQuotaMs <= 0 ? "font-medium text-bad" : "text-ink-muted"
-                  }
-                >
-                  剩余{" "}
-                  <span className="measured text-ink">
-                    {formatToolbarQuotaMs(activeAccount.remainingQuotaMs)}
-                  </span>
-                </span>
-                <span aria-hidden="true" className="text-rule-2">
-                  /
-                </span>
-                <span>
-                  今日调用{" "}
-                  <span className="measured text-ink">
-                    {activeAccount.dailyCallsUsed}/{activeAccount.dailyLimit}
-                  </span>
-                </span>
-                <span aria-hidden="true" className="text-rule-2">
-                  /
-                </span>
-                <span className="text-ink-2">
-                  {CACHE_DOMAIN_LABELS[activeAccount.iosPrefs.default_cache_domain]}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  void refreshHealth();
-                }}
-                title="重新检查网关服务与智能编排服务连接状态"
-              >
-                <Activity
-                  aria-hidden="true"
-                  strokeWidth={1.5}
-                  className="size-3.5 text-ink-muted"
-                />
-                {health.bffOk && health.orchestratorOk ? "双服务已连通" : "重测服务"}
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={toggleTheme}
-                aria-label="切换深浅色主题"
-              >
-                {theme === "dark" ? (
-                  <Sun aria-hidden="true" strokeWidth={1.5} className="size-3.5 text-ink-muted" />
-                ) : (
-                  <Moon aria-hidden="true" strokeWidth={1.5} className="size-3.5 text-ink-muted" />
-                )}
-                <span>{theme === "dark" ? "浅色" : "深色"}</span>
-                <kbd className="unslop-kbd">D</kbd>
-              </Button>
-            </div>
-          </div>
+        <header className="apple-toolbar-material sticky top-0 z-30 px-4 md:px-8">
+          <TopUtilityToolbar
+            users={users}
+            activeAccount={activeAccount}
+            onSelectAccount={setActiveAccountId}
+            syncingLedger={syncingLedger}
+            onSyncLedger={() => {
+              void handleSyncLedger();
+            }}
+            bffOk={health.bffOk}
+            orchestratorOk={health.orchestratorOk}
+            checkingHealth={checkingHealth}
+            onRefreshHealth={() => {
+              void handleRefreshHealth();
+            }}
+            theme={theme === "dark" ? "dark" : "light"}
+            onToggleTheme={toggleTheme}
+          />
 
           <nav
             aria-label="移动端模块导航"
-            className="mt-3 flex gap-2 overflow-x-auto border-t border-rule pt-2 md:hidden"
+            className="flex gap-2 overflow-x-auto border-t border-rule py-2 md:hidden"
           >
             {FLAT_NAV_ITEMS.map((item) => {
               const isActive = activeNav === item.key;
