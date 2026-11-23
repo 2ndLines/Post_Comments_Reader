@@ -156,7 +156,10 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     const authHtml = renderToStaticMarkup(
       <IosDeviceViewport state={store.getState()} store={store} />
     );
-    expect(authHtml).toContain('通过 Apple 登录');
+    // A first run starts on the intro; 跳过 and 开始使用 lead to 登录或注册.
+    expect(authHtml).toContain('data-slot="intro"');
+    expect(authHtml).toContain('跳过');
+    expect(authHtml).not.toContain('通过 Apple 继续');
     expect(authHtml).not.toContain('主底部导航');
     expect(authHtml).not.toContain('CN-Region');
     expect(authHtml).not.toContain('Global-Region');
@@ -173,6 +176,19 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     store.enterUnauthenticatedGate();
     store.triggerShareSheetScenario('PUBLIC_DIRECT_OK');
     store.openMainAppFromShareOverlay();
+    // Arriving from a shared link skips the intro and shows the post that will be added.
+    const shareGateHtml = renderToStaticMarkup(
+      <IosDeviceViewport state={store.getState()} store={store} />
+    );
+    expect(shareGateHtml).toContain('data-slot="sign-in-or-up"');
+    expect(shareGateHtml).toContain('data-slot="pending-share"');
+    expect(shareGateHtml).toContain('通过 Apple 继续');
+    // Email and code sit on the same screen; the code field waits for 获取验证码.
+    expect(shareGateHtml).toContain('aria-label="邮箱地址"');
+    expect(shareGateHtml).toContain('aria-label="验证码"');
+    expect(shareGateHtml).toContain('获取验证码');
+    expect(shareGateHtml).not.toContain('data-slot="code-countdown"');
+    expect(shareGateHtml).toContain('服务条款');
     store.completeSignIn();
     expect(store.getState().isAuthenticated).toBe(true);
     expect(store.getState().posts.length).toBe(initialCount + 1);
