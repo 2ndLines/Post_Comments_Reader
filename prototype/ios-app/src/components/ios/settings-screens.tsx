@@ -1,6 +1,5 @@
 import { GroupedSection, ListRow } from '@/components/ios/grouped-list';
 import { SettingsPage } from '@/components/ios/settings-frame';
-import { SiteManagementPrototype } from '@/components/ios/site-management.prototype';
 import { SubscriptionPage } from '@/components/ios/subscription-page';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
@@ -540,11 +539,64 @@ function StoragePage({ state, store }: Props): ReactNode {
   );
 }
 
+function siteStatusLabel(isAuthorized: boolean): string {
+  return isAuthorized ? '已登录' : '登录已失效';
+}
+
+/** One signed-in site: its name, login status and 退出登录. */
+function SitePage({ state, store }: Props): ReactNode {
+  const cred = state.siteCredentials.find((c) => c.domain === state.siteDetailDomain);
+  const back = () => store.setSettingsPage('SECURITY');
+  return (
+    <SettingsPage
+      title={cred?.domain ?? '站点'}
+      store={store}
+      onBack={back}
+      backLabel="返回隐私与安全"
+    >
+      {cred ? (
+        <>
+          <GroupedSection>
+            <ListRow label="站点" value={cred.domain} />
+            <ListRow label="登录状态" value={siteStatusLabel(cred.isAuthorizedInKeychain)} />
+          </GroupedSection>
+          <GroupedSection>
+            <button
+              type="button"
+              data-slot="site-sign-out"
+              onClick={() => store.revokeSiteCredential(cred.domain)}
+              className="flex min-h-[52px] w-full items-center justify-center text-[15px] leading-[20px] font-medium text-destructive touch-manipulation cursor-pointer active:bg-secondary/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            >
+              退出登录
+            </button>
+          </GroupedSection>
+        </>
+      ) : null}
+    </SettingsPage>
+  );
+}
+
 function SecurityPage({ state, store }: Props): ReactNode {
   return (
     <SettingsPage title="隐私与安全" store={store}>
-      {/* PROTOTYPE: site management variants, see site-management.prototype.tsx. */}
-      <SiteManagementPrototype state={state} store={store} />
+      {/* Only sites the user has signed in to; nothing shows until there is one. */}
+      {state.siteCredentials.length > 0 ? (
+        <GroupedSection title="站点登录" footer="登录信息只保存在本机钥匙串，不会上传。">
+          {state.siteCredentials.map((cred) => (
+            <ListRow
+              key={cred.domain}
+              label={cred.domain}
+              value={siteStatusLabel(cred.isAuthorizedInKeychain)}
+              onClick={() => store.openSiteDetail(cred.domain)}
+            />
+          ))}
+          <ListRow
+            label="清除全部站点登录信息"
+            destructive
+            onClick={() => store.openHighRiskDialog('REVOKE_ALL_SITES')}
+          />
+        </GroupedSection>
+      ) : null}
 
       <GroupedSection title="锁屏">
         <ToggleRow
@@ -642,6 +694,8 @@ export function SettingsScreen({ state, store }: Props): ReactNode {
       return <StoragePage state={state} store={store} />;
     case 'SECURITY':
       return <SecurityPage state={state} store={store} />;
+    case 'SITE':
+      return <SitePage state={state} store={store} />;
     case 'SUBSCRIPTION':
       return <SubscriptionPage state={state} store={store} />;
     case 'HELP':

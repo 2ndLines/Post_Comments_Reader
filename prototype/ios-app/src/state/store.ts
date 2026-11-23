@@ -54,6 +54,7 @@ export function createInitialPrototypeState(): PrototypeAppState {
     appearance: 'LIGHT',
     signInMethod: 'APPLE',
     settingsPage: 'ROOT',
+    siteDetailDomain: null,
     appPrefs: {
       isEarconEnabled: true,
       isAutoPlayNextEnabled: false,
@@ -363,6 +364,11 @@ export class PrototypeStore {
 
   setSettingsPage(page: SettingsPageId): void {
     this.commit({ settingsPage: page });
+  }
+
+  /** Pushes one site's page from 隐私与安全. */
+  openSiteDetail(domain: string): void {
+    this.commit({ settingsPage: 'SITE', siteDetailDomain: domain });
   }
 
   togglePassthroughLanguage(lang: TargetLanguageCode): void {
@@ -1418,10 +1424,12 @@ export class PrototypeStore {
     });
   }
 
-  /** 退出站点登录: clears the session and removes the site from the list. */
+  /** 退出站点登录: clears the session and removes the site; its page goes back to 隐私与安全. */
   revokeSiteCredential(domain: string): void {
+    const onItsPage = this.state.settingsPage === 'SITE' && this.state.siteDetailDomain === domain;
     this.commit({
       siteCredentials: this.state.siteCredentials.filter((c) => c.domain !== domain),
+      ...(onItsPage ? { settingsPage: 'SECURITY' as const, siteDetailDomain: null } : {}),
       lastEarconBanner: `已清除 ${domain} 登录信息`
     });
   }

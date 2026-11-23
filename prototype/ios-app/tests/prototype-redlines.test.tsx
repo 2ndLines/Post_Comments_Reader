@@ -1300,14 +1300,21 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(store.getState().siteCredentials.map((c) => c.domain)).toEqual(['linux.do']);
     store.selectTab('SETTINGS');
     store.setSettingsPage('SECURITY');
-    const html = renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
-    expect(html).toContain('data-slot="site-block"');
-    expect(html).toContain('已登录');
+    const render = () =>
+      renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    const list = render();
+    expect(list).toContain('站点登录');
+    expect(list).toContain('linux.do');
+    expect(list).toContain('已登录');
+
+    store.openSiteDetail('linux.do');
+    const page = render();
+    expect(page).toContain('登录状态');
+    expect(page).toContain('data-slot="site-sign-out"');
     store.revokeSiteCredential('linux.do');
     expect(store.getState().siteCredentials).toHaveLength(0);
-    expect(
-      renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />)
-    ).not.toContain('data-slot="site-block"');
+    expect(store.getState().settingsPage).toBe('SECURITY');
+    expect(render()).not.toContain('站点登录');
   });
 
   it('keeps the custom type styles when cn merges them with a colour', () => {

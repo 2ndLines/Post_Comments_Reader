@@ -71,7 +71,6 @@ function createConfiguredStore(): PrototypeStore {
       store.selectTab('SETTINGS');
       break;
     case 'sites':
-      // PROTOTYPE: site management variants (?variant=A|B|C).
       store.selectTab('SETTINGS');
       store.setSettingsPage('SECURITY');
       store.setDemoSitesForDemo(true);

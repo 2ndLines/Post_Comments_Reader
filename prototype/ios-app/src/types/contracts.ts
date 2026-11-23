@@ -120,6 +120,8 @@ export type SettingsPageId =
   | 'APPEARANCE'
   | 'STORAGE'
   | 'SECURITY'
+  /** One signed-in site, pushed from 隐私与安全; which site is `siteDetailDomain`. */
+  | 'SITE'
   | 'SUBSCRIPTION'
   | 'HELP'
   | 'ABOUT';
@@ -257,6 +259,7 @@ export interface PrototypeAppState {
   readonly appearance: AppearanceMode;
   readonly signInMethod: SignInMethod;
   readonly settingsPage: SettingsPageId;
+  readonly siteDetailDomain: string | null;
   readonly appPrefs: AppPreferences;
   readonly browserDocument: BrowserDocument | null;
   readonly isAuthenticated: boolean;

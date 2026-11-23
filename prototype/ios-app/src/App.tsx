@@ -1,5 +1,4 @@
 import { IosDeviceViewport } from '@/components/ios/ios-device-viewport';
-import { PrototypeSwitcher } from '@/components/workbench/prototype-switcher';
 import { ScenarioWorkbench } from '@/components/workbench/scenario-workbench';
 import type { PrototypeStore } from '@/state/store';
 import { type ReactNode, useEffect, useLayoutEffect, useSyncExternalStore } from 'react';
@@ -65,7 +64,6 @@ export function App({ store }: { readonly store: PrototypeStore }): ReactNode {
       </section>
       <div className="flex w-full justify-center px-4 min-[440px]:w-auto min-[440px]:px-0">
         <ScenarioWorkbench state={state} store={store} />
-        <PrototypeSwitcher state={state} store={store} />
       </div>
     </main>
   );
