@@ -189,39 +189,27 @@ function SectionTitle({ children }: { readonly children: ReactNode }): ReactNode
   );
 }
 
+/** Every starred post. The sample is starred by default and carries the 样帖试听 ribbon. */
 function StarredTab({ state, store }: Props): ReactNode {
-  const samples = state.posts.filter((p) => p.isPresetSample);
   const starred = state.posts.filter((p) => p.isStarred);
   const play = (postId: string) => () => store.selectPostForPlayback(postId, true);
   return (
-    <div className="space-y-5">
-      <section className="space-y-2">
-        <SectionTitle>我的收藏</SectionTitle>
-        {starred.length === 0 ? (
-          <EmptyState
-            kind="starred-empty"
-            icon={<Star size={24} strokeWidth={1.75} />}
-            title="还没有收藏的帖子"
-          />
-        ) : (
-          <div className="space-y-3">
-            {starred.map((post) => (
-              <PostCard key={post.postId} post={post} state={state} onSelect={play(post.postId)} />
-            ))}
-          </div>
-        )}
-      </section>
-      {samples.length > 0 ? (
-        <section className="space-y-2">
-          <SectionTitle>体验样帖</SectionTitle>
-          <div className="space-y-3">
-            {samples.map((post) => (
-              <PostCard key={post.postId} post={post} state={state} onSelect={play(post.postId)} />
-            ))}
-          </div>
-        </section>
-      ) : null}
-    </div>
+    <section className="space-y-2">
+      <SectionTitle>我的收藏</SectionTitle>
+      {starred.length === 0 ? (
+        <EmptyState
+          kind="starred-empty"
+          icon={<Star size={24} strokeWidth={1.75} />}
+          title="还没有收藏的帖子"
+        />
+      ) : (
+        <div className="space-y-3">
+          {starred.map((post) => (
+            <PostCard key={post.postId} post={post} state={state} onSelect={play(post.postId)} />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

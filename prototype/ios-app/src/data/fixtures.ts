@@ -196,7 +196,8 @@ export const INITIAL_POSTS: readonly CanonicalPostItem[] = [
     languageTier: 'TIER_1',
     cacheDomain: 'PUBLIC',
     videoChapterMode: 'LOCAL_ASR_TRANSLATE',
-    isStarred: false,
+    // The sample starts in 我的收藏 so a new user has something to play there.
+    isStarred: true,
     utterances: [
       {
         utteranceId: 'utt-101',

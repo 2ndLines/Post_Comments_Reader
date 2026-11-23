@@ -77,8 +77,17 @@ export function PostCard({
       type="button"
       data-slot="post-card"
       onClick={onSelect}
-      className={cn(CARD_CLASS, 'px-4 py-3.5')}
+      className={cn(CARD_CLASS, 'relative overflow-hidden px-4 py-3.5')}
     >
+      {post.isPresetSample ? (
+        // Diagonal ribbon across the bottom-right corner, the one corner with no content.
+        <span
+          data-slot="sample-ribbon"
+          className="pointer-events-none absolute right-[-34px] bottom-[14px] w-[124px] -rotate-45 bg-primary py-[3px] text-center text-[11px] leading-[14px] font-semibold tracking-[0.04em] text-primary-foreground shadow-[0_1px_3px_rgba(0,0,0,0.18)]"
+        >
+          样帖试听
+        </span>
+      ) : null}
       <PostCardBody post={post} state={state} />
       <div
         data-slot="post-card-footer"

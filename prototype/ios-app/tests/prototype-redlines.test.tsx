@@ -1108,16 +1108,21 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
     expect(getPlaylistPosts(store.getState())).toHaveLength(0);
   });
 
-  it('lists every starred post under 我的收藏, including a starred sample, and closes new sheets on the sign-in gate', () => {
+  it('stars the sample by default with a 样帖试听 ribbon, lists every starred post, and closes new sheets on the sign-in gate', () => {
     const store = new PrototypeStore();
     store.selectHomeTab('STARRED');
     const render = () =>
       renderToStaticMarkup(<IosDeviceViewport state={store.getState()} store={store} />);
+    expect(store.getState().activePostId).toBe('post-sample-en-sqlite');
+    const html = render();
+    expect(html).not.toContain('data-state="starred-empty"');
+    expect(html).toContain('data-slot="sample-ribbon"');
+    expect(html).toContain('样帖试听');
+    expect(html).not.toContain('体验样帖');
+    store.toggleStarActivePost();
     expect(render()).toContain('data-state="starred-empty"');
     store.toggleStarActivePost();
     expect(render()).not.toContain('data-state="starred-empty"');
-    store.toggleStarActivePost();
-    expect(render()).toContain('data-state="starred-empty"');
 
     store.setAddLinkMode('SCAN');
     store.setPlaylistSheetOpen(true);
