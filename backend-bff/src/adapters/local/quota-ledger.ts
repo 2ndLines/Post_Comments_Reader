@@ -104,6 +104,33 @@ export class InMemoryQuotaLedger implements QuotaLedgerPort {
     return this.ensureAccount(userId, tier).remainingQuotaMs;
   }
 
+  public isAccountErased(userId: string): boolean {
+    return this.erasedAccountHashes.has(sha256HexSync(userId));
+  }
+
+  public getAccountUsageSnapshot(
+    userId: string,
+    tier: SubscriptionTier,
+  ): {
+    readonly remainingQuotaMs: number;
+    readonly dailyCallsUsed: number;
+    readonly dailyLimit: number;
+  } {
+    if (this.erasedAccountHashes.has(sha256HexSync(userId))) {
+      return {
+        remainingQuotaMs: 0,
+        dailyCallsUsed: 0,
+        dailyLimit: this.runtimeParams.commercial.r_daily_fup,
+      };
+    }
+    const state = this.ensureAccount(userId, tier);
+    return {
+      remainingQuotaMs: state.remainingQuotaMs,
+      dailyCallsUsed: state.dailyCallsUsed,
+      dailyLimit: this.runtimeParams.commercial.r_daily_fup,
+    };
+  }
+
   public async getBillingReceipt(billingReceiptKey: string): Promise<BillingReceiptRecord | null> {
     return this.receipts.get(billingReceiptKey) ?? null;
   }

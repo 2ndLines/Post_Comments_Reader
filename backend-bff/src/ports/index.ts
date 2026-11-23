@@ -87,6 +87,15 @@ export interface QuotaLedgerPort {
   getBillingReceipt(billingReceiptKey: string): Promise<BillingReceiptRecord | null>;
   saveBillingReceipt(record: BillingReceiptRecord): Promise<void>;
   eraseUserLedger(userId: string): Promise<number>;
+  isAccountErased?(userId: string): boolean;
+  getAccountUsageSnapshot?(
+    userId: string,
+    tier: SubscriptionTier,
+  ): {
+    readonly remainingQuotaMs: number;
+    readonly dailyCallsUsed: number;
+    readonly dailyLimit: number;
+  };
 }
 
 export interface TtsSynthesisChunk {
@@ -188,12 +197,31 @@ export interface OrchestratorSessionPlan {
   readonly utterances: readonly VerifiedDraftUtterance[];
 }
 
+export interface OrchestratorSessionMeta {
+  readonly detectedSourceLang: string;
+  readonly effectiveTargetLang: TargetLanguageCode;
+  readonly needTranslation: boolean;
+  readonly overrideRejectedReason: "SOURCE_LANG_TIER3_UNSUPPORTED_FOR_AUDIO" | null;
+  readonly suppressEmotionsToNeutral?: boolean;
+}
+
+export type OrchestratorStreamEventChunk =
+  | { readonly kind: "session_meta"; readonly meta: OrchestratorSessionMeta }
+  | { readonly kind: "post_aborted"; readonly reason: string }
+  | { readonly kind: "verified_draft"; readonly draft: VerifiedDraftUtterance }
+  | { readonly kind: "plan_completed" };
+
 export interface AnonymousOrchestratorPort {
   planAndVerify(params: {
     readonly ephemeralTaskId: string;
     readonly regionCode: RegionCode;
     readonly request: OrchestrateRequest;
   }): Promise<OrchestratorSessionPlan>;
+  streamPlanAndVerify?(params: {
+    readonly ephemeralTaskId: string;
+    readonly regionCode: RegionCode;
+    readonly request: OrchestrateRequest;
+  }): AsyncIterable<OrchestratorStreamEventChunk>;
 }
 
 export interface PlannedVoiceUtterance {

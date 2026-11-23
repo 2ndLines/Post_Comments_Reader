@@ -72,6 +72,7 @@ export interface PersistedUserRecord {
   password_salt_hex: string;
   password_hash_hex: string;
   password_iterations: number;
+  apple_sub_hash?: string | null;
   erased: boolean;
   erased_at_ms: number | null;
   ios_prefs: UserIosPrefs;
@@ -84,6 +85,51 @@ export interface UserSessionCredentials {
   readonly access_token: string;
   readonly home_region: RegionCode;
   readonly hmac_signing_key: string;
+}
+
+export interface IosAccountSummary {
+  readonly account_id: string;
+  readonly display_name: string;
+  readonly email: string;
+  readonly home_region: RegionCode;
+  readonly tier: SubscriptionTier;
+  readonly remaining_quota_ms: number;
+  readonly monthly_quota_ms: number;
+  readonly daily_calls_used: number;
+  readonly daily_limit: number;
+  readonly erased: boolean;
+}
+
+export interface IosAuthOutcome {
+  readonly account: IosAccountSummary;
+  readonly user: UserAccountPublicView;
+  readonly session: UserSessionCredentials;
+  readonly is_new_account: boolean;
+}
+
+export function buildIosAccountSummary(params: {
+  readonly accountId: string;
+  readonly displayName: string;
+  readonly email: string;
+  readonly homeRegion: RegionCode;
+  readonly tier: SubscriptionTier;
+  readonly remainingQuotaMs: number;
+  readonly dailyCallsUsed: number;
+  readonly erased: boolean;
+  readonly runtimeParams: RuntimeParams;
+}): IosAccountSummary {
+  return {
+    account_id: params.accountId,
+    display_name: params.displayName,
+    email: params.email,
+    home_region: params.homeRegion,
+    tier: params.tier,
+    remaining_quota_ms: params.remainingQuotaMs,
+    monthly_quota_ms: resolveMonthlyQuotaMsForTier(params.tier, params.runtimeParams),
+    daily_calls_used: params.dailyCallsUsed,
+    daily_limit: params.runtimeParams.commercial.r_daily_fup,
+    erased: params.erased,
+  };
 }
 
 export interface UserAccountPublicView {
@@ -327,6 +373,77 @@ export class PersistentUserStore {
     return null;
   }
 
+  private findActiveByAppleSubHash(appleSubHash: string): PersistedUserRecord | null {
+    for (const user of this.usersById.values()) {
+      if (!user.erased && user.apple_sub_hash === appleSubHash) {
+        return user;
+      }
+    }
+    return null;
+  }
+
+  private createPersistedRecord(params: {
+    readonly email: string;
+    readonly username: string;
+    readonly password: string;
+    readonly homeRegion: RegionCode;
+    readonly subscriptionTier: SubscriptionTier;
+    readonly appleSubHash?: string | null;
+  }): PersistedUserRecord {
+    const hashed = hashPasswordPbkdf2(params.password);
+    const nowMs = this.nowEpochMs();
+    const accountId = `usr_${crypto.randomBytes(6).toString("hex")}`;
+    const created: PersistedUserRecord = {
+      account_id: accountId,
+      email: params.email,
+      username: params.username,
+      home_region: params.homeRegion,
+      subscription_tier: params.subscriptionTier,
+      password_salt_hex: hashed.saltHex,
+      password_hash_hex: hashed.hashHex,
+      password_iterations: hashed.iterations,
+      ...(params.appleSubHash ? { apple_sub_hash: params.appleSubHash } : {}),
+      erased: false,
+      erased_at_ms: null,
+      ios_prefs: buildDefaultIosPrefs(),
+      mounted_task: buildDefaultMountedTask(),
+      created_at_ms: nowMs,
+      updated_at_ms: nowMs,
+    };
+    this.usersById.set(accountId, created);
+    this.quotaLedger.setRemainingQuotaMs(
+      accountId,
+      resolveMonthlyQuotaMsForTier(params.subscriptionTier, this.runtimeParams),
+      params.subscriptionTier,
+    );
+    this.flushToDisk();
+    return created;
+  }
+
+  private async buildIosAuthOutcome(
+    user: PersistedUserRecord,
+    isNewAccount: boolean,
+  ): Promise<IosAuthOutcome> {
+    const session = await this.buildSessionForUser(user);
+    const view = await this.toPublicView(user);
+    return {
+      account: buildIosAccountSummary({
+        accountId: user.account_id,
+        displayName: user.username,
+        email: user.email,
+        homeRegion: user.home_region,
+        tier: user.subscription_tier,
+        remainingQuotaMs: view.remaining_quota_ms,
+        dailyCallsUsed: view.daily_calls_used,
+        erased: user.erased,
+        runtimeParams: this.runtimeParams,
+      }),
+      user: view,
+      session,
+      is_new_account: isNewAccount,
+    };
+  }
+
   private async buildSessionForUser(user: PersistedUserRecord): Promise<UserSessionCredentials> {
     const expSec = Math.floor(this.nowEpochMs() / 1000) + 86_400 * 30;
     const accessToken = await signTestAuthToken({
@@ -398,42 +515,86 @@ export class PersistentUserStore {
       };
     }
 
-    const password = rawInput.password ?? "test123456";
-    const hashed = hashPasswordPbkdf2(password);
-    const nowMs = this.nowEpochMs();
-    const accountId = `usr_${crypto.randomBytes(6).toString("hex")}`;
-    const homeRegion = rawInput.home_region ?? "Global-Region";
-    const subscriptionTier = rawInput.subscription_tier ?? "PRO";
-    const fallbackUsername = email.split("@")[0] ?? "User";
-
-    const created: PersistedUserRecord = {
-      account_id: accountId,
+    const created = this.createPersistedRecord({
       email,
-      username: rawInput.username?.trim() || fallbackUsername,
-      home_region: homeRegion,
-      subscription_tier: subscriptionTier,
-      password_salt_hex: hashed.saltHex,
-      password_hash_hex: hashed.hashHex,
-      password_iterations: hashed.iterations,
-      erased: false,
-      erased_at_ms: null,
-      ios_prefs: buildDefaultIosPrefs(),
-      mounted_task: buildDefaultMountedTask(),
-      created_at_ms: nowMs,
-      updated_at_ms: nowMs,
-    };
-
-    this.usersById.set(accountId, created);
-    this.quotaLedger.setRemainingQuotaMs(
-      accountId,
-      resolveMonthlyQuotaMsForTier(subscriptionTier, this.runtimeParams),
-      subscriptionTier,
-    );
-    this.flushToDisk();
+      username: rawInput.username?.trim() || email.split("@")[0] || "User",
+      password: rawInput.password ?? "test123456",
+      homeRegion: rawInput.home_region ?? "Global-Region",
+      subscriptionTier: rawInput.subscription_tier ?? "PRO",
+    });
 
     const session = await this.buildSessionForUser(created);
     const view = await this.toPublicView(created);
     return { ok: true, value: { user: view, session } };
+  }
+
+  public async loginOrRegisterByVerifiedEmail(params: {
+    readonly email: string;
+    readonly homeRegion?: RegionCode;
+  }): Promise<IosAuthOutcome> {
+    const normalizedEmail = normalizeEmail(params.email);
+    const existing = this.findActiveByEmail(normalizedEmail);
+    if (existing) {
+      return this.buildIosAuthOutcome(existing, false);
+    }
+
+    const created = this.createPersistedRecord({
+      email: normalizedEmail,
+      username: normalizedEmail.split("@")[0] || "Listener",
+      password: crypto.randomBytes(24).toString("hex"),
+      homeRegion: params.homeRegion ?? "Global-Region",
+      subscriptionTier: "FREE",
+    });
+    return this.buildIosAuthOutcome(created, true);
+  }
+
+  public async loginOrRegisterByAppleSub(
+    params: {
+      readonly appleSubHash: string;
+      readonly email?: string;
+      readonly displayName?: string;
+      readonly homeRegion?: RegionCode;
+    },
+    traceId: string,
+  ): Promise<Result<IosAuthOutcome, BffError>> {
+    const bySub = this.findActiveByAppleSubHash(params.appleSubHash);
+    if (bySub) {
+      return { ok: true, value: await this.buildIosAuthOutcome(bySub, false) };
+    }
+
+    const normalizedEmail = params.email ? normalizeEmail(params.email) : undefined;
+    if (normalizedEmail) {
+      const byEmail = this.findActiveByEmail(normalizedEmail);
+      if (byEmail) {
+        if (byEmail.apple_sub_hash && byEmail.apple_sub_hash !== params.appleSubHash) {
+          return {
+            ok: false,
+            error: {
+              status: 401,
+              error_code: "AUTH_REJECTED",
+              message: "Apple account mismatch for existing email.",
+              trace_id: traceId,
+            },
+          };
+        }
+        byEmail.apple_sub_hash = params.appleSubHash;
+        byEmail.updated_at_ms = this.nowEpochMs();
+        this.flushToDisk();
+        return { ok: true, value: await this.buildIosAuthOutcome(byEmail, false) };
+      }
+    }
+
+    const fallbackEmail =
+      normalizedEmail ?? `apple_${params.appleSubHash.slice(0, 12)}@privaterelay.appleid.local`;
+    const created = this.createPersistedRecord({
+      email: fallbackEmail,
+      username: params.displayName?.trim() || "Apple User",
+      password: crypto.randomBytes(24).toString("hex"),
+      homeRegion: params.homeRegion ?? "Global-Region",
+      subscriptionTier: "FREE",
+      appleSubHash: params.appleSubHash,
+    });
+    return { ok: true, value: await this.buildIosAuthOutcome(created, true) };
   }
 
   public async loginUser(
@@ -636,6 +797,7 @@ export class PersistentUserStore {
     user.erased_at_ms = this.nowEpochMs();
     user.password_salt_hex = "";
     user.password_hash_hex = "";
+    user.apple_sub_hash = null;
     user.updated_at_ms = user.erased_at_ms;
     this.flushToDisk();
     return true;

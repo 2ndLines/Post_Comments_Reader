@@ -33,7 +33,9 @@ import type {
   BillingReceiptRecord,
   DualDomainAudioCachePort,
   ObservabilityPort,
+  OrchestratorSessionMeta,
   OrchestratorSessionPlan,
+  OrchestratorStreamEventChunk,
   PlannedVoiceUtterance,
   QuotaLedgerPort,
   ResumeSessionPort,
@@ -223,6 +225,10 @@ function buildVoiceAssignedPlan(
   plan: OrchestratorSessionPlan,
   runtimeParams: RuntimeParams,
   observability: ObservabilityPort,
+  options?: {
+    readonly startingSeq?: number;
+    readonly initialLastNetizenSlot?: string | null;
+  },
 ): PlannedVoiceUtterance[] {
   const commentNodes = buildScriptCommentNodes(request, plan);
   const assigner = new SessionVoiceAssigner(request.post_id, runtimeParams.synthesis.k_voice);
@@ -231,13 +237,22 @@ function buildVoiceAssignedPlan(
   const clampToNeutral = getLanguageTier(plan.effectiveTargetLang) === "TIER_2";
 
   const result: PlannedVoiceUtterance[] = [];
-  let seq = 1;
-  let lastNetizenSlot: string | null = null;
+  let seq = options?.startingSeq ?? 1;
+  let lastNetizenSlot: string | null = options?.initialLastNetizenSlot ?? null;
 
   for (const draft of plan.utterances) {
     const isHostOrMedia =
       draft.utteranceKind === "HOST_TRANSITION" || draft.utteranceKind === "MEDIA_NOTICE";
-    if (!isHostOrMedia && insertHostBridgeBeforeUnitIds.has(draft.unitId)) {
+    const voiceSlot = resolveDraftVoiceSlot(draft, entitySlotMap);
+    const crossBoundaryCollision =
+      !isHostOrMedia &&
+      voiceSlot !== "OP_DEDICATED" &&
+      lastNetizenSlot !== null &&
+      lastNetizenSlot === voiceSlot;
+    if (
+      !isHostOrMedia &&
+      (insertHostBridgeBeforeUnitIds.has(draft.unitId) || crossBoundaryCollision)
+    ) {
       result.push(
         buildBridgeUtterance(
           seq,
@@ -250,7 +265,6 @@ function buildVoiceAssignedPlan(
       lastNetizenSlot = null;
     }
 
-    const voiceSlot = resolveDraftVoiceSlot(draft, entitySlotMap);
     lastNetizenSlot = trackAdjacentNetizenSlot(
       isHostOrMedia,
       voiceSlot,
@@ -275,6 +289,158 @@ function buildVoiceAssignedPlan(
   }
 
   return result;
+}
+
+interface UtteranceLoopState {
+  publicCacheKeys: string[];
+  utteranceIds: string[];
+  persistedSlices: StreamPersistedUtteranceSlice[];
+  billedDurationMs: number;
+  firstAudioRecorded: boolean;
+  openChapterId: string | null;
+  chapterIndex: number;
+  completedWithoutFallback: boolean;
+}
+
+function isFastTrackChapterDraft(draft: VerifiedDraftUtterance): boolean {
+  return draft.chapterId === "ch_00" || draft.chapterId === "ch_01";
+}
+
+function assignSingleFastTrackItem(params: {
+  readonly seq: number;
+  readonly draft: VerifiedDraftUtterance;
+  readonly postId: string;
+  readonly plan: OrchestratorSessionPlan;
+  readonly runtimeParams: RuntimeParams;
+}): { readonly item: PlannedVoiceUtterance; readonly nextLastNetizenSlot: string | null } {
+  const { draft, runtimeParams } = params;
+  const clampToNeutral = getLanguageTier(params.plan.effectiveTargetLang) === "TIER_2";
+  const isHostOrMedia =
+    draft.utteranceKind === "HOST_TRANSITION" || draft.utteranceKind === "MEDIA_NOTICE";
+
+  let voiceSlot = "HOST_PRIMARY";
+  let nextLastNetizenSlot: string | null = null;
+  if (!isHostOrMedia) {
+    const entityId = normalizeCommentSpeakerEntityId({
+      unitId: draft.unitId,
+      authorId: draft.authorId,
+      isAnonymous: draft.isAnonymous,
+      isOp: draft.isOp,
+    });
+    if (entityId.startsWith("op_")) {
+      voiceSlot = "OP_DEDICATED";
+    } else {
+      const assigner = new SessionVoiceAssigner(params.postId, runtimeParams.synthesis.k_voice);
+      const assigned = assigner.assignSessionVoices([
+        {
+          unitId: draft.unitId,
+          authorId: draft.authorId,
+          isAnonymous: draft.isAnonymous,
+          isOp: draft.isOp,
+          parentAuthorEntityId: null,
+          precededByHostOrOp: true,
+        },
+      ]);
+      voiceSlot = assigned.entitySlotMap.get(entityId) ?? "NETIZEN_SLOT_0";
+      nextLastNetizenSlot = voiceSlot;
+    }
+  }
+
+  return {
+    item: {
+      utteranceSeq: params.seq,
+      utteranceId: `utt_${params.seq}_${draft.unitId}`,
+      chapterId: draft.chapterId,
+      chapterTitle: draft.chapterTitle,
+      utteranceKind: draft.utteranceKind,
+      unitId: draft.unitId,
+      voiceSlot,
+      emotion: clampToNeutral ? "NEUTRAL" : draft.emotion,
+      pauseBeforeMs: clampPauseMs(draft.pauseBeforeMs, runtimeParams.synthesis.t_sil_max_ms),
+      textSha256: draft.textSha256,
+      synthesizedText: draft.synthesizedText,
+    },
+    nextLastNetizenSlot,
+  };
+}
+
+function buildPlanFromSessionMeta(
+  meta: OrchestratorSessionMeta,
+  abortedReason: string | null,
+): OrchestratorSessionPlan {
+  return {
+    detectedSourceLang: meta.detectedSourceLang,
+    effectiveTargetLang: meta.effectiveTargetLang,
+    needTranslation: meta.needTranslation,
+    overrideRejectedReason: meta.overrideRejectedReason,
+    abortedReason,
+    ...(meta.suppressEmotionsToNeutral !== undefined
+      ? { suppressEmotionsToNeutral: meta.suppressEmotionsToNeutral }
+      : {}),
+    utterances: [],
+  };
+}
+
+async function readFastTrackHead(iterator: AsyncIterator<OrchestratorStreamEventChunk>): Promise<{
+  readonly meta: OrchestratorSessionMeta;
+  readonly firstAfterMeta: OrchestratorStreamEventChunk | null;
+}> {
+  let meta: OrchestratorSessionMeta | null = null;
+  while (true) {
+    const step = await iterator.next();
+    if (step.done) {
+      break;
+    }
+    const chunk = step.value;
+    if (chunk.kind === "session_meta") {
+      meta = chunk.meta;
+      continue;
+    }
+    if (!meta) {
+      meta = {
+        detectedSourceLang: "zh-CN",
+        effectiveTargetLang: "zh-CN",
+        needTranslation: false,
+        overrideRejectedReason: null,
+      };
+    }
+    return { meta, firstAfterMeta: chunk };
+  }
+  return {
+    meta: meta ?? {
+      detectedSourceLang: "zh-CN",
+      effectiveTargetLang: "zh-CN",
+      needTranslation: false,
+      overrideRejectedReason: null,
+    },
+    firstAfterMeta: null,
+  };
+}
+
+async function collectRemainingStreamDrafts(
+  iterator: AsyncIterator<OrchestratorStreamEventChunk>,
+  initialDrafts: readonly VerifiedDraftUtterance[],
+  initialChunk: OrchestratorStreamEventChunk | null,
+): Promise<{
+  readonly drafts: VerifiedDraftUtterance[];
+  readonly postAborted: boolean;
+}> {
+  const drafts = [...initialDrafts];
+  let chunk: OrchestratorStreamEventChunk | null = initialChunk;
+  while (chunk !== null) {
+    if (chunk.kind === "post_aborted") {
+      return { drafts, postAborted: true };
+    }
+    if (chunk.kind === "plan_completed") {
+      return { drafts, postAborted: false };
+    }
+    if (chunk.kind === "verified_draft") {
+      drafts.push(chunk.draft);
+    }
+    const nextStep = await iterator.next();
+    chunk = nextStep.done ? null : nextStep.value;
+  }
+  return { drafts, postAborted: false };
 }
 
 function trackAdjacentNetizenSlot(
@@ -752,6 +918,16 @@ export class StreamOrchestrationService {
     effectiveCacheDomain: CacheDomain,
     effectiveOriginUrl: string,
   ): Promise<Result<Response, BffError>> {
+    if (this.deps.orchestrator.streamPlanAndVerify) {
+      return this.startFastTrackSynthesizedStream(
+        this.deps.orchestrator.streamPlanAndVerify.bind(this.deps.orchestrator),
+        context,
+        request,
+        effectiveCacheDomain,
+        effectiveOriginUrl,
+      );
+    }
+
     const requestStartMs = this.deps.nowEpochMs();
     const ephemeralTaskId = `tsk_${randomHex(12)}`;
 
@@ -763,26 +939,15 @@ export class StreamOrchestrationService {
     });
 
     if (plan.abortedReason) {
-      this.deps.observability.emitLog({
-        timestamp_ms: this.deps.nowEpochMs(),
-        trace_id: context.traceId,
-        region_code: context.regionCode,
-        ephemeral_task_id: ephemeralTaskId,
-        event_type: "stream_compliance_aborted",
-        status_code: 403,
-        detected_source_lang: plan.detectedSourceLang,
-        effective_target_lang: plan.effectiveTargetLang,
-        effective_cache_domain: effectiveCacheDomain,
-        error_code: plan.abortedReason,
-      });
       return {
         ok: false,
-        error: {
-          status: 403,
-          error_code: plan.abortedReason,
-          message: "Main post blocked by regional compliance policy.",
-          trace_id: context.traceId,
-        },
+        error: this.buildComplianceAbortError(
+          context,
+          ephemeralTaskId,
+          plan,
+          effectiveCacheDomain,
+          plan.abortedReason,
+        ),
       };
     }
 
@@ -837,6 +1002,352 @@ export class StreamOrchestrationService {
         },
       }),
     };
+  }
+
+  private buildComplianceAbortError(
+    context: VerifiedGatewayContext,
+    ephemeralTaskId: string,
+    plan: OrchestratorSessionPlan,
+    effectiveCacheDomain: CacheDomain,
+    reason: string,
+  ): BffError {
+    this.deps.observability.emitLog({
+      timestamp_ms: this.deps.nowEpochMs(),
+      trace_id: context.traceId,
+      region_code: context.regionCode,
+      ephemeral_task_id: ephemeralTaskId,
+      event_type: "stream_compliance_aborted",
+      status_code: 403,
+      detected_source_lang: plan.detectedSourceLang,
+      effective_target_lang: plan.effectiveTargetLang,
+      effective_cache_domain: effectiveCacheDomain,
+      error_code: reason,
+    });
+    return {
+      status: 403,
+      error_code: reason,
+      message: "Main post blocked by regional compliance policy.",
+      trace_id: context.traceId,
+    };
+  }
+
+  private async startFastTrackSynthesizedStream(
+    streamPlanFn: NonNullable<AnonymousOrchestratorPort["streamPlanAndVerify"]>,
+    context: VerifiedGatewayContext,
+    request: OrchestrateRequest,
+    effectiveCacheDomain: CacheDomain,
+    effectiveOriginUrl: string,
+  ): Promise<Result<Response, BffError>> {
+    const requestStartMs = this.deps.nowEpochMs();
+    const ephemeralTaskId = `tsk_${randomHex(12)}`;
+    const iterator = streamPlanFn({
+      ephemeralTaskId,
+      regionCode: context.regionCode,
+      request,
+    })[Symbol.asyncIterator]();
+
+    const { meta, firstAfterMeta } = await readFastTrackHead(iterator);
+    if (firstAfterMeta?.kind === "post_aborted") {
+      await iterator.return?.().catch(() => undefined);
+      const abortedPlan = buildPlanFromSessionMeta(meta, firstAfterMeta.reason);
+      return {
+        ok: false,
+        error: this.buildComplianceAbortError(
+          context,
+          ephemeralTaskId,
+          abortedPlan,
+          effectiveCacheDomain,
+          firstAfterMeta.reason,
+        ),
+      };
+    }
+
+    const plan = buildPlanFromSessionMeta(meta, null);
+    const sessionDerivedKeyBytes =
+      effectiveCacheDomain === "PRIVATE"
+        ? await derivePrivateSessionKeyBytes(context.regionCode, ephemeralTaskId)
+        : new Uint8Array(0);
+    const sessionTtsGateway = await this.resolveGatewayForSession(
+      context,
+      plan.effectiveTargetLang,
+    );
+    let cancelled = false;
+    const service = this;
+
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        await service.executeFastTrackLifecycle({
+          controller,
+          isCancelled: () => cancelled,
+          iterator,
+          firstAfterMeta,
+          context,
+          request,
+          effectiveCacheDomain,
+          effectiveOriginUrl,
+          sessionTtsGateway,
+          ephemeralTaskId,
+          plan,
+          sessionDerivedKeyBytes,
+          requestStartMs,
+        });
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+
+    return {
+      ok: true,
+      value: new Response(stream, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+        },
+      }),
+    };
+  }
+
+  private async executeFastTrackLifecycle(params: {
+    readonly controller: ReadableStreamDefaultController<Uint8Array>;
+    readonly isCancelled: () => boolean;
+    readonly iterator: AsyncIterator<OrchestratorStreamEventChunk>;
+    readonly firstAfterMeta: OrchestratorStreamEventChunk | null;
+    readonly context: VerifiedGatewayContext;
+    readonly request: OrchestrateRequest;
+    readonly effectiveCacheDomain: CacheDomain;
+    readonly effectiveOriginUrl: string;
+    readonly sessionTtsGateway: HedgedTtsGateway;
+    readonly ephemeralTaskId: string;
+    readonly plan: OrchestratorSessionPlan;
+    readonly sessionDerivedKeyBytes: Uint8Array;
+    readonly requestStartMs: number;
+  }): Promise<void> {
+    const recordedEvents: { afterUtteranceSeq: number; event: StreamEventUnion }[] = [];
+    const pushEvent = createSseEventPusher(params.controller, params.isCancelled, recordedEvents);
+    this.emitOpeningEvents(params, pushEvent);
+
+    const state: UtteranceLoopState = {
+      publicCacheKeys: [],
+      utteranceIds: [],
+      persistedSlices: [],
+      billedDurationMs: 0,
+      firstAudioRecorded: false,
+      openChapterId: null,
+      chapterIndex: 0,
+      completedWithoutFallback: true,
+    };
+
+    let pendingItems: PlannedVoiceUtterance[] = [];
+    try {
+      const phase1 = await this.runFastTrackPhase1(params, state, pushEvent);
+      pendingItems = [...phase1.drainedRemainingItems];
+      if (!phase1.stopped && !params.isCancelled()) {
+        const phase2 = await this.runFastTrackPhase2(params, phase1, state, pushEvent);
+        pendingItems = phase2.pendingItems;
+      }
+
+      if (this.deps.onStreamSynthesizedPost && state.persistedSlices.length > 0) {
+        this.deps.onStreamSynthesizedPost({
+          accountId: params.context.principal.userId,
+          postId: params.request.post_id,
+          sourceDomain: params.request.source_domain,
+          cacheDomain: params.effectiveCacheDomain,
+          slices: state.persistedSlices,
+        });
+      }
+
+      await this.persistSessionAndReceipt({
+        context: params.context,
+        request: params.request,
+        plan: params.plan,
+        effectiveCacheDomain: params.effectiveCacheDomain,
+        ephemeralTaskId: params.ephemeralTaskId,
+        recordedEvents,
+        publicCacheKeys: state.publicCacheKeys,
+        utteranceIds: state.utteranceIds,
+        pendingItems,
+        billedDurationMsSoFar: state.billedDurationMs,
+        openChapterId: state.openChapterId,
+        chapterIndex: state.chapterIndex,
+        sessionDerivedKeyBytes: params.sessionDerivedKeyBytes,
+        saveReceipt: state.completedWithoutFallback && !params.isCancelled(),
+        requestStartMs: params.requestStartMs,
+      });
+    } finally {
+      await params.iterator.return?.().catch(() => undefined);
+      if (!params.isCancelled()) {
+        params.controller.close();
+      }
+    }
+  }
+
+  private async drainExhaustedFastTrackItems(params: {
+    readonly iterator: AsyncIterator<OrchestratorStreamEventChunk>;
+    readonly request: OrchestrateRequest;
+    readonly plan: OrchestratorSessionPlan;
+    readonly startingSeq: number;
+    readonly initialLastNetizenSlot: string | null;
+  }): Promise<PlannedVoiceUtterance[]> {
+    const nextStep = await params.iterator.next();
+    const collected = await collectRemainingStreamDrafts(
+      params.iterator,
+      [],
+      nextStep.done ? null : nextStep.value,
+    );
+    return buildVoiceAssignedPlan(
+      params.request,
+      { ...params.plan, utterances: collected.drafts },
+      this.deps.runtimeParams,
+      this.deps.observability,
+      {
+        startingSeq: params.startingSeq,
+        initialLastNetizenSlot: params.initialLastNetizenSlot,
+      },
+    );
+  }
+
+  private async runFastTrackPhase1(
+    params: {
+      readonly isCancelled: () => boolean;
+      readonly iterator: AsyncIterator<OrchestratorStreamEventChunk>;
+      readonly firstAfterMeta: OrchestratorStreamEventChunk | null;
+      readonly context: VerifiedGatewayContext;
+      readonly request: OrchestrateRequest;
+      readonly effectiveCacheDomain: CacheDomain;
+      readonly effectiveOriginUrl: string;
+      readonly sessionTtsGateway: HedgedTtsGateway;
+      readonly ephemeralTaskId: string;
+      readonly plan: OrchestratorSessionPlan;
+      readonly sessionDerivedKeyBytes: Uint8Array;
+      readonly requestStartMs: number;
+    },
+    state: UtteranceLoopState,
+    pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
+  ): Promise<{
+    readonly stopped: boolean;
+    readonly nextSeq: number;
+    readonly lastNetizenSlot: string | null;
+    readonly firstCommentChunk: OrchestratorStreamEventChunk | null;
+    readonly drainedRemainingItems: readonly PlannedVoiceUtterance[];
+  }> {
+    let chunk: OrchestratorStreamEventChunk | null = params.firstAfterMeta;
+    let nextSeq = 1;
+    let lastNetizenSlot: string | null = null;
+    let drainedRemainingItems: PlannedVoiceUtterance[] = [];
+
+    while (!params.isCancelled() && chunk !== null) {
+      if (chunk.kind !== "verified_draft" || !isFastTrackChapterDraft(chunk.draft)) {
+        const stopped = chunk.kind === "post_aborted";
+        if (stopped) {
+          state.completedWithoutFallback = false;
+        }
+        return {
+          stopped,
+          nextSeq,
+          lastNetizenSlot,
+          firstCommentChunk: chunk,
+          drainedRemainingItems,
+        };
+      }
+
+      const assigned = assignSingleFastTrackItem({
+        seq: nextSeq,
+        draft: chunk.draft,
+        postId: params.request.post_id,
+        plan: params.plan,
+        runtimeParams: this.deps.runtimeParams,
+      });
+      nextSeq += 1;
+      lastNetizenSlot = assigned.nextLastNetizenSlot;
+
+      const stepOutcome = await this.processSingleUtteranceStep(
+        assigned.item,
+        [],
+        params,
+        state,
+        pushEvent,
+        async () => {
+          drainedRemainingItems = await this.drainExhaustedFastTrackItems({
+            iterator: params.iterator,
+            request: params.request,
+            plan: params.plan,
+            startingSeq: nextSeq,
+            initialLastNetizenSlot: lastNetizenSlot,
+          });
+          return drainedRemainingItems;
+        },
+      );
+      if (stepOutcome !== "CONTINUE") {
+        return {
+          stopped: true,
+          nextSeq,
+          lastNetizenSlot,
+          firstCommentChunk: null,
+          drainedRemainingItems,
+        };
+      }
+
+      const pulled = await params.iterator.next();
+      chunk = pulled.done ? null : pulled.value;
+    }
+
+    return {
+      stopped: params.isCancelled(),
+      nextSeq,
+      lastNetizenSlot,
+      firstCommentChunk: chunk,
+      drainedRemainingItems,
+    };
+  }
+
+  private async runFastTrackPhase2(
+    params: {
+      readonly isCancelled: () => boolean;
+      readonly iterator: AsyncIterator<OrchestratorStreamEventChunk>;
+      readonly context: VerifiedGatewayContext;
+      readonly request: OrchestrateRequest;
+      readonly effectiveCacheDomain: CacheDomain;
+      readonly effectiveOriginUrl: string;
+      readonly sessionTtsGateway: HedgedTtsGateway;
+      readonly ephemeralTaskId: string;
+      readonly plan: OrchestratorSessionPlan;
+      readonly sessionDerivedKeyBytes: Uint8Array;
+      readonly requestStartMs: number;
+    },
+    phase1: {
+      readonly nextSeq: number;
+      readonly lastNetizenSlot: string | null;
+      readonly firstCommentChunk: OrchestratorStreamEventChunk | null;
+    },
+    state: UtteranceLoopState,
+    pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
+  ): Promise<{ readonly pendingItems: PlannedVoiceUtterance[] }> {
+    const collected = await collectRemainingStreamDrafts(
+      params.iterator,
+      [],
+      phase1.firstCommentChunk,
+    );
+    if (collected.postAborted) {
+      state.completedWithoutFallback = false;
+    }
+    if (collected.drafts.length === 0) {
+      return { pendingItems: [] };
+    }
+    const commentItems = buildVoiceAssignedPlan(
+      params.request,
+      { ...params.plan, utterances: collected.drafts },
+      this.deps.runtimeParams,
+      this.deps.observability,
+      { startingSeq: phase1.nextSeq, initialLastNetizenSlot: phase1.lastNetizenSlot },
+    );
+    const processedCount = await this.executeUtteranceItemsWithState(
+      { ...params, plannedItems: commentItems },
+      state,
+      pushEvent,
+    );
+    return { pendingItems: commentItems.slice(processedCount) };
   }
 
   private async executeStreamLifecycle(params: {
@@ -953,10 +1464,10 @@ export class StreamOrchestrationService {
     readonly openChapterId: string | null;
     readonly chapterIndex: number;
   }> {
-    const state = {
-      publicCacheKeys: [] as string[],
-      utteranceIds: [] as string[],
-      persistedSlices: [] as StreamPersistedUtteranceSlice[],
+    const state: UtteranceLoopState = {
+      publicCacheKeys: [],
+      utteranceIds: [],
+      persistedSlices: [],
       billedDurationMs: params.initialBilledDurationMs ?? 0,
       firstAudioRecorded: false,
       openChapterId: params.initialOpenChapterId ?? null,
@@ -964,6 +1475,35 @@ export class StreamOrchestrationService {
       completedWithoutFallback: true,
     };
 
+    const processedCount = await this.executeUtteranceItemsWithState(params, state, pushEvent);
+    return {
+      publicCacheKeys: state.publicCacheKeys,
+      utteranceIds: state.utteranceIds,
+      persistedSlices: state.persistedSlices,
+      completedWithoutFallback: state.completedWithoutFallback,
+      processedCount,
+      billedDurationMs: state.billedDurationMs,
+      openChapterId: state.openChapterId,
+      chapterIndex: state.chapterIndex,
+    };
+  }
+
+  private async executeUtteranceItemsWithState(
+    params: {
+      readonly isCancelled: () => boolean;
+      readonly context: VerifiedGatewayContext;
+      readonly effectiveCacheDomain: CacheDomain;
+      readonly effectiveOriginUrl: string;
+      readonly sessionTtsGateway: HedgedTtsGateway;
+      readonly ephemeralTaskId: string;
+      readonly plan: OrchestratorSessionPlan;
+      readonly plannedItems: readonly PlannedVoiceUtterance[];
+      readonly sessionDerivedKeyBytes: Uint8Array;
+      readonly requestStartMs: number;
+    },
+    state: UtteranceLoopState,
+    pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
+  ): Promise<number> {
     let processedCount = 0;
     for (let idx = 0; idx < params.plannedItems.length; idx++) {
       const item = params.plannedItems[idx];
@@ -985,17 +1525,7 @@ export class StreamOrchestrationService {
         break;
       }
     }
-
-    return {
-      publicCacheKeys: state.publicCacheKeys,
-      utteranceIds: state.utteranceIds,
-      persistedSlices: state.persistedSlices,
-      completedWithoutFallback: state.completedWithoutFallback,
-      processedCount,
-      billedDurationMs: state.billedDurationMs,
-      openChapterId: state.openChapterId,
-      chapterIndex: state.chapterIndex,
-    };
+    return processedCount;
   }
 
   private async processSingleUtteranceStep(
@@ -1012,17 +1542,9 @@ export class StreamOrchestrationService {
       readonly sessionDerivedKeyBytes: Uint8Array;
       readonly requestStartMs: number;
     },
-    state: {
-      publicCacheKeys: string[];
-      utteranceIds: string[];
-      persistedSlices: StreamPersistedUtteranceSlice[];
-      billedDurationMs: number;
-      firstAudioRecorded: boolean;
-      openChapterId: string | null;
-      chapterIndex: number;
-      completedWithoutFallback: boolean;
-    },
+    state: UtteranceLoopState,
     pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
+    resolveRemainingOnExhausted?: () => Promise<readonly PlannedVoiceUtterance[]>,
   ): Promise<"CONTINUE" | "CANCELLED" | "STOP_DONE"> {
     const synthResult = await this.obtainOrSynthesizeSlice({
       item,
@@ -1103,6 +1625,7 @@ export class StreamOrchestrationService {
       billedSoFarMs: state.billedDurationMs,
       remainingPlanned,
       pushEvent,
+      ...(resolveRemainingOnExhausted ? { resolveRemainingOnExhausted } : {}),
     });
     state.billedDurationMs += synthResult.value.chunk.durationMs;
     if (exhausted) {
@@ -1142,6 +1665,7 @@ export class StreamOrchestrationService {
     readonly billedSoFarMs: number;
     readonly remainingPlanned: readonly PlannedVoiceUtterance[];
     readonly pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean;
+    readonly resolveRemainingOnExhausted?: () => Promise<readonly PlannedVoiceUtterance[]>;
   }): Promise<boolean> {
     const deduction = await this.deps.quotaLedger.deductSynthesizedDurationMs(
       params.userId,
@@ -1157,7 +1681,10 @@ export class StreamOrchestrationService {
       return false;
     }
 
-    const remainingItems: PlannedHandoverCandidate[] = params.remainingPlanned.map((rem) => ({
+    const resolvedRemaining = params.resolveRemainingOnExhausted
+      ? await params.resolveRemainingOnExhausted()
+      : params.remainingPlanned;
+    const remainingItems: PlannedHandoverCandidate[] = resolvedRemaining.map((rem) => ({
       unitId: rem.unitId,
       utteranceKind: rem.utteranceKind,
       textSha256: rem.textSha256,

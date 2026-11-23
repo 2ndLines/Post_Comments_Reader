@@ -200,6 +200,10 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
     }
   }
 
+  public isAccountErased(userId: string): boolean {
+    return this.erasedAccountHashes.has(sha256HexSync(userId));
+  }
+
   public getAccountUsageSnapshot(
     userId: string,
     tier: SubscriptionTier,

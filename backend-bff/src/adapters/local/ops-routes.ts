@@ -7,6 +7,13 @@ import {
   verifySignedGatewayRequest,
 } from "../../pipeline/security-gate";
 import type { DiskBackedDualDomainAudioCache } from "./disk-dual-domain-cache";
+import {
+  AppleSignInRequestSchema,
+  EmailCodeChallengeStore,
+  SendEmailCodeRequestSchema,
+  VerifyEmailCodeRequestSchema,
+  parseAppleIdentityToken,
+} from "./ios-auth-store";
 import { inspectMacOsNativeTts } from "./macos-say-tts";
 import type { PersistentQuotaLedger } from "./persistent-quota-ledger";
 import {
@@ -51,6 +58,7 @@ export interface OpsRoutesDeps {
   readonly testingSuiteRunner: TestingSuiteRunner;
   readonly securityDeps: SecurityGateDeps;
   readonly orchestratorUrl: string;
+  readonly emailChallengeStore?: EmailCodeChallengeStore;
   readonly fetchImpl?: typeof fetch;
 }
 
@@ -525,7 +533,109 @@ function registerUserWorkspaceRoutes(
   });
 }
 
-function registerAuthAndUserRoutes(app: Hono, deps: OpsRoutesDeps): void {
+async function handleSendEmailCodeRequest(
+  c: Context,
+  deps: OpsRoutesDeps,
+  emailStore: EmailCodeChallengeStore,
+): Promise<Response> {
+  const traceId = resolveTraceIdOrFallback(c);
+  const body = await parseJsonOrNull(c);
+  const parsed = SendEmailCodeRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return respondBffError(c, {
+      status: 400,
+      error_code: "INVALID_EMAIL",
+      message: parsed.error.issues.map((i) => i.message).join("; "),
+      trace_id: traceId,
+    });
+  }
+  const exposeDevCode =
+    process.env.NODE_ENV !== "production" && process.env.PCR_DEV_EXPOSE_EMAIL_CODE !== "0";
+  const outcome = emailStore.issueChallenge({
+    email: parsed.data.email,
+    nowEpochMs: deps.securityDeps.nowEpochMs(),
+    traceId,
+    exposeDevCode,
+  });
+  if (!outcome.ok) {
+    return respondBffError(c, outcome.error);
+  }
+  return c.json(outcome.value, 200);
+}
+
+async function handleVerifyEmailCodeRequest(
+  c: Context,
+  deps: OpsRoutesDeps,
+  emailStore: EmailCodeChallengeStore,
+): Promise<Response> {
+  const traceId = resolveTraceIdOrFallback(c);
+  const body = await parseJsonOrNull(c);
+  const parsed = VerifyEmailCodeRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    const emailFailed = parsed.error.issues.some((issue) => issue.path[0] === "email");
+    return respondBffError(c, {
+      status: 400,
+      error_code: emailFailed ? "INVALID_EMAIL" : "INVALID_EMAIL_CODE",
+      message: parsed.error.issues.map((i) => i.message).join("; "),
+      trace_id: traceId,
+    });
+  }
+  const verified = emailStore.verifyAndConsume({
+    email: parsed.data.email,
+    code: parsed.data.code,
+    nowEpochMs: deps.securityDeps.nowEpochMs(),
+    traceId,
+  });
+  if (!verified.ok) {
+    return respondBffError(c, verified.error);
+  }
+  const authOutcome = await deps.userStore.loginOrRegisterByVerifiedEmail({
+    email: verified.value.email,
+    ...(parsed.data.home_region !== undefined ? { homeRegion: parsed.data.home_region } : {}),
+  });
+  return c.json(authOutcome, 200);
+}
+
+async function handleAppleSignInRequest(c: Context, deps: OpsRoutesDeps): Promise<Response> {
+  const traceId = resolveTraceIdOrFallback(c);
+  const body = await parseJsonOrNull(c);
+  const parsed = AppleSignInRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return respondBffError(c, {
+      status: 401,
+      error_code: "AUTH_REJECTED",
+      message: "Invalid Apple sign-in credential payload.",
+      trace_id: traceId,
+    });
+  }
+  const identityRes = parseAppleIdentityToken({
+    identityToken: parsed.data.identity_token,
+    nowEpochMs: deps.securityDeps.nowEpochMs(),
+    traceId,
+  });
+  if (!identityRes.ok) {
+    return respondBffError(c, identityRes.error);
+  }
+  const authOutcome = await deps.userStore.loginOrRegisterByAppleSub(
+    {
+      appleSubHash: identityRes.value.appleSubHash,
+      ...(identityRes.value.email !== undefined ? { email: identityRes.value.email } : {}),
+      ...(parsed.data.display_name !== undefined ? { displayName: parsed.data.display_name } : {}),
+      ...(parsed.data.home_region !== undefined ? { homeRegion: parsed.data.home_region } : {}),
+    },
+    traceId,
+  );
+  if (!authOutcome.ok) {
+    return respondBffError(c, authOutcome.error);
+  }
+  return c.json(authOutcome.value, 200);
+}
+
+function registerAuthAndUserRoutes(
+  app: Hono,
+  deps: OpsRoutesDeps,
+  emailStore: EmailCodeChallengeStore,
+): void {
   app.post("/v2/auth/register", async (c) => {
     const traceId = resolveTraceIdOrFallback(c);
     const body = await parseJsonOrNull(c);
@@ -563,6 +673,10 @@ function registerAuthAndUserRoutes(app: Hono, deps: OpsRoutesDeps): void {
     }
     return c.json(res.value, 200);
   });
+
+  app.post("/v2/auth/email-code/send", (c) => handleSendEmailCodeRequest(c, deps, emailStore));
+  app.post("/v2/auth/email-code/verify", (c) => handleVerifyEmailCodeRequest(c, deps, emailStore));
+  app.post("/v2/auth/apple", (c) => handleAppleSignInRequest(c, deps));
 
   app.post("/v2/auth/logout", (c) => handleLogoutRequest(c));
 
@@ -959,7 +1073,8 @@ function registerTestingSuiteRoutes(app: Hono, deps: OpsRoutesDeps): void {
 
 export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): void {
   const fetchImpl = deps.fetchImpl ?? fetch;
-  registerAuthAndUserRoutes(app, deps);
+  const emailStore = deps.emailChallengeStore ?? new EmailCodeChallengeStore();
+  registerAuthAndUserRoutes(app, deps, emailStore);
   registerUserWorkspaceRoutes(app, deps, fetchImpl);
   registerTtsVendorAndScriptRoutes(app, deps);
   registerRoutingAndCacheOpsRoutes(app, deps);

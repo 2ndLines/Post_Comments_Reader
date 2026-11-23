@@ -25,6 +25,7 @@ import {
   ScriptSynthesisService,
   TestingSuiteRunner,
   WebCryptoPayloadHmacAdapter,
+  buildIosAccountSummary,
   registerWorkbenchV3OpsRoutes,
 } from "./adapters/local";
 import { sniffAudioMimeType } from "./domain/audio-format";
@@ -48,7 +49,11 @@ import {
   verifySignedGatewayRequest,
 } from "./pipeline/security-gate";
 import { StreamOrchestrationService } from "./pipeline/stream-session";
-import type { AnonymousOrchestratorPort, TtsProviderPort } from "./ports";
+import type {
+  AnonymousOrchestratorPort,
+  OrchestratorStreamEventChunk,
+  TtsProviderPort,
+} from "./ports";
 
 export interface BffAppConfig {
   readonly deployRegion?: RegionCode;
@@ -165,19 +170,46 @@ function buildDefaultTtsProvider(roleName: string, config: BffAppConfig): TtsPro
   });
 }
 
+async function* yieldLocalFallbackChunks(
+  fallbackPlan: Awaited<ReturnType<LocalAnonymousOrchestratorAdapter["planAndVerify"]>>,
+): AsyncIterable<OrchestratorStreamEventChunk> {
+  yield {
+    kind: "session_meta",
+    meta: {
+      detectedSourceLang: fallbackPlan.detectedSourceLang,
+      effectiveTargetLang: fallbackPlan.effectiveTargetLang,
+      needTranslation: fallbackPlan.needTranslation,
+      overrideRejectedReason: fallbackPlan.overrideRejectedReason,
+      ...(fallbackPlan.suppressEmotionsToNeutral !== undefined
+        ? { suppressEmotionsToNeutral: fallbackPlan.suppressEmotionsToNeutral }
+        : {}),
+    },
+  };
+  if (fallbackPlan.abortedReason) {
+    yield { kind: "post_aborted", reason: fallbackPlan.abortedReason };
+    return;
+  }
+  for (const draft of fallbackPlan.utterances) {
+    yield { kind: "verified_draft", draft };
+  }
+  yield { kind: "plan_completed" };
+}
+
 function buildResilientOrchestratorAdapter(params: {
   readonly orchestratorUrl: string | undefined;
   readonly runtimeParams: RuntimeParams;
   readonly fetchImpl: typeof fetch | undefined;
   readonly onCalled: BffAppConfig["onOrchestratorCalled"];
 }): AnonymousOrchestratorPort {
+  if (!params.orchestratorUrl) {
+    return new LocalAnonymousOrchestratorAdapter({
+      runtimeParams: params.runtimeParams,
+      ...(params.onCalled ? { onCalled: params.onCalled } : {}),
+    });
+  }
   const localFallback = new LocalAnonymousOrchestratorAdapter({
     runtimeParams: params.runtimeParams,
-    ...(params.onCalled ? { onCalled: params.onCalled } : {}),
   });
-  if (!params.orchestratorUrl) {
-    return localFallback;
-  }
   const bridge = new HttpBridgeOrchestratorAdapter({
     baseUrl: params.orchestratorUrl,
     ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
@@ -194,7 +226,103 @@ function buildResilientOrchestratorAdapter(params: {
         return localFallback.planAndVerify(callParams);
       }
     },
+    async *streamPlanAndVerify(callParams): AsyncIterable<OrchestratorStreamEventChunk> {
+      params.onCalled?.(callParams);
+      let yieldedAny = false;
+      try {
+        for await (const chunk of bridge.streamPlanAndVerify(callParams)) {
+          yieldedAny = true;
+          yield chunk;
+        }
+        return;
+      } catch (err) {
+        const isHttpError =
+          err instanceof Error && err.message.startsWith("Orchestrator bridge returned HTTP");
+        if (yieldedAny || isHttpError) {
+          throw err;
+        }
+      }
+      const fallbackPlan = await localFallback.planAndVerify(callParams);
+      yield* yieldLocalFallbackChunks(fallbackPlan);
+    },
   };
+}
+
+async function verifyGatewayBearerRequest(
+  c: Context,
+  deps: {
+    readonly deployRegion: RegionCode;
+    readonly dynamicRegionRouting: boolean;
+    readonly authTokenPort: LocalAuthTokenAdapter;
+    readonly nowEpochMs: () => number;
+  },
+  traceId: string,
+) {
+  if (deps.dynamicRegionRouting) {
+    return deps.authTokenPort.verifyBearerTokenDynamic({
+      authorizationHeader: c.req.header("Authorization"),
+      regionHeader: c.req.header("X-Region-Code"),
+      traceId,
+      nowEpochMs: deps.nowEpochMs(),
+    });
+  }
+  return deps.authTokenPort.verifyBearerToken(
+    c.req.header("Authorization"),
+    deps.deployRegion,
+    traceId,
+    deps.nowEpochMs(),
+  );
+}
+
+async function handleGetAccountMe(
+  c: Context,
+  deps: {
+    readonly deployRegion: RegionCode;
+    readonly dynamicRegionRouting: boolean;
+    readonly authTokenPort: LocalAuthTokenAdapter;
+    readonly quotaLedger: InMemoryQuotaLedger | PersistentQuotaLedger;
+    readonly runtimeParams: RuntimeParams;
+    readonly persistentBundle: PersistentBundle | null;
+    readonly nowEpochMs: () => number;
+  },
+): Promise<Response> {
+  const traceId = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
+  const authRes = await verifyGatewayBearerRequest(c, deps, traceId);
+  if (!authRes.ok) {
+    return sendBffError(c, authRes.error);
+  }
+  const principal = authRes.value;
+  const storedUser = deps.persistentBundle?.userStore.getUserRecord(principal.userId) ?? null;
+  if (storedUser?.erased || deps.quotaLedger.isAccountErased(principal.userId)) {
+    return sendBffError(c, {
+      status: 401,
+      error_code: "ACCOUNT_ERASED",
+      message: "Account has been erased.",
+      trace_id: traceId,
+    });
+  }
+
+  const effectiveTier = storedUser?.subscription_tier ?? principal.subscriptionTier;
+  const effectiveRegion = storedUser?.home_region ?? principal.homeRegion;
+  const usage = deps.quotaLedger.getAccountUsageSnapshot(principal.userId, effectiveTier);
+  const account = buildIosAccountSummary({
+    accountId: principal.userId,
+    displayName: storedUser?.username ?? "Listener",
+    email: storedUser?.email ?? `${principal.userId}@local.invalid`,
+    homeRegion: effectiveRegion,
+    tier: effectiveTier,
+    remainingQuotaMs: usage.remainingQuotaMs,
+    dailyCallsUsed: usage.dailyCallsUsed,
+    erased: false,
+    runtimeParams: deps.runtimeParams,
+  });
+  return c.json(
+    {
+      account,
+      ...(storedUser ? { ios_prefs: storedUser.ios_prefs } : {}),
+    },
+    200,
+  );
 }
 
 async function handlePrivateAudioSlice(
@@ -208,19 +336,7 @@ async function handlePrivateAudioSlice(
   },
 ): Promise<Response> {
   const traceId = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
-  const authRes = deps.dynamicRegionRouting
-    ? await deps.authTokenPort.verifyBearerTokenDynamic({
-        authorizationHeader: c.req.header("Authorization"),
-        regionHeader: c.req.header("X-Region-Code"),
-        traceId,
-        nowEpochMs: deps.nowEpochMs(),
-      })
-    : await deps.authTokenPort.verifyBearerToken(
-        c.req.header("Authorization"),
-        deps.deployRegion,
-        traceId,
-        deps.nowEpochMs(),
-      );
+  const authRes = await verifyGatewayBearerRequest(c, deps, traceId);
   if (!authRes.ok) {
     return sendBffError(c, authRes.error);
   }
@@ -390,6 +506,8 @@ function registerCoreGatewayRoutes(params: {
   readonly streamService: StreamOrchestrationService;
   readonly erasureService: GdprErasureService;
   readonly authTokenPort: LocalAuthTokenAdapter;
+  readonly quotaLedger: InMemoryQuotaLedger | PersistentQuotaLedger;
+  readonly runtimeParams: RuntimeParams;
   readonly audioCache: InMemoryDualDomainAudioCache | DiskBackedDualDomainAudioCache;
   readonly resumeSessions: InMemoryResumeSessionStore;
   readonly observability: InMemoryObservabilitySink;
@@ -407,6 +525,18 @@ function registerCoreGatewayRoutes(params: {
           manifest_url: `${params.edgeOriginUrl}/pub-samples/espresso_v26.json`,
         },
       ],
+    }),
+  );
+
+  app.get("/v2/account/me", (c) =>
+    handleGetAccountMe(c, {
+      deployRegion: params.deployRegion,
+      dynamicRegionRouting: params.dynamicRegionRouting,
+      authTokenPort: params.authTokenPort,
+      quotaLedger: params.quotaLedger,
+      runtimeParams: params.runtimeParams,
+      persistentBundle: params.persistentBundle,
+      nowEpochMs: params.nowEpochMs,
     }),
   );
 
@@ -781,6 +911,8 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
     streamService,
     erasureService,
     authTokenPort,
+    quotaLedger,
+    runtimeParams,
     audioCache,
     resumeSessions,
     observability,

@@ -14,6 +14,21 @@ export {
 } from "./disk-dual-domain-cache";
 export { InMemoryDualDomainAudioCache, computePublicAudioCacheKey } from "./dual-domain-cache";
 export { HttpBridgeOrchestratorAdapter } from "./http-orchestrator-bridge";
+export {
+  AppleSignInRequestSchema,
+  EMAIL_CODE_MAX_REQUESTS_PER_WINDOW,
+  EMAIL_CODE_MAX_VERIFY_ATTEMPTS,
+  EMAIL_CODE_RATE_WINDOW_SEC,
+  EMAIL_CODE_RESEND_COOLDOWN_SEC,
+  EMAIL_CODE_TTL_SEC,
+  EmailCodeChallengeStore,
+  type EmailCodeIssueOutcome,
+  type ParsedAppleIdentity,
+  SendEmailCodeRequestSchema,
+  VerifyEmailCodeRequestSchema,
+  normalizeAndValidateEmail,
+  parseAppleIdentityToken,
+} from "./ios-auth-store";
 export { LocalAnonymousOrchestratorAdapter } from "./local-orchestrator";
 export {
   DeterministicWavTtsProvider,
@@ -50,7 +65,12 @@ export {
   PersistentTtsVendorStore,
   TTS_VENDOR_CATALOG_PRESETS,
 } from "./persistent-tts-store";
-export { PersistentUserStore } from "./persistent-user-store";
+export {
+  type IosAccountSummary,
+  type IosAuthOutcome,
+  PersistentUserStore,
+  buildIosAccountSummary,
+} from "./persistent-user-store";
 export {
   AddUserPostLinkRequestSchema,
   type AddUserPostLinkRequest,
