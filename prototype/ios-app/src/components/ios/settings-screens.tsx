@@ -29,14 +29,11 @@ import {
   ChevronLeft,
   CircleHelp,
   CreditCard,
-  FileText,
   Globe,
   HardDrive,
   Headphones,
   Info,
-  Lock,
   Palette,
-  Scale,
   ShieldCheck,
   UserRound
 } from 'lucide-react';
@@ -155,10 +152,44 @@ function AccountSummary({ state, store }: Props): ReactNode {
   );
 }
 
+interface RootRow {
+  readonly label: string;
+  readonly icon: ReactNode;
+  readonly value?: string;
+  readonly onClick?: () => void;
+}
+
+function RootGroup({
+  title,
+  rows
+}: {
+  readonly title?: string;
+  readonly rows: readonly RootRow[];
+}): ReactNode {
+  return (
+    <GroupedSection {...(title ? { title } : {})}>
+      {rows.map((row) => (
+        <ListRow
+          key={row.label}
+          label={row.label}
+          {...(row.value ? { value: row.value } : {})}
+          {...(row.onClick ? { onClick: row.onClick } : {})}
+          leading={<RowIcon>{row.icon}</RowIcon>}
+        />
+      ))}
+    </GroupedSection>
+  );
+}
+
+const ICON_PROPS = { size: 20, strokeWidth: 1.75 } as const;
+
+/**
+ * Root order follows common iOS settings practice: account first, the most used
+ * listening setting next, then general, privacy and data, and support last.
+ * Every row shows its current value where one exists.
+ */
 function RootPage({ state, store }: Props): ReactNode {
   const go = (page: SettingsPageId) => () => store.setSettingsPage(page);
-  const openDoc = (doc: { title: string; url: string }) => () =>
-    store.openDocumentInAppBrowser(doc);
 
   return (
     <ScrollArea className="min-h-0 flex-1 px-4 pt-[58px] pb-[176px] space-y-5">
@@ -166,132 +197,86 @@ function RootPage({ state, store }: Props): ReactNode {
         <h1 className="text-large-title text-foreground">设置</h1>
       </div>
 
-      <AccountSummary state={state} store={store} />
+      <div className="space-y-2.5">
+        <AccountSummary state={state} store={store} />
+        <RootGroup
+          rows={[
+            {
+              label: '订阅管理',
+              icon: <CreditCard {...ICON_PROPS} />,
+              value: state.subscriptionTier,
+              onClick: go('SUBSCRIPTION')
+            }
+          ]}
+        />
+      </div>
 
-      <GroupedSection footer="App 语言在系统设置中为每个 App 单独指定。">
-        <ListRow
-          label="播报设置"
-          value={langLabel(state.targetLang)}
-          onClick={go('PLAYBACK')}
-          leading={
-            <RowIcon>
-              <Headphones size={20} strokeWidth={1.75} />
-            </RowIcon>
+      <RootGroup
+        title="收听"
+        rows={[
+          {
+            label: '播报设置',
+            icon: <Headphones {...ICON_PROPS} />,
+            value: langLabel(state.targetLang),
+            onClick: go('PLAYBACK')
           }
-        />
-        <ListRow
-          label="App 通知"
-          onClick={go('NOTIFICATIONS')}
-          leading={
-            <RowIcon>
-              <Bell size={20} strokeWidth={1.75} />
-            </RowIcon>
-          }
-        />
-        <ListRow
-          label="App 语言"
-          value="简体中文"
-          onClick={() => store.openSystemHandoffForDemo('系统设置')}
-          leading={
-            <RowIcon>
-              <Globe size={20} strokeWidth={1.75} />
-            </RowIcon>
-          }
-        />
-        <ListRow
-          label="外观"
-          value={APPEARANCE_LABELS[state.appearance]}
-          onClick={go('APPEARANCE')}
-          leading={
-            <RowIcon>
-              <Palette size={20} strokeWidth={1.75} />
-            </RowIcon>
-          }
-        />
-      </GroupedSection>
+        ]}
+      />
 
-      <GroupedSection>
-        <ListRow
-          label="App 存储管理"
-          value={`${state.audioCacheUsedMb} MB`}
-          onClick={go('STORAGE')}
-          leading={
-            <RowIcon>
-              <HardDrive size={20} strokeWidth={1.75} />
-            </RowIcon>
+      <RootGroup
+        title="通用"
+        rows={[
+          {
+            label: 'App 通知',
+            icon: <Bell {...ICON_PROPS} />,
+            value: '已允许',
+            onClick: go('NOTIFICATIONS')
+          },
+          {
+            label: 'App 语言',
+            icon: <Globe {...ICON_PROPS} />,
+            value: '简体中文',
+            onClick: () => store.openSystemHandoffForDemo('系统设置')
+          },
+          {
+            label: '外观',
+            icon: <Palette {...ICON_PROPS} />,
+            value: APPEARANCE_LABELS[state.appearance],
+            onClick: go('APPEARANCE')
           }
-        />
-        <ListRow
-          label="安全与访问"
-          onClick={go('SECURITY')}
-          leading={
-            <RowIcon>
-              <ShieldCheck size={20} strokeWidth={1.75} />
-            </RowIcon>
-          }
-        />
-        <ListRow
-          label="订阅管理"
-          value={state.subscriptionTier}
-          onClick={go('SUBSCRIPTION')}
-          leading={
-            <RowIcon>
-              <CreditCard size={20} strokeWidth={1.75} />
-            </RowIcon>
-          }
-        />
-      </GroupedSection>
+        ]}
+      />
 
-      <GroupedSection>
-        <ListRow
-          label="帮助中心"
-          onClick={go('HELP')}
-          leading={
-            <RowIcon>
-              <CircleHelp size={20} strokeWidth={1.75} />
-            </RowIcon>
+      <RootGroup
+        title="隐私与数据"
+        rows={[
+          {
+            label: '隐私与安全',
+            icon: <ShieldCheck {...ICON_PROPS} />,
+            value: state.isLockScreenPrivacyEnabled ? '锁屏隐私已开' : '',
+            onClick: go('SECURITY')
+          },
+          {
+            label: '存储空间',
+            icon: <HardDrive {...ICON_PROPS} />,
+            value: `${state.totalDiskUsedMb} MB`,
+            onClick: go('STORAGE')
           }
-        />
-        <ListRow
-          label="服务条款"
-          onClick={openDoc(SETTINGS_DOCUMENTS.terms)}
-          leading={
-            <RowIcon>
-              <FileText size={20} strokeWidth={1.75} />
-            </RowIcon>
-          }
-        />
-        <ListRow
-          label="隐私政策"
-          onClick={openDoc(SETTINGS_DOCUMENTS.privacy)}
-          leading={
-            <RowIcon>
-              <Lock size={20} strokeWidth={1.75} />
-            </RowIcon>
-          }
-        />
-        <ListRow
-          label="法律声明"
-          onClick={openDoc(SETTINGS_DOCUMENTS.legal)}
-          leading={
-            <RowIcon>
-              <Scale size={20} strokeWidth={1.75} />
-            </RowIcon>
-          }
-        />
-      </GroupedSection>
+        ]}
+      />
 
-      <GroupedSection>
-        <ListRow
-          label="关于"
-          value={APP_VERSION_LABEL}
-          leading={
-            <RowIcon>
-              <Info size={20} strokeWidth={1.75} />
-            </RowIcon>
+      <RootGroup
+        title="支持"
+        rows={[
+          { label: '帮助中心', icon: <CircleHelp {...ICON_PROPS} />, onClick: go('HELP') },
+          {
+            label: '关于',
+            icon: <Info {...ICON_PROPS} />,
+            value: APP_VERSION_LABEL,
+            onClick: go('ABOUT')
           }
-        />
-      </GroupedSection>
+        ]}
+      />
     </ScrollArea>
   );
 }
@@ -334,21 +319,19 @@ function AccountPage({ state, store }: Props): ReactNode {
 function LanguageDisclosure({
   label,
   value,
-  footer,
   isChecked,
   onPick,
   closeOnPick
 }: {
   readonly label: string;
   readonly value: string;
-  readonly footer: string;
   readonly isChecked: (code: TargetLanguageCode) => boolean;
   readonly onPick: (code: TargetLanguageCode) => void;
   readonly closeOnPick: boolean;
 }): ReactNode {
   const [open, setOpen] = useState(false);
   return (
-    <GroupedSection footer={footer}>
+    <GroupedSection>
       <ListRow
         label={label}
         value={value}
@@ -395,7 +378,6 @@ function PlaybackPage({ state, store }: Props): ReactNode {
       <LanguageDisclosure
         label="播报语言"
         value={langLabel(state.targetLang)}
-        footer="外语帖子会译成这个语言播报。"
         isChecked={(code) => state.targetLang === code}
         onPick={(code) => store.setTargetLanguage(code)}
         closeOnPick
@@ -404,7 +386,6 @@ function PlaybackPage({ state, store }: Props): ReactNode {
       <LanguageDisclosure
         label="免译语言"
         value={`已选 ${state.passthroughLangs.length} 种`}
-        footer="命中的帖子直接朗读原文，不翻译。"
         isChecked={(code) => state.passthroughLangs.includes(code)}
         onPick={(code) => store.togglePassthroughLanguage(code)}
         closeOnPick={false}
@@ -454,7 +435,7 @@ function NotificationsPage({ state, store }: Props): ReactNode {
 
   return (
     <SettingsPage title="App 通知" store={store}>
-      <GroupedSection footer="系统通知权限在系统设置中管理。">
+      <GroupedSection>
         <ListRow
           label="系统通知权限"
           value="已允许"
@@ -462,7 +443,7 @@ function NotificationsPage({ state, store }: Props): ReactNode {
         />
       </GroupedSection>
 
-      <GroupedSection title="提醒" footer="通知内容遵循锁屏隐私模式，开启后不会显示帖子标题。">
+      <GroupedSection title="提醒" footer="开启锁屏隐私后，通知不显示帖子标题。">
         <ToggleRow
           label="帖子准备完成"
           checked={prefs.notifyFetchReady}
@@ -492,7 +473,7 @@ function AppearancePage({ state, store }: Props): ReactNode {
   const modes: readonly AppearanceMode[] = ['SYSTEM', 'LIGHT', 'DARK'];
   return (
     <SettingsPage title="外观" store={store}>
-      <GroupedSection title="主题" footer="选择“跟随系统”时，会随系统的浅色与深色模式切换。">
+      <GroupedSection title="主题">
         {modes.map((mode) => (
           <CheckRow
             key={mode}
@@ -517,8 +498,8 @@ function StoragePage({ state, store }: Props): ReactNode {
   );
 
   return (
-    <SettingsPage title="App 存储管理" store={store}>
-      <GroupedSection footer="听过的音频缓存在本机，复听不额外计时。超出上限时，先清理最久没听的。">
+    <SettingsPage title="存储空间" store={store}>
+      <GroupedSection footer="复听本机缓存的音频不额外计时。">
         <ListRow
           label="音频缓存"
           value={`${state.audioCacheUsedMb} / ${RUNTIME_PARAMS.audioCacheMaxMb} MB`}
@@ -534,7 +515,7 @@ function StoragePage({ state, store }: Props): ReactNode {
         <ListRow label="未收藏帖子保留" value={`${RUNTIME_PARAMS.retentionUnstarredDays} 天`} />
       </GroupedSection>
 
-      <GroupedSection footer="亮屏时会预取队列里后续的帖子。开启后只在 Wi-Fi 下预取。">
+      <GroupedSection>
         <ToggleRow
           label="仅 Wi-Fi 下预取"
           checked={state.appPrefs.isPrefetchWifiOnly}
@@ -597,11 +578,8 @@ function SiteLoginAction({
 function SecurityPage({ state, store }: Props): ReactNode {
   const hasAnySite = state.siteCredentials.some((c) => c.isAuthorizedInKeychain);
   return (
-    <SettingsPage title="安全与访问" store={store}>
-      <GroupedSection
-        title="站点登录"
-        footer="内置浏览器只用于登录站点和查看原帖。登录信息只保存在本机钥匙串，不会上传。"
-      >
+    <SettingsPage title="隐私与安全" store={store}>
+      <GroupedSection title="站点登录" footer="登录信息只保存在本机钥匙串，不会上传。">
         {state.siteCredentials.map((cred) => (
           <ListRow
             key={cred.domain}
@@ -623,7 +601,7 @@ function SecurityPage({ state, store }: Props): ReactNode {
         />
       </GroupedSection>
 
-      <GroupedSection title="锁屏" footer="开启后锁屏与车载屏幕不显示帖子标题和内容。">
+      <GroupedSection title="锁屏">
         <ToggleRow
           label="锁屏隐私模式"
           checked={state.isLockScreenPrivacyEnabled}
@@ -689,6 +667,23 @@ function HelpPage({ store }: Pick<Props, 'store'>): ReactNode {
   );
 }
 
+function AboutPage({ store }: Pick<Props, 'store'>): ReactNode {
+  const openDoc = (doc: { title: string; url: string }) => () =>
+    store.openDocumentInAppBrowser(doc);
+  return (
+    <SettingsPage title="关于" store={store}>
+      <GroupedSection>
+        <ListRow label="版本" value={APP_VERSION_LABEL} />
+      </GroupedSection>
+      <GroupedSection>
+        <ListRow label="服务条款" onClick={openDoc(SETTINGS_DOCUMENTS.terms)} />
+        <ListRow label="隐私政策" onClick={openDoc(SETTINGS_DOCUMENTS.privacy)} />
+        <ListRow label="法律声明" onClick={openDoc(SETTINGS_DOCUMENTS.legal)} />
+      </GroupedSection>
+    </SettingsPage>
+  );
+}
+
 export function SettingsScreen({ state, store }: Props): ReactNode {
   switch (state.settingsPage) {
     case 'ACCOUNT':
@@ -707,6 +702,8 @@ export function SettingsScreen({ state, store }: Props): ReactNode {
       return <SubscriptionPage state={state} store={store} />;
     case 'HELP':
       return <HelpPage store={store} />;
+    case 'ABOUT':
+      return <AboutPage store={store} />;
     default:
       return <RootPage state={state} store={store} />;
   }

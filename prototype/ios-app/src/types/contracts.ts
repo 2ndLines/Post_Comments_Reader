@@ -88,7 +88,8 @@ export type SettingsPageId =
   | 'STORAGE'
   | 'SECURITY'
   | 'SUBSCRIPTION'
-  | 'HELP';
+  | 'HELP'
+  | 'ABOUT';
 
 export type AppearanceMode = 'SYSTEM' | 'LIGHT' | 'DARK';
 export type SignInMethod = 'APPLE' | 'EMAIL';

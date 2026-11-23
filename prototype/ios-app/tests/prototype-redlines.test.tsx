@@ -27,7 +27,8 @@ const SETTINGS_SUBPAGES = [
   'STORAGE',
   'SECURITY',
   'SUBSCRIPTION',
-  'HELP'
+  'HELP',
+  'ABOUT'
 ] as const;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -701,15 +702,20 @@ describe('iOS shadcn/ui Prototype Contract & Redline Gates (PRD v2.6 / SDD v2.7)
       'App 通知',
       'App 语言',
       '外观',
-      'App 存储管理',
-      '安全与访问',
+      '存储空间',
+      '隐私与安全',
       '订阅管理',
       '帮助中心',
-      '服务条款',
-      '隐私政策',
-      '法律声明'
+      '关于'
     ]) {
       expect(root, `root is missing ${label}`).toContain(label);
+    }
+    expect(root).not.toContain('安全与访问');
+    expect(root).not.toContain('App 存储管理');
+
+    const about = render('ABOUT');
+    for (const label of ['服务条款', '隐私政策', '法律声明', '2.6.0']) {
+      expect(about, `about is missing ${label}`).toContain(label);
     }
 
     const account = render('ACCOUNT');
