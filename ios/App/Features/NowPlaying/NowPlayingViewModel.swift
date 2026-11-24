@@ -14,7 +14,7 @@ extension PlaybackEngine: PlaybackResuming {}
 final class NowPlayingViewModel: ObservableObject {
   static let previousGuardSec = 3.0
   static let rewindStepSec = 10.0
-  static let rateChoices: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0]
+  static let rateChoices: [Double] = [1.0, 1.25, 1.5, 2.0]
 
   @Published private(set) var display = NowPlayingDisplay.idle
   @Published private(set) var rate = 1.0
@@ -29,19 +29,33 @@ final class NowPlayingViewModel: ObservableObject {
   let totalDurationMs = StubTranscript.totalDurationMs
   var onToggleFavorite: (String, Bool) async -> Void = { _, _ in }
 
+  /// The last line that has started by the current position.
   var activeLineIndex: Int {
-    min(transcript.count - 1, display.elapsedMs / 20_000)
+    transcript.last { $0.startMs <= display.elapsedMs }?.id ?? 0
   }
   var activeSpeaker: String { display.postId == nil ? "" : transcript[activeLineIndex].speaker }
   var activeSpeakerInitial: String { String(activeSpeaker.prefix(1)).uppercased() }
   var progressFraction: Double {
     totalDurationMs == 0 ? 0 : min(1, Double(display.elapsedMs) / Double(totalDurationMs))
   }
-  var rateLabel: String { String(format: "%.1fx", rate) }
+  var rateLabel: String { Self.format(rate: rate) }
+
+  /// 1.0x, 1.25x, 1.5x, 2.0x: whole numbers keep one decimal.
+  static func format(rate: Double) -> String {
+    rate == rate.rounded() ? String(format: "%.1fx", rate) : "\(rate)x"
+  }
 
   static func format(milliseconds: Int) -> String {
     let total = max(0, milliseconds / 1_000)
     return String(format: "%02d:%02d", total / 60, total % 60)
+  }
+
+  /// Tapping a block starts playback from that line; a paused player resumes.
+  func selectLine(_ line: TranscriptLine) async {
+    guard display.controlsEnabled else { return }
+    await seeker?.seek(toMilliseconds: line.startMs)
+    if display.isPaused { await resumer.resumePlayback() }
+    await refresh()
   }
 
   func cycleRate() async {
@@ -60,15 +74,18 @@ final class NowPlayingViewModel: ObservableObject {
 
   private let controller: any PlaybackControlling
   private let resumer: any PlaybackResuming
+  private let seeker: (any PlaybackSeeking)?
   private let epochMsProvider: @Sendable () -> Int64
 
   init(
     controller: any PlaybackControlling, resumer: any PlaybackResuming,
+    seeker: (any PlaybackSeeking)? = nil,
     epochMsProvider: @escaping @Sendable () -> Int64,
     preferences: DirectorPreferences = DirectorPreferences()
   ) {
     self.controller = controller
     self.resumer = resumer
+    self.seeker = seeker
     self.epochMsProvider = epochMsProvider
     self.preferences = preferences
   }

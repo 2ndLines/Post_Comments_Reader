@@ -11,6 +11,7 @@ enum DSColor {
   static let mutedForeground = Color("DS/mutedForeground")
   static let destructive = Color("DS/destructive")
   static let border = Color("DS/border")
+  static let switchOn = Color("DS/switchOn")
   static let statusWarningFg = Color("DS/statusWarningFg")
   static let statusWarningBg = Color("DS/statusWarningBg")
   static let appleButtonFill = Color("DS/appleButtonFill")

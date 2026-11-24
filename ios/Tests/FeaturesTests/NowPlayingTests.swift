@@ -3,7 +3,7 @@ import XCTest
 
 @testable import PostCommentsReader
 
-private actor SpyController: PlaybackControlling, PlaybackResuming {
+private actor SpyController: PlaybackControlling, PlaybackResuming, PlaybackSeeking {
   var state: PlaybackSessionState = .paused(postId: "p", chapterId: "c", elapsedMs: 1_000)
   private(set) var calls: [String] = []
   func set(_ value: PlaybackSessionState) { state = value }
@@ -14,6 +14,7 @@ private actor SpyController: PlaybackControlling, PlaybackResuming {
   func pausePlayback() async { calls.append("pause") }
   func resumePlayback() async { calls.append("resume") }
   func setPlaybackRate(_ rate: Double) async { calls.append("rate:\(rate)") }
+  func seek(toMilliseconds position: Int) async { calls.append("seek:\(position)") }
   func handleRemoteNextChapter() async { calls.append("next") }
   func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {
     calls.append("prev:\(prevGuardSec):\(rewindStepSec)")
@@ -28,7 +29,9 @@ private actor SpyController: PlaybackControlling, PlaybackResuming {
 final class NowPlayingViewModelTests: XCTestCase {
   private func make() -> (NowPlayingViewModel, SpyController) {
     let spy = SpyController()
-    return (NowPlayingViewModel(controller: spy, resumer: spy, epochMsProvider: { 42 }), spy)
+    return (
+      NowPlayingViewModel(controller: spy, resumer: spy, seeker: spy, epochMsProvider: { 42 }), spy
+    )
   }
 
   func testEachButtonCallsCoreOnce() async {
@@ -102,6 +105,48 @@ final class NowPlayingViewModelTests: XCTestCase {
     XCTAssertEqual(model.preferences.mode, .roundtable)
     let calls = await spy.calls
     XCTAssertEqual(calls, ["start:p"])
+  }
+
+  func testTappingABlockSeeksToItAndResumesWhenPaused() async {
+    let (model, spy) = make()
+    await model.refresh()
+    let line = model.transcript[2]
+    await model.selectLine(line)
+    let calls = await spy.calls
+    XCTAssertEqual(calls, ["seek:\(line.startMs)", "resume"])
+  }
+
+  func testTappingABlockWhilePlayingOnlySeeks() async {
+    let (model, spy) = make()
+    await spy.set(.playingCloudPrimary(postId: "p", chapterId: "c", elapsedMs: 0))
+    await model.refresh()
+    await model.selectLine(model.transcript[3])
+    let calls = await spy.calls
+    XCTAssertEqual(calls, ["seek:\(model.transcript[3].startMs)"])
+  }
+
+  func testBlocksAreInertWhenIntegrityHalted() async {
+    let (model, spy) = make()
+    await spy.set(.haltedIntegrityViolation(postId: "p", unitId: "u"))
+    await model.refresh()
+    await model.selectLine(model.transcript[1])
+    let calls = await spy.calls
+    XCTAssertTrue(calls.isEmpty)
+  }
+
+  func testActiveLineFollowsElapsedTime() async {
+    let (model, spy) = make()
+    for (elapsed, expected) in [(0, 0), (29_999, 0), (30_000, 1), (55_000, 2), (115_000, 4)] {
+      await spy.set(.playingCloudPrimary(postId: "p", chapterId: "c", elapsedMs: elapsed))
+      await model.refresh()
+      XCTAssertEqual(model.activeLineIndex, expected, "at \(elapsed) ms")
+    }
+  }
+
+  func testTranscriptShape() {
+    XCTAssertEqual(StubTranscript.lines.first?.role, .postBody)
+    XCTAssertTrue(StubTranscript.lines.contains { $0.isImageOnly })
+    XCTAssertTrue(StubTranscript.lines.contains { $0.isIndented })
   }
 
   func testLockScreenMetadataHidesTitleWhenPrivate() {

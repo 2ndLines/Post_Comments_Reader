@@ -35,7 +35,8 @@ final class AppRootModel: ObservableObject {
       library: StubPostLibrary(), queue: queue,
       playback: ControllerBackedPlayback(controller: controller), quota: StubPostPlayback())
     nowPlaying = NowPlayingViewModel(
-      controller: controller, resumer: controller, epochMsProvider: epochMsProvider)
+      controller: controller, resumer: controller, seeker: controller,
+      epochMsProvider: epochMsProvider)
     playlist = PlaylistViewModel(queue: queue)
     search = SearchViewModel(library: StubPostLibrary())
     notices = NoticesViewModel(provider: StubNoticeProvider())
@@ -58,6 +59,13 @@ final class AppRootModel: ObservableObject {
     signIn = SignInViewModel(authenticator: authenticator, epochMsProvider: epochMsProvider)
     connect(gated: gated, browser: browser)
     wireRootObservation()
+  }
+
+  /// Opens the playing post's original page in the in-app browser.
+  func openOriginalOfPlayingPost() {
+    let postId = nowPlaying.display.postId
+    guard let card = StubPostLibrary.catalog.first(where: { $0.postId == postId }) else { return }
+    home.onViewOriginal(card)
   }
 
   func start() async {

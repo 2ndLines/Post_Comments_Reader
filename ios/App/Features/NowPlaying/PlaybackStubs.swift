@@ -2,7 +2,7 @@ import Foundation
 import SharedKit
 
 /// Development playback core: a tiny state machine so the screens are usable before the engine is wired.
-actor StubPlaybackController: PlaybackControlling, PlaybackResuming {
+actor StubPlaybackController: PlaybackControlling, PlaybackResuming, PlaybackSeeking {
   private var postId: String?
   private var elapsedBeforeMs = 0
   private var resumedAt: Date?
@@ -31,6 +31,11 @@ actor StubPlaybackController: PlaybackControlling, PlaybackResuming {
   func resumePlayback() async {
     guard postId != nil, resumedAt == nil else { return }
     resumedAt = Date()
+  }
+
+  func seek(toMilliseconds position: Int) async {
+    elapsedBeforeMs = max(0, position)
+    if resumedAt != nil { resumedAt = Date() }
   }
 
   func setPlaybackRate(_ rate: Double) async {}

@@ -81,7 +81,11 @@ struct AppRootView: View {
         postBody: model.home.excerpt(forPostId: model.nowPlaying.display.postId),
         onClose: close, playlist: model.playlist,
         onPlayPost: { card in Task { await model.home.playNow(card) } },
-        onAddLink: { model.sheet = .addLink })
+        onAddLink: { model.sheet = .addLink },
+        onOpenOriginal: {
+          model.sheet = nil
+          model.openOriginalOfPlayingPost()
+        })
     case .search: SearchSheet(model: model.search, home: model.home, onClose: close)
     case .notices: NoticesSheet(model: model.notices, onClose: close)
     case .addLink: AddLinkView(model: model.addLink, onClose: close)

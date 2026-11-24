@@ -27,6 +27,8 @@ enum NowPlayingCopy {
   static let preferences = "播报偏好"
   static let miniBarOpen = "打开正在播放"
   static let optionsLabel = "播放选项"
+  static let viewOriginalPost = "查看原帖"
+  static let imageOnlyComment = "图片评论，未附文字"
   static let previousPost = "上一篇"
   static let nextPost = "下一篇"
   static let translate = "翻译"
@@ -38,7 +40,8 @@ enum NowPlayingCopy {
       title, idle, buffering, playing, paused, hedged, offlineFallback, offlineNetwork,
       offlineServer, quotaHandover, integrityHalted, playlistTitle, playlistEmpty, remove, moveUp,
       moveDown, play, pause, previous, next, bookmark, rate, privateListening, preferences,
-      miniBarOpen, optionsLabel, previousPost, nextPost, translate, favorite, favorited,
+      miniBarOpen, optionsLabel, viewOriginalPost, imageOnlyComment, previousPost, nextPost,
+      translate, favorite, favorited,
     ]
   }
 }

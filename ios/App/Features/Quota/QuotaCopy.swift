@@ -12,18 +12,13 @@ enum QuotaCopy {
   static let cannotReadLocally = "这篇是外语内容，本机暂无对应语言包，无法用本机语音朗读。"
   static func upgradeTo(_ tier: String) -> String { "升级为 \(tier)" }
   static let localHandover = "本月合成时长已用完，本篇改用本机语音朗读"
-  static let subscriptionTitle = "订阅"
-  static let placeholderNote = "占位：价格与额度待确认"
-  static let pending = "待确认"
-  static let tierFree = "免费"
-  static let tierPlus = "Plus"
-  static let tierPro = "Pro"
+  static let subscriptionTitle = "订阅管理"
 
   static var allStrings: [String] {
     [
       gateTitle, nextMonth, canReadLocally, cannotReadLocally, upgrade, localReading, cancel,
       localUnavailable, proRestore, localHandover,
-      subscriptionTitle, placeholderNote, pending, tierFree, tierPlus, tierPro,
+      subscriptionTitle,
     ]
   }
 }

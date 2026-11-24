@@ -2,12 +2,12 @@ import SharedKit
 import SwiftUI
 
 enum SettingsPages {
-  @ViewBuilder static func page(for section: SettingsSection, model: SettingsViewModel)
+  @MainActor @ViewBuilder static func page(for section: SettingsSection, model: SettingsViewModel)
     -> some View
   {
     switch section {
     case .account: AccountPage(model: model)
-    case .subscription: SubscriptionView()
+    case .subscription: SubscriptionView(currentTier: model.summary?.tier ?? .free)
     case .playback: PlaybackPage(model: model)
     case .notifications: NotificationsPage(model: model)
     case .appearance: AppearancePage(model: model)
@@ -96,7 +96,7 @@ struct PlaybackPage: View {
           Text(SettingsCopy.defaultRate).dsText(.listRow).foregroundStyle(DSColor.foreground)
           Picker(SettingsCopy.defaultRate, selection: $model.preferences.defaultRate) {
             ForEach(NowPlayingViewModel.rateChoices, id: \.self) {
-              Text(String(format: "%.2gx", $0)).tag($0)
+              Text(NowPlayingViewModel.format(rate: $0)).tag($0)
             }
           }
           .pickerStyle(.segmented)

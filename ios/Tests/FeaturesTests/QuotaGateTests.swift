@@ -141,8 +141,20 @@ final class QuotaGateHomeTests: XCTestCase {
     XCTAssertTrue(started.isEmpty)
   }
 
-  func testCopyMarksPlaceholderAndHasNoNumbers() {
-    XCTAssertTrue(QuotaCopy.placeholderNote.contains("占位"))
-    for text in QuotaCopy.allStrings { XCTAssertNil(text.rangeOfCharacter(from: .decimalDigits)) }
+  func testSubscriptionPlanGainsAndTags() {
+    XCTAssertEqual(
+      SubscriptionPlan.gains(from: .plus, to: .pro), ["每月合成", "内容详略", "偏好控制", "跨语种翻译", "声音"])
+    XCTAssertTrue(SubscriptionPlan.gains(from: .pro, to: .pro).isEmpty)
+    XCTAssertEqual(SubscriptionPlan.tag(for: .plus, current: .plus), "当前方案")
+    XCTAssertEqual(SubscriptionPlan.tag(for: .plus, current: .free), "推荐")
+    XCTAssertEqual(SubscriptionPlan.tag(for: .pro, current: .free), "全部解锁")
+    XCTAssertNil(SubscriptionPlan.tag(for: .free, current: .plus))
+  }
+
+  /// The table's figures are the prototype's illustration, not confirmed pricing (PRD 11.1 待确认).
+  func testPlanTableFiguresAreIllustrativeAndOrdered() {
+    let monthly = SubscriptionPlan.rows[0]
+    XCTAssertEqual(
+      SubscriptionPlan.tiers.map(monthly.value), ["30 分钟", "600 分钟", "2400 分钟"])
   }
 }

@@ -4,10 +4,10 @@ import SwiftUI
 struct StoragePage: View {
   @ObservedObject var model: SettingsViewModel
   /// Development figures until real storage accounting is wired.
-  private let cacheUsedMb = 84.0
-  private let cacheMaxMb = 500.0
+  private let cacheUsedMb = 38.0
+  private let cacheMaxMb = 100.0
   private let totalUsedMb = 126.0
-  private let totalMaxMb = 1_000.0
+  private let totalMaxMb = 400.0
 
   var body: some View {
     SettingsPage(title: SettingsSection.storage.title) {
@@ -35,7 +35,13 @@ struct StoragePage: View {
         Text("\(Int(used)) / \(Int(max)) MB").dsText(.body).monospacedDigit()
           .foregroundStyle(DSColor.mutedForeground)
       }
-      ProgressView(value: min(1, used / max)).tint(DSColor.primary)
+      GeometryReader { geo in
+        ZStack(alignment: .leading) {
+          Capsule().fill(DSColor.secondary)
+          Capsule().fill(DSColor.primary).frame(width: geo.size.width * min(1, used / max))
+        }
+      }
+      .frame(height: 4)
     }
     .padding(.horizontal, 16).padding(.vertical, 10)
   }

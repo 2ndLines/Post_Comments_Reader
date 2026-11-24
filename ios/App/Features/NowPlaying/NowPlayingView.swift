@@ -10,7 +10,7 @@ struct NowPlayingView: View {
   @ObservedObject var playlist: PlaylistViewModel
   let onPlayPost: (PostCardModel) -> Void
   let onAddLink: () -> Void
-  @State private var isBodyExpanded = false
+  let onOpenOriginal: () -> Void
   /// One sheet at a time over the player: playback options or the playlist.
   @State private var activeSheet: PlayerSheet?
 
@@ -23,17 +23,20 @@ struct NowPlayingView: View {
   var body: some View {
     VStack(spacing: 0) {
       header
-      ScrollView {
-        VStack(alignment: .leading, spacing: 12) {
-          bodyCard
-          if let message = model.display.banner.message { banner(message) }
-          Text(StubTranscript.chapterTitle).dsText(.secondary).fontWeight(.medium)
-            .foregroundStyle(DSColor.mutedForeground).padding(.horizontal, 4)
-          ForEach(model.transcript) { line in
-            TranscriptLineView(line: line, isActive: line.id == model.activeLineIndex)
+      ScrollViewReader { proxy in
+        ScrollView {
+          VStack(alignment: .leading, spacing: 12) {
+            if let message = model.display.banner.message { banner(message) }
+            ForEach(model.transcript) { line in
+              if line.id == 1 { chapterHeading.padding(.top, 12) }
+              block(for: line).id(line.id)
+            }
           }
+          .padding(.horizontal, 16).padding(.bottom, 16)
         }
-        .padding(.horizontal, 16).padding(.bottom, 16)
+        .onChange(of: model.activeLineIndex) { index in
+          if model.display.isPlaying { withAnimation { proxy.scrollTo(index, anchor: .center) } }
+        }
       }
       PlayerControlsPanel(model: model, onOpenPlaylist: { activeSheet = .playlist })
     }
@@ -75,24 +78,24 @@ struct NowPlayingView: View {
     .padding(.horizontal, 16).padding(.bottom, 8)
   }
 
-  private var bodyCard: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Text(postBody).dsText(.input).foregroundStyle(DSColor.foreground)
-        .lineLimit(isBodyExpanded ? nil : 3)
-      Button {
-        isBodyExpanded.toggle()
-      } label: {
-        HStack(spacing: 4) {
-          Text(isBodyExpanded ? HomeCopy.collapseBody : HomeCopy.expandBody)
-          Image(systemName: isBodyExpanded ? "chevron.up" : "chevron.down").font(.caption)
-        }
-        .dsText(.listRow).foregroundStyle(DSColor.primary)
-        .frame(minHeight: DSButtonStyle.minHeightPt, alignment: .leading)
-      }
+  private var chapterHeading: some View {
+    Text(StubTranscript.chapterTitle).dsText(.secondary).fontWeight(.medium)
+      .foregroundStyle(DSColor.mutedForeground).padding(.horizontal, 4)
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  @ViewBuilder private func block(for line: TranscriptLine) -> some View {
+    let isActive = line.id == model.activeLineIndex
+    let isSpeaking = isActive && model.display.isPlaying
+    if line.role == .postBody {
+      PostBodyBlockView(
+        author: line.speaker, text: postBody, isActive: isActive, isSpeaking: isSpeaking,
+        onSelect: { Task { await model.selectLine(line) } }, onOpenOriginal: onOpenOriginal)
+    } else {
+      TranscriptLineView(
+        line: line, isActive: isActive, isSpeaking: isSpeaking,
+        onSelect: { Task { await model.selectLine(line) } })
     }
-    .padding(.horizontal, 16).padding(.top, 12)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
   }
 
   private func banner(_ message: String) -> some View {
@@ -102,32 +105,6 @@ struct NowPlayingView: View {
       )
       .padding(12).frame(maxWidth: .infinity, alignment: .leading)
       .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.inset))
-  }
-}
-
-struct TranscriptLineView: View {
-  let line: TranscriptLine
-  let isActive: Bool
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      HStack(spacing: 6) {
-        Text(line.speaker).dsText(.secondary).foregroundStyle(
-          isActive ? DSColor.primary : DSColor.mutedForeground)
-        if isActive {
-          Image(systemName: "waveform").font(.caption).foregroundStyle(DSColor.primary)
-        }
-      }
-      Text(line.text).dsText(.input).lineSpacing(3)
-        .foregroundStyle(isActive ? DSColor.foreground : DSColor.mutedForeground)
-    }
-    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-    .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
-    .overlay(
-      RoundedRectangle(cornerRadius: DSRadius.card)
-        .strokeBorder(isActive ? DSColor.primary.opacity(0.45) : .clear, lineWidth: 1.5)
-    )
-    .padding(.leading, line.role == .reply ? 24 : 0)
   }
 }
 
