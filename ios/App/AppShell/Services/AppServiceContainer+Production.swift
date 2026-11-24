@@ -63,7 +63,11 @@ extension AppServiceContainer {
   }
 
   private static func makeStorageBundle() -> ProductionStorageBundle {
-    let keychain: any KeychainStoring = SystemKeychainVault()
+    #if targetEnvironment(simulator)
+      let keychain: any KeychainStoring = SimulatorResilientKeychainVault()
+    #else
+      let keychain: any KeychainStoring = SystemKeychainVault()
+    #endif
     let baseDir = resolveAppStorageDirectory()
     let postStore = makePostStore(baseDir: baseDir, keychain: keychain)
     let audioCache = try? EncryptedAudioCacheStore(

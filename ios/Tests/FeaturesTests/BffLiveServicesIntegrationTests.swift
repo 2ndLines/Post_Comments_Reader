@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Security
 import SharedKit
 import Testing
 
@@ -300,5 +301,32 @@ struct BffLiveServicesIntegrationTests {
       try await keychain.loadSecret(accountKey: InboxKeyBootstrap.privateKeyAccountKey))
     #expect(pubData.count == 32)
     #expect(pubData != privData)
+  }
+
+  @Test
+  func simulatorResilientKeychainFallsBackToMemoryOnMissingEntitlement() async throws {
+    let missingEntitlementKeychain = MissingEntitlementKeychainStub()
+    let vault = SimulatorResilientKeychainVault(primary: missingEntitlementKeychain)
+    let payload = Data("session_bytes".utf8)
+    try await vault.saveSecret(payload, accountKey: "bff.session.v1")
+    let loaded = try await vault.loadSecret(accountKey: "bff.session.v1")
+    #expect(loaded == payload)
+    try await vault.deleteSecret(accountKey: "bff.session.v1")
+    #expect(try await vault.loadSecret(accountKey: "bff.session.v1") == nil)
+  }
+}
+
+private actor MissingEntitlementKeychainStub: KeychainStoring {
+  func saveSecret(_ data: Data, accountKey: String) async throws(StorageSecurityError) {
+    throw .keychainOperationFailed(status: errSecMissingEntitlement)
+  }
+  func loadSecret(accountKey: String) async throws(StorageSecurityError) -> Data? {
+    throw .keychainOperationFailed(status: errSecMissingEntitlement)
+  }
+  func deleteSecret(accountKey: String) async throws(StorageSecurityError) {
+    throw .keychainOperationFailed(status: errSecMissingEntitlement)
+  }
+  func wipeAllSecrets() async throws(StorageSecurityError) {
+    throw .keychainOperationFailed(status: errSecMissingEntitlement)
   }
 }
