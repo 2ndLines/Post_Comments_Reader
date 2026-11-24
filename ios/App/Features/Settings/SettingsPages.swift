@@ -7,14 +7,16 @@ enum SettingsPages {
   {
     switch section {
     case .account: AccountPage(model: model)
-    case .subscription: SubscriptionView(currentTier: model.summary?.tier ?? .free)
+    case .subscription:
+      SubscriptionView(
+        currentTier: model.summary?.tier ?? .free, onOpenDocument: model.onOpenDocument)
     case .playback: PlaybackPage(model: model)
     case .notifications: NotificationsPage(model: model)
     case .appearance: AppearancePage(model: model)
     case .security: SecurityPage(model: model)
     case .storage: StoragePage(model: model)
-    case .help: HelpPage()
-    case .about: AboutPage()
+    case .help: HelpPage(model: model)
+    case .about: AboutPage(model: model)
     }
   }
 }
@@ -25,10 +27,19 @@ struct AccountPage: View {
   var body: some View {
     SettingsPage(title: SettingsSection.account.title) {
       GroupedSection {
-        ListRow(label: SettingsCopy.signInMethod, value: model.summary?.displayName ?? "")
+        ListRow(label: SettingsCopy.signInMethod, value: model.signInMethodTitle)
         Divider().padding(.leading, 16)
-        ListRow(label: SettingsCopy.subscriptionPlan, value: model.summary?.tier.rawValue ?? "")
+        NavigationLink {
+          SubscriptionView(
+            currentTier: model.summary?.tier ?? .free, onOpenDocument: model.onOpenDocument)
+        } label: {
+          ListRow(
+            label: SettingsCopy.subscriptionPlan, value: model.summary?.tier.rawValue ?? "",
+            isNavigation: true)
+        }
+        .buttonStyle(.plain)
       }
+    } bottom: {
       GroupedSection {
         ListRow(label: SettingsCopy.signOut) { Task { await model.signOut() } }
         Divider().padding(.leading, 16)

@@ -21,7 +21,32 @@ enum SettingsSection: CaseIterable, Identifiable {
   }
 }
 
+/// Legal and support documents opened in the in-app browser. Placeholder addresses until legal supplies the real ones.
+enum SettingsDocument: CaseIterable {
+  case terms, privacy, legal, feedback
+
+  var title: String {
+    switch self {
+    case .terms: return "服务条款"
+    case .privacy: return "隐私政策"
+    case .legal: return "法律声明"
+    case .feedback: return "意见反馈"
+    }
+  }
+
+  var url: URL? {
+    switch self {
+    case .terms: return URL(string: "https://www.example.com/legal/terms")
+    case .privacy: return URL(string: "https://www.example.com/legal/privacy")
+    case .legal: return URL(string: "https://www.example.com/legal/notices")
+    case .feedback: return URL(string: "https://www.example.com/support/feedback")
+    }
+  }
+}
+
 enum SettingsCopy {
+  static let signInMethodApple = "通过 Apple 登录"
+  static let signInMethodEmail = "邮箱验证码"
   static let title = "设置"
   static let groupListening = "收听"
   static let groupGeneral = "通用"

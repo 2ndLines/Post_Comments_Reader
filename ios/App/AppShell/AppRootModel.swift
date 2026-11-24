@@ -85,6 +85,10 @@ extension AppRootModel {
     }
     browser.onSiteLoginStored = { domain in Task { await gated.siteLoginStored(domain: domain) } }
     browser.onSiteLoginAbandoned = { domain in gated.siteLoginAbandoned(domain: domain) }
+    settings.onOpenDocument = { document in
+      guard let url = document.url else { return }
+      Task { await browser.open(.help(url)) }
+    }
     home.onViewOriginal = { card in
       guard let url = URL(string: "https://\(card.sourceDomain)/") else { return }
       Task { await browser.open(.originalPost(url)) }

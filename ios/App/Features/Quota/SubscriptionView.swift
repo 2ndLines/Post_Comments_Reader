@@ -53,6 +53,7 @@ enum SubscriptionPlan {
 /// 订阅管理: slogan, a player preview, the plan table, an upgrade button and store links.
 struct SubscriptionView: View {
   let currentTier: SubscriptionTier
+  var onOpenDocument: (SettingsDocument) -> Void = { _ in }
   var onUpgrade: (SubscriptionTier) -> Void = { _ in }
   @State private var selected: SubscriptionTier?
 
@@ -164,20 +165,24 @@ struct SubscriptionView: View {
         .center
       )
       .frame(maxWidth: .infinity, minHeight: 48).padding(.horizontal, 4)
-      .background(isColumn ? DSColor.primary.opacity(0.07) : .clear)
+      .background(Rectangle().fill(isColumn ? DSColor.primary.opacity(0.07) : Color.clear))
+  }
+
+  private func footerLink(_ title: String, _ action: @escaping () -> Void) -> some View {
+    Button(action: action) {
+      Text(title).dsText(.secondary).fontWeight(.medium).foregroundStyle(DSColor.primary)
+    }
+    .buttonStyle(.plain)
   }
 
   private var footer: some View {
     VStack(spacing: 10) {
       Text("价格以 App Store 显示为准").dsText(.caption).foregroundStyle(DSColor.mutedForeground)
       HStack(spacing: 16) {
-        ForEach(["恢复购买", "管理订阅", "服务条款", "隐私政策"], id: \.self) { title in
-          Button {
-          } label: {
-            Text(title).dsText(.secondary).fontWeight(.medium).foregroundStyle(DSColor.primary)
-          }
-          .buttonStyle(.plain)
-        }
+        footerLink("恢复购买") {}
+        footerLink("管理订阅") {}
+        footerLink(SettingsDocument.terms.title) { onOpenDocument(.terms) }
+        footerLink(SettingsDocument.privacy.title) { onOpenDocument(.privacy) }
       }
     }
     .frame(maxWidth: .infinity)

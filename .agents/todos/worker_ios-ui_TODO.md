@@ -91,4 +91,4 @@
 - [x] 登录流程：介绍页插画（分享/多声音/翻译三页）、「跳过」文字按钮、欢迎页光晕图标与页脚文案、验证码获取小胶囊 — `ios/App/Features/SignIn/IntroArt.swift`、`WelcomeView.swift`、`DSButtonStyle.swift`(DSPillStyle)；欢迎页与介绍页第一页已与原型并排核对，第二、三页按原型源码实现未逐屏截图
 - [x] 第三轮：播放器正文块与每条评论整块可点（点击从该句起播并高亮、自动滚动）、图片评论块、正文超五行渐隐+展开全文、「查看原帖」— `ios/App/Features/NowPlaying/TranscriptBlocks.swift`；`NowPlayingViewModelTests.testTappingABlockSeeksToItAndResumesWhenPaused` 等 5 条
 - [x] 设置子页逐页对照：播报设置（16 种语言、倍速 1.0/1.25/1.5/2.0、连续播放默认关）、App 通知（绿色开关）、外观（默认浅色）、存储空间（38/100、126/400，细进度条）、隐私与安全（无站点时只显示锁屏）、订阅管理整页（标语、示例评论、对比表、升级按钮、底部链接）；订阅表数值为原型示意，非确认定价
-- [ ] 未逐页截图对照：账号页、帮助中心、关于；订阅表最后一行中间列高亮有圆角瑕疵
+- [x] 账号页、帮助中心、关于已逐页截图对照原型；订阅表最后一行高亮改为直边矩形（SubscriptionView.cell）。证据：模拟器截图比对；FeaturesTests 80 例 0 失败；swiftlint(ios/App) 0 error；swift-format --strict 0 条

@@ -9,6 +9,10 @@ final class SettingsViewModel: ObservableObject {
   @Published private(set) var errorMessage: String?
   @Published var preferences = SettingsPreferences()
   @Published private(set) var summary: AccountSummary?
+  /// Opens a legal or support page in the in-app browser.
+  var onOpenDocument: (SettingsDocument) -> Void = { _ in }
+  /// Development stand-in: the account service does not report how the user signed in yet.
+  var signInMethodTitle: String { SettingsCopy.signInMethodApple }
 
   private let account: any AccountAuthenticating
   private let siteSessions: any SiteSessionManaging
