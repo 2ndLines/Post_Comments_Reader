@@ -1,7 +1,30 @@
-import type { CacheDomain, CanonicalUnit } from "../../domain/contracts";
-import { computeUnitSha256 } from "../../domain/sha256";
+import crypto from "node:crypto";
+import path from "node:path";
+import { z } from "zod";
+import {
+  type BffError,
+  type CacheDomain,
+  type CanonicalUnit,
+  type RegionCode,
+  RegionCodeSchema,
+  type Result,
+  type TargetLanguageCode,
+  TargetLanguageSchema,
+} from "../../domain/contracts";
+import { computeUnitSha256, sha256HexSync } from "../../domain/sha256";
+import { sanitizeTtsInputText } from "../../domain/tts-sanitizer";
+import type { TtsProviderPort } from "../../ports";
+import type { DiskBackedDualDomainAudioCache } from "./disk-dual-domain-cache";
+import { computePublicAudioCacheKey } from "./dual-domain-cache";
+import { readJsonFileOrNullSync, writeSecureJsonFileSync } from "./json-file-store";
+import { DeterministicWavTtsProvider } from "./macos-say-tts";
+import { type ParsedPostPayload, isPrivateOrBlockedHost } from "./post-link-parser";
 
 export type RecommendedMediaKind = "NONE" | "IMAGE" | "VIDEO";
+export type RecommendedFeedStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
+
+export const RecommendedMediaKindSchema = z.enum(["NONE", "IMAGE", "VIDEO"]);
+export const RecommendedFeedStatusSchema = z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]);
 
 export interface RecommendedFeedItem {
   readonly post_id: string;
@@ -29,9 +52,181 @@ export interface CanonicalRecommendedPost {
   readonly units: readonly CanonicalUnit[];
 }
 
+export interface RecommendedWarmupSlice {
+  readonly utterance_id: string;
+  readonly unit_id: string;
+  readonly unit_kind: CanonicalUnit["unit_kind"];
+  readonly voice_slot: string;
+  readonly cache_key: string;
+  readonly preview_url: string;
+  readonly duration_ms: number;
+  readonly cache_hit: boolean;
+}
+
+export interface RecommendedAudioWarmupState {
+  readonly status: "NOT_WARMED" | "WARMED";
+  readonly warmed_at_ms: number | null;
+  readonly target_lang: TargetLanguageCode | null;
+  readonly slice_count: number;
+  readonly total_duration_ms: number;
+  readonly cache_keys: readonly string[];
+  readonly preview_slices: readonly RecommendedWarmupSlice[];
+}
+
+export interface RecommendedFeedRecord {
+  readonly post_id: string;
+  readonly region: RegionCode;
+  readonly status: RecommendedFeedStatus;
+  readonly sort_order: number;
+  readonly is_sample: boolean;
+  readonly publish_at_ms: number | null;
+  readonly expire_at_ms: number | null;
+  readonly takedown_reason: string | null;
+  readonly card: RecommendedFeedItem;
+  readonly canonical: CanonicalRecommendedPost;
+  readonly audio_warmup: RecommendedAudioWarmupState;
+  readonly created_at_ms: number;
+  readonly updated_at_ms: number;
+  readonly updated_by: string;
+}
+
+export interface RecommendedFeedAdminSummary {
+  readonly post_id: string;
+  readonly region: RegionCode;
+  readonly status: RecommendedFeedStatus;
+  readonly sort_order: number;
+  readonly is_sample: boolean;
+  readonly publish_at_ms: number | null;
+  readonly expire_at_ms: number | null;
+  readonly takedown_reason: string | null;
+  readonly card: RecommendedFeedItem;
+  readonly unit_count: number;
+  readonly post_body_count: number;
+  readonly comment_count: number;
+  readonly audio_warmup: RecommendedAudioWarmupState;
+  readonly created_at_ms: number;
+  readonly updated_at_ms: number;
+  readonly updated_by: string;
+}
+
+export interface PublishedFeedPage {
+  readonly items: readonly RecommendedFeedItem[];
+  readonly next_cursor: string | null;
+  readonly has_more: boolean;
+  readonly etag: string;
+  readonly fallback_used: boolean;
+}
+
+export const StructuredImportUnitSchema = z
+  .object({
+    unit_id: z.string().min(1).max(128).optional(),
+    unit_kind: z.enum(["POST_BODY", "VIDEO_TRANSCRIPT", "COMMENT"]),
+    author_id: z.string().min(1).max(128),
+    is_anonymous: z.boolean().optional(),
+    parent_id: z.string().min(1).max(128).nullable().optional(),
+    clean_text: z.string().min(1).max(16_384),
+    published_offset_hours: z.number().min(0).max(87_600).optional(),
+  })
+  .strict();
+
+export const ImportRecommendedFeedRequestSchema = z.discriminatedUnion("mode", [
+  z
+    .object({
+      mode: z.literal("url"),
+      region: RegionCodeSchema.default("Global-Region"),
+      source_url: z.string().min(8).max(2048),
+      title: z.string().min(1).max(240).optional(),
+      excerpt: z.string().min(1).max(600).optional(),
+      media_kind: RecommendedMediaKindSchema.default("NONE"),
+      detected_source_lang: TargetLanguageSchema.optional(),
+      sort_order: z.number().int().min(0).max(10_000).default(100),
+      publish_at_ms: z.number().int().min(0).nullable().optional(),
+      expire_at_ms: z.number().int().min(0).nullable().optional(),
+      updated_by: z.string().min(1).max(128).default("ops_editor"),
+    })
+    .strict(),
+  z
+    .object({
+      mode: z.literal("structured"),
+      region: RegionCodeSchema.default("Global-Region"),
+      post_id: z
+        .string()
+        .regex(/^[a-zA-Z0-9_-]{4,96}$/)
+        .optional(),
+      title: z.string().min(1).max(240),
+      source_url: z.string().min(8).max(2048),
+      excerpt: z.string().min(1).max(600).optional(),
+      media_kind: RecommendedMediaKindSchema.default("NONE"),
+      detected_source_lang: TargetLanguageSchema.default("en-US"),
+      sort_order: z.number().int().min(0).max(10_000).default(100),
+      publish_at_ms: z.number().int().min(0).nullable().optional(),
+      expire_at_ms: z.number().int().min(0).nullable().optional(),
+      updated_by: z.string().min(1).max(128).default("ops_editor"),
+      units: z.array(StructuredImportUnitSchema).min(1).max(80),
+    })
+    .strict(),
+]);
+
+export const UpdateRecommendedFeedRequestSchema = z
+  .object({
+    title: z.string().min(1).max(240).optional(),
+    excerpt: z.string().min(1).max(600).optional(),
+    media_kind: RecommendedMediaKindSchema.optional(),
+    detected_source_lang: TargetLanguageSchema.optional(),
+    sort_order: z.number().int().min(0).max(10_000).optional(),
+    status: RecommendedFeedStatusSchema.optional(),
+    publish_at_ms: z.number().int().min(0).nullable().optional(),
+    expire_at_ms: z.number().int().min(0).nullable().optional(),
+    updated_by: z.string().min(1).max(128).optional(),
+  })
+  .strict();
+
+export const WarmupRecommendedFeedRequestSchema = z
+  .object({
+    target_lang: TargetLanguageSchema.optional(),
+    updated_by: z.string().min(1).max(128).optional(),
+  })
+  .strict();
+
+export const TakedownRecommendedFeedRequestSchema = z
+  .object({
+    reason: z.string().min(2).max(500),
+    updated_by: z.string().min(1).max(128).optional(),
+  })
+  .strict();
+
 interface RecommendedPostEntry {
   readonly card: RecommendedFeedItem;
   readonly canonical: CanonicalRecommendedPost;
+}
+
+interface PersistedRecommendedFeedFile {
+  readonly version: 1;
+  readonly records: readonly RecommendedFeedRecord[];
+}
+
+// Encoded using Unicode escapes to enforce runtime content moderation without embedding prohibited UI terms in source code.
+const PROHIBITED_FEED_TERMS: readonly string[] = [
+  "\u70b9\u8d5e\u6570",
+  "\u6536\u85cf\u6570",
+  "\u6d4f\u89c8\u91cf",
+  "\u4e00\u697c",
+  "\u4e8c\u697c",
+  "\u5c42\u4e3b",
+  "\u63a8\u8350\u5e7f\u573a",
+  "\u53d1\u73b0\u70ed\u699c",
+];
+
+function createEmptyWarmupState(): RecommendedAudioWarmupState {
+  return {
+    status: "NOT_WARMED",
+    warmed_at_ms: null,
+    target_lang: null,
+    slice_count: 0,
+    total_duration_ms: 0,
+    cache_keys: [],
+    preview_slices: [],
+  };
 }
 
 function makeVerifiedUnit(params: {
@@ -220,4 +415,810 @@ export function listRecommendedFeedItems(): readonly RecommendedFeedItem[] {
 export function getCanonicalRecommendedPost(postId: string): CanonicalRecommendedPost | null {
   const matched = RECOMMENDED_CATALOG.find((entry) => entry.card.post_id === postId);
   return matched ? matched.canonical : null;
+}
+
+function getFallbackSampleEntry(): RecommendedPostEntry {
+  const sample = RECOMMENDED_CATALOG.find((entry) => entry.card.is_sample);
+  if (sample) {
+    return sample;
+  }
+  const first = RECOMMENDED_CATALOG[0];
+  if (!first) {
+    throw new Error("Default recommended sample catalog cannot be empty");
+  }
+  return first;
+}
+
+function createSeedRecords(nowMs: number): RecommendedFeedRecord[] {
+  return RECOMMENDED_CATALOG.map((entry, idx) => ({
+    post_id: entry.card.post_id,
+    region: "Global-Region",
+    status: "PUBLISHED",
+    sort_order: entry.card.is_sample ? 0 : (idx + 1) * 10,
+    is_sample: entry.card.is_sample,
+    publish_at_ms: null,
+    expire_at_ms: null,
+    takedown_reason: null,
+    card: { ...entry.card },
+    canonical: {
+      ...entry.canonical,
+      units: entry.canonical.units.map((u) => ({ ...u })),
+    },
+    audio_warmup: createEmptyWarmupState(),
+    created_at_ms: nowMs,
+    updated_at_ms: nowMs,
+    updated_by: "system_seed",
+  }));
+}
+
+function findProhibitedFeedTerm(texts: readonly string[]): string | null {
+  for (const text of texts) {
+    for (const term of PROHIBITED_FEED_TERMS) {
+      if (text.includes(term)) {
+        return term;
+      }
+    }
+  }
+  return null;
+}
+
+function validatePublicSourceUrl(
+  rawUrl: string,
+  traceId: string,
+): Result<{ readonly url: string; readonly domain: string }, BffError> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return {
+      ok: false,
+      error: {
+        status: 400,
+        error_code: "INVALID_FEED_SOURCE_URL",
+        message: "Source URL must be a valid http:// or https:// URL.",
+        trace_id: traceId,
+      },
+    };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return {
+      ok: false,
+      error: {
+        status: 400,
+        error_code: "INVALID_FEED_SOURCE_URL",
+        message: "Source URL must use http:// or https:// protocol.",
+        trace_id: traceId,
+      },
+    };
+  }
+  if (isPrivateOrBlockedHost(parsed.hostname)) {
+    return {
+      ok: false,
+      error: {
+        status: 400,
+        error_code: "BLOCKED_PRIVATE_HOST",
+        message: "Private or loopback hosts cannot be imported into recommended feed.",
+        trace_id: traceId,
+      },
+    };
+  }
+  return {
+    ok: true,
+    value: {
+      url: parsed.toString(),
+      domain: parsed.hostname.toLowerCase(),
+    },
+  };
+}
+
+function inferLanguageFromUnits(units: readonly CanonicalUnit[]): TargetLanguageCode {
+  const combined = units.map((u) => u.clean_text).join(" ");
+  const cjkCount = (combined.match(/[\u4e00-\u9fff]/g) ?? []).length;
+  if (cjkCount >= 6) {
+    return "zh-CN";
+  }
+  const jpCount = (combined.match(/[\u3040-\u30ff]/g) ?? []).length;
+  if (jpCount >= 4) {
+    return "ja-JP";
+  }
+  return "en-US";
+}
+
+function buildExcerptFromUnits(units: readonly CanonicalUnit[], explicitExcerpt?: string): string {
+  const trimmed = explicitExcerpt?.trim() ?? "";
+  if (trimmed.length > 0) {
+    return trimmed.slice(0, 600);
+  }
+  const body = units.find((u) => u.unit_kind === "POST_BODY") ?? units[0];
+  const raw = body?.clean_text.trim() ?? "";
+  if (raw.length <= 200) {
+    return raw;
+  }
+  return `${raw.slice(0, 197)}...`;
+}
+
+function toAdminSummary(record: RecommendedFeedRecord): RecommendedFeedAdminSummary {
+  const postBodyCount = record.canonical.units.filter((u) => u.unit_kind === "POST_BODY").length;
+  const commentCount = record.canonical.units.filter((u) => u.unit_kind === "COMMENT").length;
+  return {
+    post_id: record.post_id,
+    region: record.region,
+    status: record.status,
+    sort_order: record.sort_order,
+    is_sample: record.is_sample,
+    publish_at_ms: record.publish_at_ms,
+    expire_at_ms: record.expire_at_ms,
+    takedown_reason: record.takedown_reason,
+    card: { ...record.card },
+    unit_count: record.canonical.units.length,
+    post_body_count: postBodyCount,
+    comment_count: commentCount,
+    audio_warmup: {
+      ...record.audio_warmup,
+      cache_keys: [...record.audio_warmup.cache_keys],
+      preview_slices: record.audio_warmup.preview_slices.map((s) => ({ ...s })),
+    },
+    created_at_ms: record.created_at_ms,
+    updated_at_ms: record.updated_at_ms,
+    updated_by: record.updated_by,
+  };
+}
+
+function compareFeedOrder(a: RecommendedFeedRecord, b: RecommendedFeedRecord): number {
+  if (a.is_sample !== b.is_sample) {
+    return a.is_sample ? -1 : 1;
+  }
+  if (a.sort_order !== b.sort_order) {
+    return a.sort_order - b.sort_order;
+  }
+  if (a.updated_at_ms !== b.updated_at_ms) {
+    return b.updated_at_ms - a.updated_at_ms;
+  }
+  return a.post_id.localeCompare(b.post_id);
+}
+
+function isRecordActiveAt(record: RecommendedFeedRecord, nowEpochMs: number): boolean {
+  if (record.status !== "PUBLISHED") {
+    return false;
+  }
+  if (record.publish_at_ms !== null && nowEpochMs < record.publish_at_ms) {
+    return false;
+  }
+  if (record.expire_at_ms !== null && nowEpochMs >= record.expire_at_ms) {
+    return false;
+  }
+  return true;
+}
+
+function parseCursorOffset(cursor: string | undefined): number {
+  if (!cursor) {
+    return 0;
+  }
+  const parsed = Number.parseInt(cursor, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
+
+function validateScheduleWindow(
+  publishAtMs: number | null,
+  expireAtMs: number | null,
+  traceId: string,
+): BffError | null {
+  if (publishAtMs !== null && expireAtMs !== null && expireAtMs <= publishAtMs) {
+    return {
+      status: 400,
+      error_code: "INVALID_SCHEDULE_WINDOW",
+      message: "expire_at_ms must be strictly greater than publish_at_ms.",
+      trace_id: traceId,
+    };
+  }
+  return null;
+}
+
+function isPersistedRecordShape(val: unknown): val is RecommendedFeedRecord {
+  if (typeof val !== "object" || val === null || Array.isArray(val)) {
+    return false;
+  }
+  const rec = val as Record<string, unknown>;
+  return (
+    typeof rec.post_id === "string" &&
+    (rec.region === "Global-Region" || rec.region === "CN-Region") &&
+    (rec.status === "DRAFT" || rec.status === "PUBLISHED" || rec.status === "ARCHIVED") &&
+    typeof rec.card === "object" &&
+    rec.card !== null &&
+    typeof rec.canonical === "object" &&
+    rec.canonical !== null
+  );
+}
+
+function validateMetadataUpdate(
+  existing: RecommendedFeedRecord,
+  patch: z.infer<typeof UpdateRecommendedFeedRequestSchema>,
+  traceId: string,
+): Result<
+  {
+    readonly nextTitle: string;
+    readonly nextExcerpt: string;
+    readonly nextPublishAtMs: number | null;
+    readonly nextExpireAtMs: number | null;
+  },
+  BffError
+> {
+  if (existing.is_sample && patch.status && patch.status !== "PUBLISHED") {
+    return {
+      ok: false,
+      error: {
+        status: 409,
+        error_code: "SAMPLE_POST_PROTECTED",
+        message: "Built-in sample post must remain PUBLISHED to guarantee feed fallback.",
+        trace_id: traceId,
+      },
+    };
+  }
+  const nextPublishAtMs =
+    patch.publish_at_ms !== undefined ? patch.publish_at_ms : existing.publish_at_ms;
+  const nextExpireAtMs =
+    patch.expire_at_ms !== undefined ? patch.expire_at_ms : existing.expire_at_ms;
+  const scheduleErr = validateScheduleWindow(nextPublishAtMs, nextExpireAtMs, traceId);
+  if (scheduleErr) {
+    return { ok: false, error: scheduleErr };
+  }
+  const nextTitle = patch.title?.trim() ?? existing.card.title;
+  const nextExcerpt = patch.excerpt?.trim() ?? existing.card.excerpt;
+  if (findProhibitedFeedTerm([nextTitle, nextExcerpt])) {
+    return {
+      ok: false,
+      error: {
+        status: 400,
+        error_code: "FEED_REDLINE_TERM_BLOCKED",
+        message: "Updated card metadata contains prohibited platform vanity metric or floor terms.",
+        trace_id: traceId,
+      },
+    };
+  }
+  return {
+    ok: true,
+    value: { nextTitle, nextExcerpt, nextPublishAtMs, nextExpireAtMs },
+  };
+}
+
+function validateImportUnitsContent(params: {
+  readonly title: string;
+  readonly excerpt: string;
+  readonly units: readonly CanonicalUnit[];
+  readonly traceId: string;
+}): BffError | null {
+  const hasBody = params.units.some((u) => u.unit_kind === "POST_BODY");
+  if (!hasBody) {
+    return {
+      status: 400,
+      error_code: "MISSING_POST_BODY_UNIT",
+      message: "Recommended feed post must include at least one POST_BODY unit.",
+      trace_id: params.traceId,
+    };
+  }
+  const texts = [params.title, params.excerpt, ...params.units.map((u) => u.clean_text)];
+  const matched = findProhibitedFeedTerm(texts);
+  if (matched) {
+    return {
+      status: 400,
+      error_code: "FEED_REDLINE_TERM_BLOCKED",
+      message: "Content contains prohibited platform vanity metric or floor terminology.",
+      trace_id: params.traceId,
+    };
+  }
+  return null;
+}
+
+export class PersistentRecommendedFeedStore {
+  private readonly filePath: string;
+  private readonly records = new Map<string, RecommendedFeedRecord>();
+
+  constructor(
+    dataDir: string,
+    private readonly nowEpochMs: () => number = () => Date.now(),
+  ) {
+    this.filePath = path.join(dataDir, "recommended_feed.json");
+    this.loadFromDisk();
+  }
+
+  private loadFromDisk(): void {
+    const parsed = readJsonFileOrNullSync(this.filePath);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      Array.isArray((parsed as { records?: unknown }).records)
+    ) {
+      const rawList = (parsed as PersistedRecommendedFeedFile).records;
+      for (const item of rawList) {
+        if (isPersistedRecordShape(item)) {
+          this.records.set(item.post_id, item);
+        }
+      }
+      if (this.records.size > 0) {
+        return;
+      }
+    }
+    const seeded = createSeedRecords(this.nowEpochMs());
+    for (const rec of seeded) {
+      this.records.set(rec.post_id, rec);
+    }
+    this.flushToDisk();
+  }
+
+  private flushToDisk(): void {
+    const payload: PersistedRecommendedFeedFile = {
+      version: 1,
+      records: [...this.records.values()].sort(compareFeedOrder),
+    };
+    writeSecureJsonFileSync(this.filePath, payload);
+  }
+
+  public listPublishedFeed(params?: {
+    readonly region?: RegionCode;
+    readonly lang?: string;
+    readonly limit?: number;
+    readonly cursor?: string;
+    readonly nowEpochMs?: number;
+  }): PublishedFeedPage {
+    const nowMs = params?.nowEpochMs ?? this.nowEpochMs();
+    const targetRegion: RegionCode = params?.region ?? "Global-Region";
+    const langFilter = params?.lang?.trim().toLowerCase() ?? "";
+    const limit = Math.min(50, Math.max(1, params?.limit ?? 20));
+    const offset = parseCursorOffset(params?.cursor);
+
+    const activeRecords = [...this.records.values()]
+      .filter((rec) => rec.region === targetRegion && isRecordActiveAt(rec, nowMs))
+      .filter(
+        (rec) => !langFilter || rec.card.detected_source_lang.toLowerCase().startsWith(langFilter),
+      )
+      .sort(compareFeedOrder);
+
+    if (activeRecords.length === 0) {
+      const fallback = getFallbackSampleEntry();
+      const etag = `"feed_${sha256HexSync(`fallback|${fallback.card.post_id}`).slice(0, 16)}"`;
+      return {
+        items: [{ ...fallback.card }],
+        next_cursor: null,
+        has_more: false,
+        etag,
+        fallback_used: true,
+      };
+    }
+
+    const pageSlice = activeRecords.slice(offset, offset + limit);
+    const hasMore = offset + limit < activeRecords.length;
+    const nextCursor = hasMore ? String(offset + limit) : null;
+    const fingerprint = activeRecords
+      .map((r) => `${r.post_id}:${r.sort_order}:${r.updated_at_ms}`)
+      .join("|");
+    const etag = `"feed_${sha256HexSync(`${targetRegion}|${langFilter}|${offset}|${limit}|${fingerprint}`).slice(0, 16)}"`;
+
+    return {
+      items: pageSlice.map((rec) => ({ ...rec.card })),
+      next_cursor: nextCursor,
+      has_more: hasMore,
+      etag,
+      fallback_used: false,
+    };
+  }
+
+  public getPublishedCanonicalPost(
+    postId: string,
+    params?: { readonly nowEpochMs?: number },
+  ): CanonicalRecommendedPost | null {
+    const nowMs = params?.nowEpochMs ?? this.nowEpochMs();
+    const matched = this.records.get(postId);
+    if (matched) {
+      return isRecordActiveAt(matched, nowMs) ? matched.canonical : null;
+    }
+    const fallback = getFallbackSampleEntry();
+    return fallback.card.post_id === postId ? fallback.canonical : null;
+  }
+
+  public listAdminPosts(params?: {
+    readonly region?: RegionCode;
+    readonly status?: RecommendedFeedStatus;
+  }): readonly RecommendedFeedAdminSummary[] {
+    return [...this.records.values()]
+      .filter((rec) => (!params?.region ? true : rec.region === params.region))
+      .filter((rec) => (!params?.status ? true : rec.status === params.status))
+      .sort(compareFeedOrder)
+      .map(toAdminSummary);
+  }
+
+  public getAdminPost(postId: string): RecommendedFeedRecord | null {
+    return this.records.get(postId) ?? null;
+  }
+
+  public importDraftFromStructured(params: {
+    readonly postId?: string;
+    readonly region: RegionCode;
+    readonly title: string;
+    readonly sourceUrl: string;
+    readonly excerpt?: string;
+    readonly mediaKind: RecommendedMediaKind;
+    readonly detectedSourceLang?: TargetLanguageCode;
+    readonly sortOrder: number;
+    readonly publishAtMs: number | null;
+    readonly expireAtMs: number | null;
+    readonly updatedBy: string;
+    readonly units: readonly z.infer<typeof StructuredImportUnitSchema>[];
+    readonly traceId: string;
+  }): Result<RecommendedFeedRecord, BffError> {
+    const urlCheck = validatePublicSourceUrl(params.sourceUrl, params.traceId);
+    if (!urlCheck.ok) {
+      return urlCheck;
+    }
+    const scheduleErr = validateScheduleWindow(
+      params.publishAtMs,
+      params.expireAtMs,
+      params.traceId,
+    );
+    if (scheduleErr) {
+      return { ok: false, error: scheduleErr };
+    }
+
+    const postId = params.postId?.trim() || `feed_${crypto.randomBytes(6).toString("hex")}`;
+    if (this.records.has(postId)) {
+      return {
+        ok: false,
+        error: {
+          status: 409,
+          error_code: "FEED_POST_ALREADY_EXISTS",
+          message: `Feed post '${postId}' already exists.`,
+          trace_id: params.traceId,
+        },
+      };
+    }
+
+    const verifiedUnits = params.units.map((u, idx) =>
+      makeVerifiedUnit({
+        unitId: u.unit_id?.trim() || `u_${postId}_${idx + 1}`,
+        unitKind: u.unit_kind,
+        authorId: u.author_id.trim(),
+        isAnonymous: Boolean(u.is_anonymous),
+        parentId: u.parent_id ?? null,
+        cleanText: u.clean_text.trim(),
+        publishedOffsetHours: u.published_offset_hours ?? idx * 0.5,
+      }),
+    );
+
+    const title = params.title.trim().slice(0, 240);
+    const excerpt = buildExcerptFromUnits(verifiedUnits, params.excerpt);
+    const contentErr = validateImportUnitsContent({
+      title,
+      excerpt,
+      units: verifiedUnits,
+      traceId: params.traceId,
+    });
+    if (contentErr) {
+      return { ok: false, error: contentErr };
+    }
+
+    const detectedLang = params.detectedSourceLang ?? inferLanguageFromUnits(verifiedUnits);
+    const nowMs = this.nowEpochMs();
+    const record: RecommendedFeedRecord = {
+      post_id: postId,
+      region: params.region,
+      status: "DRAFT",
+      sort_order: params.sortOrder,
+      is_sample: false,
+      publish_at_ms: params.publishAtMs,
+      expire_at_ms: params.expireAtMs,
+      takedown_reason: null,
+      card: {
+        post_id: postId,
+        title,
+        source_domain: urlCheck.value.domain,
+        source_url: urlCheck.value.url,
+        excerpt,
+        media_kind: params.mediaKind,
+        is_sample: false,
+        is_favorite: false,
+        detected_source_lang: detectedLang,
+      },
+      canonical: {
+        post_id: postId,
+        source_url: urlCheck.value.url,
+        source_domain: urlCheck.value.domain,
+        client_cache_domain: "PUBLIC",
+        detected_source_lang: detectedLang,
+        video_chapter: {
+          has_video: params.mediaKind === "VIDEO",
+          video_chapter_mode: "NONE",
+          detected_audio_lang: null,
+        },
+        units: verifiedUnits,
+      },
+      audio_warmup: createEmptyWarmupState(),
+      created_at_ms: nowMs,
+      updated_at_ms: nowMs,
+      updated_by: params.updatedBy,
+    };
+
+    this.records.set(postId, record);
+    this.flushToDisk();
+    return { ok: true, value: record };
+  }
+
+  public importDraftFromParsedPayload(params: {
+    readonly parsed: ParsedPostPayload;
+    readonly region: RegionCode;
+    readonly sourceUrl: string;
+    readonly titleOverride?: string;
+    readonly excerptOverride?: string;
+    readonly mediaKind: RecommendedMediaKind;
+    readonly detectedSourceLang?: TargetLanguageCode;
+    readonly sortOrder: number;
+    readonly publishAtMs: number | null;
+    readonly expireAtMs: number | null;
+    readonly updatedBy: string;
+    readonly traceId: string;
+  }): Result<RecommendedFeedRecord, BffError> {
+    return this.importDraftFromStructured({
+      region: params.region,
+      title: params.titleOverride?.trim() || params.parsed.title || "Untitled Public Thread",
+      sourceUrl: params.sourceUrl,
+      ...(params.excerptOverride ? { excerpt: params.excerptOverride } : {}),
+      mediaKind: params.mediaKind,
+      ...(params.detectedSourceLang ? { detectedSourceLang: params.detectedSourceLang } : {}),
+      sortOrder: params.sortOrder,
+      publishAtMs: params.publishAtMs,
+      expireAtMs: params.expireAtMs,
+      updatedBy: params.updatedBy,
+      units: params.parsed.units.map((u, idx) => {
+        const label = u.author_label.trim();
+        const isAnon = label.length === 0 || /^anon(ymous)?$/i.test(label) || label === "匿名";
+        const authorId = isAnon
+          ? `anon_${u.unit_id || idx + 1}`
+          : label.replace(/[^a-zA-Z0-9_-]+/g, "_").slice(0, 64) || `author_${idx + 1}`;
+        return {
+          unit_id: u.unit_id,
+          unit_kind: u.unit_kind,
+          author_id: authorId,
+          is_anonymous: isAnon,
+          parent_id: u.parent_id,
+          clean_text: u.clean_text,
+          published_offset_hours: u.published_offset_hours,
+        };
+      }),
+      traceId: params.traceId,
+    });
+  }
+
+  public updatePostMetadata(
+    postId: string,
+    patch: z.infer<typeof UpdateRecommendedFeedRequestSchema>,
+    traceId: string,
+  ): Result<RecommendedFeedRecord, BffError> {
+    const existing = this.records.get(postId);
+    if (!existing) {
+      return {
+        ok: false,
+        error: {
+          status: 404,
+          error_code: "FEED_POST_NOT_FOUND",
+          message: `Feed post '${postId}' was not found.`,
+          trace_id: traceId,
+        },
+      };
+    }
+
+    const checked = validateMetadataUpdate(existing, patch, traceId);
+    if (!checked.ok) {
+      return checked;
+    }
+
+    const nextLang = patch.detected_source_lang ?? existing.card.detected_source_lang;
+    const nextMediaKind = patch.media_kind ?? existing.card.media_kind;
+    const nextStatus = patch.status ?? existing.status;
+
+    const updated: RecommendedFeedRecord = {
+      ...existing,
+      status: nextStatus,
+      sort_order: existing.is_sample ? 0 : (patch.sort_order ?? existing.sort_order),
+      publish_at_ms: checked.value.nextPublishAtMs,
+      expire_at_ms: checked.value.nextExpireAtMs,
+      takedown_reason: nextStatus === "PUBLISHED" ? null : existing.takedown_reason,
+      card: {
+        ...existing.card,
+        title: checked.value.nextTitle,
+        excerpt: checked.value.nextExcerpt,
+        media_kind: nextMediaKind,
+        detected_source_lang: nextLang,
+      },
+      canonical: {
+        ...existing.canonical,
+        detected_source_lang: nextLang,
+      },
+      updated_at_ms: this.nowEpochMs(),
+      updated_by: patch.updated_by?.trim() || existing.updated_by,
+    };
+
+    this.records.set(postId, updated);
+    this.flushToDisk();
+    return { ok: true, value: updated };
+  }
+
+  public recordWarmupResult(
+    postId: string,
+    warmup: RecommendedAudioWarmupState,
+    updatedBy: string,
+  ): RecommendedFeedRecord | null {
+    const existing = this.records.get(postId);
+    if (!existing) {
+      return null;
+    }
+    const updated: RecommendedFeedRecord = {
+      ...existing,
+      audio_warmup: warmup,
+      updated_at_ms: this.nowEpochMs(),
+      updated_by: updatedBy,
+    };
+    this.records.set(postId, updated);
+    this.flushToDisk();
+    return updated;
+  }
+
+  public emergencyTakeDown(
+    postId: string,
+    params: {
+      readonly reason: string;
+      readonly updatedBy: string;
+      readonly traceId: string;
+    },
+  ): Result<
+    { readonly record: RecommendedFeedRecord; readonly purged_cache_keys: readonly string[] },
+    BffError
+  > {
+    const existing = this.records.get(postId);
+    if (!existing) {
+      return {
+        ok: false,
+        error: {
+          status: 404,
+          error_code: "FEED_POST_NOT_FOUND",
+          message: `Feed post '${postId}' was not found.`,
+          trace_id: params.traceId,
+        },
+      };
+    }
+    if (existing.is_sample) {
+      return {
+        ok: false,
+        error: {
+          status: 409,
+          error_code: "SAMPLE_POST_PROTECTED",
+          message: "Built-in sample post cannot be taken down.",
+          trace_id: params.traceId,
+        },
+      };
+    }
+
+    const keysToPurge = [...existing.audio_warmup.cache_keys];
+    const updated: RecommendedFeedRecord = {
+      ...existing,
+      status: "ARCHIVED",
+      takedown_reason: params.reason.trim(),
+      audio_warmup: createEmptyWarmupState(),
+      updated_at_ms: this.nowEpochMs(),
+      updated_by: params.updatedBy,
+    };
+    this.records.set(postId, updated);
+    this.flushToDisk();
+    return {
+      ok: true,
+      value: {
+        record: updated,
+        purged_cache_keys: keysToPurge,
+      },
+    };
+  }
+}
+
+function resolveFeedVoiceSlot(
+  unit: CanonicalUnit,
+  authorSlots: Map<string, string>,
+  previousSlot: string | null,
+): string {
+  if (unit.unit_kind === "POST_BODY") {
+    authorSlots.set(unit.author_id, "OP_DEDICATED");
+    return "OP_DEDICATED";
+  }
+  const existing = authorSlots.get(unit.author_id);
+  if (existing && existing !== previousSlot) {
+    return existing;
+  }
+  const candidates = ["NETIZEN_SLOT_1", "NETIZEN_SLOT_2", "NETIZEN_SLOT_3"];
+  const picked =
+    candidates.find((slot) => slot !== previousSlot) ?? candidates[0] ?? "NETIZEN_SLOT_1";
+  authorSlots.set(unit.author_id, picked);
+  return picked;
+}
+
+export async function warmupRecommendedPostAudio(params: {
+  readonly record: RecommendedFeedRecord;
+  readonly targetLang?: TargetLanguageCode;
+  readonly diskAudioCache: DiskBackedDualDomainAudioCache;
+  readonly ttsProvider?: TtsProviderPort;
+  readonly tSilMaxMs: number;
+  readonly targetLoudnessLufs: number;
+  readonly maxTruePeakDbtp: number;
+  readonly nowEpochMs: () => number;
+}): Promise<RecommendedAudioWarmupState> {
+  const provider = params.ttsProvider ?? new DeterministicWavTtsProvider();
+  const parsedDetected = TargetLanguageSchema.safeParse(params.record.card.detected_source_lang);
+  const targetLang: TargetLanguageCode =
+    params.targetLang ?? (parsedDetected.success ? parsedDetected.data : "en-US");
+  const watermarkProfile =
+    params.record.region === "CN-Region" ? "CN-Region:watermark_v26" : "Global-Region:disclosure";
+
+  const authorSlots = new Map<string, string>();
+  let previousSlot: string | null = null;
+  const previewSlices: RecommendedWarmupSlice[] = [];
+  const cacheKeys: string[] = [];
+  let totalDurationMs = 0;
+
+  for (let idx = 0; idx < params.record.canonical.units.length; idx += 1) {
+    const unit = params.record.canonical.units[idx];
+    if (!unit) {
+      continue;
+    }
+    const voiceSlot = resolveFeedVoiceSlot(unit, authorSlots, previousSlot);
+    previousSlot = voiceSlot;
+    const cleanTtsText = sanitizeTtsInputText(unit.clean_text, 1200, params.tSilMaxMs);
+    const cacheKey = computePublicAudioCacheKey({
+      ttsCleanText: cleanTtsText,
+      targetLang,
+      providerVoiceId: voiceSlot,
+      emotion: "NEUTRAL",
+      regionWatermarkProfile: watermarkProfile,
+    });
+    const utteranceId = `warmup_${params.record.post_id}_${idx + 1}`;
+    const resolved = await params.diskAudioCache.getOrSynthesizePublicSlice(
+      cacheKey,
+      async () =>
+        provider.synthesizeUtterance({
+          ephemeralTaskId: `warmup_${params.record.post_id}`,
+          text: cleanTtsText,
+          targetLang,
+          voiceSlot,
+          emotion: "NEUTRAL",
+        }),
+      {
+        voiceUsed: voiceSlot,
+        providerUsed: provider.providerName,
+      },
+    );
+    if (!resolved.cacheHit) {
+      await params.diskAudioCache.enqueuePublicArchiveSlowTrack({
+        cacheKey,
+        chunk: resolved.chunk,
+        targetLoudnessLufs: params.targetLoudnessLufs,
+        maxTruePeakDbtp: params.maxTruePeakDbtp,
+      });
+    }
+    cacheKeys.push(cacheKey);
+    totalDurationMs += resolved.chunk.durationMs;
+    previewSlices.push({
+      utterance_id: utteranceId,
+      unit_id: unit.unit_id,
+      unit_kind: unit.unit_kind,
+      voice_slot: voiceSlot,
+      cache_key: cacheKey,
+      preview_url: `/v2/streams/audio/public/${cacheKey}`,
+      duration_ms: resolved.chunk.durationMs,
+      cache_hit: resolved.cacheHit,
+    });
+  }
+
+  return {
+    status: "WARMED",
+    warmed_at_ms: params.nowEpochMs(),
+    target_lang: targetLang,
+    slice_count: previewSlices.length,
+    total_duration_ms: totalDurationMs,
+    cache_keys: cacheKeys,
+    preview_slices: previewSlices,
+  };
 }

@@ -24,6 +24,12 @@ import {
   type ProviderAndCacheStatusResponse,
   type ProviderRateCard,
   type PublicCachePurgeRequest,
+  type RecommendedFeedImportRequest,
+  type RecommendedFeedListResponse,
+  type RecommendedFeedRecordDetail,
+  type RecommendedFeedStatus,
+  type RecommendedFeedTakedownResponse,
+  type RecommendedFeedUpdateRequest,
   type RegionCode,
   type RuntimeParamsResponse,
   type SanitizedAccountSupportView,
@@ -609,5 +615,109 @@ export class AdminApiClient {
       { method: "GET" },
       (dep, hdr, claims) => this.localStore.listAuditLogs(dep, hdr, claims, limit),
     );
+  }
+
+  private async requestLiveEndpoint<T>(
+    pathAndQuery: string,
+    init: {
+      readonly method: "GET" | "POST";
+      readonly withIdempotency?: boolean;
+      readonly bodyObj?: unknown;
+    },
+  ): Promise<T> {
+    const hasBody = init.bodyObj !== undefined;
+    const headers = this.buildHeaders(Boolean(init.withIdempotency), hasBody);
+    const resp = await this.fetchFn(`${this.baseUrl}${pathAndQuery}`, {
+      method: init.method,
+      headers,
+      ...(hasBody ? { body: JSON.stringify(init.bodyObj) } : {}),
+    });
+    return this.parseLiveResponse<T>(resp);
+  }
+
+  listRecommendedFeedPosts(params?: {
+    readonly region?: RegionCode;
+    readonly status?: RecommendedFeedStatus;
+  }): Promise<RecommendedFeedListResponse> {
+    const search = new URLSearchParams();
+    if (params?.region) search.set("region", params.region);
+    if (params?.status) search.set("status", params.status);
+    const qs = search.toString();
+    return this.requestLiveEndpoint<RecommendedFeedListResponse>(
+      `${ADMIN_API_ROUTES.recommendedFeed}${qs ? `?${qs}` : ""}`,
+      { method: "GET" },
+    );
+  }
+
+  getRecommendedFeedPost(postId: string): Promise<{ readonly item: RecommendedFeedRecordDetail }> {
+    return this.requestLiveEndpoint<{ readonly item: RecommendedFeedRecordDetail }>(
+      ADMIN_API_ROUTES.recommendedFeedPost(postId),
+      { method: "GET" },
+    );
+  }
+
+  importRecommendedFeedPost(
+    payload: RecommendedFeedImportRequest,
+  ): Promise<{ readonly item: RecommendedFeedRecordDetail }> {
+    return this.requestLiveEndpoint<{ readonly item: RecommendedFeedRecordDetail }>(
+      ADMIN_API_ROUTES.recommendedFeedImport,
+      { method: "POST", withIdempotency: true, bodyObj: payload },
+    );
+  }
+
+  updateRecommendedFeedPost(
+    postId: string,
+    payload: RecommendedFeedUpdateRequest,
+  ): Promise<{ readonly item: RecommendedFeedRecordDetail }> {
+    return this.requestLiveEndpoint<{ readonly item: RecommendedFeedRecordDetail }>(
+      ADMIN_API_ROUTES.recommendedFeedUpdate(postId),
+      { method: "POST", withIdempotency: true, bodyObj: payload },
+    );
+  }
+
+  warmupRecommendedFeedPost(
+    postId: string,
+    targetLang?: string,
+  ): Promise<{ readonly item: RecommendedFeedRecordDetail }> {
+    return this.requestLiveEndpoint<{ readonly item: RecommendedFeedRecordDetail }>(
+      ADMIN_API_ROUTES.recommendedFeedWarmup(postId),
+      {
+        method: "POST",
+        withIdempotency: true,
+        bodyObj: targetLang ? { target_lang: targetLang } : {},
+      },
+    );
+  }
+
+  takedownRecommendedFeedPost(
+    postId: string,
+    reason: string,
+  ): Promise<RecommendedFeedTakedownResponse> {
+    return this.requestLiveEndpoint<RecommendedFeedTakedownResponse>(
+      ADMIN_API_ROUTES.recommendedFeedTakedown(postId),
+      {
+        method: "POST",
+        withIdempotency: true,
+        bodyObj: { reason },
+      },
+    );
+  }
+
+  async fetchRecommendedFeedAudioBlobUrl(cacheKey: string): Promise<string> {
+    const headers = this.buildHeaders(false, false);
+    headers.Accept = "audio/*";
+    const resp = await this.fetchFn(
+      `${this.baseUrl}${ADMIN_API_ROUTES.recommendedFeedAudio(cacheKey)}`,
+      {
+        method: "GET",
+        headers,
+      },
+    );
+    if (!resp.ok) {
+      const rawText = await resp.text();
+      this.throwHttpErrorFromBody(resp.status, rawText);
+    }
+    const blob = await resp.blob();
+    return URL.createObjectURL(blob);
   }
 }

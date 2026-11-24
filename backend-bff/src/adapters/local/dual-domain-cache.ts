@@ -149,6 +149,26 @@ export class InMemoryDualDomainAudioCache implements DualDomainAudioCachePort {
     }
   }
 
+  public removePublicSlices(cacheKeys: readonly string[]): {
+    readonly removed_count: number;
+    readonly freed_bytes: number;
+  } {
+    let removedCount = 0;
+    let freedBytes = 0;
+    for (const key of cacheKeys) {
+      const existing = this.publicMap.get(key);
+      if (existing) {
+        freedBytes += existing.chunk.audioBytes.byteLength;
+        this.publicMap.delete(key);
+        removedCount += 1;
+      }
+    }
+    return {
+      removed_count: removedCount,
+      freed_bytes: freedBytes,
+    };
+  }
+
   public async enqueuePublicArchiveSlowTrack(params: {
     readonly cacheKey: string;
     readonly chunk: TtsSynthesisChunk;

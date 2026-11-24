@@ -312,6 +312,40 @@ export class DiskBackedDualDomainAudioCache implements DualDomainAudioCachePort 
     };
   }
 
+  public removePublicSlices(cacheKeys: readonly string[]): {
+    readonly removed_count: number;
+    readonly freed_bytes: number;
+  } {
+    let removedCount = 0;
+    let freedBytes = 0;
+    for (const key of cacheKeys) {
+      if (!SAFE_CACHE_KEY_RE.test(key)) {
+        continue;
+      }
+      const existing = this.entries.get(key);
+      const filePath = this.resolveAudioFilePath(key);
+      let removedFile = false;
+      if (fs.existsSync(filePath)) {
+        fs.unlinkSync(filePath);
+        removedFile = true;
+      }
+      if (existing) {
+        freedBytes += existing.size_bytes;
+        this.entries.delete(key);
+        removedCount += 1;
+      } else if (removedFile) {
+        removedCount += 1;
+      }
+    }
+    if (removedCount > 0) {
+      this.flushIndexToDisk();
+    }
+    return {
+      removed_count: removedCount,
+      freed_bytes: freedBytes,
+    };
+  }
+
   public clearPublicCache(): {
     readonly cleared: true;
     readonly removed_entries: number;

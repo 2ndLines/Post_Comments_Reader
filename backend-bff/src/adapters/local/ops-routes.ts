@@ -69,6 +69,8 @@ import {
   UpdateVerificationProvidersRequestSchema,
 } from "./persistent-verification-store";
 import { parseUserPostSource } from "./post-link-parser";
+import type { PersistentRecommendedFeedStore } from "./recommended-feed";
+import { registerRecommendedFeedOpsRoutes } from "./recommended-feed-ops";
 import type { ScriptSynthesisService } from "./script-synthesis";
 import {
   type PersistentBillingTransactionStore,
@@ -100,7 +102,22 @@ export interface OpsRoutesDeps {
   readonly verificationConfigStore?: PersistentVerificationConfigStore;
   readonly storeKitBillingConfig?: Partial<StoreKitBillingRuntimeConfig>;
   readonly billingTxStore?: PersistentBillingTransactionStore;
+  readonly recommendedFeedStore?: PersistentRecommendedFeedStore;
+  readonly enableOpsRoutes?: boolean;
   readonly fetchImpl?: typeof fetch;
+}
+
+export function resolveOpsRoutesEnabledFromEnv(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const explicit = env.PCR_ENABLE_OPS_ROUTES?.trim().toLowerCase();
+  if (explicit === "0" || explicit === "false") {
+    return false;
+  }
+  if (explicit === "1" || explicit === "true") {
+    return true;
+  }
+  return (env.NODE_ENV?.trim().toLowerCase() ?? "") !== "production";
 }
 
 function normalizeHeadersMap(rawHeaders: Headers): Map<string, string | undefined> {
@@ -1049,7 +1066,16 @@ function registerAuthAndUserRoutes(
   );
 
   app.post("/v2/auth/logout", (c) => handleLogoutRequest(c));
+}
 
+function registerVerificationAndUserOpsRoutes(
+  app: Hono,
+  deps: OpsRoutesDeps,
+  authCtx: {
+    readonly deliveryRouter: VerificationDeliveryRouterPort;
+    readonly fetchImpl: typeof fetch;
+  },
+): void {
   app.get("/v2/ops/verification/providers", (c) => {
     if (deps.verificationConfigStore) {
       return c.json(deps.verificationConfigStore.getOpsView(authCtx.fetchImpl), 200);
@@ -1578,7 +1604,7 @@ export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): vo
     new RegionalVerificationDeliveryRouter(deliveryConfig, fetchImpl, deps.securityDeps.nowEpochMs);
   const oidcConfig = resolveOidcAuthRuntimeConfig(deps.oidcConfig);
   const oidcVerifier = new OidcJwksVerifier(fetchImpl, oidcConfig.jwksCacheTtlMs);
-  registerAuthAndUserRoutes(app, deps, {
+  const authCtx = {
     emailStore,
     phoneStore,
     deliveryRouter,
@@ -1586,13 +1612,30 @@ export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): vo
     oidcVerifier,
     oidcConfig,
     fetchImpl,
-  });
+  };
+  registerAuthAndUserRoutes(app, deps, authCtx);
   registerBillingVerificationRoute(app, deps);
+
+  const opsEnabled = deps.enableOpsRoutes ?? resolveOpsRoutesEnabledFromEnv();
+  if (!opsEnabled) {
+    return;
+  }
+
+  registerVerificationAndUserOpsRoutes(app, deps, authCtx);
   registerUserWorkspaceRoutes(app, deps, fetchImpl);
   registerTtsVendorAndScriptRoutes(app, deps);
   registerRoutingAndCacheOpsRoutes(app, deps);
   registerReportCrudRoutes(app, deps, fetchImpl);
   registerTestingSuiteRoutes(app, deps);
+  if (deps.recommendedFeedStore) {
+    registerRecommendedFeedOpsRoutes(app, {
+      feedStore: deps.recommendedFeedStore,
+      diskAudioCache: deps.diskAudioCache,
+      runtimeParams: deps.runtimeParams ?? mergeRuntimeParams(),
+      fetchImpl,
+      nowEpochMs: deps.securityDeps.nowEpochMs,
+    });
+  }
 
   app.all("/v2/ops/orchestrator/*", (c) =>
     forwardOrchestratorProxyRequest(c, deps.orchestratorUrl, fetchImpl),

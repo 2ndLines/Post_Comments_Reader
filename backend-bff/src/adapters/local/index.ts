@@ -131,10 +131,24 @@ export { InMemoryQuotaLedger } from "./quota-ledger";
 export { InMemoryReplayNonceStore } from "./replay-nonce-store";
 export {
   type CanonicalRecommendedPost,
+  ImportRecommendedFeedRequestSchema,
+  PersistentRecommendedFeedStore,
+  type PublishedFeedPage,
+  type RecommendedAudioWarmupState,
+  type RecommendedFeedAdminSummary,
   type RecommendedFeedItem,
+  type RecommendedFeedRecord,
+  type RecommendedFeedStatus,
+  RecommendedFeedStatusSchema,
   type RecommendedMediaKind,
+  RecommendedMediaKindSchema,
+  type RecommendedWarmupSlice,
+  TakedownRecommendedFeedRequestSchema,
+  UpdateRecommendedFeedRequestSchema,
+  WarmupRecommendedFeedRequestSchema,
   getCanonicalRecommendedPost,
   listRecommendedFeedItems,
+  warmupRecommendedPostAudio,
 } from "./recommended-feed";
 export { InMemoryResumeSessionStore } from "./resume-session-store";
 export { ScriptSynthesisService } from "./script-synthesis";

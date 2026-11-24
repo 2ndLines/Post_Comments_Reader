@@ -600,6 +600,155 @@ export interface AdminAuditLogEntry {
   readonly approver_admin_id?: string | null;
 }
 
+export type RecommendedMediaKind = "NONE" | "IMAGE" | "VIDEO";
+export type RecommendedFeedStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
+
+export interface RecommendedFeedCard {
+  readonly post_id: string;
+  readonly title: string;
+  readonly source_domain: string;
+  readonly source_url: string;
+  readonly excerpt: string;
+  readonly media_kind: RecommendedMediaKind;
+  readonly is_sample: boolean;
+  readonly is_favorite: boolean;
+  readonly detected_source_lang: string;
+}
+
+export interface RecommendedWarmupSlice {
+  readonly utterance_id: string;
+  readonly unit_id: string;
+  readonly unit_kind: UnitKind;
+  readonly voice_slot: string;
+  readonly cache_key: string;
+  readonly preview_url: string;
+  readonly duration_ms: number;
+  readonly cache_hit: boolean;
+}
+
+export interface RecommendedAudioWarmupState {
+  readonly status: "NOT_WARMED" | "WARMED";
+  readonly warmed_at_ms: number | null;
+  readonly target_lang: string | null;
+  readonly slice_count: number;
+  readonly total_duration_ms: number;
+  readonly cache_keys: readonly string[];
+  readonly preview_slices: readonly RecommendedWarmupSlice[];
+}
+
+export interface RecommendedCanonicalUnit {
+  readonly unit_id: string;
+  readonly unit_kind: UnitKind;
+  readonly author_id: string;
+  readonly is_anonymous: boolean;
+  readonly parent_id: string | null;
+  readonly clean_text: string;
+  readonly text_sha256: string;
+  readonly published_offset_hours: number;
+}
+
+export interface RecommendedFeedAdminSummary {
+  readonly post_id: string;
+  readonly region: RegionCode;
+  readonly status: RecommendedFeedStatus;
+  readonly sort_order: number;
+  readonly is_sample: boolean;
+  readonly publish_at_ms: number | null;
+  readonly expire_at_ms: number | null;
+  readonly takedown_reason: string | null;
+  readonly card: RecommendedFeedCard;
+  readonly unit_count: number;
+  readonly post_body_count: number;
+  readonly comment_count: number;
+  readonly audio_warmup: RecommendedAudioWarmupState;
+  readonly created_at_ms: number;
+  readonly updated_at_ms: number;
+  readonly updated_by: string;
+}
+
+export interface RecommendedFeedRecordDetail {
+  readonly post_id: string;
+  readonly region: RegionCode;
+  readonly status: RecommendedFeedStatus;
+  readonly sort_order: number;
+  readonly is_sample: boolean;
+  readonly publish_at_ms: number | null;
+  readonly expire_at_ms: number | null;
+  readonly takedown_reason: string | null;
+  readonly card: RecommendedFeedCard;
+  readonly canonical: {
+    readonly post_id: string;
+    readonly source_url: string;
+    readonly source_domain: string;
+    readonly client_cache_domain: CacheDomain;
+    readonly detected_source_lang: string;
+    readonly units: readonly RecommendedCanonicalUnit[];
+  };
+  readonly audio_warmup: RecommendedAudioWarmupState;
+  readonly created_at_ms: number;
+  readonly updated_at_ms: number;
+  readonly updated_by: string;
+}
+
+export interface RecommendedFeedListResponse {
+  readonly items: readonly RecommendedFeedAdminSummary[];
+  readonly summary: {
+    readonly total_count: number;
+    readonly published_count: number;
+    readonly draft_count: number;
+    readonly archived_count: number;
+    readonly warmed_count: number;
+    readonly sample_pinned_post_id: string | null;
+  };
+}
+
+export type RecommendedFeedImportRequest =
+  | {
+      readonly mode: "url";
+      readonly region?: RegionCode;
+      readonly source_url: string;
+      readonly title?: string;
+      readonly excerpt?: string;
+      readonly media_kind?: RecommendedMediaKind;
+      readonly detected_source_lang?: string;
+      readonly sort_order?: number;
+    }
+  | {
+      readonly mode: "structured";
+      readonly region?: RegionCode;
+      readonly post_id?: string;
+      readonly title: string;
+      readonly source_url: string;
+      readonly excerpt?: string;
+      readonly media_kind?: RecommendedMediaKind;
+      readonly detected_source_lang?: string;
+      readonly sort_order?: number;
+      readonly units: readonly {
+        readonly unit_kind: UnitKind;
+        readonly author_id: string;
+        readonly parent_id?: string | null;
+        readonly clean_text: string;
+      }[];
+    };
+
+export interface RecommendedFeedUpdateRequest {
+  readonly title?: string;
+  readonly excerpt?: string;
+  readonly media_kind?: RecommendedMediaKind;
+  readonly detected_source_lang?: string;
+  readonly sort_order?: number;
+  readonly status?: RecommendedFeedStatus;
+  readonly publish_at_ms?: number | null;
+  readonly expire_at_ms?: number | null;
+}
+
+export interface RecommendedFeedTakedownResponse {
+  readonly item: RecommendedFeedRecordDetail;
+  readonly purged_cache_keys: readonly string[];
+  readonly removed_cache_entries: number;
+  readonly freed_bytes: number;
+}
+
 export const ADMIN_API_ROUTES = {
   sessionMe: "/admin/v1/session/me",
   sloSummary: "/admin/v1/observability/slo-summary",
@@ -614,6 +763,18 @@ export const ADMIN_API_ROUTES = {
   computeCosts: "/admin/v1/operations/compute-costs",
   rateCards: "/admin/v1/operations/rate-cards",
   samplePosts: "/admin/v1/operations/sample-posts",
+  recommendedFeed: "/admin/v1/operations/recommended-feed",
+  recommendedFeedPost: (postId: string) =>
+    `/admin/v1/operations/recommended-feed/${encodeURIComponent(postId)}`,
+  recommendedFeedImport: "/admin/v1/operations/recommended-feed/import",
+  recommendedFeedUpdate: (postId: string) =>
+    `/admin/v1/operations/recommended-feed/${encodeURIComponent(postId)}/update`,
+  recommendedFeedWarmup: (postId: string) =>
+    `/admin/v1/operations/recommended-feed/${encodeURIComponent(postId)}/warmup`,
+  recommendedFeedTakedown: (postId: string) =>
+    `/admin/v1/operations/recommended-feed/${encodeURIComponent(postId)}/takedown`,
+  recommendedFeedAudio: (cacheKey: string) =>
+    `/admin/v1/operations/recommended-feed/audio/${encodeURIComponent(cacheKey)}`,
   behaviorInsights: "/admin/v1/product/behavior-insights",
   runtimeParams: "/admin/v1/product/runtime-params",
   abExperiments: "/admin/v1/product/ab-experiments",

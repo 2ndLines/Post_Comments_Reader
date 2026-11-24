@@ -45,6 +45,7 @@ import {
   requireAdminRoles,
 } from "./pipeline/auth-middleware.ts";
 import { evaluateChangeRequestProposal } from "./pipeline/change-request-validator.ts";
+import { registerRecommendedFeedProxyRoutes } from "./pipeline/recommended-feed-proxy.ts";
 import type {
   DailyGrowthRollupRow,
   GoldenEvalGatePort,
@@ -58,6 +59,8 @@ export interface CreateAdminAppOptions {
   telemetry?: RegionalTelemetryPort;
   goldenGate?: GoldenEvalGatePort;
   clockEpochMs?: () => number;
+  bffOrigin?: string;
+  bffFetchImpl?: typeof fetch;
 }
 
 interface AppDependencies {
@@ -862,6 +865,14 @@ export function createAdminServerBundle(options?: CreateAdminAppOptions): AdminS
   registerSessionAndObservabilityRoutes(app, deps);
   registerOpsRoutes(app, deps);
   registerOperationsAndProductRoutes(app, deps);
+  registerRecommendedFeedProxyRoutes(app, {
+    bffOrigin: options?.bffOrigin ?? process.env.BFF_ORIGIN ?? "http://127.0.0.1:8787",
+    fetchImpl: options?.bffFetchImpl ?? globalThis.fetch.bind(globalThis),
+    config: mergedConfig,
+    store,
+    clockEpochMs,
+    idempotency,
+  });
   registerGovernanceRoutes(app, deps);
   registerSupportComplianceAndAuditRoutes(app, deps);
 

@@ -20,6 +20,7 @@ import {
   type OidcAuthRuntimeConfig,
   PersistentBillingTransactionStore,
   PersistentQuotaLedger,
+  PersistentRecommendedFeedStore,
   PersistentRoutingPolicyStore,
   PersistentTestReportStore,
   PersistentTtsVendorStore,
@@ -79,6 +80,7 @@ export interface BffAppConfig {
   readonly verificationDeliveryConfig?: Partial<VerificationDeliveryRuntimeConfig>;
   readonly verificationDeliveryRouter?: VerificationDeliveryRouterPort;
   readonly storeKitBillingConfig?: Partial<StoreKitBillingRuntimeConfig>;
+  readonly enableOpsRoutes?: boolean;
   readonly publicWhitelistDomains?: ReadonlySet<string>;
   readonly runtimeParamsOverrides?: RuntimeParamsOverrides;
   readonly authSecrets?: Record<RegionCode, string>;
@@ -402,6 +404,7 @@ interface PersistentBundle {
   readonly reportStore: PersistentTestReportStore;
   readonly billingTxStore: PersistentBillingTransactionStore;
   readonly verificationConfigStore: PersistentVerificationConfigStore;
+  readonly recommendedFeedStore: PersistentRecommendedFeedStore;
   readonly orchestratorUrl: string;
 }
 
@@ -467,6 +470,10 @@ function createPersistentBundleIfConfigured(params: {
     params.config.verificationDeliveryConfig,
     params.nowEpochMs,
   );
+  const recommendedFeedStore = new PersistentRecommendedFeedStore(
+    params.config.dataDir,
+    params.nowEpochMs,
+  );
 
   return {
     quotaLedger,
@@ -479,6 +486,7 @@ function createPersistentBundleIfConfigured(params: {
     reportStore,
     billingTxStore,
     verificationConfigStore,
+    recommendedFeedStore,
     orchestratorUrl,
   };
 }
@@ -520,6 +528,41 @@ function buildDynamicSessionGatewayResolver(params: {
     );
     return gateway;
   };
+}
+
+function buildFeedResponseFromStore(
+  c: Context,
+  feedStore: PersistentRecommendedFeedStore,
+  nowEpochMs: number,
+): Response {
+  const requestedRegion = RegionCodeSchema.safeParse(c.req.query("region"));
+  const rawLimit = Number.parseInt(c.req.query("limit") ?? "20", 10);
+  const lang = c.req.query("lang");
+  const cursor = c.req.query("cursor");
+  const page = feedStore.listPublishedFeed({
+    region: requestedRegion.success ? requestedRegion.data : "Global-Region",
+    ...(lang ? { lang } : {}),
+    limit: Number.isFinite(rawLimit) ? rawLimit : 20,
+    ...(cursor ? { cursor } : {}),
+    nowEpochMs,
+  });
+  if (c.req.header("If-None-Match") === page.etag) {
+    return new Response(null, {
+      status: 304,
+      headers: { ETag: page.etag, "Cache-Control": "private, max-age=30" },
+    });
+  }
+  c.header("ETag", page.etag);
+  c.header("Cache-Control", "private, max-age=30");
+  return c.json(
+    {
+      items: page.items,
+      next_cursor: page.next_cursor,
+      has_more: page.has_more,
+      fallback_used: page.fallback_used,
+    },
+    200,
+  );
 }
 
 function registerCoreGatewayRoutes(params: {
@@ -570,7 +613,11 @@ function registerCoreGatewayRoutes(params: {
     if (!authRes.ok) {
       return sendBffError(c, authRes.error);
     }
-    return c.json({ items: listRecommendedFeedItems() }, 200);
+    const feedStore = params.persistentBundle?.recommendedFeedStore;
+    if (!feedStore) {
+      return c.json({ items: listRecommendedFeedItems(), next_cursor: null, has_more: false }, 200);
+    }
+    return buildFeedResponseFromStore(c, feedStore, params.nowEpochMs());
   });
 
   app.get("/v2/feed/posts/:postId/canonical", async (c) => {
@@ -580,7 +627,10 @@ function registerCoreGatewayRoutes(params: {
       return sendBffError(c, authRes.error);
     }
     const postId = c.req.param("postId") ?? "";
-    const canonical = getCanonicalRecommendedPost(postId);
+    const feedStore = params.persistentBundle?.recommendedFeedStore;
+    const canonical = feedStore
+      ? feedStore.getPublishedCanonicalPost(postId, { nowEpochMs: params.nowEpochMs() })
+      : getCanonicalRecommendedPost(postId);
     if (!canonical) {
       return sendBffError(c, {
         status: 404,
@@ -856,6 +906,7 @@ function mountPersistentOpsIfConfigured(params: {
   readonly verificationDeliveryConfig: Partial<VerificationDeliveryRuntimeConfig> | undefined;
   readonly verificationDeliveryRouter: VerificationDeliveryRouterPort | undefined;
   readonly storeKitBillingConfig: Partial<StoreKitBillingRuntimeConfig> | undefined;
+  readonly enableOpsRoutes: boolean | undefined;
   readonly fetchImpl: typeof fetch | undefined;
 }): void {
   if (!params.bundle) {
@@ -894,6 +945,7 @@ function mountPersistentOpsIfConfigured(params: {
     runtimeParams: params.runtimeParams,
     billingTxStore: params.bundle.billingTxStore,
     verificationConfigStore: params.bundle.verificationConfigStore,
+    recommendedFeedStore: params.bundle.recommendedFeedStore,
     ...(params.oidcAuthConfig ? { oidcConfig: params.oidcAuthConfig } : {}),
     ...(params.verificationDeliveryConfig
       ? { verificationDeliveryConfig: params.verificationDeliveryConfig }
@@ -904,6 +956,7 @@ function mountPersistentOpsIfConfigured(params: {
     ...(params.storeKitBillingConfig
       ? { storeKitBillingConfig: params.storeKitBillingConfig }
       : {}),
+    ...(params.enableOpsRoutes !== undefined ? { enableOpsRoutes: params.enableOpsRoutes } : {}),
     ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
   });
 }
@@ -1000,6 +1053,7 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
     verificationDeliveryConfig: config.verificationDeliveryConfig,
     verificationDeliveryRouter: config.verificationDeliveryRouter,
     storeKitBillingConfig: config.storeKitBillingConfig,
+    enableOpsRoutes: config.enableOpsRoutes,
     fetchImpl: config.fetchImpl,
   });
 
