@@ -74,7 +74,7 @@
 
 ## 四、本机容器编排与日常操作命令
 
-项目根目录提供统一编排文件 [docker-compose.yml](file:///Users/shi/workspace/Post_Comments_Reader/docker-compose.yml)、环境变量模板 [.env.example](file:///Users/shi/workspace/Post_Comments_Reader/.env.example) 与 [Makefile](file:///Users/shi/workspace/Post_Comments_Reader/Makefile) 快捷切换入口：
+项目根目录提供统一编排文件 [docker-compose.yml](file:///Users/shi/workspace/Post_Comments_Reader/docker-compose.yml)、受版本控制的环境变量模板 [.env.example](file:///Users/shi/workspace/Post_Comments_Reader/.env.example) 与 [Makefile](file:///Users/shi/workspace/Post_Comments_Reader/Makefile) 快捷切换入口；本机运行配置统一维护在根目录 `.env`（已被 `.gitignore` 忽略、严禁入库），由 Docker Compose 通过 `env_file` 自动透传至 `backend-bff` 与 `backend-orchestrator` 容器（容器内部监听地址与卷路径由 `environment` 覆盖保护，不与宿主机冲突）：
 
 * **一键环境切换（自动优雅停止旧环境，不删数据卷、不影响其他项目容器）**：
   ```bash

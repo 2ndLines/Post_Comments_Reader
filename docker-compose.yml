@@ -6,6 +6,9 @@ services:
       context: .
       dockerfile: backend-orchestrator/Dockerfile
     restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
     environment:
       PCR_ORCHESTRATOR_HOST: 0.0.0.0
       PCR_ORCHESTRATOR_PORT: "8788"
@@ -26,6 +29,9 @@ services:
     depends_on:
       backend-orchestrator:
         condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       PCR_ENABLE_OPS_ROUTES: ${PCR_ENABLE_OPS_ROUTES:-1}
