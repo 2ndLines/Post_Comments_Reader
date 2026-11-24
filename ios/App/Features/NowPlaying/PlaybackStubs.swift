@@ -66,7 +66,10 @@ actor InMemoryPlaybackQueue: PlaybackQueueManaging {
   private var items: [PostCardModel] = []
   private let catalog: [PostCardModel]
 
-  init(catalog: [PostCardModel]) { self.catalog = catalog }
+  init(catalog: [PostCardModel], initialPostIds: [String] = []) {
+    self.catalog = catalog
+    items = initialPostIds.compactMap { id in catalog.first { $0.postId == id } }
+  }
 
   func queue() async -> [PostCardModel] { items }
   nonisolated func queueUpdates() -> AsyncStream<[PostCardModel]> { AsyncStream { $0.finish() } }

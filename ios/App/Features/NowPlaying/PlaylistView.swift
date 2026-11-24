@@ -36,16 +36,24 @@ struct PlaylistView: View {
     .presentationDragIndicator(.hidden)
   }
 
+  /// The post's first image or video poster, else the platform's initial on a neutral tile.
+  @ViewBuilder private func artwork(_ card: PostCardModel) -> some View {
+    if card.mediaKind == .none {
+      Text(String(PlatformName.display(for: card.sourceDomain).prefix(1)).uppercased())
+        .dsText(.cardTitle).foregroundStyle(DSColor.foreground).frame(width: 48, height: 48)
+        .background(DSColor.secondary, in: RoundedRectangle(cornerRadius: DSRadius.small))
+    } else {
+      PostThumbnail(kind: card.mediaKind, width: 48, height: 48)
+    }
+  }
+
   private func row(_ card: PostCardModel) -> some View {
     let isCurrent = card.postId == currentPostId
     return Button {
       onPlay(card)
     } label: {
       HStack(spacing: 12) {
-        Text(String(PlatformName.display(for: card.sourceDomain).prefix(1)).uppercased())
-          .dsText(.cardTitle).foregroundStyle(DSColor.foreground)
-          .frame(width: 48, height: 48)
-          .background(DSColor.secondary, in: RoundedRectangle(cornerRadius: DSRadius.small))
+        artwork(card)
         VStack(alignment: .leading, spacing: 2) {
           Text(card.title).dsText(.listRow).fontWeight(isCurrent ? .semibold : .medium)
             .foregroundStyle(isCurrent ? DSColor.primary : DSColor.foreground).lineLimit(2)

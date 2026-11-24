@@ -27,7 +27,9 @@ final class AppRootModel: ObservableObject {
   init(authenticator: any AccountAuthenticating, epochMsProvider: @escaping @Sendable () -> Int64) {
     self.authenticator = authenticator
     let controller = StubPlaybackController()
-    let queue = InMemoryPlaybackQueue(catalog: StubPostLibrary.defaultRecommended)
+    let queue = InMemoryPlaybackQueue(
+      catalog: StubPostLibrary.catalog,
+      initialPostIds: StubPostLibrary.defaultFavorites.map(\.postId))
     let playbackStarter = ControllerBackedPlayback(controller: controller)
     home = HomeViewModel(
       library: StubPostLibrary(), queue: queue,

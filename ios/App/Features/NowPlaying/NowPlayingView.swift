@@ -7,9 +7,17 @@ struct NowPlayingView: View {
   let postTitle: String
   let postBody: String
   let onClose: () -> Void
-  let onOpenPlaylist: () -> Void
+  @ObservedObject var playlist: PlaylistViewModel
+  let onPlayPost: (PostCardModel) -> Void
+  let onAddLink: () -> Void
   @State private var isBodyExpanded = false
-  @State private var isOptionsPresented = false
+  /// One sheet at a time over the player: playback options or the playlist.
+  @State private var activeSheet: PlayerSheet?
+
+  private enum PlayerSheet: Identifiable {
+    case options, playlist
+    var id: Self { self }
+  }
   private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
   var body: some View {
@@ -27,13 +35,24 @@ struct NowPlayingView: View {
         }
         .padding(.horizontal, 16).padding(.bottom, 16)
       }
-      PlayerControlsPanel(model: model, onOpenPlaylist: onOpenPlaylist)
+      PlayerControlsPanel(model: model, onOpenPlaylist: { activeSheet = .playlist })
     }
     .background(DSColor.background.ignoresSafeArea())
     .task { await model.refresh() }
     .onReceive(ticker) { _ in Task { await model.refresh() } }
-    .sheet(isPresented: $isOptionsPresented) {
-      PlaybackOptionsView(model: model).padding(.top, 24).presentationDetents([.medium])
+    .sheet(item: $activeSheet) { sheet in
+      switch sheet {
+      case .options:
+        PlaybackOptionsView(model: model).padding(.top, 24).presentationDetents([.medium])
+      case .playlist:
+        PlaylistView(
+          model: playlist, currentPostId: model.display.postId,
+          onPlay: { card in
+            activeSheet = nil
+            onPlayPost(card)
+          },
+          onAdd: onAddLink, onClose: { activeSheet = nil })
+      }
     }
   }
 
@@ -47,7 +66,7 @@ struct NowPlayingView: View {
           .foregroundStyle(DSColor.mutedForeground)
         Spacer()
         DSIconButton(systemName: "slider.horizontal.3", label: NowPlayingCopy.optionsLabel) {
-          isOptionsPresented = true
+          activeSheet = .options
         }
       }
       Text(postTitle).dsText(.emphasis).foregroundStyle(DSColor.foreground)

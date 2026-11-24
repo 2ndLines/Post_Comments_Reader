@@ -48,6 +48,6 @@ struct QuotaGateSheet: View {
     }
     .padding(.horizontal, 20).padding(.bottom, 30)
     .background(DSColor.background.ignoresSafeArea())
-    .presentationDetents([.height(360)])
+    .presentationDetents([.height(330)])
   }
 }

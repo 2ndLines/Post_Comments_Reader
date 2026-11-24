@@ -51,7 +51,7 @@ final class HomeViewModelTests: XCTestCase {
     let (model, _) = makeModel(recommended: [card("a")], favorites: [card("f")])
     await model.load()
     XCTAssertEqual(
-      model.menuActions(for: card("a")), [.playNow, .playNext, .addToPlaylist, .viewOriginal])
+      model.menuActions(for: card("a")), [.addToPlaylist, .playNext, .viewOriginal, .playNow])
     await model.select(.favorites)
     XCTAssertTrue(model.menuActions(for: card("f")).contains(.delete))
   }

@@ -72,6 +72,8 @@ private struct CardPressStyle: ButtonStyle {
 /// Stand-in for the post's first image or video poster, 80x60.
 struct PostThumbnail: View {
   let kind: PostMediaKind
+  var width: CGFloat = 80
+  var height: CGFloat = 60
 
   var body: some View {
     RoundedRectangle(cornerRadius: DSRadius.small)
@@ -80,7 +82,7 @@ struct PostThumbnail: View {
           colors: [DSColor.primary.opacity(0.85), DSColor.primary.opacity(0.35)],
           startPoint: .topLeading, endPoint: .bottomTrailing)
       )
-      .frame(width: 80, height: 60)
+      .frame(width: width, height: height)
       .overlay {
         if kind == .video {
           Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(.white)
@@ -99,7 +101,9 @@ enum PlatformName {
     switch domain {
     case "news.ycombinator.com": return "Hacker News"
     case "v2ex.com": return "V2EX"
-    case "sample.local": return "Hacker News"
+    case "lobste.rs": return "Lobsters"
+    case "forum.rust-ge.org": return "Rust 社区"
+    case "linux.do": return "LINUX DO"
     default: return domain
     }
   }

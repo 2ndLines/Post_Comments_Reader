@@ -7,19 +7,42 @@ enum ShareOverlayState: Equatable, CaseIterable {
   case needsAppAuthorization
   case needsSignIn
 
-  var message: String {
+  var title: String {
     switch self {
     case .checking: return "正在处理"
-    case .received: return "已收下，稍后可在 App 里收听"
-    case .needsAppAuthorization: return "这篇需要在 App 里授权后才能收下"
-    case .needsSignIn: return "请先在 App 里登录"
+    case .received: return "已加入收听队列"
+    case .needsAppAuthorization: return "已加入队列"
+    case .needsSignIn: return "请先登录"
+    }
+  }
+
+  var message: String {
+    switch self {
+    case .checking: return "正在检查链接"
+    case .received: return "内容已保存，可以随时收听。"
+    case .needsAppAuthorization: return "这个网站需要登录，请在 App 中完成登录后收听。"
+    case .needsSignIn: return "登录后才能把帖子加入收听队列。"
     }
   }
 
   var openButtonTitle: String {
     switch self {
     case .needsSignIn: return "打开 App 登录"
-    default: return "在 App 中打开"
+    case .needsAppAuthorization: return "打开 App"
+    default: return "立即收听"
+    }
+  }
+
+  var dismissButtonTitle: String {
+    self == .needsSignIn ? "取消" : "完成"
+  }
+
+  var symbol: String {
+    switch self {
+    case .checking: return "hourglass"
+    case .received: return "checkmark"
+    case .needsAppAuthorization: return "key"
+    case .needsSignIn: return "exclamationmark.shield"
     }
   }
 }

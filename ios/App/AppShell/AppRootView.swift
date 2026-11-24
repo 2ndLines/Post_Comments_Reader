@@ -79,15 +79,9 @@ struct AppRootView: View {
         model: model.nowPlaying,
         postTitle: model.home.title(forPostId: model.nowPlaying.display.postId),
         postBody: model.home.excerpt(forPostId: model.nowPlaying.display.postId),
-        onClose: close, onOpenPlaylist: { model.sheet = .playlist })
-    case .playlist:
-      PlaylistView(
-        model: model.playlist, currentPostId: model.nowPlaying.display.postId,
-        onPlay: { card in
-          model.sheet = nil
-          Task { await model.home.playNow(card) }
-        },
-        onAdd: { model.sheet = .addLink }, onClose: close)
+        onClose: close, playlist: model.playlist,
+        onPlayPost: { card in Task { await model.home.playNow(card) } },
+        onAddLink: { model.sheet = .addLink })
     case .search: SearchSheet(model: model.search, home: model.home, onClose: close)
     case .notices: NoticesSheet(model: model.notices, onClose: close)
     case .addLink: AddLinkView(model: model.addLink, onClose: close)

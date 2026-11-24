@@ -86,5 +86,6 @@
 - [x] 设置整页（账号卡片、分组行、子页：账号/播报设置/App 通知/外观/存储空间/隐私与安全含站点登录/帮助中心/关于）— `ios/App/Features/Settings/*`；`SettingsViewModelTests`（站点登录在「隐私与安全」内，不再作为独立入口）
 - [x] 搜索（分组结果、空态）、通知（新通知/更早、红点、相对时间）— `ios/App/Features/Search/*`；`SearchViewModelTests`
 - [x] 播放列表（72pt 行、当前项高亮）、配额拦截层（警示图标、升级/本机朗读/取消）— `ios/App/Features/NowPlaying/PlaylistView.swift`、`Quota/QuotaGateSheet.swift`；`QuotaGateHomeTests`
-- [ ] 未对照/未做：应用内浏览器头部、分享浮层；设置子页的「帮助中心/关于」文档链接未接；播放列表原型无上移/移除按钮，已按原型去掉入口（视图模型能力保留）
+- [x] 第二轮对照：搜索结果、播放列表（叠在播放器上）、配额拦截层、应用内浏览器头部（关闭键+锁形主机胶囊）、分享浮层三种状态（渲染图）；操作面板顺序改为原型的「加入播放列表/接下来播放/查看原文/立即播放」；桩数据换成原型样例帖
+- [ ] 未对照/未做：设置子页的「帮助中心/关于」文档链接未接；播放列表原型无上移/移除按钮，已按原型去掉入口（视图模型能力保留）
 - [x] 登录流程：介绍页插画（分享/多声音/翻译三页）、「跳过」文字按钮、欢迎页光晕图标与页脚文案、验证码获取小胶囊 — `ios/App/Features/SignIn/IntroArt.swift`、`WelcomeView.swift`、`DSButtonStyle.swift`(DSPillStyle)；欢迎页与介绍页第一页已与原型并排核对，第二、三页按原型源码实现未逐屏截图
