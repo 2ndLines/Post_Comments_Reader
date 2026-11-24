@@ -44,9 +44,26 @@ public struct RandomTraceIdGenerator: TraceIdGenerating {
   }
 }
 
+public protocol HmacSigningKeyProviding: Sendable {
+  func currentSigningKeyData() async -> Data
+}
+
+public struct StaticHmacSigningKeyProvider: HmacSigningKeyProviding {
+  private let keyData: Data
+
+  public init(signingKey: SymmetricKey) {
+    self.keyData = signingKey.withUnsafeBytes { Data($0) }
+  }
+
+  public func currentSigningKeyData() async -> Data {
+    keyData
+  }
+}
+
 /// Generates replay-protected Bearer + HMAC-SHA256 authentication headers per BFF OpenAPI v2.6.
 public struct RequestHmacSigner: Sendable {
   private let signingKeyData: Data
+  private let signingKeyProvider: (any HmacSigningKeyProviding)?
   private let accessTokenProvider: any AccessTokenProviding
   private let deviceAttestProvider: any DeviceAttestProviding
   private let nonceGenerator: any NonceGenerating
@@ -60,6 +77,22 @@ public struct RequestHmacSigner: Sendable {
     traceIdGenerator: any TraceIdGenerating = RandomTraceIdGenerator()
   ) {
     self.signingKeyData = signingKey.withUnsafeBytes { Data($0) }
+    self.signingKeyProvider = nil
+    self.accessTokenProvider = accessTokenProvider
+    self.deviceAttestProvider = deviceAttestProvider
+    self.nonceGenerator = nonceGenerator
+    self.traceIdGenerator = traceIdGenerator
+  }
+
+  public init(
+    signingKeyProvider: any HmacSigningKeyProviding,
+    accessTokenProvider: any AccessTokenProviding,
+    deviceAttestProvider: any DeviceAttestProviding = EphemeralDeviceAttestProvider(),
+    nonceGenerator: any NonceGenerating = RandomNonceGenerator(),
+    traceIdGenerator: any TraceIdGenerating = RandomTraceIdGenerator()
+  ) {
+    self.signingKeyData = Data()
+    self.signingKeyProvider = signingKeyProvider
     self.accessTokenProvider = accessTokenProvider
     self.deviceAttestProvider = deviceAttestProvider
     self.nonceGenerator = nonceGenerator
@@ -73,7 +106,8 @@ public struct RequestHmacSigner: Sendable {
     nowEpochMs: Int64,
     body: Data,
     attestToken: String = "ios_device_attest_default",
-    bearerToken: String = "pcr_signed_bearer_token_v26"
+    bearerToken: String = "pcr_signed_bearer_token_v26",
+    overrideSigningKeyData: Data? = nil
   ) -> [String: String] {
     let timestampSec = nowEpochMs / 1000
     let nonce = nonceGenerator.nextNonce()
@@ -86,7 +120,8 @@ public struct RequestHmacSigner: Sendable {
         timestampSec: timestampSec,
         nonce: nonce
       ),
-      body: body
+      body: body,
+      keyData: overrideSigningKeyData ?? signingKeyData
     )
     return [
       "Authorization": "Bearer \(bearerToken)",
@@ -108,6 +143,7 @@ public struct RequestHmacSigner: Sendable {
   ) async -> [String: String] {
     let attest = await deviceAttestProvider.currentAttestationToken()
     let bearer = await accessTokenProvider.currentAccessToken()
+    let dynamicKey = await signingKeyProvider?.currentSigningKeyData()
     return signRequest(
       method: method,
       path: path,
@@ -115,7 +151,8 @@ public struct RequestHmacSigner: Sendable {
       nowEpochMs: nowEpochMs,
       body: body,
       attestToken: attest,
-      bearerToken: bearer
+      bearerToken: bearer,
+      overrideSigningKeyData: dynamicKey
     )
   }
 
@@ -141,7 +178,8 @@ public struct RequestHmacSigner: Sendable {
         timestampSec: tsSec,
         nonce: nonce
       ),
-      body: body
+      body: body,
+      keyData: signingKeyData
     )
     return expected == providedHmac.lowercased()
   }
@@ -154,13 +192,16 @@ public struct RequestHmacSigner: Sendable {
     let nonce: String
   }
 
-  private func computePayloadHmacHex(canonicalHeaderInput: HmacCanonicalInput, body: Data) -> String
-  {
+  private func computePayloadHmacHex(
+    canonicalHeaderInput: HmacCanonicalInput,
+    body: Data,
+    keyData: Data
+  ) -> String {
     let prefix =
       "\(canonicalHeaderInput.method.uppercased())\n\(canonicalHeaderInput.path)\n\(canonicalHeaderInput.region.rawValue)\n\(canonicalHeaderInput.timestampSec)\n\(canonicalHeaderInput.nonce)\n"
     var canonicalBytes = Data(prefix.utf8)
     canonicalBytes.append(body)
-    let key = SymmetricKey(data: signingKeyData)
+    let key = SymmetricKey(data: keyData)
     let mac = HMAC<SHA256>.authenticationCode(for: canonicalBytes, using: key)
     return mac.map { String(format: "%02x", $0) }.joined()
   }

@@ -1,0 +1,197 @@
+import Foundation
+import IngestKit
+import ShareExtensionCore
+import SharedKit
+
+private struct ProductionStorageBundle {
+  let keychain: any KeychainStoring
+  let postStore: any EncryptedPostStoring
+  let audioCache: EncryptedAudioCacheStore?
+  let bookmarkStore: (any BookmarkPersisting)?
+}
+
+private struct ProductionNetworkBundle {
+  let config: BffRuntimeConfig
+  let transport: any StreamingHttpTransport
+  let sessionStore: BffSessionStore
+  let signer: RequestHmacSigner
+}
+
+extension AppServiceContainer {
+  static func makeProduction(
+    config: BffRuntimeConfig = .fromProcessEnvironment(),
+    epochMsProvider: @escaping @Sendable () -> Int64 = Self.systemEpochMs
+  ) -> AppServiceContainer {
+    let storage = makeStorageBundle()
+    let network = makeNetworkBundle(config: config, keychain: storage.keychain)
+    let library = BffPostLibrary(
+      config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+      postStore: storage.postStore, epochMsProvider: epochMsProvider)
+    let notices = AppNoticeStore(epochMsProvider: epochMsProvider)
+    let playback = makePlaybackEngine(storage: storage, network: network, library: library)
+    let sharedContainer = FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")
+    let capturer = makeCaptureService(
+      sharedContainer: sharedContainer, storage: storage, library: library, notices: notices)
+    let quotaService = BffQuotaGateService(
+      config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+      playbackController: playback.engine, postStore: storage.postStore, notices: notices)
+    let inboxBootstrap = InboxKeyBootstrap(
+      keychain: storage.keychain, sharedContainerDirectory: sharedContainer)
+    let authenticator = BffAccountAuthenticator(
+      config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+      signer: network.signer, postStore: storage.postStore, epochMsProvider: epochMsProvider)
+    return AppServiceContainer(
+      authenticator: authenticator, library: library,
+      queue: PersistentPlaybackQueue(library: library),
+      playbackController: playback.engine, playbackResumer: playback.engine,
+      playbackSeeker: playback.engine,
+      playbackStarter: ControllerBackedPlayback(controller: playback.engine),
+      quotaReserver: quotaService, quotaGate: quotaService, capturer: capturer, notices: notices,
+      siteSessions: KeychainSiteSessionManager(keychain: storage.keychain),
+      makeBrowserEngine: { WKBrowserEngine() }, epochMsProvider: epochMsProvider,
+      favoriteStatus: { postId in await library.isFavorite(postId: postId) },
+      onAppLaunch: {
+        await playback.networkMonitor.startMonitoring()
+        await inboxBootstrap.ensurePublicKeyExported()
+      },
+      onSignedInRefresh: {
+        await library.refreshRecommendedFeed()
+        _ = await capturer.ingestSharedInboxEnvelopes()
+      }
+    )
+  }
+
+  private static func makeStorageBundle() -> ProductionStorageBundle {
+    let keychain: any KeychainStoring = SystemKeychainVault()
+    let baseDir = resolveAppStorageDirectory()
+    let postStore = makePostStore(baseDir: baseDir, keychain: keychain)
+    let audioCache = try? EncryptedAudioCacheStore(
+      cacheDirectory: baseDir.appendingPathComponent("audio_cache", isDirectory: true),
+      keychain: keychain,
+      postStore: postStore
+    )
+    let bookmarkStore = try? FileEncryptedBookmarkStore(
+      directory: baseDir.appendingPathComponent("bookmarks", isDirectory: true),
+      keychain: keychain
+    )
+    return ProductionStorageBundle(
+      keychain: keychain, postStore: postStore, audioCache: audioCache, bookmarkStore: bookmarkStore
+    )
+  }
+
+  private static func makeNetworkBundle(config: BffRuntimeConfig, keychain: any KeychainStoring)
+    -> ProductionNetworkBundle
+  {
+    let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: config.defaultRegion)
+    let transport = config.makeStreamingTransport(for: config.defaultRegion)
+    let signer = RequestHmacSigner(
+      signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
+    return ProductionNetworkBundle(
+      config: config, transport: transport, sessionStore: sessionStore, signer: signer)
+  }
+
+  private static func makePlaybackEngine(
+    storage: ProductionStorageBundle,
+    network: ProductionNetworkBundle,
+    library: BffPostLibrary
+  ) -> (engine: PlaybackEngine, networkMonitor: SystemNetworkStatusMonitor) {
+    let router = network.config.makeRouter(for: network.config.defaultRegion)
+    let sseClient = SseStreamingOrchestrationClient(
+      router: router, signer: network.signer, transport: network.transport,
+      postStore: storage.postStore
+    )
+    let integrityGate = IntegrityAssertionGate(
+      postStore: storage.postStore, audioCache: storage.audioCache)
+    let audioTransport = network.config.makeAudioDataTransport(
+      for: network.config.defaultRegion, accessTokenProvider: network.sessionStore)
+    let mixer = AudioMixerPipeline(
+      renderBackend: AVAudioEngineRenderBackend(), audioTransport: audioTransport)
+    let offlineCoordinator = OfflineFallbackCoordinator(
+      postStore: storage.postStore, integrityGate: integrityGate,
+      speechSynthesizer: AVSpeechOfflineSynthesizer(), mixer: mixer
+    )
+    let networkMonitor = SystemNetworkStatusMonitor()
+    let engine = PlaybackEngine(
+      postStore: storage.postStore, sseClient: sseClient, integrityGate: integrityGate,
+      audioCache: storage.audioCache, mixer: mixer, offlineCoordinator: offlineCoordinator,
+      privacyGuard: LockScreenPrivacyGuard(), bookmarkStore: storage.bookmarkStore,
+      networkMonitor: networkMonitor,
+      remotePostLoader: { postId in try await library.loadOrFetchCanonicalPost(postId: postId) }
+    )
+    return (engine, networkMonitor)
+  }
+
+  private static func makeCaptureService(
+    sharedContainer: URL?,
+    storage: ProductionStorageBundle,
+    library: BffPostLibrary,
+    notices: AppNoticeStore
+  ) -> PostCaptureService {
+    let webKitExtractor = OnDemandWebKitExtractor(keychain: storage.keychain)
+    let inboxConsumer = sharedContainer.map { container in
+      InboxConsumerCoordinator(
+        inboxDirectory: container.appendingPathComponent("Inbox", isDirectory: true),
+        keychain: storage.keychain, postStore: storage.postStore, webKitExtractor: webKitExtractor
+      )
+    }
+    return PostCaptureService(
+      webKitExtractor: webKitExtractor, inboxConsumer: inboxConsumer,
+      postStore: storage.postStore, keychain: storage.keychain,
+      onPostPersisted: { post, title in
+        await library.registerCapturedPost(post, title: title)
+        await notices.record(kind: .postReady, relatedDomain: post.sourceDomain)
+      }
+    )
+  }
+
+  private static func makePostStore(baseDir: URL, keychain: any KeychainStoring)
+    -> any EncryptedPostStoring
+  {
+    let postDir = baseDir.appendingPathComponent("posts", isDirectory: true)
+    if let diskStore = try? EncryptedPostStore(rootDirectory: postDir, keychain: keychain) {
+      return diskStore
+    }
+    let fallbackDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("pcr_posts_fallback", isDirectory: true)
+    if let tempStore = try? EncryptedPostStore(rootDirectory: fallbackDir, keychain: keychain) {
+      return tempStore
+    }
+    return InMemoryFallbackPostStore()
+  }
+
+  private static func resolveAppStorageDirectory() -> URL {
+    let root =
+      FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+      ?? FileManager.default.temporaryDirectory
+    return root.appendingPathComponent("PostCommentsReader", isDirectory: true)
+  }
+}
+
+private actor InMemoryFallbackPostStore: EncryptedPostStoring {
+  private var posts: [String: CanonicalPost] = [:]
+
+  func savePost(_ post: CanonicalPost, nowEpochMs: Int64) async throws(StorageSecurityError) {
+    posts[post.postId] = post
+  }
+
+  func loadPost(postId: String) async throws(StorageSecurityError) -> CanonicalPost? {
+    posts[postId]
+  }
+
+  func verifyUnitSha256(postId: String, unitId: String, expectedSha256: String)
+    async throws(StorageSecurityError) -> Bool
+  {
+    posts[postId]?.units.first(where: { $0.unitId == unitId })?.textSha256 == expectedSha256
+  }
+
+  func recordAudioSegment(_ segment: AudioSegmentRecord) async throws(StorageSecurityError) {}
+
+  func enforceStoragePolicy(maxAudioBytes: Int64, retentionDays: Int, nowEpochMs: Int64)
+    async throws(StorageSecurityError)
+  {}
+
+  func performCryptoShredding(scope: WipeScope) async throws(StorageSecurityError) {
+    if case .allLocalUserData = scope { posts.removeAll() }
+  }
+}

@@ -21,16 +21,23 @@ struct AppRootView: View {
     .environment(\.locale, AppLocalization.locale)
     .task { await model.start() }
     .task { await model.notices.refresh() }
+    .onOpenURL { url in
+      Task { await model.handleIncomingURL(url) }
+    }
     .onChange(of: scenePhase) { newPhase in
       Task {
         if newPhase == .background { await model.browser.handleDidEnterBackground() }
         if newPhase != .inactive {
           await model.siteGated.foregroundScreenChanged(isActive: newPhase == .active)
         }
+        if newPhase == .active {
+          await model.handleDidBecomeActive()
+        }
       }
     }
   }
 
+  /// Changing the language rebuilds each screen so every string is looked up again.
   private var language: AppLanguage { model.settings.preferences.appLanguage }
 
   private var mainInterface: some View {

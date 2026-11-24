@@ -91,6 +91,14 @@ targets:
       - target: ShareExtensionCore
       - target: IngestKit
       - target: PostCommentsShareExtension
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleTypeRole: Editor
+            CFBundleURLName: com.pcr.app
+            CFBundleURLSchemes:
+              - pcr
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.app

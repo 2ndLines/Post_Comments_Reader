@@ -102,7 +102,7 @@ final class SignInViewModelTests: XCTestCase {
     XCTAssertEqual(model.error?.target, .code)
     await auth.setConfirm(.failure(.codeExpired))
     await model.confirm()
-    XCTAssertEqual(model.error?.message, "验证码已过期，请重新获取")
+    XCTAssertEqual(model.error?.message, String(localized: "验证码已过期，请重新获取"))
   }
 
   func testNetworkFailureOnConfirmAndRequest() async {
@@ -140,11 +140,11 @@ final class SignInViewModelTests: XCTestCase {
     let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
     let model = makeModel(auth)
     model.email = "a@b.co"
-    XCTAssertEqual(model.codeHint, "请先获取验证码")
+    XCTAssertEqual(model.codeHint, String(localized: "请先获取验证码"))
     XCTAssertFalse(model.isCountingDown)
     await model.requestCode()
     XCTAssertTrue(model.isCountingDown)
-    XCTAssertNotEqual(model.codeHint, "请先获取验证码")
+    XCTAssertNotEqual(model.codeHint, String(localized: "请先获取验证码"))
   }
 
   func testAppleGrantedCancelledFailed() async {

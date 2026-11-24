@@ -22,6 +22,26 @@ public actor PlaybackEngineStub: PlaybackControlling {
     }
   }
 
+  public func resumePlayback() async {
+    if case .paused(let postId, let chapterId, let elapsedMs) = state {
+      state = .playingCloudPrimary(postId: postId, chapterId: chapterId, elapsedMs: elapsedMs)
+    }
+  }
+
+  public func setPlaybackRate(_ rate: Double) async {}
+
+  public func seek(toMilliseconds positionMs: Int) async {
+    let clamped = max(0, positionMs)
+    switch state {
+    case .playingCloudPrimary(let postId, let chapterId, _):
+      state = .playingCloudPrimary(postId: postId, chapterId: chapterId, elapsedMs: clamped)
+    case .paused(let postId, let chapterId, _):
+      state = .paused(postId: postId, chapterId: chapterId, elapsedMs: clamped)
+    default:
+      break
+    }
+  }
+
   public func handleRemoteNextChapter() async {}
 
   public func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {}

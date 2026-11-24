@@ -75,6 +75,16 @@ public struct PendingShareIntent: Sendable, Equatable, CustomStringConvertible,
   }
 }
 
+public struct CapturePrefetchConfig: Sendable, Equatable {
+  public let prefetchPostCount: Int
+  public let commentLimitPerPost: Int
+
+  public init(prefetchPostCount: Int, commentLimitPerPost: Int) {
+    self.prefetchPostCount = max(1, prefetchPostCount)
+    self.commentLimitPerPost = max(1, commentLimitPerPost)
+  }
+}
+
 public protocol PostCapturing: Sendable {
   func submitLink(_ url: URL, origin: LinkOrigin) async throws(LinkRejection) -> PostCaptureEntry
   func currentCaptures() async -> [PostCaptureEntry]
@@ -84,6 +94,13 @@ public protocol PostCapturing: Sendable {
   func setForegroundScreenActive(_ isActive: Bool) async
   func setBackgroundAudioPlaybackActive(_ isActive: Bool) async
   func handleDidEnterBackground() async
+  func updatePrefetchConfig(_ config: CapturePrefetchConfig) async
+  func ingestSharedInboxEnvelopes() async -> [PostCaptureEntry]
+}
+
+extension PostCapturing {
+  public func updatePrefetchConfig(_ config: CapturePrefetchConfig) async {}
+  public func ingestSharedInboxEnvelopes() async -> [PostCaptureEntry] { [] }
 }
 
 public protocol PendingShareIntentHandling: Sendable {

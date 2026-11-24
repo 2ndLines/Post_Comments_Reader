@@ -16,9 +16,9 @@ final class NowPlayingViewModel: ObservableObject {
   @Published private(set) var isTranslationShown = false
   @Published private(set) var isFavorite = false
 
-  /// Script content is development stub data until the real transcript stream is wired.
-  let transcript = StubTranscript.lines
-  let totalDurationMs = StubTranscript.totalDurationMs
+  /// Starts with development fixture lines and swaps to live core entries once a post streams.
+  @Published private(set) var transcript = StubTranscript.lines
+  @Published private(set) var totalDurationMs = StubTranscript.totalDurationMs
   var onToggleFavorite: (String, Bool) async -> Void = { _, _ in }
   var favoriteStatus: (String) async -> Bool = { _ in false }
 
@@ -27,7 +27,10 @@ final class NowPlayingViewModel: ObservableObject {
   let clock = PlaybackClock()
   /// The last line that has started by the current position. Updated only when the line changes.
   @Published private(set) var activeLineIndex = 0
-  var activeSpeaker: String { display.postId == nil ? "" : transcript[activeLineIndex].speaker }
+  var activeSpeaker: String {
+    guard display.postId != nil, transcript.indices.contains(activeLineIndex) else { return "" }
+    return transcript[activeLineIndex].speaker
+  }
   var activeSpeakerInitial: String { String(activeSpeaker.prefix(1)).uppercased() }
   var rateLabel: String { Self.format(rate: rate) }
 
@@ -98,6 +101,9 @@ final class NowPlayingViewModel: ObservableObject {
   func refresh() async {
     let previousPostId = display.postId
     let next = NowPlayingDisplay(state: await controller.currentState())
+    if let postId = next.postId {
+      await syncTranscriptIfAvailable(forPostId: postId)
+    }
     // `display` carries a stale position: read it from `clock`. Assigning only on a real change keeps
     // the half-second refresh from redrawing every screen that observes this model.
     if clock.elapsedMs != next.elapsedMs { clock.elapsedMs = next.elapsedMs }
@@ -107,6 +113,36 @@ final class NowPlayingViewModel: ObservableObject {
     if let postId = display.postId, postId != previousPostId {
       isFavorite = await favoriteStatus(postId)
     }
+  }
+
+  private func syncTranscriptIfAvailable(forPostId postId: String) async {
+    let entries = await controller.transcriptEntries(forPostId: postId)
+    guard !entries.isEmpty else { return }
+    let mapped = entries.map(Self.mapTranscriptLine)
+    if mapped != transcript {
+      transcript = mapped
+      let computedDuration = entries.map { $0.startMs + $0.durationMs }.max() ?? 0
+      totalDurationMs = max(computedDuration, 1_000)
+    }
+  }
+
+  private static func mapTranscriptLine(_ entry: PlaybackTranscriptEntry) -> TranscriptLine {
+    let role: TranscriptLine.Role =
+      switch entry.role {
+      case .postBody: .postBody
+      case .host: .host
+      case .commenter: .commenter
+      case .reply: .reply
+      case .imageOnly: .imageOnly
+      }
+    return TranscriptLine(
+      id: entry.id,
+      speaker: entry.speaker,
+      text: entry.text,
+      role: role,
+      startMs: entry.startMs,
+      sourceText: entry.sourceText
+    )
   }
 
   func togglePlayPause() async {
@@ -160,4 +196,4 @@ final class NowPlayingViewModel: ObservableObject {
   }
 }
 
-extension PlaybackEngine: PlaybackResuming {}
+extension PlaybackEngine: PlaybackResuming, PlaybackSeeking {}

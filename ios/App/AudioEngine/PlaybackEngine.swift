@@ -3,23 +3,24 @@ import SharedKit
 
 /// Complete actor-isolated WBS-B2 audio playback, verification, mixing, and offline fallback engine.
 public actor PlaybackEngine: PlaybackControlling {
-  private let postStore: any EncryptedPostStoring
-  private let sseClient: SseStreamingOrchestrationClient
+  let postStore: any EncryptedPostStoring
+  let sseClient: SseStreamingOrchestrationClient
   private let integrityGate: IntegrityAssertionGate
-  private let mixer: AudioMixerPipeline
-  private let offlineCoordinator: OfflineFallbackCoordinator
-  private let privacyGuard: LockScreenPrivacyGuard
+  let mixer: AudioMixerPipeline
+  let offlineCoordinator: OfflineFallbackCoordinator
+  let privacyGuard: LockScreenPrivacyGuard
   private let bookmarkStore: (any BookmarkPersisting)?
   private let networkMonitor: any NetworkStatusMonitoring
   private let clock: any AudioClock
   private let utteranceExecutor: PlaybackUtteranceExecutor
+  private let remotePostLoader: (@Sendable (String) async throws -> CanonicalPost?)?
 
-  private var state: PlaybackSessionState = .idle
-  private var timeline = PlaybackTimelineTracker()
-  private var languagePrefs = LanguagePreferences()
-  private var candidateOfflinePostIds: [String] = []
-  private var playbackRate = 1.0
-  private var isLockScreenPrivacyEnabled = false
+  var state: PlaybackSessionState = .idle
+  var timeline = PlaybackTimelineTracker()
+  var languagePrefs = LanguagePreferences()
+  var candidateOfflinePostIds: [String] = []
+  var playbackRate = 1.0
+  var isLockScreenPrivacyEnabled = false
 
   public init(
     postStore: any EncryptedPostStoring,
@@ -32,7 +33,8 @@ public actor PlaybackEngine: PlaybackControlling {
     bookmarkStore: (any BookmarkPersisting)? = nil,
     networkMonitor: any NetworkStatusMonitoring = SystemNetworkStatusMonitor(),
     clock: any AudioClock = SystemAudioClock(),
-    config: AudioRuntimeConfig = AudioRuntimeConfig()
+    config: AudioRuntimeConfig = AudioRuntimeConfig(),
+    remotePostLoader: (@Sendable (String) async throws -> CanonicalPost?)? = nil
   ) {
     self.postStore = postStore
     self.sseClient = sseClient
@@ -43,6 +45,7 @@ public actor PlaybackEngine: PlaybackControlling {
     self.bookmarkStore = bookmarkStore
     self.networkMonitor = networkMonitor
     self.clock = clock
+    self.remotePostLoader = remotePostLoader
     self.utteranceExecutor = PlaybackUtteranceExecutor(
       integrityGate: integrityGate,
       audioCache: audioCache,
@@ -85,9 +88,7 @@ public actor PlaybackEngine: PlaybackControlling {
       try await runOfflineFallback(startingPostId: postId, reason: .clientNetworkDisconnected)
       return
     }
-    guard let post = try await postStore.loadPost(postId: postId) else {
-      throw AudioEngineError.postNotFoundLocally(postId: postId)
-    }
+    let post = try await resolveLocalOrRemotePost(postId: postId)
     let nowMs = await clock.nowEpochMs()
     try await postStore.savePost(post, nowEpochMs: nowMs)
     timeline.resetForPost(post)
@@ -97,6 +98,16 @@ public actor PlaybackEngine: PlaybackControlling {
     } catch let err as AudioEngineError {
       try await handleStreamFailure(err, postId: postId)
     }
+  }
+
+  private func resolveLocalOrRemotePost(postId: String) async throws -> CanonicalPost {
+    if let cached = try await postStore.loadPost(postId: postId) {
+      return cached
+    }
+    if let fetched = try await remotePostLoader?(postId) {
+      return fetched
+    }
+    throw AudioEngineError.postNotFoundLocally(postId: postId)
   }
 
   public func pausePlayback() async {
@@ -232,24 +243,5 @@ public actor PlaybackEngine: PlaybackControlling {
       throw error
     }
     try await runOfflineFallback(startingPostId: postId, reason: .serverAllRoutesUnavailable)
-  }
-
-  private func runOfflineFallback(startingPostId: String, reason: OfflineFallbackReason)
-    async throws
-  {
-    let outcome = try await offlineCoordinator.executeOfflineQueueFallback(
-      startingPostId: startingPostId,
-      candidatePostIds: candidateOfflinePostIds,
-      languagePrefs: languagePrefs,
-      playbackRate: playbackRate,
-      reason: reason
-    )
-    state = timeline.applyOfflineOutcome(outcome, reason: reason)
-    await publishNowPlayingMetadata()
-  }
-
-  private func publishNowPlayingMetadata() async {
-    let source = timeline.buildNowPlayingSource(playbackRate: playbackRate)
-    await privacyGuard.publish(source: source, isPrivacyEnabled: isLockScreenPrivacyEnabled)
   }
 }

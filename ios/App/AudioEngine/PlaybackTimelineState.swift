@@ -9,11 +9,19 @@ struct ChapterTimelineEntry: Sendable, Equatable {
   var totalDurationMs: Int
 }
 
+struct UtteranceTimingEntry: Sendable, Equatable {
+  let utteranceSeq: Int
+  let unitId: String?
+  let startMs: Int
+  let durationMs: Int
+}
+
 struct PlaybackTimelineTracker: Sendable {
   var activePostId: String?
   var activePostTitle = ""
   var activeAuthorLabel = ""
   var chapters: [ChapterTimelineEntry] = []
+  var utteranceTimings: [UtteranceTimingEntry] = []
   var announcedChapterIds: Set<String> = []
   var currentChapterIndex = 0
   var currentChapterElapsedMs = 0
@@ -31,6 +39,7 @@ struct PlaybackTimelineTracker: Sendable {
     activePostTitle = String((firstBody?.cleanText ?? post.postId).prefix(48))
     activeAuthorLabel = firstBody?.isAnonymous == true ? "匿名作者" : (firstBody?.authorId ?? "")
     chapters = []
+    utteranceTimings = []
     announcedChapterIds = []
     currentChapterIndex = 0
     currentChapterElapsedMs = 0
@@ -72,6 +81,33 @@ struct PlaybackTimelineTracker: Sendable {
         chapters[idx].unitIds.append(unitId)
       }
       chapters[idx].totalDurationMs += event.audioDescriptor.durationMs
+    }
+    let startMs = utteranceTimings.last.map { $0.startMs + $0.durationMs } ?? 0
+    utteranceTimings.append(
+      UtteranceTimingEntry(
+        utteranceSeq: event.utteranceSeq,
+        unitId: event.unitId,
+        startMs: startMs,
+        durationMs: max(0, event.audioDescriptor.durationMs)
+      )
+    )
+  }
+
+  mutating func applySeek(toMilliseconds positionMs: Int) {
+    let targetMs = max(0, positionMs)
+    guard !chapters.isEmpty else {
+      currentChapterElapsedMs = targetMs
+      return
+    }
+    var accumulatedMs = 0
+    for (idx, chapter) in chapters.enumerated() {
+      let chapterEnd = accumulatedMs + max(1, chapter.totalDurationMs)
+      if targetMs < chapterEnd || idx == chapters.count - 1 {
+        currentChapterIndex = idx
+        currentChapterElapsedMs = max(0, targetMs - accumulatedMs)
+        return
+      }
+      accumulatedMs += chapter.totalDurationMs
     }
   }
 

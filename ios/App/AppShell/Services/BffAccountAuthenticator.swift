@@ -1,0 +1,214 @@
+import Foundation
+import SharedKit
+
+/// Production `AccountAuthenticating` implementation backed by Regional BFF `/v2/auth/*` and Keychain.
+actor BffAccountAuthenticator: AccountAuthenticating {
+  private let config: BffRuntimeConfig
+  private let transport: any StreamingHttpTransport
+  private let sessionStore: BffSessionStore
+  private let signer: RequestHmacSigner
+  private let postStore: any EncryptedPostStoring
+  private let epochMsProvider: @Sendable () -> Int64
+  private let encoder = JSONEncoder()
+  private let decoder = JSONDecoder()
+
+  private var continuations: [UUID: AsyncStream<AuthPhase>.Continuation] = [:]
+
+  init(
+    config: BffRuntimeConfig,
+    transport: any StreamingHttpTransport,
+    sessionStore: BffSessionStore,
+    signer: RequestHmacSigner,
+    postStore: any EncryptedPostStoring,
+    epochMsProvider: @escaping @Sendable () -> Int64
+  ) {
+    self.config = config
+    self.transport = transport
+    self.sessionStore = sessionStore
+    self.signer = signer
+    self.postStore = postStore
+    self.epochMsProvider = epochMsProvider
+  }
+
+  func currentPhase() async -> AuthPhase {
+    if let session = await sessionStore.loadSession() {
+      return .signedIn(session.summary)
+    }
+    return .signedOut
+  }
+
+  nonisolated func phaseUpdates() -> AsyncStream<AuthPhase> {
+    let (stream, continuation) = AsyncStream<AuthPhase>.makeStream()
+    let id = UUID()
+    Task { await self.register(id, continuation) }
+    continuation.onTermination = { [weak self] _ in
+      Task { await self?.removeContinuation(id) }
+    }
+    return stream
+  }
+
+  func requestEmailCode(email: String) async throws(SignInFailure) -> EmailCodeChallenge {
+    let body = try encodeRequest(
+      BffSendEmailCodeRequest(email: email, homeRegion: config.defaultRegion))
+    let (status, data) = try await postJSON(path: "/v2/auth/email-code/send", body: body)
+    guard status == 200 else {
+      throw mapSignInFailure(statusCode: status, data: data)
+    }
+    guard let decoded = try? decoder.decode(BffSendEmailCodeResponse.self, from: data) else {
+      throw .rejected
+    }
+    return EmailCodeChallenge(
+      resendCooldownSec: decoded.resendCooldownSec,
+      issuedAtEpochMs: decoded.issuedAtEpochMs
+    )
+  }
+
+  func confirmEmailCode(email: String, code: String) async throws(SignInFailure) -> AccountSummary {
+    let body = try encodeRequest(
+      BffVerifyEmailCodeRequest(email: email, code: code, homeRegion: config.defaultRegion))
+    let (status, data) = try await postJSON(path: "/v2/auth/email-code/verify", body: body)
+    return try await handleAuthResponse(statusCode: status, data: data)
+  }
+
+  func signInWithApple(credential: AppleSignInCredential) async throws(SignInFailure)
+    -> AccountSummary
+  {
+    guard let idToken = String(data: credential.identityToken, encoding: .utf8),
+      let authCode = String(data: credential.authorizationCode, encoding: .utf8),
+      !idToken.isEmpty, !authCode.isEmpty
+    else {
+      throw .rejected
+    }
+    let body = try encodeRequest(
+      BffAppleSignInRequest(
+        identityToken: idToken,
+        authorizationCode: authCode,
+        homeRegion: config.defaultRegion
+      )
+    )
+    let (status, data) = try await postJSON(path: "/v2/auth/apple", body: body)
+    return try await handleAuthResponse(statusCode: status, data: data)
+  }
+
+  func signOut() async {
+    let token = await sessionStore.currentAccessToken()
+    let region = await sessionStore.currentRegion()
+    if !token.isEmpty {
+      let url = config.makeRouter(for: region).baseURL().appendingPathComponent("v2/auth/logout")
+      let headers = [
+        "Authorization": "Bearer \(token)",
+        "X-Region-Code": region.rawValue,
+        "Content-Type": "application/json",
+      ]
+      _ = try? await transport.fetchData(url: url, method: "POST", headers: headers, body: Data())
+    }
+    await sessionStore.clearSession()
+    broadcast(.signedOut)
+  }
+
+  func eraseAccountAndLocalData() async throws(AccountErasureFailure) {
+    guard let session = await sessionStore.loadSession() else {
+      throw .notSignedIn
+    }
+    let path = "/v2/account/erasure"
+    let url = config.makeRouter(for: session.homeRegion).baseURL().appendingPathComponent(
+      "v2/account/erasure")
+    let headers = await signer.signRequestAsync(
+      method: "DELETE",
+      path: path,
+      region: session.homeRegion,
+      nowEpochMs: epochMsProvider(),
+      body: Data()
+    )
+    let status: Int
+    do {
+      let result = try await transport.fetchData(
+        url: url, method: "DELETE", headers: headers, body: Data())
+      status = result.statusCode
+    } catch {
+      throw .networkUnavailable
+    }
+    guard (200...299).contains(status) else {
+      throw status == 401 ? .notSignedIn : .networkUnavailable
+    }
+    do {
+      try await postStore.performCryptoShredding(scope: .allLocalUserData)
+    } catch {
+      throw .storageFailure
+    }
+    await sessionStore.clearSession()
+    broadcast(.signedOut)
+  }
+
+  private func handleAuthResponse(statusCode: Int, data: Data) async throws(SignInFailure)
+    -> AccountSummary
+  {
+    guard statusCode == 200 else {
+      throw mapSignInFailure(statusCode: statusCode, data: data)
+    }
+    guard let decoded = try? decoder.decode(BffAuthOutcomeWire.self, from: data) else {
+      throw .rejected
+    }
+    let session = decoded.toStoredSession()
+    do {
+      try await sessionStore.saveSession(session)
+    } catch {
+      throw .rejected
+    }
+    let summary = session.summary
+    broadcast(.signedIn(summary))
+    return summary
+  }
+
+  private func encodeRequest<T: Encodable>(_ value: T) throws(SignInFailure) -> Data {
+    guard let encoded = try? encoder.encode(value) else {
+      throw .rejected
+    }
+    return encoded
+  }
+
+  private func postJSON(path: String, body: Data) async throws(SignInFailure)
+    -> (statusCode: Int, data: Data)
+  {
+    let trimmedPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
+    let url = config.makeRouter(for: config.defaultRegion).baseURL().appendingPathComponent(
+      trimmedPath)
+    let headers = [
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "X-Region-Code": config.defaultRegion.rawValue,
+    ]
+    do {
+      return try await transport.fetchData(url: url, method: "POST", headers: headers, body: body)
+    } catch {
+      throw .networkUnavailable
+    }
+  }
+
+  private func mapSignInFailure(statusCode: Int, data: Data) -> SignInFailure {
+    let code = (try? decoder.decode(BffErrorWire.self, from: data))?.errorCode ?? ""
+    if statusCode == 429 || code.contains("RATE_LIMIT") || code.contains("TOO_MANY") {
+      return .tooManyRequests
+    }
+    if code == "INVALID_EMAIL" { return .invalidEmail }
+    if code.contains("EXPIRED") { return .codeExpired }
+    if code.contains("INVALID_EMAIL_CODE") || code.contains("CODE_MISMATCH") { return .invalidCode }
+    if statusCode >= 500 { return .networkUnavailable }
+    return .rejected
+  }
+
+  private func register(_ id: UUID, _ continuation: AsyncStream<AuthPhase>.Continuation) async {
+    continuations[id] = continuation
+    continuation.yield(await currentPhase())
+  }
+
+  private func removeContinuation(_ id: UUID) {
+    continuations.removeValue(forKey: id)
+  }
+
+  private func broadcast(_ phase: AuthPhase) {
+    for continuation in continuations.values {
+      continuation.yield(phase)
+    }
+  }
+}

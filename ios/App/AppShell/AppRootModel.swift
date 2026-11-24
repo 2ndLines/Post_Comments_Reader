@@ -21,66 +21,136 @@ final class AppRootModel: ObservableObject {
   /// The single modal shown over the main interface.
   @Published var sheet: RootSheet?
   @Published var cover: RootCover?
+
   private let authenticator: any AccountAuthenticating
+  private let library: any PostLibraryProviding
+  private let capturer: any PostCapturing
+  private let onAppLaunch: () async -> Void
+  private let onSignedInRefresh: () async -> Void
+  private var libraryObservationTask: Task<Void, Never>?
   fileprivate var forwardChanges: [AnyCancellable] = []
 
-  init(authenticator: any AccountAuthenticating, epochMsProvider: @escaping @Sendable () -> Int64) {
-    self.authenticator = authenticator
-    let controller = StubPlaybackController()
-    let queue = InMemoryPlaybackQueue(
-      catalog: StubPostLibrary.catalog,
-      initialPostIds: StubPostLibrary.defaultFavorites.map(\.postId))
-    let library = StubPostLibrary()
-    let playbackStarter = ControllerBackedPlayback(controller: controller)
+  init(services: AppServiceContainer) {
+    self.authenticator = services.authenticator
+    self.library = services.library
+    self.capturer = services.capturer
+    self.onAppLaunch = services.onAppLaunch
+    self.onSignedInRefresh = services.onSignedInRefresh
+
     home = HomeViewModel(
-      library: library, queue: queue,
-      playback: ControllerBackedPlayback(controller: controller), quota: StubPostPlayback())
+      library: services.library, queue: services.queue, playback: services.playbackStarter,
+      quota: services.quotaReserver, gate: services.quotaGate
+    )
     nowPlaying = NowPlayingViewModel(
-      controller: controller, resumer: controller, seeker: controller,
-      epochMsProvider: epochMsProvider)
-    nowPlaying.onToggleFavorite = { postId, isOn in
-      try? await library.setFavorite(postId: postId, isFavorite: isOn)
-    }
-    nowPlaying.favoriteStatus = { postId in await library.isFavorite(postId: postId) }
-    playlist = PlaylistViewModel(queue: queue)
-    search = SearchViewModel(library: StubPostLibrary())
-    notices = NoticesViewModel(provider: StubNoticeProvider())
-    let capturer = StubPostCapturer()
-    let siteSessions = KeychainSiteSessionManager(keychain: SystemKeychainVault())
-    settings = SettingsViewModel(account: authenticator, siteSessions: siteSessions)
-    let browser = InAppBrowserModel(
-      siteSessions: siteSessions, epochMsProvider: epochMsProvider,
-      makeEngine: { WKBrowserEngine() })
-    self.browser = browser
-    let gated = SiteGatedCaptureCoordinator(capturer: capturer, queue: queue)
-    siteGated = gated
-    let addLink = AddLinkViewModel(
-      capturer: capturer, queue: queue, clipboard: SystemClipboard())
-    self.addLink = addLink
-    addLink.onPlayNow = { postId in await playbackStarter.startPlayback(postId: postId) }
+      controller: services.playbackController, resumer: services.playbackResumer,
+      seeker: services.playbackSeeker, epochMsProvider: services.epochMsProvider
+    )
+    playlist = PlaylistViewModel(queue: services.queue)
+    search = SearchViewModel(library: services.library)
+    notices = NoticesViewModel(provider: services.notices)
+    settings = SettingsViewModel(
+      account: services.authenticator, siteSessions: services.siteSessions)
+    let browserModel = InAppBrowserModel(
+      siteSessions: services.siteSessions, epochMsProvider: services.epochMsProvider,
+      makeEngine: services.makeBrowserEngine
+    )
+    self.browser = browserModel
+    let gated = SiteGatedCaptureCoordinator(capturer: services.capturer, queue: services.queue)
+    self.siteGated = gated
+    let addLinkModel = AddLinkViewModel(
+      capturer: services.capturer, queue: services.queue, clipboard: SystemClipboard())
+    self.addLink = addLinkModel
     shareIntents = ShareIntentCoordinator(
-      store: InMemoryPendingShareIntentStore(), epochMsProvider: epochMsProvider,
-      process: { url in await addLink.submit(url: url, origin: .shareHandoff) })
-    signIn = SignInViewModel(authenticator: authenticator, epochMsProvider: epochMsProvider)
-    connect(gated: gated, browser: browser)
+      store: InMemoryPendingShareIntentStore(), epochMsProvider: services.epochMsProvider,
+      process: { url in await addLinkModel.submit(url: url, origin: .shareHandoff) }
+    )
+    signIn = SignInViewModel(
+      authenticator: services.authenticator, epochMsProvider: services.epochMsProvider)
+    wireCallbacks(services: services, addLinkModel: addLinkModel)
+    connect(gated: gated, browser: browserModel)
     wireRootObservation()
+  }
+
+  private func wireCallbacks(services: AppServiceContainer, addLinkModel: AddLinkViewModel) {
+    nowPlaying.onToggleFavorite = { postId, isOn in
+      try? await services.library.setFavorite(postId: postId, isFavorite: isOn)
+    }
+    nowPlaying.favoriteStatus = services.favoriteStatus
+    addLinkModel.onPlayNow = { postId in
+      await services.playbackStarter.startPlayback(postId: postId)
+    }
+  }
+
+  convenience init(
+    authenticator: any AccountAuthenticating,
+    epochMsProvider: @escaping @Sendable () -> Int64
+  ) {
+    self.init(
+      services: AppServiceContainer.makeDevelopmentStub(
+        authenticator: authenticator,
+        epochMsProvider: epochMsProvider
+      )
+    )
+  }
+
+  deinit {
+    libraryObservationTask?.cancel()
   }
 
   /// Opens the playing post's original page in the in-app browser.
   func openOriginalOfPlayingPost() {
-    let postId = nowPlaying.display.postId
-    guard let card = StubPostLibrary.catalog.first(where: { $0.postId == postId }) else { return }
-    home.onViewOriginal(card)
+    guard let postId = nowPlaying.display.postId else { return }
+    Task { @MainActor [weak self] in
+      guard let self, let card = await self.library.card(forPostId: postId) else { return }
+      self.home.onViewOriginal(card)
+    }
   }
 
   func start() async {
+    await onAppLaunch()
     siteGated.start()
+    observeLibraryUpdates()
     await apply(await authenticator.currentPhase())
     for await next in authenticator.phaseUpdates() { await apply(next) }
+  }
+
+  func handleDidBecomeActive() async {
+    guard phase?.isSignedIn == true else { return }
+    _ = await capturer.ingestSharedInboxEnvelopes()
+    await home.load()
+    await notices.refresh()
+  }
+
+  func handleIncomingURL(_ url: URL) async {
+    guard url.scheme?.lowercased() == "pcr" else { return }
+    if url.host?.lowercased() == "share",
+      let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+      let rawTarget = components.queryItems?.first(where: { $0.name == "url" })?.value,
+      let sharedURL = URL(string: rawTarget)
+    {
+      await shareIntents.receive(url: sharedURL)
+      return
+    }
+    if phase?.isSignedIn == true {
+      _ = await capturer.ingestSharedInboxEnvelopes()
+      await home.load()
+    }
   }
 }
 
 extension AppRootModel {
+  fileprivate func observeLibraryUpdates() {
+    libraryObservationTask?.cancel()
+    let updates = library.libraryUpdates()
+    libraryObservationTask = Task { @MainActor [weak self] in
+      for await _ in updates {
+        guard let self else { return }
+        await self.home.load()
+        await self.playlist.refresh()
+      }
+    }
+  }
+
   /// Site-gated capture, the in-app browser and original-post links talk to each other here.
   fileprivate func connect(gated: SiteGatedCaptureCoordinator, browser: InAppBrowserModel) {
     gated.observePlayback(isPlaying: nowPlaying.$display.map(\.isPlaying).eraseToAnyPublisher())
@@ -96,7 +166,7 @@ extension AppRootModel {
     }
     home.onOpenPlayer = { [weak self] in self?.sheet = .nowPlaying }
     home.onViewOriginal = { card in
-      guard let url = URL(string: "https://\(card.sourceDomain)/") else { return }
+      guard let url = card.sourceUrl ?? URL(string: "https://\(card.sourceDomain)/") else { return }
       Task { await browser.open(.originalPost(url)) }
     }
   }
@@ -114,9 +184,7 @@ extension AppRootModel {
       home.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
     ]
   }
-}
 
-extension AppRootModel {
   fileprivate func apply(_ next: AuthPhase) async {
     phase = next
     if !next.isSignedIn {
@@ -129,5 +197,9 @@ extension AppRootModel {
         forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")
     ).write(isSignedIn: next.isSignedIn)
     await shareIntents.phaseDidChange(next)
+    if next.isSignedIn {
+      await onSignedInRefresh()
+      await home.load()
+    }
   }
 }

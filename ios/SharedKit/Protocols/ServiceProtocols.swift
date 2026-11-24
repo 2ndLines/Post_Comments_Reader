@@ -99,12 +99,64 @@ public protocol IngestionCoordinating: Sendable {
   func handleDidEnterBackground() async
 }
 
+public enum TranscriptSpeakerRole: String, Codable, Sendable, Equatable {
+  case postBody = "POST_BODY"
+  case host = "HOST"
+  case commenter = "COMMENTER"
+  case reply = "REPLY"
+  case imageOnly = "IMAGE_ONLY"
+}
+
+public struct PlaybackTranscriptEntry: Sendable, Equatable, Identifiable {
+  public let id: Int
+  public let unitId: String?
+  public let speaker: String
+  public let text: String
+  public let sourceText: String
+  public let role: TranscriptSpeakerRole
+  public let startMs: Int
+  public let durationMs: Int
+
+  public init(
+    id: Int,
+    unitId: String? = nil,
+    speaker: String,
+    text: String,
+    sourceText: String = "",
+    role: TranscriptSpeakerRole,
+    startMs: Int,
+    durationMs: Int = 0
+  ) {
+    self.id = id
+    self.unitId = unitId
+    self.speaker = speaker
+    self.text = text
+    self.sourceText = sourceText
+    self.role = role
+    self.startMs = max(0, startMs)
+    self.durationMs = max(0, durationMs)
+  }
+}
+
 public protocol PlaybackControlling: Sendable {
   func currentState() async -> PlaybackSessionState
   func startPlayback(postId: String, preferences: DirectorPreferences) async throws
   func pausePlayback() async
+  func resumePlayback() async
+  func setPlaybackRate(_ rate: Double) async
+  func seek(toMilliseconds positionMs: Int) async
   func handleRemoteNextChapter() async
   func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async
   func addBookmarkAtCurrentPosition(nowEpochMs: Int64) async throws
   func setLockScreenPrivacyEnabled(_ isEnabled: Bool) async
+  func transcriptEntries(forPostId postId: String) async -> [PlaybackTranscriptEntry]
+  func startOfflineReading(postId: String) async throws
+}
+
+extension PlaybackControlling {
+  public func transcriptEntries(forPostId postId: String) async -> [PlaybackTranscriptEntry] {
+    []
+  }
+
+  public func startOfflineReading(postId: String) async throws {}
 }

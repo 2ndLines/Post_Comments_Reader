@@ -107,5 +107,12 @@
 - [x] 多语言：简体中文 + 英文，跟随系统语言，其余语言回落英文 — `AppShell/Localizable.xcstrings`、`ShareExtension/Localizable.xcstrings`、`project.yml`（developmentLanguage=en；用户已确认改动）。英文翻译为开发者撰写，待产品复核
 - 证据：`xcodebuild test`（FeaturesTests 83 例 0 失败）；swiftlint --strict、swift-format --strict 0 条；模拟器中英文截图
 - [x] 新增语言：繁体中文、日语、韩语、德语、法语、西班牙语（共 8 种，跟随系统语言，其余回落英文）— `ios/App/AppShell/Localizable.xcstrings`、`ios/ShareExtension/Localizable.xcstrings`、`ios/App/AppShell/InfoPlist.xcstrings`；复数键按语种分档（ja/ko/zh-Hant 仅 other，de/fr/es 含 one）— 证据：构建产物含 8 个 lproj；模拟器 `-AppleLanguages (de)/(fr)/(zh-Hant)` 首页与设置页无截断
+
+## 第五轮：共享协议补齐与全链路真实服务对接（方向 A）
+- [x] 共享协议扩展：`PlaybackControlling` 补齐 `resumePlayback`/`setPlaybackRate`/`seek`/`transcriptEntries`/`startOfflineReading`、`PostCardModel` 补齐原文链接/缩略图/媒体数/预计时长/需登录标记、`PostCapturing` 补齐预取参数与收件箱导入 — `ios/SharedKit/Protocols/ServiceProtocols.swift`、`LibraryProtocols.swift`、`CaptureProtocols.swift`
+- [x] `IngestKit` 后台原生网络栈采集与真实 `PostCaptureService`：后台音频播放期间仅走 `BoundedHTTPClient` 零 WebKit 创建，未播音或需站点登录标 `.awaitingForegroundCapture` 回前台自动续抓，支持收件箱加密信封消费 — `ios/IngestKit/PostCaptureService.swift`、`PostCaptureService+Execution.swift`、`PostCaptureRecord.swift`；`PostCaptureServiceTests`（5 例全过）
+- [x] `ShareExtensionEntrypoint` 接入 `ShareOverlayView` 与 App Groups 登录态/收件箱闭环，主 App 注册 `pcr://` 深链与 `InboxKeyBootstrap` ECDH 公钥导出 — `ios/ShareExtension/ShareExtensionEntrypoint.swift`、`ios/App/AppShell/Services/InboxKeyBootstrap.swift`、`ios/project.yml`
+- [x] 真实 `backend-bff` 客户端与主应用组合根：`BffAccountAuthenticator`（Keychain 会话与 HMAC 注销擦除）、`BffPostLibrary`（推荐流 + 规范化全文 SHA-256 校验）、`PersistentPlaybackQueue`、`BffQuotaGateService`、`AppNoticeStore`、`PlaybackEngine` 真实转录与动态 HMAC 密钥 — `ios/App/AppShell/Services/*`、`AppRootModel.swift`、`AppRootView.swift`、`PostCommentsReaderApp.swift`；`PlaybackEngineIntegrationTests` + `BffLiveServicesIntegrationTests`
+- 证据：`make check-contracts && make lint-redlines && IOS_SIM_NAME="iPhone 18 Pro" make test-ios` 全绿（SwiftLint Strict、swift-format Strict、XcodeGen、Simulator 全套 4 个测试包共 143 例 0 失败）
 - [x] App 语言设置页：跟随系统 + 8 种语言（各以本语种命名），选择写入 `AppleLanguages`，重开 App 生效并给出提示 — `ios/App/Features/Settings/AppLanguage.swift`、`AppLanguagePage.swift`、`SettingsSection/Pages/View.swift`、`SettingsPreferences.swift`；`SettingsTests`（分区数 10）— 证据：模拟器选 한국어 后重启即为韩语
 - [x] App 语言即时切换：文案经 `String(appLocalized:)` 按所选语言包查找（`ios/App/AppShell/Localization/`），静态文案改为计算属性，根视图随语言重建并注入 locale，不再需要重开 App — `AppRootView.swift`、各 `*Copy.swift` — 证据：模拟器选 Deutsch 后设置页立即变德语

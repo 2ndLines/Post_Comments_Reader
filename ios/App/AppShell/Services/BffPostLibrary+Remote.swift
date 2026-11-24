@@ -1,0 +1,102 @@
+import Foundation
+import SharedKit
+
+extension BffPostLibrary {
+  func loadOrFetchCanonicalPost(postId: String) async throws -> CanonicalPost? {
+    if let local = try await postStore.loadPost(postId: postId) {
+      return local
+    }
+    if let remote = try await fetchRemoteCanonicalPost(postId: postId) {
+      try await postStore.savePost(remote, nowEpochMs: epochMsProvider())
+      return remote
+    }
+    if let fallback = Self.offlineFallbackSamplePost(for: postId) {
+      try await postStore.savePost(fallback, nowEpochMs: epochMsProvider())
+      return fallback
+    }
+    return nil
+  }
+
+  func refreshRecommendedIfNeeded() async {
+    guard !hasFetchedRemoteFeed else { return }
+    hasFetchedRemoteFeed = true
+    let token = await sessionStore.currentAccessToken()
+    let region = await sessionStore.currentRegion()
+    guard !token.isEmpty else {
+      recommendedCards = StubPostLibrary.defaultRecommended
+      return
+    }
+    let url = config.makeRouter(for: region).baseURL().appendingPathComponent("v2/feed/recommended")
+    let headers = [
+      "Authorization": "Bearer \(token)",
+      "Accept": "application/json",
+      "X-Region-Code": region.rawValue,
+    ]
+    if let (status, data) = try? await transport.fetchData(
+      url: url, method: "GET", headers: headers, body: nil),
+      status == 200,
+      let response = try? decoder.decode(BffRecommendedFeedResponseWire.self, from: data),
+      !response.items.isEmpty
+    {
+      recommendedCards = response.items.map { item in
+        item.toPostCardModel(isFavoriteOverride: favoritePostIds.contains(item.postId))
+      }
+      notifyUpdated()
+      return
+    }
+    if recommendedCards.isEmpty {
+      recommendedCards = StubPostLibrary.defaultRecommended
+    }
+  }
+
+  private func fetchRemoteCanonicalPost(postId: String) async throws -> CanonicalPost? {
+    let token = await sessionStore.currentAccessToken()
+    guard !token.isEmpty else { return nil }
+    let region = await sessionStore.currentRegion()
+    let encodedId = postId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? postId
+    let url = config.makeRouter(for: region).baseURL()
+      .appendingPathComponent("v2/feed/posts/\(encodedId)/canonical")
+    let headers = [
+      "Authorization": "Bearer \(token)",
+      "Accept": "application/json",
+      "X-Region-Code": region.rawValue,
+    ]
+    let (status, data) = try await transport.fetchData(
+      url: url, method: "GET", headers: headers, body: nil)
+    guard status == 200 else { return nil }
+    let wire = try decoder.decode(BffCanonicalPostWire.self, from: data)
+    for unit in wire.units {
+      let expected = DeterministicTextCleaner.computeUnitSha256(
+        unitId: unit.unitId, authorId: unit.authorId, cleanText: unit.cleanText)
+      if expected.lowercased() != unit.textSha256.lowercased() {
+        throw AudioEngineError.integrityViolation(postId: wire.postId, unitId: unit.unitId)
+      }
+    }
+    return wire.toCanonicalPost()
+  }
+
+  private static func offlineFallbackSamplePost(for postId: String) -> CanonicalPost? {
+    guard let card = StubPostLibrary.catalog.first(where: { $0.postId == postId }) else {
+      return nil
+    }
+    let bodyText = card.excerpt ?? card.title
+    let units = [
+      CanonicalUnit(
+        unitId: "u_body", unitKind: .postBody, authorId: "author_op",
+        isAnonymous: false, parentId: nil, rawText: "\(card.title)\n\(bodyText)"),
+      CanonicalUnit(
+        unitId: "u_c1", unitKind: .comment, authorId: "listener_1",
+        isAnonymous: false, parentId: "u_body", rawText: bodyText),
+    ]
+    return CanonicalPost(
+      postId: card.postId,
+      sourceUrl: card.sourceUrl?.absoluteString ?? "https://\(card.sourceDomain)/",
+      sourceDomain: card.sourceDomain,
+      clientCacheDomain: .publicDomain,
+      detectedSourceLang: "zh-CN",
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: card.mediaKind == .video, videoChapterMode: .none, detectedAudioLang: nil),
+      units: units
+    )
+  }
+}

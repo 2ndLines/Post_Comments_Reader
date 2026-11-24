@@ -143,11 +143,18 @@ final class QuotaGateHomeTests: XCTestCase {
 
   func testSubscriptionPlanGainsAndTags() {
     XCTAssertEqual(
-      SubscriptionPlan.gains(from: .plus, to: .pro), ["每月合成", "内容详略", "偏好控制", "跨语种翻译", "声音"])
+      SubscriptionPlan.gains(from: .plus, to: .pro),
+      [
+        String(localized: "每月合成"),
+        String(localized: "内容详略"),
+        String(localized: "偏好控制"),
+        String(localized: "跨语种翻译"),
+        String(localized: "声音"),
+      ])
     XCTAssertTrue(SubscriptionPlan.gains(from: .pro, to: .pro).isEmpty)
-    XCTAssertEqual(SubscriptionPlan.tag(for: .plus, current: .plus), "当前方案")
-    XCTAssertEqual(SubscriptionPlan.tag(for: .plus, current: .free), "推荐")
-    XCTAssertEqual(SubscriptionPlan.tag(for: .pro, current: .free), "全部解锁")
+    XCTAssertEqual(SubscriptionPlan.tag(for: .plus, current: .plus), String(localized: "当前方案"))
+    XCTAssertEqual(SubscriptionPlan.tag(for: .plus, current: .free), String(localized: "推荐"))
+    XCTAssertEqual(SubscriptionPlan.tag(for: .pro, current: .free), String(localized: "全部解锁"))
     XCTAssertNil(SubscriptionPlan.tag(for: .free, current: .plus))
   }
 

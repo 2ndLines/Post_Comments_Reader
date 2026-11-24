@@ -5,18 +5,7 @@ import SwiftUI
 struct PostCommentsReaderApp: App {
   var body: some Scene {
     WindowGroup {
-      AppRootView(
-        model: AppRootModel(authenticator: Self.makeAuthenticator(), epochMsProvider: Self.epochMs))
+      AppRootView(model: AppRootModel(services: AppServiceContainer.makeProduction()))
     }
   }
-
-  private static func makeAuthenticator() -> any AccountAuthenticating {
-    #if DEBUG
-      DevelopmentAccountAuthenticator()
-    #else
-      UnconfiguredAccountAuthenticator()
-    #endif
-  }
-
-  nonisolated private static func epochMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1_000) }
 }
