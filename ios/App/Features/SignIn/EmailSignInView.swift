@@ -78,6 +78,24 @@ struct EmailSignInView: View {
         Text(hint).dsText(.secondary)
           .foregroundStyle(model.isCodeExpired ? DSColor.destructive : DSColor.mutedForeground)
       }
+      #if DEBUG
+        if let previewCode = model.devPreviewCode {
+          Button {
+            model.fillDevPreviewCode()
+          } label: {
+            HStack(spacing: 6) {
+              Text("开发验证码：\(previewCode)")
+                .dsText(.secondary).monospacedDigit()
+              Text("点击填入")
+                .dsText(.secondary).fontWeight(.semibold)
+            }
+            .foregroundStyle(DSColor.primary)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(DSColor.card, in: Capsule())
+          }
+          .buttonStyle(.plain)
+        }
+      #endif
     }
   }
 

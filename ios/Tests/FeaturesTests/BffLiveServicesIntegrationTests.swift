@@ -107,7 +107,8 @@ struct BffLiveServicesIntegrationTests {
     )
 
     await transport.register(path: "/v2/auth/email-code/send") { _, _, _, _ in
-      let json = #"{"resend_cooldown_sec":120,"issued_at_epoch_ms":1700000000000}"#
+      let json =
+        #"{"resend_cooldown_sec":120,"issued_at_epoch_ms":1700000000000,"dev_preview_code":"654321"}"#
       return (200, Data(json.utf8))
     }
     await transport.register(path: "/v2/auth/email-code/verify") { _, _, _, _ in
@@ -137,6 +138,9 @@ struct BffLiveServicesIntegrationTests {
 
     let challenge = try await auth.requestEmailCode(email: "user@example.com")
     #expect(challenge.resendCooldownSec == 120)
+    #if DEBUG
+      #expect(challenge.devPreviewCode == "654321")
+    #endif
 
     let summary = try await auth.confirmEmailCode(email: "user@example.com", code: "654321")
     #expect(summary.displayName == "Test Listener")

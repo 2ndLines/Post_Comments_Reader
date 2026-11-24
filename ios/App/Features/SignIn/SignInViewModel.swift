@@ -50,6 +50,20 @@ final class SignInViewModel: ObservableObject {
   /// Display form of the remaining time, mm:ss.
   var countdownText: String { String(format: "%02d:%02d", remainingSec / 60, remainingSec % 60) }
 
+  #if DEBUG
+    var devPreviewCode: String? {
+      guard isCountingDown, let preview = challenge?.devPreviewCode, !preview.isEmpty else {
+        return nil
+      }
+      return preview
+    }
+
+    func fillDevPreviewCode() {
+      guard let preview = devPreviewCode else { return }
+      code = preview
+    }
+  #endif
+
   /// Hint under the code slots; the validity minutes come from the issued challenge.
   var codeHint: String? {
     guard let challenge else { return String(appLocalized: "请先获取验证码") }

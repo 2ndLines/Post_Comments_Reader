@@ -41,11 +41,22 @@ public enum AccountErasureFailure: Error, Sendable, Equatable {
 public struct EmailCodeChallenge: Sendable, Equatable {
   public let resendCooldownSec: Int
   public let issuedAtEpochMs: Int64
+  #if DEBUG
+    public let devPreviewCode: String?
+  #endif
 
-  public init(resendCooldownSec: Int, issuedAtEpochMs: Int64) {
-    self.resendCooldownSec = resendCooldownSec
-    self.issuedAtEpochMs = issuedAtEpochMs
-  }
+  #if DEBUG
+    public init(resendCooldownSec: Int, issuedAtEpochMs: Int64, devPreviewCode: String? = nil) {
+      self.resendCooldownSec = resendCooldownSec
+      self.issuedAtEpochMs = issuedAtEpochMs
+      self.devPreviewCode = devPreviewCode
+    }
+  #else
+    public init(resendCooldownSec: Int, issuedAtEpochMs: Int64) {
+      self.resendCooldownSec = resendCooldownSec
+      self.issuedAtEpochMs = issuedAtEpochMs
+    }
+  #endif
 
   public var countdown: ResendCountdown {
     ResendCountdown(startedAtEpochMs: issuedAtEpochMs, cooldownSec: resendCooldownSec)

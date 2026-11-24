@@ -94,6 +94,8 @@ targets:
     info:
       path: App/Info.plist
       properties:
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         CFBundleURLTypes:
           - CFBundleTypeRole: Editor
             CFBundleURLName: com.pcr.app

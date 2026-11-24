@@ -57,10 +57,18 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     guard let decoded = try? decoder.decode(BffSendEmailCodeResponse.self, from: data) else {
       throw .rejected
     }
-    return EmailCodeChallenge(
-      resendCooldownSec: decoded.resendCooldownSec,
-      issuedAtEpochMs: decoded.issuedAtEpochMs
-    )
+    #if DEBUG
+      return EmailCodeChallenge(
+        resendCooldownSec: decoded.resendCooldownSec,
+        issuedAtEpochMs: decoded.issuedAtEpochMs,
+        devPreviewCode: decoded.devPreviewCode
+      )
+    #else
+      return EmailCodeChallenge(
+        resendCooldownSec: decoded.resendCooldownSec,
+        issuedAtEpochMs: decoded.issuedAtEpochMs
+      )
+    #endif
   }
 
   func confirmEmailCode(email: String, code: String) async throws(SignInFailure) -> AccountSummary {

@@ -14,10 +14,12 @@ struct BffSendEmailCodeRequest: Encodable, Sendable {
 struct BffSendEmailCodeResponse: Decodable, Sendable {
   let resendCooldownSec: Int
   let issuedAtEpochMs: Int64
+  let devPreviewCode: String?
 
   enum CodingKeys: String, CodingKey {
     case resendCooldownSec = "resend_cooldown_sec"
     case issuedAtEpochMs = "issued_at_epoch_ms"
+    case devPreviewCode = "dev_preview_code"
   }
 }
 
