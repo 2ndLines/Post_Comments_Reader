@@ -2,8 +2,8 @@ import SwiftUI
 
 struct VoicesArt: View {
   private let rows = [
-    (String(localized: "原帖作者"), false), (String(localized: "评论者 A"), true),
-    (String(localized: "评论者 B"), false),
+    (String(appLocalized: "原帖作者"), false), (String(appLocalized: "评论者 A"), true),
+    (String(appLocalized: "评论者 B"), false),
   ]
 
   var body: some View {

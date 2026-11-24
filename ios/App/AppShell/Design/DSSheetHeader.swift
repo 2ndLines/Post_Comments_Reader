@@ -12,7 +12,7 @@ struct DSSheetHeader: View {
         Text(title).dsText(.barTitle).foregroundStyle(DSColor.foreground)
         HStack {
           Spacer()
-          DSIconButton(systemName: "xmark", label: String(localized: "关闭"), action: onClose)
+          DSIconButton(systemName: "xmark", label: String(appLocalized: "关闭"), action: onClose)
         }
         .padding(.trailing, 16)
       }

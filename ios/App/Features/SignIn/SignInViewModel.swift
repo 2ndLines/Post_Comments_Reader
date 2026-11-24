@@ -52,9 +52,9 @@ final class SignInViewModel: ObservableObject {
 
   /// Hint under the code slots; the validity minutes come from the issued challenge.
   var codeHint: String? {
-    guard let challenge else { return String(localized: "请先获取验证码") }
-    if isCodeExpired { return String(localized: "验证码已过期，请重新获取") }
-    return String(localized: "验证码已发送，\(challenge.resendCooldownSec / 60) 分钟内有效")
+    guard let challenge else { return String(appLocalized: "请先获取验证码") }
+    if isCodeExpired { return String(appLocalized: "验证码已过期，请重新获取") }
+    return String(appLocalized: "验证码已发送，\(challenge.resendCooldownSec / 60) 分钟内有效")
   }
 
   func tick() { nowEpochMs = epochMsProvider() }
@@ -82,7 +82,7 @@ final class SignInViewModel: ObservableObject {
     case .cancelled:
       error = nil
     case .failed:
-      error = SignInError(target: .apple, message: String(localized: "Apple 登录失败，请重试"))
+      error = SignInError(target: .apple, message: String(appLocalized: "Apple 登录失败，请重试"))
     case .granted(let credential):
       await perform(.apple) { [self] () async throws(SignInFailure) in
         _ = try await authenticator.signInWithApple(credential: credential)
@@ -115,14 +115,16 @@ final class SignInViewModel: ObservableObject {
   {
     switch failure {
     case .cancelled: return nil
-    case .invalidEmail: return SignInError(target: .email, message: String(localized: "邮箱格式不正确"))
-    case .invalidCode: return SignInError(target: .code, message: String(localized: "验证码不正确，请重新输入"))
-    case .codeExpired: return SignInError(target: .code, message: String(localized: "验证码已过期，请重新获取"))
+    case .invalidEmail: return SignInError(target: .email, message: String(appLocalized: "邮箱格式不正确"))
+    case .invalidCode:
+      return SignInError(target: .code, message: String(appLocalized: "验证码不正确，请重新输入"))
+    case .codeExpired:
+      return SignInError(target: .code, message: String(appLocalized: "验证码已过期，请重新获取"))
     case .tooManyRequests:
-      return SignInError(target: fallback, message: String(localized: "操作太频繁，请稍后再试"))
+      return SignInError(target: fallback, message: String(appLocalized: "操作太频繁，请稍后再试"))
     case .networkUnavailable:
-      return SignInError(target: fallback, message: String(localized: "网络不可用，请检查网络后重试"))
-    case .rejected: return SignInError(target: fallback, message: String(localized: "登录被拒绝，请重试"))
+      return SignInError(target: fallback, message: String(appLocalized: "网络不可用，请检查网络后重试"))
+    case .rejected: return SignInError(target: fallback, message: String(appLocalized: "登录被拒绝，请重试"))
     }
   }
 }

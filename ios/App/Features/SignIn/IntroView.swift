@@ -32,8 +32,11 @@ struct IntroView: View {
       }
       .padding(.vertical, 24).accessibilityHidden(true)
       Button(action: onNext) {
-        Text(page == IntroPage.all.count - 1 ? String(localized: "开始使用") : String(localized: "继续"))
-          .frame(maxWidth: .infinity)
+        Text(
+          page == IntroPage.all.count - 1
+            ? String(appLocalized: "开始使用") : String(appLocalized: "继续")
+        )
+        .frame(maxWidth: .infinity)
       }
       .buttonStyle(.ds(.primary))
     }

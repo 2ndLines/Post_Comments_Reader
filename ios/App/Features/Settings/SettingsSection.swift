@@ -9,16 +9,16 @@ enum SettingsSection: CaseIterable, Identifiable {
 
   var title: String {
     switch self {
-    case .account: return String(localized: "账号")
-    case .subscription: return String(localized: "订阅管理")
-    case .playback: return String(localized: "播报设置")
-    case .notifications: return String(localized: "App 通知")
-    case .appLanguage: return String(localized: "App 语言")
-    case .appearance: return String(localized: "外观")
-    case .security: return String(localized: "隐私与安全")
-    case .storage: return String(localized: "存储空间")
-    case .help: return String(localized: "帮助中心")
-    case .about: return String(localized: "关于")
+    case .account: return String(appLocalized: "账号")
+    case .subscription: return String(appLocalized: "订阅管理")
+    case .playback: return String(appLocalized: "播报设置")
+    case .notifications: return String(appLocalized: "App 通知")
+    case .appLanguage: return String(appLocalized: "App 语言")
+    case .appearance: return String(appLocalized: "外观")
+    case .security: return String(appLocalized: "隐私与安全")
+    case .storage: return String(appLocalized: "存储空间")
+    case .help: return String(appLocalized: "帮助中心")
+    case .about: return String(appLocalized: "关于")
     }
   }
 }

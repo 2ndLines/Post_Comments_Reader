@@ -53,8 +53,8 @@ struct SubscriptionView: View {
         Text("价格以 App Store 显示为准").dsText(.caption).foregroundStyle(DSColor.mutedForeground)
       }
       HStack(spacing: 16) {
-        footerLink(String(localized: "恢复购买")) {}
-        footerLink(String(localized: "管理订阅")) {}
+        footerLink(String(appLocalized: "恢复购买")) {}
+        footerLink(String(appLocalized: "管理订阅")) {}
         footerLink(SettingsDocument.terms.title) { onOpenDocument(.terms) }
         footerLink(SettingsDocument.privacy.title) { onOpenDocument(.privacy) }
       }

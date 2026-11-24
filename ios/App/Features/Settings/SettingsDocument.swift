@@ -6,10 +6,10 @@ enum SettingsDocument: CaseIterable {
 
   var title: String {
     switch self {
-    case .terms: return String(localized: "服务条款")
-    case .privacy: return String(localized: "隐私政策")
-    case .legal: return String(localized: "法律声明")
-    case .feedback: return String(localized: "意见反馈")
+    case .terms: return String(appLocalized: "服务条款")
+    case .privacy: return String(appLocalized: "隐私政策")
+    case .legal: return String(appLocalized: "法律声明")
+    case .feedback: return String(appLocalized: "意见反馈")
     }
   }
 

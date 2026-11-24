@@ -16,7 +16,7 @@ struct PostActionsSheet: View {
           .padding(.horizontal, 64)
         HStack {
           Spacer()
-          DSIconButton(systemName: "xmark", label: String(localized: "关闭"), action: onClose)
+          DSIconButton(systemName: "xmark", label: String(appLocalized: "关闭"), action: onClose)
         }
         .padding(.trailing, 16)
       }

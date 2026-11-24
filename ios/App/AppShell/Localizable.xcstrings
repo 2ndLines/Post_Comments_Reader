@@ -7656,59 +7656,6 @@
         }
       }
     },
-    "更改语言后，请重新打开 App 使其生效。": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Öffnen Sie die App nach dem Ändern der Sprache erneut, damit die Änderung wirksam wird."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reopen the app after changing the language for it to take effect."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vuelve a abrir la app después de cambiar el idioma para que surta efecto."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rouvrez l'app après avoir changé de langue pour appliquer la modification."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "言語を変更したら、アプリを開き直すと反映されます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "언어를 바꾼 후 앱을 다시 열면 적용됩니다."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更改语言后，请重新打开 App 使其生效。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更改語言後，請重新開啟 App 以套用。"
-          }
-        }
-      }
-    },
     "更早": {
       "extractionState": "manual",
       "localizations": {

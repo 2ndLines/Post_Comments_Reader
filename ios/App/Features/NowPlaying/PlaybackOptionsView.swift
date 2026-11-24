@@ -14,9 +14,9 @@ struct PlaybackOptionsView: View {
 
     var title: String {
       switch self {
-      case .auto: return String(localized: "自动")
-      case .translated: return String(localized: "译文")
-      case .original: return String(localized: "原文")
+      case .auto: return String(appLocalized: "自动")
+      case .translated: return String(appLocalized: "译文")
+      case .original: return String(appLocalized: "原文")
       }
     }
   }

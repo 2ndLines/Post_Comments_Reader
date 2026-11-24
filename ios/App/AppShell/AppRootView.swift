@@ -15,9 +15,10 @@ struct AppRootView: View {
       case .some(let phase) where phase.isSignedIn:
         mainInterface
       case .some:
-        AuthFlowView(model: model.signIn)
+        AuthFlowView(model: model.signIn).id(language)
       }
     }
+    .environment(\.locale, AppLocalization.locale)
     .task { await model.start() }
     .task { await model.notices.refresh() }
     .onChange(of: scenePhase) { newPhase in
@@ -29,6 +30,8 @@ struct AppRootView: View {
       }
     }
   }
+
+  private var language: AppLanguage { model.settings.preferences.appLanguage }
 
   private var mainInterface: some View {
     HomeView(
@@ -44,16 +47,17 @@ struct AppRootView: View {
           onOpen: { model.sheet = .nowPlaying })
       }
     }
+    .id(language)
     .onReceive(playbackTicker) { _ in Task { await model.nowPlaying.refresh() } }
-    .sheet(item: sheetBinding) { sheet in sheetContent(sheet) }
+    .sheet(item: sheetBinding) { sheet in sheetContent(sheet).id(language) }
     .fullScreenCover(item: coverBinding) { cover in
       switch cover {
       case .settings:
-        SettingsView(model: model.settings, onClose: { model.cover = nil })
+        SettingsView(model: model.settings, onClose: { model.cover = nil }).id(language)
       case .browser:
-        InAppBrowserView(model: model.browser)
+        InAppBrowserView(model: model.browser).id(language)
       case .nowPlaying:
-        nowPlayingView
+        nowPlayingView.id(language)
       }
     }
     .onAppear { AppearanceOverride.apply(model.settings.preferredColorScheme) }

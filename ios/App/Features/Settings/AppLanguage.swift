@@ -2,8 +2,8 @@ import Foundation
 
 /// The language the app's own text is shown in: the system's, or one of the shipped localizations.
 ///
-/// The choice is stored in the app's `AppleLanguages` default, which iOS reads at launch, so a
-/// change takes effect the next time the app opens.
+/// The choice is saved and applied at once; it is also written to `AppleLanguages` so the
+/// system agrees with it from the next launch.
 enum AppLanguage: String, CaseIterable, Identifiable {
   case system
   case simplifiedChinese = "zh-Hans"
@@ -20,7 +20,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
   /// Each language is named in itself, so it can be found whatever language is showing.
   var title: String {
     switch self {
-    case .system: return String(localized: "跟随系统")
+    case .system: return String(appLocalized: "跟随系统")
     case .simplifiedChinese: return "简体中文"
     case .traditionalChinese: return "繁體中文"
     case .english: return "English"

@@ -26,7 +26,7 @@ struct PlaybackPage: View {
       GroupedSection {
         disclosure(
           SettingsCopy.passthroughLanguage,
-          String(localized: "已选 \(model.preferences.passthroughLanguageCodes.count) 种"),
+          String(appLocalized: "已选 \(model.preferences.passthroughLanguageCodes.count) 种"),
           $isPassthroughOpen)
         if isPassthroughOpen {
           ForEach(LanguageOption.all) { option in

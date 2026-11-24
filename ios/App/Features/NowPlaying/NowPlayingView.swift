@@ -117,7 +117,8 @@ struct NowPlayingView: View {
   private var header: some View {
     VStack(spacing: 8) {
       HStack {
-        DSIconButton(systemName: "chevron.down", label: String(localized: "收起播放页"), action: onClose)
+        DSIconButton(
+          systemName: "chevron.down", label: String(appLocalized: "收起播放页"), action: onClose)
         Spacer()
         Text(StubTranscript.platformName).dsText(.caption).fontWeight(.medium)
           .foregroundStyle(DSColor.mutedForeground).lineLimit(1).frame(maxWidth: .infinity)

@@ -14,7 +14,7 @@ struct SettingsPage<Content: View, Bottom: View>: View {
       ZStack {
         Text(title).dsText(.barTitle).foregroundStyle(DSColor.foreground)
         HStack {
-          DSIconButton(systemName: "chevron.left", label: String(localized: "返回")) {
+          DSIconButton(systemName: "chevron.left", label: String(appLocalized: "返回")) {
             (onBack ?? { dismiss() })()
           }
           Spacer()
