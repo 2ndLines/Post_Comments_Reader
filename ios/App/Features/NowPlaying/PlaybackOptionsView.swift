@@ -1,50 +1,64 @@
 import SharedKit
 import SwiftUI
 
+/// 播放选项 sheet (prototype `PlaybackOptionsSheet`): 朗读方式, 播放倍速 and a row into 编导偏好.
 struct PlaybackOptionsView: View {
   @ObservedObject var model: NowPlayingViewModel
+  let onClose: () -> Void
+  @State private var readingMode = ReadingMode.auto
+  @State private var isDirectorOpen = false
+
+  /// How the post is read aloud. Held on screen only until a contract field carries it.
+  enum ReadingMode: String, CaseIterable {
+    case auto, translated, original
+
+    var title: String {
+      switch self {
+      case .auto: return String(localized: "自动")
+      case .translated: return String(localized: "译文")
+      case .original: return String(localized: "原文")
+      }
+    }
+  }
 
   var body: some View {
-    VStack(spacing: 12) {
-      Picker(NowPlayingCopy.rate, selection: rateBinding) {
-        ForEach(NowPlayingViewModel.rateChoices, id: \.self) {
-          Text("\($0, specifier: "%.2g")×").tag($0)
+    VStack(spacing: 0) {
+      DSSheetHeader(title: NowPlayingCopy.optionsLabel, onClose: onClose)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 20) {
+          GroupedSection(title: DirectorCopy.readingModeTitle) {
+            PillPicker(
+              options: ReadingMode.allCases, selection: $readingMode, title: \.title
+            )
+            .padding(8)
+          }
+          GroupedSection(title: NowPlayingCopy.rate) {
+            PillPicker(
+              options: NowPlayingViewModel.rateChoices, selection: rateBinding,
+              title: { DirectorCopy.rateLabel($0) }
+            )
+            .padding(8)
+          }
+          GroupedSection {
+            ListRow(
+              label: DirectorCopy.directorTitle,
+              value: DirectorCopy.title(for: model.preferences.mode)
+            ) { isDirectorOpen = true }
+          }
         }
+        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 28)
       }
-      .pickerStyle(.segmented)
-      Toggle(NowPlayingCopy.privateListening, isOn: privacyBinding).dsText(.listRow)
-      Toggle(DirectorCopy.opMustRead, isOn: boolBinding(\.isOpMustRead)).dsText(.listRow)
-      Toggle(DirectorCopy.pitfallBoost, isOn: boolBinding(\.isPitfallBoostEnabled)).dsText(.listRow)
-      Toggle(DirectorCopy.filterLowInfo, isOn: boolBinding(\.shouldFilterLowInfo)).dsText(.listRow)
     }
-    .padding(16)
-    .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
-    .padding(.horizontal, 20)
+    .background(DSColor.background.ignoresSafeArea())
+    .presentationDetents([.medium, .large]).presentationDragIndicator(.hidden)
+    .sheet(isPresented: $isDirectorOpen) {
+      DirectorPreferencesView(model: model, onClose: { isDirectorOpen = false })
+    }
   }
 
   private var rateBinding: Binding<Double> {
     Binding(get: { model.rate }, set: { value in Task { await model.setRate(value) } })
   }
-
-  private var privacyBinding: Binding<Bool> {
-    Binding(
-      get: { model.isLockScreenPrivate },
-      set: { value in Task { await model.setLockScreenPrivacy(value) } })
-  }
-
-  private func boolBinding(_ keyPath: KeyPath<DirectorPreferences, Bool>) -> Binding<Bool> {
-    Binding(
-      get: { model.preferences[keyPath: keyPath] },
-      set: { value in
-        Task { await model.update(preferences: model.preferences.setting(keyPath, to: value)) }
-      })
-  }
-}
-
-enum DirectorCopy {
-  static let opMustRead = "原帖必读"
-  static let pitfallBoost = "强调避坑内容"
-  static let filterLowInfo = "过滤低信息评论"
 }
 
 extension DirectorPreferences {

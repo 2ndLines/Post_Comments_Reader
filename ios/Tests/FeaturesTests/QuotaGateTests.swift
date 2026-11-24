@@ -154,7 +154,8 @@ final class QuotaGateHomeTests: XCTestCase {
   /// The table's figures are the prototype's illustration, not confirmed pricing (PRD 11.1 待确认).
   func testPlanTableFiguresAreIllustrativeAndOrdered() {
     let monthly = SubscriptionPlan.rows[0]
-    XCTAssertEqual(
-      SubscriptionPlan.tiers.map(monthly.value), ["30 分钟", "600 分钟", "2400 分钟"])
+    // The shown text is localized, with grouping and a unit; the minutes themselves are what matter.
+    let minutes = SubscriptionPlan.tiers.map { Int(monthly.value($0).filter(\.isNumber)) }
+    XCTAssertEqual(minutes, [30, 600, 2_400])
   }
 }

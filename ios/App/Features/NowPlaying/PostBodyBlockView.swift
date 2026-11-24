@@ -1,20 +1,5 @@
 import SwiftUI
 
-private let lineHeightPt: CGFloat = 27
-private let collapsedLineCount = 5
-
-private struct FullTextHeightKey: PreferenceKey {
-  static let defaultValue: CGFloat = 0
-  static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-    value = max(value, nextValue())
-  }
-}
-
-private func activeRing(_ isActive: Bool) -> some View {
-  RoundedRectangle(cornerRadius: DSRadius.card)
-    .strokeBorder(isActive ? DSColor.primary.opacity(0.45) : .clear, lineWidth: 1.5)
-}
-
 /// The post body: avatar and author, the text collapsed to five lines with a fade, 展开全文 and 查看原帖.
 /// The whole block is one button: tapping it plays from the start of the post.
 struct PostBodyBlockView: View {
@@ -22,6 +7,8 @@ struct PostBodyBlockView: View {
   let text: String
   let isActive: Bool
   let isSpeaking: Bool
+  var sourceText = ""
+  var showsSource = false
   let onSelect: () -> Void
   let onOpenOriginal: () -> Void
   @State private var isExpanded = false
@@ -81,6 +68,10 @@ struct PostBodyBlockView: View {
             endPoint: .bottom)
         )
         .background(measure)
+      if showsSource, !sourceText.isEmpty {
+        Text(sourceText).dsText(.body).foregroundStyle(DSColor.mutedForeground)
+          .multilineTextAlignment(.leading)
+      }
     }
     .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, isLong ? 4 : 16)
     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -99,40 +90,5 @@ struct PostBodyBlockView: View {
   }
 }
 
-/// One host or comment line. The whole card is a button: tapping it plays from this line.
-struct TranscriptLineView: View {
-  let line: TranscriptLine
-  let isActive: Bool
-  let isSpeaking: Bool
-  let onSelect: () -> Void
-
-  var body: some View {
-    Button(action: onSelect) {
-      VStack(alignment: .leading, spacing: 6) {
-        HStack(spacing: 6) {
-          Text(line.speaker).dsText(.secondary).fontWeight(.medium)
-            .foregroundStyle(isActive ? DSColor.primary : DSColor.mutedForeground)
-          if isSpeaking {
-            DSSpeakingWave()
-          }
-        }
-        if line.isImageOnly {
-          Label(NowPlayingCopy.imageOnlyComment, systemImage: "photo").dsText(.input)
-            .foregroundStyle(isActive ? DSColor.foreground : DSColor.mutedForeground)
-        } else {
-          Text(line.text).dsText(.cardTitle).fontWeight(.regular).lineSpacing(5)
-            .foregroundStyle(isActive ? DSColor.foreground : DSColor.mutedForeground)
-            .multilineTextAlignment(.leading)
-        }
-      }
-      .padding(.horizontal, 16).padding(.vertical, 12).frame(
-        maxWidth: .infinity, alignment: .leading
-      )
-      .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
-      .overlay(activeRing(isActive))
-      .contentShape(RoundedRectangle(cornerRadius: DSRadius.card))
-    }
-    .buttonStyle(.plain)
-    .padding(.leading, line.isIndented ? 20 : 0)
-  }
-}
+private let lineHeightPt: CGFloat = 27
+private let collapsedLineCount = 5

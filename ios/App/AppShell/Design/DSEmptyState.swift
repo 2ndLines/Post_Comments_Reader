@@ -7,6 +7,8 @@ struct DSEmptyState: View {
   var isLoading = false
   var actionTitle: String?
   var action: (() -> Void)?
+  /// Space above the icon; screens that own the whole page pass a larger value to sit lower.
+  var topInset: CGFloat = 56
 
   var body: some View {
     VStack(spacing: 12) {
@@ -23,6 +25,7 @@ struct DSEmptyState: View {
         Button(actionTitle, action: action).buttonStyle(.ds(.secondary))
       }
     }
-    .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.vertical, 56)
+    .frame(maxWidth: .infinity).padding(.horizontal, 24).padding(.top, topInset).padding(
+      .bottom, 56)
   }
 }

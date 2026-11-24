@@ -6,6 +6,12 @@ import SwiftUI
 final class SettingsViewModel: ObservableObject {
   @Published private(set) var sites: [SiteSessionSummary] = []
   @Published private(set) var isConfirmingErase = false
+  @Published private(set) var isConfirmingSignOut = false
+  /// Development figures until real storage accounting is wired.
+  @Published private(set) var cacheUsedMb = 38.0
+  @Published private(set) var totalUsedMb = 126.0
+  let cacheMaxMb = 100.0
+  let totalMaxMb = 400.0
   @Published private(set) var errorMessage: String?
   @Published var preferences = SettingsPreferences()
   @Published private(set) var summary: AccountSummary?
@@ -46,7 +52,23 @@ final class SettingsViewModel: ObservableObject {
     for site in sites { await signOutOfSite(site) }
   }
 
-  func signOut() async { await account.signOut() }
+  func requestSignOut() { isConfirmingSignOut = true }
+  func cancelSignOut() { isConfirmingSignOut = false }
+
+  func signOut() async {
+    isConfirmingSignOut = false
+    await account.signOut()
+  }
+
+  func clearAudioCache() {
+    totalUsedMb = max(0, totalUsedMb - cacheUsedMb)
+    cacheUsedMb = 0
+  }
+
+  func clearLocalData() {
+    cacheUsedMb = 0
+    totalUsedMb = 0
+  }
 
   func requestErase() { isConfirmingErase = true }
   func cancelErase() { isConfirmingErase = false }
@@ -56,6 +78,8 @@ final class SettingsViewModel: ObservableObject {
     isConfirmingErase = false
     do {
       try await account.eraseAccountAndLocalData()
+      clearLocalData()
+      preferences = SettingsPreferences()
       errorMessage = nil
     } catch {
       errorMessage = SettingsCopy.failed

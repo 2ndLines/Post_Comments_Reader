@@ -5,6 +5,7 @@ import SwiftUI
 struct QuotaGateSheet: View {
   let options: QuotaGateOptions
   let onChoice: (QuotaGateChoice) -> Void
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   var body: some View {
     VStack(spacing: 16) {
@@ -48,6 +49,6 @@ struct QuotaGateSheet: View {
     }
     .padding(.horizontal, 20).padding(.bottom, 30)
     .background(DSColor.background.ignoresSafeArea())
-    .presentationDetents([.height(330)])
+    .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(330)])
   }
 }

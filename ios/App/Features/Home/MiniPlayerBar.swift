@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Floating mini player shown while something plays; tapping the title area opens the player.
+/// Edge-to-edge mini player docked at the bottom, shown while something plays; tapping the title area opens the player.
 struct MiniPlayerBar: View {
   @ObservedObject var model: NowPlayingViewModel
   let title: String
@@ -11,7 +11,7 @@ struct MiniPlayerBar: View {
       Button(action: onOpen) {
         HStack(spacing: 10) {
           Text(model.activeSpeakerInitial).dsText(.listRow).fontWeight(.semibold)
-            .foregroundStyle(DSColor.primary).frame(width: 40, height: 40)
+            .foregroundStyle(DSColor.primary).frame(width: 46, height: 46)
             .background(DSColor.primary.opacity(0.12), in: Circle())
           VStack(alignment: .leading, spacing: 1) {
             Text(title).dsText(.listRow).fontWeight(.semibold).foregroundStyle(DSColor.foreground)
@@ -39,9 +39,11 @@ struct MiniPlayerBar: View {
       .buttonStyle(.plain).accessibilityLabel(NowPlayingCopy.next)
     }
     .foregroundStyle(DSColor.foreground)
-    .padding(.leading, 12).padding(.trailing, 8).frame(minHeight: 60)
-    .background(DSColor.card, in: Capsule())
-    .shadow(color: .black.opacity(0.1), radius: 12, y: 3)
-    .padding(.horizontal, 12).padding(.bottom, 4)
+    .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 10)
+    .frame(maxWidth: .infinity, minHeight: 76)
+    .background {
+      Color.clear.dsGlass(in: Rectangle(), fallback: DSColor.card).ignoresSafeArea(edges: .bottom)
+    }
+    .overlay(alignment: .top) { DSEdgeFade(height: 48).offset(y: -48) }
   }
 }

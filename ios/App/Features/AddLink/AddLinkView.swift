@@ -6,6 +6,12 @@ struct AddLinkView: View {
   @ObservedObject var model: AddLinkViewModel
   let onClose: () -> Void
   @State private var isScanning = false
+  @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+  private var isConfirming: Bool {
+    if case .ready = model.phase { return true }
+    return false
+  }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -18,7 +24,10 @@ struct AddLinkView: View {
       }
     }
     .background(DSColor.background.ignoresSafeArea())
-    .presentationDetents([.height(430)])
+    // Fixed heights fit the default text size only; accessibility sizes get the full sheet.
+    .presentationDetents(
+      dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(isConfirming ? 372 : 313)]
+    )
     .fullScreenCover(isPresented: $isScanning) {
       QRScannerView(
         onCode: { text in
@@ -64,11 +73,12 @@ struct AddLinkView: View {
       Button {
         isScanning = true
       } label: {
-        Label(AddLinkCopy.scanQR, systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+        Label(AddLinkCopy.scanQR, systemImage: "qrcode.viewfinder").frame(
+          maxWidth: .infinity, minHeight: 50)
       }
       .buttonStyle(.ds(.outline))
     }
-    .padding(.horizontal, 24).padding(.top, 36).padding(.bottom, 36)
+    .padding(.horizontal, 24).padding(.top, 36).padding(.bottom, 8)
     .frame(maxHeight: .infinity)
   }
 
@@ -104,7 +114,7 @@ struct AddLinkView: View {
           .buttonStyle(DSTextActionStyle(isPrimary: true))
       }
     }
-    .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 36)
+    .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 6)
     .frame(maxHeight: .infinity)
   }
 }

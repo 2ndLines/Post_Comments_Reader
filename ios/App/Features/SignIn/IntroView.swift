@@ -1,16 +1,5 @@
 import SwiftUI
 
-struct IntroPage: Equatable {
-  let title: String
-  let body: String
-
-  static let all = [
-    IntroPage(title: "分享一个链接就能听", body: "在论坛里点分享，或在 App 里粘贴帖子链接"),
-    IntroPage(title: "每条评论，一个声音", body: "原帖和评论由不同的声音读出"),
-    IntroPage(title: "外语帖子，译成中文听", body: "同语种原文一字不改"),
-  ]
-}
-
 struct IntroView: View {
   let page: Int
   let onNext: () -> Void
@@ -43,7 +32,8 @@ struct IntroView: View {
       }
       .padding(.vertical, 24).accessibilityHidden(true)
       Button(action: onNext) {
-        Text(page == IntroPage.all.count - 1 ? "开始使用" : "继续").frame(maxWidth: .infinity)
+        Text(page == IntroPage.all.count - 1 ? String(localized: "开始使用") : String(localized: "继续"))
+          .frame(maxWidth: .infinity)
       }
       .buttonStyle(.ds(.primary))
     }

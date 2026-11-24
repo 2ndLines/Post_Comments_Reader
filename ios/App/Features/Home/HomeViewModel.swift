@@ -23,6 +23,8 @@ final class HomeViewModel: ObservableObject {
   @Published private(set) var expandedPostIds: Set<String> = []
 
   var onViewOriginal: (PostCardModel) -> Void = { _ in }
+  /// Called once a tapped card has started playing, so the full player can open over the feed.
+  var onOpenPlayer: () -> Void = {}
 
   private let library: any PostLibraryProviding
   private let queue: any PlaybackQueueManaging
@@ -42,12 +44,20 @@ final class HomeViewModel: ObservableObject {
     self.gate = gate
   }
 
+  /// Every card shown so far, so the mini player keeps its title after the visible tab changes.
+  private var seenCards: [String: PostCardModel] = [:]
+
   func title(forPostId postId: String?) -> String {
-    posts.first { $0.postId == postId }?.title ?? ""
+    card(forPostId: postId)?.title ?? ""
   }
 
   func excerpt(forPostId postId: String?) -> String {
-    posts.first { $0.postId == postId }?.excerpt ?? ""
+    card(forPostId: postId)?.excerpt ?? ""
+  }
+
+  private func card(forPostId postId: String?) -> PostCardModel? {
+    guard let postId else { return nil }
+    return posts.first { $0.postId == postId } ?? seenCards[postId]
   }
 
   var isEmpty: Bool { phase == .loaded && posts.isEmpty }
@@ -59,6 +69,7 @@ final class HomeViewModel: ObservableObject {
   func load() async {
     phase = .loading
     posts = await library.posts(in: tab)
+    for card in posts { seenCards[card.postId] = card }
     phase = .loaded
   }
 
@@ -84,12 +95,15 @@ final class HomeViewModel: ObservableObject {
   func closeActions() { actionTarget = nil }
 
   /// Tapping the card itself starts playback.
-  func playNow(_ card: PostCardModel) async { await play(card) }
+  func playNow(_ card: PostCardModel) async {
+    if await play(card) { onOpenPlayer() }
+  }
 
   func perform(_ action: PostMenuAction, on card: PostCardModel) async {
     actionTarget = nil
     switch action {
-    case .playNow: await play(card)
+    case .playNow:
+      if await play(card) { onOpenPlayer() }
     case .playNext: await queue.insertNext(postId: card.postId)
     case .addToPlaylist: await queue.appendToQueue(postId: card.postId)
     case .viewOriginal: onViewOriginal(card)
@@ -110,14 +124,26 @@ final class HomeViewModel: ObservableObject {
     }
   }
 
-  private func play(_ card: PostCardModel) async {
+  /// The playing post always belongs to the playlist, so next and previous have a neighbour.
+  private func start(_ card: PostCardModel) async {
+    seenCards[card.postId] = card
+    if await !queue.queue().contains(where: { $0.postId == card.postId }) {
+      await queue.insertNext(postId: card.postId)
+    }
+    await playback.startPlayback(postId: card.postId)
+  }
+
+  @discardableResult
+  private func play(_ card: PostCardModel) async -> Bool {
     let status = await gate.status(forPostId: card.postId)
     switch QuotaGateDecider.decide(isSample: card.isSample, source: .queueCard, status: status) {
     case .gate(let options):
       pendingGate = (card, options)
+      return false
     case .proceed:
       if !card.isSample { await quota.reserveQuota(forPostId: card.postId) }
-      await playback.startPlayback(postId: card.postId)
+      await start(card)
+      return true
     }
   }
 
@@ -133,7 +159,8 @@ final class HomeViewModel: ObservableObject {
       guard let target = pending.options.upgradeTarget else { return }
       if await gate.upgrade(to: target) {
         await quota.reserveQuota(forPostId: pending.card.postId)
-        await playback.startPlayback(postId: pending.card.postId)
+        await start(pending.card)
+        onOpenPlayer()
       } else {
         pendingGate = pending
       }

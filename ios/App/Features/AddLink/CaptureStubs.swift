@@ -47,7 +47,3 @@ actor StubPostCapturer: PostCapturing {
   func setBackgroundAudioPlaybackActive(_ isActive: Bool) async {}
   func handleDidEnterBackground() async {}
 }
-
-struct SystemClipboard: ClipboardReading {
-  func readText() -> String? { UIPasteboard.general.string }
-}

@@ -7,10 +7,3 @@ enum RootSheet: Identifiable, Equatable {
 
   var id: Self { self }
 }
-
-/// Full-screen pages shown over the main interface: one `.fullScreenCover(item:)` for all of them.
-enum RootCover: Identifiable, Equatable {
-  case settings, browser
-
-  var id: Self { self }
-}

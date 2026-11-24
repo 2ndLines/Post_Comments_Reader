@@ -1,22 +1,6 @@
 import Foundation
 import SharedKit
 
-/// Where an error message is drawn: directly under the control that failed.
-enum SignInErrorTarget: Equatable {
-  case email, code, apple
-}
-
-struct SignInError: Equatable {
-  let target: SignInErrorTarget
-  let message: String
-}
-
-enum AppleSignInOutcome: Sendable {
-  case granted(AppleSignInCredential)
-  case cancelled
-  case failed
-}
-
 @MainActor
 final class SignInViewModel: ObservableObject {
   static let codeLength = 6
@@ -50,7 +34,11 @@ final class SignInViewModel: ObservableObject {
     nowEpochMs = epochMsProvider()
   }
 
-  var isEmailValid: Bool { email.range(of: #"^\S+@\S+\.\S+$"#, options: .regularExpression) != nil }
+  /// The usual practical email pattern (RFC 5322 subset): dot-separated local part, domain labels of
+  /// 1-63 letters, digits or inner hyphens, and a top-level domain of 2-63 letters.
+  static let emailPattern =
+    #"^[A-Za-z0-9_%+\-]+(\.[A-Za-z0-9_%+\-]+)*@([A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$"#
+  var isEmailValid: Bool { email.range(of: Self.emailPattern, options: .regularExpression) != nil }
   var isCodeSent: Bool { challenge != nil }
   var remainingSec: Int { resendLock?.remainingSec(nowEpochMs: nowEpochMs) ?? 0 }
   var isResendLocked: Bool { remainingSec > 0 }
@@ -64,9 +52,9 @@ final class SignInViewModel: ObservableObject {
 
   /// Hint under the code slots; the validity minutes come from the issued challenge.
   var codeHint: String? {
-    guard let challenge else { return "请先获取验证码" }
-    if isCodeExpired { return "验证码已过期，请重新获取" }
-    return "验证码已发送，\(challenge.resendCooldownSec / 60) 分钟内有效"
+    guard let challenge else { return String(localized: "请先获取验证码") }
+    if isCodeExpired { return String(localized: "验证码已过期，请重新获取") }
+    return String(localized: "验证码已发送，\(challenge.resendCooldownSec / 60) 分钟内有效")
   }
 
   func tick() { nowEpochMs = epochMsProvider() }
@@ -94,7 +82,7 @@ final class SignInViewModel: ObservableObject {
     case .cancelled:
       error = nil
     case .failed:
-      error = SignInError(target: .apple, message: "Apple 登录失败，请重试")
+      error = SignInError(target: .apple, message: String(localized: "Apple 登录失败，请重试"))
     case .granted(let credential):
       await perform(.apple) { [self] () async throws(SignInFailure) in
         _ = try await authenticator.signInWithApple(credential: credential)
@@ -127,13 +115,14 @@ final class SignInViewModel: ObservableObject {
   {
     switch failure {
     case .cancelled: return nil
-    case .invalidEmail: return SignInError(target: .email, message: "邮箱格式不正确")
-    case .invalidCode: return SignInError(target: .code, message: "验证码不正确，请重新输入")
-    case .codeExpired: return SignInError(target: .code, message: "验证码已过期，请重新获取")
-    case .tooManyRequests: return SignInError(target: fallback, message: "操作太频繁，请稍后再试")
+    case .invalidEmail: return SignInError(target: .email, message: String(localized: "邮箱格式不正确"))
+    case .invalidCode: return SignInError(target: .code, message: String(localized: "验证码不正确，请重新输入"))
+    case .codeExpired: return SignInError(target: .code, message: String(localized: "验证码已过期，请重新获取"))
+    case .tooManyRequests:
+      return SignInError(target: fallback, message: String(localized: "操作太频繁，请稍后再试"))
     case .networkUnavailable:
-      return SignInError(target: fallback, message: "网络不可用，请检查网络后重试")
-    case .rejected: return SignInError(target: fallback, message: "登录被拒绝，请重试")
+      return SignInError(target: fallback, message: String(localized: "网络不可用，请检查网络后重试"))
+    case .rejected: return SignInError(target: fallback, message: String(localized: "登录被拒绝，请重试"))
     }
   }
 }

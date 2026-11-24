@@ -67,9 +67,3 @@ struct InAppBrowserView: View {
     }
   }
 }
-
-private struct HostedWebView: UIViewRepresentable {
-  let view: UIView
-  func makeUIView(context: Context) -> UIView { view }
-  func updateUIView(_ uiView: UIView, context: Context) {}
-}

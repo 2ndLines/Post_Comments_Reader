@@ -33,7 +33,7 @@ struct SettingsView: View {
             value: model.preferences.isLockScreenPrivacyEnabled
               ? SettingsCopy.lockScreenPrivacyOn : "")
           Divider().padding(.leading, 16)
-          navRow(.storage, "internaldrive", value: "126 MB")
+          navRow(.storage, "internaldrive", value: "\(Int(model.totalUsedMb)) MB")
         }
         GroupedSection(title: SettingsCopy.groupSupport) {
           navRow(.help, "questionmark.circle", value: "")

@@ -1,11 +1,16 @@
 name: PostCommentsReader
 options:
   bundleIdPrefix: com.pcr
+  # Fallback language: a system language the app does not ship (French, say) gets the English strings.
+  # The String Catalogs are written in Chinese and carry en and zh-Hans; the app follows the system.
+  developmentLanguage: en
   deploymentTarget:
     iOS: "16.0"
   xcodeVersion: "16.0"
 settings:
   base:
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_TREAT_WARNINGS_AS_ERRORS: YES

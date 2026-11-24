@@ -29,6 +29,13 @@ struct NowPlayingDisplay: Equatable {
   let banner: Banner
   let elapsedMs: Int
 
+  /// Whether everything but the playback position matches, so a position tick is not a screen change.
+  func isEqualIgnoringElapsed(to other: NowPlayingDisplay) -> Bool {
+    postId == other.postId && statusText == other.statusText && isPlaying == other.isPlaying
+      && isBuffering == other.isBuffering && isPaused == other.isPaused
+      && controlsEnabled == other.controlsEnabled && banner == other.banner
+  }
+
   static let idle = NowPlayingDisplay(
     postId: nil, statusText: NowPlayingCopy.idle, isPlaying: false, isBuffering: false,
     isPaused: false, controlsEnabled: false, banner: .none, elapsedMs: 0)

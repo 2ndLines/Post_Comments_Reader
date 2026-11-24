@@ -47,6 +47,15 @@ final class HomeViewModelTests: XCTestCase {
     XCTAssertEqual(started, ["s", "p"])
   }
 
+  func testMiniPlayerTitleSurvivesSwitchingTabs() async {
+    let (model, _) = makeModel(recommended: [card("p")])
+    await model.load()
+    await model.select(.favorites)
+    XCTAssertTrue(model.posts.isEmpty)
+    XCTAssertEqual(model.title(forPostId: "p"), "p")
+    XCTAssertEqual(model.title(forPostId: nil), "")
+  }
+
   func testMenuDiffersByTabAndOnlyFavoritesDelete() async {
     let (model, _) = makeModel(recommended: [card("a")], favorites: [card("f")])
     await model.load()
@@ -71,6 +80,15 @@ final class HomeViewModelTests: XCTestCase {
     XCTAssertTrue(model.isEmpty)
   }
 
+  func testPlayingPostIsAddedToPlaylist() async {
+    let post = card("p")
+    let (model, spy) = makeModel(recommended: [post])
+    await model.load()
+    await model.playNow(post)
+    let inserted = await spy.inserted
+    XCTAssertEqual(inserted, ["p"])
+  }
+
   func testQueueActionsAndExpandOnlyChangesDisplay() async {
     let post = card("p")
     let (model, spy) = makeModel(recommended: [post])
@@ -83,7 +101,8 @@ final class HomeViewModelTests: XCTestCase {
     let inserted = await spy.inserted
     let appended = await spy.appended
     let started = await spy.started
-    XCTAssertEqual(inserted, ["p"])
+    // The second insert is playNow putting the playing post into the (spy, never-storing) queue.
+    XCTAssertEqual(inserted, ["p", "p"])
     XCTAssertEqual(appended, ["p"])
     XCTAssertEqual(started, ["p"])
     model.toggleExpanded(post)

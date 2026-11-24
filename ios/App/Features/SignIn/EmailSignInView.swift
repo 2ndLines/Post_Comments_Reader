@@ -30,7 +30,8 @@ struct EmailSignInView: View {
     }
     .padding(.horizontal, 20)
     .padding(.bottom, 20)
-    .onReceive(ticker) { _ in model.tick() }
+    // The clock only moves while a resend lock is running; otherwise the page has nothing to redraw.
+    .onReceive(ticker) { _ in if model.isResendLocked { model.tick() } }
   }
 
   private var emailField: some View {
@@ -59,9 +60,11 @@ struct EmailSignInView: View {
         .padding(.horizontal, 12)
         .accessibilityLabel("验证码剩余有效时间")
     } else {
-      Button(model.isCodeSent ? "重新获取" : "获取验证码") { Task { await model.requestCode() } }
-        .buttonStyle(DSPillStyle())
-        .disabled(!model.canRequestCode)
+      Button(model.isCodeSent ? String(localized: "重新获取") : String(localized: "获取验证码")) {
+        Task { await model.requestCode() }
+      }
+      .buttonStyle(DSPillStyle())
+      .disabled(!model.canRequestCode)
     }
   }
 

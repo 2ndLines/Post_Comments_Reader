@@ -18,14 +18,9 @@ struct PlaylistView: View {
             systemImage: "music.note.list", title: NowPlayingCopy.playlistEmpty,
             actionTitle: HomeCopy.addLabel, action: onAdd)
         } else {
-          VStack(spacing: 0) {
-            ForEach(Array(model.items.enumerated()), id: \.element.id) { index, card in
-              if index > 0 { Divider().padding(.leading, 76) }
-              row(card)
-            }
+          VStack(spacing: 10) {
+            ForEach(model.items) { card in row(card) }
           }
-          .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
-          .clipShape(RoundedRectangle(cornerRadius: DSRadius.card))
           .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)
         }
       }
@@ -40,13 +35,14 @@ struct PlaylistView: View {
   @ViewBuilder private func artwork(_ card: PostCardModel) -> some View {
     if card.mediaKind == .none {
       Text(String(PlatformName.display(for: card.sourceDomain).prefix(1)).uppercased())
-        .dsText(.cardTitle).foregroundStyle(DSColor.foreground).frame(width: 48, height: 48)
+        .dsText(.cardTitle).foregroundStyle(DSColor.mutedForeground).frame(width: 48, height: 48)
         .background(DSColor.secondary, in: RoundedRectangle(cornerRadius: DSRadius.small))
     } else {
       PostThumbnail(kind: card.mediaKind, width: 48, height: 48)
     }
   }
 
+  /// One post as its own card: artwork, title, a platform chip, and a ring while it is playing.
   private func row(_ card: PostCardModel) -> some View {
     let isCurrent = card.postId == currentPostId
     return Button {
@@ -54,19 +50,25 @@ struct PlaylistView: View {
     } label: {
       HStack(spacing: 12) {
         artwork(card)
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 6) {
           Text(card.title).dsText(.listRow).fontWeight(isCurrent ? .semibold : .medium)
             .foregroundStyle(isCurrent ? DSColor.primary : DSColor.foreground).lineLimit(2)
             .multilineTextAlignment(.leading)
-          Text(PlatformName.display(for: card.sourceDomain)).dsText(.caption)
-            .foregroundStyle(DSColor.mutedForeground).lineLimit(1)
+          HStack(spacing: 6) {
+            Text(PlatformName.display(for: card.sourceDomain)).dsText(.caption)
+              .foregroundStyle(DSColor.mutedForeground).lineLimit(1)
+            if isCurrent { DSSpeakingWave() }
+          }
         }
         Spacer(minLength: 0)
-        if isCurrent { DSSpeakingWave() }
       }
-      .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 72)
-      .background(isCurrent ? DSColor.primary.opacity(0.07) : .clear)
-      .contentShape(Rectangle())
+      .padding(12).frame(maxWidth: .infinity)
+      .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
+      .overlay(
+        RoundedRectangle(cornerRadius: DSRadius.card)
+          .strokeBorder(isCurrent ? DSColor.primary.opacity(0.45) : .clear, lineWidth: 1.5)
+      )
+      .contentShape(RoundedRectangle(cornerRadius: DSRadius.card))
     }
     .buttonStyle(.plain)
   }

@@ -63,6 +63,21 @@ final class SignInViewModelTests: XCTestCase {
     return model
   }
 
+  func testEmailValidationRejectsMalformedAddresses() {
+    let model = makeModel(FakeAuthenticator(issuedAtEpochMs: clock.nowMs))
+    for bad in [
+      "dev.droid747@gmail.c", "a@b", "a@@b.co", "a..b@c.co", "a@b..co", ".a@b.co", "a@-b.co",
+      "a b@c.co", "a@b.c0",
+    ] {
+      model.email = bad
+      XCTAssertFalse(model.isEmailValid, bad)
+    }
+    for good in ["a@b.co", "dev.droid747@gmail.com", "x+tag@sub.example.org"] {
+      model.email = good
+      XCTAssertTrue(model.isEmailValid, good)
+    }
+  }
+
   func testResendLockedFor120SecondsThenAllowed() async {
     let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
     let model = await sentModel(auth)

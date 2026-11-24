@@ -2,14 +2,6 @@ import Combine
 import Foundation
 import SharedKit
 
-/// Playback controls the core protocol does not carry; PlaybackEngine already implements them.
-protocol PlaybackResuming: Sendable {
-  func resumePlayback() async
-  func setPlaybackRate(_ rate: Double) async
-}
-
-extension PlaybackEngine: PlaybackResuming {}
-
 @MainActor
 final class NowPlayingViewModel: ObservableObject {
   static let previousGuardSec = 3.0
@@ -28,16 +20,15 @@ final class NowPlayingViewModel: ObservableObject {
   let transcript = StubTranscript.lines
   let totalDurationMs = StubTranscript.totalDurationMs
   var onToggleFavorite: (String, Bool) async -> Void = { _, _ in }
+  var favoriteStatus: (String) async -> Bool = { _ in false }
 
-  /// The last line that has started by the current position.
-  var activeLineIndex: Int {
-    transcript.last { $0.startMs <= display.elapsedMs }?.id ?? 0
-  }
+  /// The playback position. Only the progress views observe it, so a per-second tick leaves the rest
+  /// of the player untouched.
+  let clock = PlaybackClock()
+  /// The last line that has started by the current position. Updated only when the line changes.
+  @Published private(set) var activeLineIndex = 0
   var activeSpeaker: String { display.postId == nil ? "" : transcript[activeLineIndex].speaker }
   var activeSpeakerInitial: String { String(activeSpeaker.prefix(1)).uppercased() }
-  var progressFraction: Double {
-    totalDurationMs == 0 ? 0 : min(1, Double(display.elapsedMs) / Double(totalDurationMs))
-  }
   var rateLabel: String { Self.format(rate: rate) }
 
   /// 1.0x, 1.25x, 1.5x, 2.0x: whole numbers keep one decimal.
@@ -56,6 +47,20 @@ final class NowPlayingViewModel: ObservableObject {
     await seeker?.seek(toMilliseconds: line.startMs)
     if display.isPaused { await resumer.resumePlayback() }
     await refresh()
+  }
+
+  var hasPreviousLine: Bool { activeLineIndex > 0 }
+  var hasNextLine: Bool { activeLineIndex < transcript.count - 1 }
+
+  /// 上一段 / 下一段: jump between the post body and its comment blocks.
+  func previousLine() async {
+    guard hasPreviousLine else { return }
+    await selectLine(transcript[activeLineIndex - 1])
+  }
+
+  func nextLine() async {
+    guard hasNextLine else { return }
+    await selectLine(transcript[activeLineIndex + 1])
   }
 
   func cycleRate() async {
@@ -91,7 +96,17 @@ final class NowPlayingViewModel: ObservableObject {
   }
 
   func refresh() async {
-    display = NowPlayingDisplay(state: await controller.currentState())
+    let previousPostId = display.postId
+    let next = NowPlayingDisplay(state: await controller.currentState())
+    // `display` carries a stale position: read it from `clock`. Assigning only on a real change keeps
+    // the half-second refresh from redrawing every screen that observes this model.
+    if clock.elapsedMs != next.elapsedMs { clock.elapsedMs = next.elapsedMs }
+    let line = transcript.last { $0.startMs <= next.elapsedMs }?.id ?? 0
+    if line != activeLineIndex { activeLineIndex = line }
+    if !next.isEqualIgnoringElapsed(to: display) { display = next }
+    if let postId = display.postId, postId != previousPostId {
+      isFavorite = await favoriteStatus(postId)
+    }
   }
 
   func togglePlayPause() async {
@@ -144,3 +159,5 @@ final class NowPlayingViewModel: ObservableObject {
     await refresh()
   }
 }
+
+extension PlaybackEngine: PlaybackResuming {}

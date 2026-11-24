@@ -94,3 +94,15 @@
 - [x] 账号页、帮助中心、关于已逐页截图对照原型；订阅表最后一行高亮改为直边矩形（SubscriptionView.cell）。证据：模拟器截图比对；FeaturesTests 80 例 0 失败；swiftlint(ios/App) 0 error；swift-format --strict 0 条
 
 - [x] 引导页第 2、3 页逐页截图对照原型；说话指示改为原型的橙色四柱动画（DSSpeakingWave，用于引导页/播放器/播放列表）。证据：模拟器截图；FeaturesTests 80 例 0 失败；swiftlint 0 error；swift-format 0 条。第 3 页翻译图标仍用 character.bubble（原型 Languages 图标的 SF Symbol `translate` 需 iOS 17）
+
+- [x] 首页与推荐列表对照原型：版式/字号/按钮/角标一致；补样帖角标白边；修复切到「收藏」时迷你播放器标题丢失（HomeViewModel 缓存已见卡片）。证据：`xcodebuild test -only-testing:FeaturesTests`（81 例，含 testMiniPlayerTitleSurvivesSwitchingTabs）、swiftlint/swift-format strict。差异留待契约：缩略图真实图片与 +N/视频时长、「需要登录」标记（PostCardModel 无对应字段）。
+
+## 第四轮：交互细化、液态玻璃与多语言
+- [x] 全屏播放器：上下篇切帖、上下段切评论、翻译显示原文、倍速真实生效、收藏写入收藏页、沉浸式滚动（顶栏随滚动收起）、查看原帖不关播放器 — `ios/App/Features/NowPlaying/*`、`Home/HomeViewModel.swift`；`NowPlayingViewModelTests`、`HomeViewModelTests.testPlayingPostIsAddedToPlaylist`；模拟器逐项核对
+- [x] 迷你播放器与控制面板通栏贴边、液态玻璃（iOS 26 `glassEffect`，更早版本退回磨砂）、列表边缘渐隐模糊 — `AppShell/Design/DSGlass.swift`、`DSEdgeFade.swift`
+- [x] 播放列表列表项改独立卡片；播放选项与编导偏好面板按原型重做
+- [x] 账号：退出登录/注销账号弹窗与胶囊按钮，注销确认真正生效，登出后关闭设置页；存储空间清除缓存/本机数据；外观切回「跟随系统」生效（`AppearanceOverride`）；邮箱格式用通用正则校验（`SignInViewModelTests.testEmailValidationRejectsMalformedAddresses`）
+- [x] 性能：播放位置独立成 `PlaybackClock`，刷新去重，根模型只转发当前帖变化，卡片 `Equatable`；搜索改 `.task(id:)` 防抖
+- [x] 一类一文件：Features/AppShell 下已无多类型文件
+- [x] 多语言：简体中文 + 英文，跟随系统语言，其余语言回落英文 — `AppShell/Localizable.xcstrings`、`ShareExtension/Localizable.xcstrings`、`project.yml`（developmentLanguage=en；用户已确认改动）。英文翻译为开发者撰写，待产品复核
+- 证据：`xcodebuild test`（FeaturesTests 83 例 0 失败）；swiftlint --strict、swift-format --strict 0 条；模拟器中英文截图

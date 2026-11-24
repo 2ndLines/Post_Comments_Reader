@@ -45,25 +45,33 @@ struct AppRootView: View {
       }
     }
     .onReceive(playbackTicker) { _ in Task { await model.nowPlaying.refresh() } }
-    .sheet(item: $model.sheet) { sheet in sheetContent(sheet) }
+    .sheet(item: sheetBinding) { sheet in sheetContent(sheet) }
     .fullScreenCover(item: coverBinding) { cover in
       switch cover {
       case .settings:
         SettingsView(model: model.settings, onClose: { model.cover = nil })
-          .preferredColorScheme(model.settings.preferredColorScheme)
       case .browser:
         InAppBrowserView(model: model.browser)
+      case .nowPlaying:
+        nowPlayingView
       }
     }
-    .preferredColorScheme(model.settings.preferredColorScheme)
+    .onAppear { AppearanceOverride.apply(model.settings.preferredColorScheme) }
+    .onChange(of: model.settings.preferredColorScheme) { AppearanceOverride.apply($0) }
   }
 
   private var coverBinding: Binding<RootCover?> {
     Binding(
-      get: { model.browser.isOpen ? .browser : model.cover },
+      get: {
+        if model.sheet == .nowPlaying { return .nowPlaying }
+        if model.browser.isOpen { return .browser }
+        return model.cover
+      },
       set: { value in
         guard value == nil else { return }
-        if model.browser.isOpen {
+        if model.sheet == .nowPlaying {
+          model.sheet = nil
+        } else if model.browser.isOpen {
           Task { await model.browser.close() }
         } else {
           model.cover = nil
@@ -71,22 +79,34 @@ struct AppRootView: View {
       })
   }
 
+  /// The player is a full-screen cover, so the sheet slot never presents it.
+  private var sheetBinding: Binding<RootSheet?> {
+    Binding(
+      get: { model.sheet == .nowPlaying ? nil : model.sheet },
+      set: { model.sheet = $0 })
+  }
+
+  private var nowPlayingView: some View {
+    NowPlayingView(
+      model: model.nowPlaying,
+      postTitle: model.home.title(forPostId: model.nowPlaying.display.postId),
+      postBody: model.home.excerpt(forPostId: model.nowPlaying.display.postId),
+      onClose: { model.sheet = nil }, playlist: model.playlist,
+      onPlayPost: { card in Task { await model.home.playNow(card) } },
+      onAddLink: { model.sheet = .addLink },
+      onOpenOriginal: { model.openOriginalOfPlayingPost() }, browser: model.browser)
+  }
+
   @ViewBuilder private func sheetContent(_ sheet: RootSheet) -> some View {
     let close = { model.sheet = nil }
     switch sheet {
-    case .nowPlaying:
-      NowPlayingView(
-        model: model.nowPlaying,
-        postTitle: model.home.title(forPostId: model.nowPlaying.display.postId),
-        postBody: model.home.excerpt(forPostId: model.nowPlaying.display.postId),
-        onClose: close, playlist: model.playlist,
-        onPlayPost: { card in Task { await model.home.playNow(card) } },
-        onAddLink: { model.sheet = .addLink },
-        onOpenOriginal: {
-          model.sheet = nil
-          model.openOriginalOfPlayingPost()
-        })
-    case .search: SearchSheet(model: model.search, home: model.home, onClose: close)
+    case .nowPlaying: EmptyView()
+    case .search:
+      SearchSheet(
+        model: model.search,
+        onPlay: { card in Task { await model.home.playNow(card) } },
+        onMore: { card in Task { await model.home.openActions(for: card) } },
+        onClose: close)
     case .notices: NoticesSheet(model: model.notices, onClose: close)
     case .addLink: AddLinkView(model: model.addLink, onClose: close)
     }

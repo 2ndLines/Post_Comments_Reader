@@ -9,32 +9,32 @@ enum ShareOverlayState: Equatable, CaseIterable {
 
   var title: String {
     switch self {
-    case .checking: return "正在处理"
-    case .received: return "已加入收听队列"
-    case .needsAppAuthorization: return "已加入队列"
-    case .needsSignIn: return "请先登录"
+    case .checking: return String(localized: "正在处理")
+    case .received: return String(localized: "已加入收听队列")
+    case .needsAppAuthorization: return String(localized: "已加入队列")
+    case .needsSignIn: return String(localized: "请先登录")
     }
   }
 
   var message: String {
     switch self {
-    case .checking: return "正在检查链接"
-    case .received: return "内容已保存，可以随时收听。"
-    case .needsAppAuthorization: return "这个网站需要登录，请在 App 中完成登录后收听。"
-    case .needsSignIn: return "登录后才能把帖子加入收听队列。"
+    case .checking: return String(localized: "正在检查链接")
+    case .received: return String(localized: "内容已保存，可以随时收听。")
+    case .needsAppAuthorization: return String(localized: "这个网站需要登录，请在 App 中完成登录后收听。")
+    case .needsSignIn: return String(localized: "登录后才能把帖子加入收听队列。")
     }
   }
 
   var openButtonTitle: String {
     switch self {
-    case .needsSignIn: return "打开 App 登录"
-    case .needsAppAuthorization: return "打开 App"
-    default: return "立即收听"
+    case .needsSignIn: return String(localized: "打开 App 登录")
+    case .needsAppAuthorization: return String(localized: "打开 App")
+    default: return String(localized: "立即收听")
     }
   }
 
   var dismissButtonTitle: String {
-    self == .needsSignIn ? "取消" : "完成"
+    self == .needsSignIn ? String(localized: "取消") : String(localized: "完成")
   }
 
   var symbol: String {

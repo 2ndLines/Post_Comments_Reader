@@ -1,0 +1,65 @@
+import SharedKit
+import SwiftUI
+
+struct HelpPage: View {
+  @ObservedObject var model: SettingsViewModel
+  @State private var openIndex: Int?
+
+  /// Answers follow the prototype's help centre text.
+  static let faq: [(question: String, answer: String)] = [
+    (
+      String(localized: "为什么提示本月合成时长已用完？"),
+      String(localized: "云端合成按实际生成的音频时长计，倍速播放不额外计时，本地缓存里的复听也不计时。用完后可以升级方案，或者改用本机语音朗读。")
+    ),
+    (
+      String(localized: "站点登录信息会上传吗？"),
+      String(localized: "不会。登录信息只保存在本机钥匙串里，只用于本机读取帖子，不会上传，也不会写入日志。")
+    ),
+    (
+      String(localized: "为什么有的帖子需要登录？"),
+      String(localized: "部分站点的内容需要登录后才能读取。在设置的“隐私与安全”里登录对应站点，就可以收听这些帖子。")
+    ),
+    (
+      String(localized: "外语帖子怎么收听？"),
+      String(localized: "默认译成播报语言收听。在播放选项里可以改为朗读原文，个别语种暂不支持原文朗读。免译语言里的帖子会直接朗读原文。")
+    ),
+    (
+      String(localized: "怎么删除我的数据？"),
+      String(localized: "在设置的“账号”里选择注销账号，会删除云端账号、时长记录和本机全部数据，无法恢复。只想清理本机内容，可以到“存储空间”。")
+    ),
+  ]
+
+  var body: some View {
+    SettingsPage(title: SettingsSection.help.title) {
+      GroupedSection(title: SettingsCopy.groupFAQ) {
+        ForEach(Array(Self.faq.enumerated()), id: \.offset) { index, item in
+          if index > 0 { Divider().padding(.leading, 16) }
+          VStack(alignment: .leading, spacing: 0) {
+            Button {
+              openIndex = openIndex == index ? nil : index
+            } label: {
+              HStack(spacing: 12) {
+                Text(item.question).dsText(.listRow).foregroundStyle(DSColor.foreground)
+                  .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
+                  .foregroundStyle(DSColor.mutedForeground.opacity(0.75))
+                  .rotationEffect(.degrees(openIndex == index ? 180 : 0))
+              }
+              .frame(minHeight: 52).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if openIndex == index {
+              Text(item.answer).dsText(.body).foregroundStyle(DSColor.mutedForeground)
+                .padding(.bottom, 12)
+            }
+          }
+          .padding(.horizontal, 16)
+        }
+      }
+      GroupedSection {
+        ListRow(label: SettingsCopy.feedback) { model.onOpenDocument(.feedback) }
+      }
+    }
+  }
+}

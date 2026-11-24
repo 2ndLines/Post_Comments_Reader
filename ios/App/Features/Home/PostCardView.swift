@@ -2,10 +2,16 @@ import SharedKit
 import SwiftUI
 
 /// The one post card used in 推荐, 收藏 and search. Tapping the card plays it; no counts, heat or rank.
-struct PostCardView: View {
+struct PostCardView: View, Equatable {
   let card: PostCardModel
   let onSelect: () -> Void
   let onMore: () -> Void
+
+  /// Only the card decides what this view shows. The two closures are rebuilt on every parent pass and
+  /// cannot be compared, so leaving them out lets an unrelated change in the feed skip every row.
+  nonisolated static func == (lhs: PostCardView, rhs: PostCardView) -> Bool {
+    lhs.card == rhs.card
+  }
 
   var body: some View {
     ZStack(alignment: .topTrailing) {
@@ -57,54 +63,9 @@ struct PostCardView: View {
     Text(HomeCopy.sampleBadge).dsText(.badge).tracking(0.5)
       .foregroundStyle(DSColor.primaryForeground)
       .frame(width: 124, height: 18).background(DSColor.primary)
-      .rotationEffect(.degrees(45)).offset(x: 34, y: 14)
+      .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.85)).frame(height: 1) }
+      .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.85)).frame(height: 1) }
+      .rotationEffect(.degrees(45)).offset(x: 42, y: 6)
       .allowsHitTesting(false)
-  }
-}
-
-private struct CardPressStyle: ButtonStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label.background(
-      configuration.isPressed ? DSColor.secondary.opacity(0.4) : .clear)
-  }
-}
-
-/// Stand-in for the post's first image or video poster, 80x60.
-struct PostThumbnail: View {
-  let kind: PostMediaKind
-  var width: CGFloat = 80
-  var height: CGFloat = 60
-
-  var body: some View {
-    RoundedRectangle(cornerRadius: DSRadius.small)
-      .fill(
-        LinearGradient(
-          colors: [DSColor.primary.opacity(0.85), DSColor.primary.opacity(0.35)],
-          startPoint: .topLeading, endPoint: .bottomTrailing)
-      )
-      .frame(width: width, height: height)
-      .overlay {
-        if kind == .video {
-          Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(.white)
-            .frame(width: 28, height: 28).background(.black.opacity(0.45), in: Circle())
-        } else {
-          Image(systemName: "photo").foregroundStyle(.white.opacity(0.85))
-        }
-      }
-      .accessibilityHidden(true)
-  }
-}
-
-/// Display names for known source domains; unknown ones show the bare domain.
-enum PlatformName {
-  static func display(for domain: String) -> String {
-    switch domain {
-    case "news.ycombinator.com": return "Hacker News"
-    case "v2ex.com": return "V2EX"
-    case "lobste.rs": return "Lobsters"
-    case "forum.rust-ge.org": return "Rust 社区"
-    case "linux.do": return "LINUX DO"
-    default: return domain
-    }
   }
 }

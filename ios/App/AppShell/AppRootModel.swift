@@ -30,13 +30,18 @@ final class AppRootModel: ObservableObject {
     let queue = InMemoryPlaybackQueue(
       catalog: StubPostLibrary.catalog,
       initialPostIds: StubPostLibrary.defaultFavorites.map(\.postId))
+    let library = StubPostLibrary()
     let playbackStarter = ControllerBackedPlayback(controller: controller)
     home = HomeViewModel(
-      library: StubPostLibrary(), queue: queue,
+      library: library, queue: queue,
       playback: ControllerBackedPlayback(controller: controller), quota: StubPostPlayback())
     nowPlaying = NowPlayingViewModel(
       controller: controller, resumer: controller, seeker: controller,
       epochMsProvider: epochMsProvider)
+    nowPlaying.onToggleFavorite = { postId, isOn in
+      try? await library.setFavorite(postId: postId, isFavorite: isOn)
+    }
+    nowPlaying.favoriteStatus = { postId in await library.isFavorite(postId: postId) }
     playlist = PlaylistViewModel(queue: queue)
     search = SearchViewModel(library: StubPostLibrary())
     notices = NoticesViewModel(provider: StubNoticeProvider())
@@ -89,6 +94,7 @@ extension AppRootModel {
       guard let url = document.url else { return }
       Task { await browser.open(.help(url)) }
     }
+    home.onOpenPlayer = { [weak self] in self?.sheet = .nowPlaying }
     home.onViewOriginal = { card in
       guard let url = URL(string: "https://\(card.sourceDomain)/") else { return }
       Task { await browser.open(.originalPost(url)) }
@@ -100,7 +106,10 @@ extension AppRootModel {
     // Root-level UI reads these models (sheets, mini player), so root must redraw when they change.
     forwardChanges = [
       browser.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
-      nowPlaying.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+      // Root reads only whether something is loaded and which post; per-tick changes stay inside the player.
+      nowPlaying.$display.map(\.postId).removeDuplicates().dropFirst().sink { [weak self] _ in
+        self?.objectWillChange.send()
+      },
       settings.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
       home.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
     ]
@@ -110,6 +119,11 @@ extension AppRootModel {
 extension AppRootModel {
   fileprivate func apply(_ next: AuthPhase) async {
     phase = next
+    if !next.isSignedIn {
+      // Whatever was open belongs to the account that just left; the next sign-in starts clean.
+      sheet = nil
+      cover = nil
+    }
     FileSignInMarker(
       directory: FileManager.default.containerURL(
         forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")

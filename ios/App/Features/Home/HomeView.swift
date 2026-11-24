@@ -20,6 +20,10 @@ struct HomeView: View {
         }
         .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 120)
       }
+      .overlay(alignment: .bottom) {
+        // With the mini player up, the player draws its own fade along its top edge.
+        if !isMiniPlayerVisible { DSEdgeFade(height: 56).ignoresSafeArea(edges: .bottom) }
+      }
       addButton
     }
     .task { await model.load() }
@@ -63,8 +67,8 @@ struct HomeView: View {
         Button(action: onSettings) { Label(SettingsCopy.title, systemImage: "gearshape") }
       } label: {
         Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(DSColor.foreground)
-          .frame(width: 44, height: 44).background(DSColor.card, in: Circle())
-          .shadow(color: .black.opacity(0.06), radius: 6, y: 1)
+          .frame(width: 44, height: 44)
+          .dsGlass(in: Circle(), isInteractive: true, fallback: DSColor.card)
       }
       .accessibilityLabel(HomeCopy.moreLabel)
     }
@@ -88,8 +92,11 @@ struct HomeView: View {
     Button(action: onAdd) {
       Image(systemName: "plus").font(.system(size: 24, weight: .semibold))
         .foregroundStyle(DSColor.primaryForeground).frame(width: 56, height: 56)
-        .background(DSColor.primary, in: Circle())
-        .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
+        .dsGlass(
+          in: Circle(), tint: DSColor.primary, isInteractive: true, fallback: DSColor.primary
+        )
+        .shadow(color: DSColor.primary.opacity(0.35), radius: 14, y: 8)
+        .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
     }
     .buttonStyle(DSPressStyle())
     .padding(.trailing, 16).padding(.bottom, isMiniPlayerVisible ? 88 : 24)
@@ -109,15 +116,17 @@ struct HomeView: View {
     case .loaded where model.isEmpty && model.tab == .recommended:
       DSEmptyState(
         systemImage: "sparkles", title: HomeCopy.emptyRecommended, actionTitle: HomeCopy.addLabel,
-        action: onAdd)
+        action: onAdd, topInset: 160)
     case .loaded where model.isEmpty:
-      DSEmptyState(systemImage: "star", title: HomeCopy.emptyFavorites)
+      DSEmptyState(systemImage: "star", title: HomeCopy.emptyFavorites, topInset: 160)
     case .loaded:
       LazyVStack(spacing: 12) {
         ForEach(model.posts) { card in
           PostCardView(
             card: card, onSelect: { Task { await model.playNow(card) } },
-            onMore: { Task { await model.openActions(for: card) } })
+            onMore: { Task { await model.openActions(for: card) } }
+          )
+          .equatable()
         }
       }
     }
@@ -139,18 +148,5 @@ struct HomeView: View {
           model.closeActions()
         }
       })
-  }
-}
-
-/// The one sheet the home screen shows at a time.
-private enum HomeSheet: Identifiable, Equatable {
-  case actions(PostCardModel)
-  case gate(QuotaGateOptions)
-
-  var id: String {
-    switch self {
-    case .actions(let card): return "actions-\(card.postId)"
-    case .gate: return "quota-gate"
-    }
   }
 }

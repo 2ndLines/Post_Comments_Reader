@@ -11,18 +11,34 @@ struct NowPlayingView: View {
   let onPlayPost: (PostCardModel) -> Void
   let onAddLink: () -> Void
   let onOpenOriginal: () -> Void
+  /// The original page opens over the player, so closing it returns here.
+  @ObservedObject var browser: InAppBrowserModel
   /// One sheet at a time over the player: playback options or the playlist.
   @State private var activeSheet: PlayerSheet?
+  /// With Reduce Motion on, the top bar swaps with a plain change and no movement.
+  private func setHeaderHidden(_ isHidden: Bool) {
+    if reduceMotion {
+      isHeaderHidden = isHidden
+    } else {
+      withAnimation(.easeOut(duration: 0.2)) { isHeaderHidden = isHidden }
+    }
+  }
+
+  /// Immersive scrolling: past a small scroll the big title folds into the top bar.
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var isHeaderHidden = false
+  @State private var lastScrollOffset: CGFloat = 0
 
   private enum PlayerSheet: Identifiable {
     case options, playlist
     var id: Self { self }
   }
-  private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
   var body: some View {
     VStack(spacing: 0) {
-      header
+      if !isHeaderHidden {
+        header.transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+      }
       ScrollViewReader { proxy in
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
@@ -33,20 +49,40 @@ struct NowPlayingView: View {
             }
           }
           .padding(.horizontal, 16).padding(.bottom, 16)
+          .background(
+            GeometryReader { geo in
+              Color.clear.preference(
+                key: ScrollOffsetKey.self, value: -geo.frame(in: .named("playerScroll")).minY)
+            }
+          )
         }
+        .coordinateSpace(name: "playerScroll")
+        .onPreferenceChange(ScrollOffsetKey.self) { updateCompact(offset: $0) }
+        .modifier(ScrollOffsetObserver(onChange: updateCompact(offset:)))
         .onChange(of: model.activeLineIndex) { index in
           if model.display.isPlaying { withAnimation { proxy.scrollTo(index, anchor: .center) } }
         }
       }
-      PlayerControlsPanel(model: model, onOpenPlaylist: { activeSheet = .playlist })
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        PlayerControlsPanel(
+          model: model, previousPost: neighbour(offset: -1), nextPost: neighbour(offset: 1),
+          onPlayPost: onPlayPost, onOpenPlaylist: { activeSheet = .playlist })
+      }
     }
     .background(DSColor.background.ignoresSafeArea())
-    .task { await model.refresh() }
-    .onReceive(ticker) { _ in Task { await model.refresh() } }
+    .fullScreenCover(
+      isPresented: Binding(
+        get: { browser.isOpen }, set: { if !$0 { Task { await browser.close() } } })
+    ) { InAppBrowserView(model: browser) }
+    .task {
+      await playlist.refresh()
+      await model.refresh()
+    }
+    .onChange(of: model.display.postId) { _ in Task { await playlist.refresh() } }
     .sheet(item: $activeSheet) { sheet in
       switch sheet {
       case .options:
-        PlaybackOptionsView(model: model).padding(.top, 24).presentationDetents([.medium])
+        PlaybackOptionsView(model: model, onClose: { activeSheet = nil })
       case .playlist:
         PlaylistView(
           model: playlist, currentPostId: model.display.postId,
@@ -59,14 +95,32 @@ struct NowPlayingView: View {
     }
   }
 
+  /// Immersive scrolling: scrolling down hides the whole top bar; scrolling back up brings it back.
+  private func updateCompact(offset: CGFloat) {
+    let delta = offset - lastScrollOffset
+    lastScrollOffset = offset
+    if !isHeaderHidden, offset > 48, delta > 0 {
+      setHeaderHidden(true)
+    } else if isHeaderHidden, offset < 8 || delta < -12 {
+      setHeaderHidden(false)
+    }
+  }
+
+  /// The playlist neighbour before (-1) or after (+1) the playing post, if any.
+  private func neighbour(offset: Int) -> PostCardModel? {
+    guard let index = playlist.items.firstIndex(where: { $0.postId == model.display.postId })
+    else { return nil }
+    let target = index + offset
+    return playlist.items.indices.contains(target) ? playlist.items[target] : nil
+  }
+
   private var header: some View {
     VStack(spacing: 8) {
-      Capsule().fill(DSColor.border).frame(width: 36, height: 4).padding(.top, 6)
       HStack {
-        DSIconButton(systemName: "chevron.down", label: "收起播放页", action: onClose)
+        DSIconButton(systemName: "chevron.down", label: String(localized: "收起播放页"), action: onClose)
         Spacer()
         Text(StubTranscript.platformName).dsText(.caption).fontWeight(.medium)
-          .foregroundStyle(DSColor.mutedForeground)
+          .foregroundStyle(DSColor.mutedForeground).lineLimit(1).frame(maxWidth: .infinity)
         Spacer()
         DSIconButton(systemName: "slider.horizontal.3", label: NowPlayingCopy.optionsLabel) {
           activeSheet = .options
@@ -90,10 +144,12 @@ struct NowPlayingView: View {
     if line.role == .postBody {
       PostBodyBlockView(
         author: line.speaker, text: postBody, isActive: isActive, isSpeaking: isSpeaking,
+        sourceText: line.sourceText, showsSource: model.isTranslationShown,
         onSelect: { Task { await model.selectLine(line) } }, onOpenOriginal: onOpenOriginal)
     } else {
       TranscriptLineView(
         line: line, isActive: isActive, isSpeaking: isSpeaking,
+        showsSource: model.isTranslationShown,
         onSelect: { Task { await model.selectLine(line) } })
     }
   }
@@ -105,112 +161,5 @@ struct NowPlayingView: View {
       )
       .padding(12).frame(maxWidth: .infinity, alignment: .leading)
       .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.inset))
-  }
-}
-
-/// Progress, transport buttons and the 倍速/翻译/收藏/播放列表 row.
-struct PlayerControlsPanel: View {
-  @ObservedObject var model: NowPlayingViewModel
-  let onOpenPlaylist: () -> Void
-
-  var body: some View {
-    VStack(spacing: 6) {
-      ProgressTrack(fraction: model.progressFraction)
-      HStack {
-        Text(NowPlayingViewModel.format(milliseconds: model.display.elapsedMs))
-        Spacer()
-        Text(
-          "-"
-            + NowPlayingViewModel.format(
-              milliseconds: max(0, model.totalDurationMs - model.display.elapsedMs)))
-      }
-      .dsText(.caption).monospacedDigit().foregroundStyle(DSColor.mutedForeground)
-      transport
-      Divider()
-      toolbar
-    }
-    .padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 6)
-    .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
-    .padding(.horizontal, 12).padding(.bottom, 8)
-  }
-
-  private var transport: some View {
-    HStack {
-      icon("backward.end", NowPlayingCopy.previousPost, enabled: false) {}
-      icon("gobackward.15", NowPlayingCopy.previous) { await model.previousOrRewind() }
-      Button {
-        Task { await model.togglePlayPause() }
-      } label: {
-        Image(systemName: model.display.isPlaying ? "pause.fill" : "play.fill")
-          .font(.system(size: 26)).foregroundStyle(DSColor.primaryForeground)
-          .frame(width: 64, height: 64).background(DSColor.primary, in: Circle())
-          .shadow(color: DSColor.primary.opacity(0.3), radius: 8, y: 4)
-      }
-      .buttonStyle(DSPressStyle()).disabled(!model.display.controlsEnabled)
-      .accessibilityLabel(model.display.isPlaying ? NowPlayingCopy.pause : NowPlayingCopy.play)
-      icon("goforward.15", NowPlayingCopy.next) { await model.nextChapter() }
-      icon("forward.end", NowPlayingCopy.nextPost, enabled: false) {}
-    }
-    .frame(maxWidth: .infinity)
-  }
-
-  private func icon(
-    _ symbol: String, _ label: String, enabled: Bool = true, _ action: @escaping () async -> Void
-  ) -> some View {
-    Button {
-      Task { await action() }
-    } label: {
-      Image(systemName: symbol).font(.system(size: 20)).frame(width: 44, height: 44)
-    }
-    .buttonStyle(.plain).foregroundStyle(DSColor.foreground)
-    .disabled(!enabled || !model.display.controlsEnabled).opacity(enabled ? 1 : 0.35)
-    .accessibilityLabel(label)
-  }
-
-  private var toolbar: some View {
-    HStack {
-      toolbarButton(model.rateLabel, tint: DSColor.mutedForeground) { await model.cycleRate() }
-      toolbarButton(
-        NowPlayingCopy.translate,
-        tint: model.isTranslationShown ? DSColor.primary : DSColor.mutedForeground
-      ) { model.toggleTranslation() }
-      toolbarButton(
-        model.isFavorite ? NowPlayingCopy.favorited : NowPlayingCopy.favorite,
-        tint: model.isFavorite ? DSColor.primary : DSColor.mutedForeground
-      ) { await model.toggleFavorite() }
-      toolbarButton(NowPlayingCopy.playlistTitle, tint: DSColor.mutedForeground) {
-        onOpenPlaylist()
-      }
-    }
-  }
-
-  private func toolbarButton(_ title: String, tint: Color, _ action: @escaping () async -> Void)
-    -> some View
-  {
-    Button {
-      Task { await action() }
-    } label: {
-      Text(title).dsText(.listRow).foregroundStyle(tint)
-        .frame(maxWidth: .infinity, minHeight: DSButtonStyle.minHeightPt)
-    }
-    .buttonStyle(.plain)
-  }
-}
-
-/// Display-only progress bar (the core protocol has no seek).
-struct ProgressTrack: View {
-  let fraction: Double
-
-  var body: some View {
-    GeometryReader { geo in
-      ZStack(alignment: .leading) {
-        Capsule().fill(DSColor.border).frame(height: 4)
-        Capsule().fill(DSColor.primary).frame(width: geo.size.width * fraction, height: 4)
-        Circle().fill(DSColor.card).overlay(Circle().stroke(DSColor.primary, lineWidth: 2))
-          .frame(width: 14, height: 14).offset(x: max(0, geo.size.width * fraction - 7))
-      }
-      .frame(maxHeight: .infinity)
-    }
-    .frame(height: 20).accessibilityHidden(true)
   }
 }
