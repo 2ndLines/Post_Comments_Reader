@@ -58,3 +58,11 @@
 - [x] 已登录/未登录分支：未登录不抓取不入队、引导登录 — `ios/ShareExtension/UI/ShareOverlayModel.swift`；`testSignedOutDoesNotProcessLinkAndGuidesToSignIn`、`testSignedInProcessesAndMapsOutcomes`
 - [x] 浮层只用封闭状态文案 — `ShareOverlayState`；`testCopyIsClosedAndFreeOfLinkText`
 - [ ] 缺口：扩展入口 `ShareExtensionEntrypoint.swift` 不在 ios-ui 白名单，未接入浮层与登录标记，需 `@coordinator` 另派或授权；真实 15 MB 峰值需在扩展进程内实测；登录标记依赖 App Group（本机无签名时为空操作）；`project.yml` 增加了 `ShareExtension/UI` 到主 App 源（`project.yml` 不在白名单，需 Coordinator 确认）
+
+## 票 12 应用内浏览器与站点登录
+- [x] 同一时刻只有一个网页实例；关闭销毁 — `ios/App/Features/Browser/InAppBrowserModel.swift`；`InAppBrowserModelTests.testOnlyOneEngineAliveAtATime`
+- [x] 退后台销毁并清数据，只调一次，回前台不重建 — `testBackgroundDestroysOnceAndForegroundDoesNotRebuild`（`AppRootView` 监听 scenePhase）
+- [x] 站点登录只存该站点凭证到钥匙串协议、出现在站点列表、之后触发续抓回调；非登录目标不存 — `testSiteLoginStoresOnlyThatSiteInKeychainAndClosesBrowser`、`testNonLoginTargetsNeverStoreCookies`、`testNoCookiesMeansNothingStoredAndMessageShown`
+- [x] 页面加载失败有明确提示；文案不含外链与 Cookie — `testLoadFailureIsVisible`、`testMessagesNeverEchoCookiesOrLinks`
+- [x] 真实引擎使用非持久化 WKWebView（`WKBrowserEngine.swift`），退出即清站点数据
+- [ ] 缺口：查看原文用 `https://<来源域名>/` 兜底，卡片模型无原文链接（需 contract-request 补字段）；帮助文档入口与帮助页地址未接；站点登录过期按设置开关通知未做（设置页无该开关协议）；站点登录入口由票 13 的待站点登录流程触发；真实 WKWebView 未在模拟器里做登录实测

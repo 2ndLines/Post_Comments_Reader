@@ -1,3 +1,4 @@
+import Combine
 import SharedKit
 import SwiftUI
 
@@ -15,6 +16,7 @@ final class AppRootModel: ObservableObject {
   let search: SearchViewModel
   let notices: NoticesViewModel
   let playlist: PlaylistViewModel
+  let browser: InAppBrowserModel
   @Published var isNowPlayingPresented = false
   @Published var isSettingsPresented = false
   @Published var isSearchPresented = false
@@ -22,6 +24,7 @@ final class AppRootModel: ObservableObject {
   @Published var isPlaylistPresented = false
   @Published var isAddLinkPresented = false
   private let authenticator: any AccountAuthenticating
+  private var browserSubscription: AnyCancellable?
 
   init(authenticator: any AccountAuthenticating, epochMsProvider: @escaping @Sendable () -> Int64) {
     self.authenticator = authenticator
@@ -35,9 +38,16 @@ final class AppRootModel: ObservableObject {
     playlist = PlaylistViewModel(queue: queue)
     search = SearchViewModel(library: StubPostLibrary())
     notices = NoticesViewModel(provider: StubNoticeProvider())
-    settings = SettingsViewModel(
-      account: authenticator,
-      siteSessions: KeychainSiteSessionManager(keychain: SystemKeychainVault()))
+    let siteSessions = KeychainSiteSessionManager(keychain: SystemKeychainVault())
+    settings = SettingsViewModel(account: authenticator, siteSessions: siteSessions)
+    let browser = InAppBrowserModel(
+      siteSessions: siteSessions, epochMsProvider: epochMsProvider,
+      makeEngine: { WKBrowserEngine() })
+    self.browser = browser
+    home.onViewOriginal = { card in
+      guard let url = URL(string: "https://\(card.sourceDomain)/") else { return }
+      Task { await browser.open(.originalPost(url)) }
+    }
     let capturer = StubPostCapturer()
     let addLink = AddLinkViewModel(
       capturer: capturer, queue: queue, clipboard: SystemClipboard())
@@ -46,6 +56,10 @@ final class AppRootModel: ObservableObject {
       store: InMemoryPendingShareIntentStore(), epochMsProvider: epochMsProvider,
       process: { url in await addLink.submit(url: url, origin: .shareHandoff) })
     signIn = SignInViewModel(authenticator: authenticator, epochMsProvider: epochMsProvider)
+    // The browser sheet is bound at the root, so root must redraw when the browser changes.
+    browserSubscription = browser.objectWillChange.sink { [weak self] _ in
+      self?.objectWillChange.send()
+    }
   }
 
   func start() async {
@@ -67,6 +81,7 @@ extension AppRootModel {
 
 struct AppRootView: View {
   @StateObject var model: AppRootModel
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     Group {
@@ -80,6 +95,12 @@ struct AppRootView: View {
           onSearch: { model.isSearchPresented = true },
           onNotices: { model.isNoticesPresented = true }
         )
+        .sheet(
+          isPresented: Binding(
+            get: { model.browser.isOpen }, set: { if !$0 { Task { await model.browser.close() } } })
+        ) {
+          InAppBrowserView(model: model.browser)
+        }
         .sheet(isPresented: $model.isSearchPresented) {
           SearchSheet(
             model: model.search, home: model.home, onClose: { model.isSearchPresented = false })
@@ -108,6 +129,9 @@ struct AppRootView: View {
       }
     }
     .task { await model.start() }
+    .onChange(of: scenePhase) { newPhase in
+      if newPhase == .background { Task { await model.browser.handleDidEnterBackground() } }
+    }
   }
 
   private var miniBar: some View {
