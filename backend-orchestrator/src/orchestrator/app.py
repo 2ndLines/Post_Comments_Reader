@@ -63,6 +63,7 @@ from orchestrator.workbench_models import (
     ResolveLinkedKeyRequest,
     StandardLlmCompletionRequest,
     StandardLlmCompletionResponse,
+    SyncProviderLlmCredentialsRequest,
     TextCachePolicyState,
     TranslateTestRequest,
     TranslateTestResponse,
@@ -435,6 +436,29 @@ def _register_vendor_routes(
         req: LlmModelDiscoveryRequest,
     ) -> LlmModelDiscoveryResponse:
         return await _execute_vendor_model_discovery(store, req, llm_transport)
+
+    _register_provider_sync_routes(service, store)
+
+
+def _register_provider_sync_routes(
+    service: FastAPI,
+    store: OrchestratorRuntimeStore,
+) -> None:
+    @service.post("/internal/v2/vendors/llm/sync-provider")
+    async def sync_provider_llm_credentials(
+        req: SyncProviderLlmCredentialsRequest,
+    ) -> dict[str, object]:
+        updated = store.sync_provider_credentials(
+            req.provider_id,
+            region=req.region,
+            api_key=req.api_key,
+        )
+        return {"updated": updated, "provider_id": req.provider_id}
+
+    @service.delete("/internal/v2/vendors/llm/by-provider/{provider_id}")
+    async def delete_provider_llm_vendors(provider_id: str) -> dict[str, object]:
+        deleted = store.delete_vendors_for_provider(provider_id)
+        return {"deleted": deleted, "provider_id": provider_id}
 
     @service.post("/internal/v2/vendors/resolve-linked-key", response_model=None)
     async def resolve_linked_key(req: ResolveLinkedKeyRequest) -> Response | dict[str, object]:

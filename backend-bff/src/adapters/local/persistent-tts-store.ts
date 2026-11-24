@@ -29,6 +29,8 @@ export const TtsProtocolKindSchema = z.enum([
   "minimax_t2a",
   "deepseek_tts",
   "gemini_tts",
+  "dashscope_ws_tts",
+  "dashscope_http_tts",
 ]);
 
 export interface TtsPresetVoiceOption {
@@ -41,6 +43,11 @@ export interface TtsCatalogPresetModel {
   readonly model_id: string;
   readonly label: string;
   readonly default_billing: TtsBillingConfig;
+  readonly protocol?: TtsProtocolKind;
+  readonly default_base_url?: string;
+  readonly supported_languages?: readonly string[];
+  readonly voices?: readonly TtsPresetVoiceOption[];
+  readonly default_voice_map?: Readonly<Record<string, string>>;
 }
 
 export interface TtsCatalogPreset {
@@ -62,6 +69,7 @@ export interface TtsCatalogPreset {
 
 export interface PersistedTtsVendorRecord {
   readonly id: string;
+  provider_id?: string | null;
   preset_vendor_key: string;
   vendor_category: TtsVendorCategory;
   display_name: string;
@@ -78,10 +86,12 @@ export interface PersistedTtsVendorRecord {
   billing: TtsBillingConfig;
   linked_llm_vendor_id: string | null;
   voice_map: Record<string, string>;
+  supported_languages?: string[];
 }
 
 export interface TtsVendorPublicView {
   readonly id: string;
+  readonly provider_id: string | null;
   readonly preset_vendor_key: string;
   readonly vendor_category: TtsVendorCategory;
   readonly display_name: string;
@@ -95,6 +105,7 @@ export interface TtsVendorPublicView {
   readonly billing: TtsBillingConfig;
   readonly linked_llm_vendor_id: string | null;
   readonly voice_map: Readonly<Record<string, string>>;
+  readonly supported_languages: readonly string[];
   readonly app_id?: string;
   readonly group_id?: string;
   readonly has_api_key: boolean;
@@ -103,6 +114,7 @@ export interface TtsVendorPublicView {
 
 export const UpsertTtsVendorRequestSchema = z.object({
   id: z.string().trim().min(1).max(80).optional(),
+  provider_id: z.string().trim().min(1).max(80).nullable().optional(),
   preset_vendor_key: z.string().trim().min(1).max(64).optional(),
   vendor_category: z.enum(["NEURAL_TTS", "LLM_TTS", "custom"]).optional(),
   display_name: z.string().trim().min(1).max(120),
@@ -119,6 +131,7 @@ export const UpsertTtsVendorRequestSchema = z.object({
   billing: TtsBillingConfigSchema.optional(),
   linked_llm_vendor_id: z.string().trim().max(128).nullable().optional(),
   voice_map: z.record(z.string()).optional(),
+  supported_languages: z.array(z.string().trim().min(1).max(32)).max(32).optional(),
 });
 
 export const UpdateRoutingPolicySchema = z.object({
@@ -293,6 +306,83 @@ export const TTS_VENDOR_CATALOG_PRESETS: readonly TtsCatalogPreset[] = [
     },
   },
   {
+    vendor_key: "qwen",
+    vendor_category: "LLM_TTS",
+    display_name: "阿里云百炼 / 千问 (Qwen)",
+    default_region: "CN-Region",
+    protocol: "dashscope_http_tts",
+    default_base_url: "https://cn-beijing.maas.qianwenaiapi.com/api/v1",
+    default_model_id: "qwen3-tts-flash",
+    default_billing: { currency: "CNY", billing_mode: "PER_10K_CHARS", price_rate: 0.8 },
+    supports_llm_key_reuse: true,
+    models: [
+      {
+        model_id: "qwen3-tts-flash",
+        label: "Qwen3-TTS-Flash (HTTP · 17 拟人音色 · ¥0.8/万字)",
+        protocol: "dashscope_http_tts",
+        default_base_url: "https://cn-beijing.maas.qianwenaiapi.com/api/v1",
+        supported_languages: ["zh-CN", "en-US", "ja-JP", "ko-KR", "es-ES", "fr-FR", "de-DE"],
+        default_billing: { currency: "CNY", billing_mode: "PER_10K_CHARS", price_rate: 0.8 },
+        voices: [
+          { voice_id: "Cherry", label: "Cherry (阳光亲切女声 · 默认)", lang: "zh-CN" },
+          { voice_id: "Serena", label: "Serena (温和知性女声)", lang: "zh-CN" },
+          { voice_id: "Ethan", label: "Ethan (阳光清朗男声)", lang: "zh-CN" },
+          { voice_id: "Chelsie", label: "Chelsie (活泼灵动女声)", lang: "zh-CN" },
+          { voice_id: "Momo", label: "Momo (俏皮女声)", lang: "zh-CN" },
+          { voice_id: "Ryan", label: "Ryan (磁性男声)", lang: "en-US" },
+        ],
+        default_voice_map: {
+          HOST_PRIMARY: "Cherry",
+          OP_DEDICATED: "Ethan",
+          NETIZEN_SLOT_0: "Serena",
+          NETIZEN_SLOT_1: "Chelsie",
+          NETIZEN_SLOT_2: "Momo",
+          NETIZEN_SLOT_3: "Ryan",
+        },
+      },
+      {
+        model_id: "qwen-audio-3.1-tts-plus",
+        label: "Qwen-Audio-3.1-TTS-Plus (WebSocket · 指令控制 · ¥1.4/万字)",
+        protocol: "dashscope_ws_tts",
+        default_base_url: "wss://cn-beijing.maas.qianwenaiapi.com/api-ws/v1/inference",
+        supported_languages: ["zh-CN", "en-US", "ja-JP", "ko-KR", "fr-FR", "de-DE", "es-ES"],
+        default_billing: { currency: "CNY", billing_mode: "PER_10K_CHARS", price_rate: 1.4 },
+        voices: [
+          {
+            voice_id: "longanhuan_v3.1",
+            label: "longanhuan_v3.1 (欢快女声 · 默认)",
+            lang: "zh-CN",
+          },
+          { voice_id: "longanqian_v3.1", label: "longanqian_v3.1 (温和女声)", lang: "zh-CN" },
+          { voice_id: "longanyang_v3.1", label: "longanyang_v3.1 (阳光男声)", lang: "zh-CN" },
+          { voice_id: "longcheng_v3.1", label: "longcheng_v3.1 (沉稳男声)", lang: "zh-CN" },
+        ],
+        default_voice_map: {
+          HOST_PRIMARY: "longanhuan_v3.1",
+          OP_DEDICATED: "longanyang_v3.1",
+          NETIZEN_SLOT_0: "longanqian_v3.1",
+          NETIZEN_SLOT_1: "longcheng_v3.1",
+          NETIZEN_SLOT_2: "longanhuan_v3.1",
+          NETIZEN_SLOT_3: "longanyang_v3.1",
+        },
+      },
+    ],
+    voices: [
+      { voice_id: "Cherry", label: "Cherry (阳光亲切女声 · 默认)", lang: "zh-CN" },
+      { voice_id: "Serena", label: "Serena (温和知性女声)", lang: "zh-CN" },
+      { voice_id: "Ethan", label: "Ethan (阳光清朗男声)", lang: "zh-CN" },
+      { voice_id: "Chelsie", label: "Chelsie (活泼灵动女声)", lang: "zh-CN" },
+    ],
+    default_voice_map: {
+      HOST_PRIMARY: "Cherry",
+      OP_DEDICATED: "Ethan",
+      NETIZEN_SLOT_0: "Serena",
+      NETIZEN_SLOT_1: "Chelsie",
+      NETIZEN_SLOT_2: "Cherry",
+      NETIZEN_SLOT_3: "Ethan",
+    },
+  },
+  {
     vendor_key: "deepseek_tts",
     vendor_category: "LLM_TTS",
     display_name: "DeepSeek 官方语音 (TTS)",
@@ -390,7 +480,12 @@ function inferCategoryFromProtocol(
   if (parsed.success) {
     return parsed.data;
   }
-  return protocol === "deepseek_tts" || protocol === "gemini_tts" ? "LLM_TTS" : "NEURAL_TTS";
+  return protocol === "deepseek_tts" ||
+    protocol === "gemini_tts" ||
+    protocol === "dashscope_ws_tts" ||
+    protocol === "dashscope_http_tts"
+    ? "LLM_TTS"
+    : "NEURAL_TTS";
 }
 
 function toPublicVendorView(record: PersistedTtsVendorRecord): TtsVendorPublicView {
@@ -406,6 +501,7 @@ function toPublicVendorView(record: PersistedTtsVendorRecord): TtsVendorPublicVi
 
   return {
     id: record.id,
+    provider_id: record.provider_id ?? null,
     preset_vendor_key: record.preset_vendor_key,
     vendor_category: record.vendor_category,
     display_name: record.display_name,
@@ -419,6 +515,7 @@ function toPublicVendorView(record: PersistedTtsVendorRecord): TtsVendorPublicVi
     billing: record.billing,
     linked_llm_vendor_id: record.linked_llm_vendor_id,
     voice_map: { ...record.voice_map },
+    supported_languages: [...(record.supported_languages ?? [])],
     ...(record.app_id ? { app_id: record.app_id } : {}),
     ...(record.group_id ? { group_id: record.group_id } : {}),
     has_api_key: hasApiKey,
@@ -598,6 +695,18 @@ export class PersistentTtsVendorStore {
     return { ok: true, value: toPublicVendorView(record) };
   }
 
+  private resolveOptionalAppGroup(
+    input: z.infer<typeof UpsertTtsVendorRequestSchema>,
+    existing: PersistedTtsVendorRecord | undefined,
+  ): { readonly app_id?: string; readonly group_id?: string } {
+    const appId = input.app_id ?? existing?.app_id;
+    const groupId = input.group_id ?? existing?.group_id;
+    return {
+      ...(appId ? { app_id: appId } : {}),
+      ...(groupId ? { group_id: groupId } : {}),
+    };
+  }
+
   private buildPersistedRecord(
     input: z.infer<typeof UpsertTtsVendorRequestSchema>,
     billing: TtsBillingConfig,
@@ -608,12 +717,10 @@ export class PersistentTtsVendorStore {
       readonly linkedId: string | null;
     },
   ): PersistedTtsVendorRecord {
-    const vendorId = existing?.id ?? input.id ?? `tts_${crypto.randomBytes(4).toString("hex")}`;
-    const appId = input.app_id ?? existing?.app_id;
-    const groupId = input.group_id ?? existing?.group_id;
-
+    const fallbackId = input.id ?? `tts_${crypto.randomBytes(4).toString("hex")}`;
     return {
-      id: vendorId,
+      id: existing?.id ?? fallbackId,
+      provider_id: input.provider_id ?? existing?.provider_id ?? null,
       preset_vendor_key: input.preset_vendor_key ?? existing?.preset_vendor_key ?? "custom",
       vendor_category: inferCategoryFromProtocol(input.vendor_category, input.protocol),
       display_name: input.display_name,
@@ -621,8 +728,7 @@ export class PersistentTtsVendorStore {
       protocol: input.protocol,
       base_url: resolved.effectiveBaseUrl,
       api_key: resolved.effectiveApiKey,
-      ...(appId ? { app_id: appId } : {}),
-      ...(groupId ? { group_id: groupId } : {}),
+      ...this.resolveOptionalAppGroup(input, existing),
       model_id: input.model_id,
       enabled: input.enabled ?? existing?.enabled ?? true,
       priority: input.priority ?? existing?.priority ?? this.vendorsById.size + 1,
@@ -630,7 +736,52 @@ export class PersistentTtsVendorStore {
       billing,
       linked_llm_vendor_id: resolved.linkedId,
       voice_map: input.voice_map ?? existing?.voice_map ?? {},
+      supported_languages: [...(input.supported_languages ?? existing?.supported_languages ?? [])],
     };
+  }
+
+  public syncProviderCredentials(
+    providerId: string,
+    patch: {
+      readonly region: RegionCode;
+      readonly apiKey?: string;
+      readonly appId?: string;
+      readonly groupId?: string;
+    },
+  ): number {
+    let updatedCount = 0;
+    for (const [id, rec] of this.vendorsById.entries()) {
+      if (rec.provider_id !== providerId) {
+        continue;
+      }
+      const next: PersistedTtsVendorRecord = {
+        ...rec,
+        region: patch.region,
+        ...(patch.apiKey && patch.apiKey.trim().length > 0 ? { api_key: patch.apiKey.trim() } : {}),
+        ...(patch.appId !== undefined ? { app_id: patch.appId } : {}),
+        ...(patch.groupId !== undefined ? { group_id: patch.groupId } : {}),
+      };
+      this.vendorsById.set(id, next);
+      updatedCount += 1;
+    }
+    if (updatedCount > 0) {
+      this.flushToDisk();
+    }
+    return updatedCount;
+  }
+
+  public deleteVendorsForProvider(providerId: string): number {
+    let deleted = 0;
+    for (const [id, rec] of [...this.vendorsById.entries()]) {
+      if (rec.provider_id === providerId) {
+        this.vendorsById.delete(id);
+        deleted += 1;
+      }
+    }
+    if (deleted > 0) {
+      this.flushToDisk();
+    }
+    return deleted;
   }
 
   private resolveNormalizedLinkedId(

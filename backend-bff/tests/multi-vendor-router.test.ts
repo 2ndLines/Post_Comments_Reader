@@ -3,12 +3,14 @@ import {
   type CloudTtsVendorConfig,
   HttpNeuralTtsAdapter,
   SessionTtsIntelligentRouter,
+  type TtsWebSocketFactory,
   maskSecretPreview,
   redactTtsVendorConfig,
   resolveVendorVoiceId,
 } from "../src/adapters/cloud/multi-vendor-tts";
 import { MockTtsProvider } from "../src/adapters/local/mock-tts-provider";
 import { InMemoryObservabilitySink } from "../src/adapters/local/observability";
+import { TTS_VENDOR_CATALOG_PRESETS } from "../src/adapters/local/persistent-tts-store";
 import { SessionVoiceAssigner } from "../src/domain/voice-assigner";
 
 function buildMockVendors(): CloudTtsVendorConfig[] {
@@ -459,5 +461,152 @@ describe("SessionTtsIntelligentRouter & HttpNeuralTtsAdapter", () => {
         emotion: "NEUTRAL",
       }),
     ).rejects.toThrow("missing audio block");
+  });
+
+  it("includes Qwen multi-model TTS catalog preset and synthesizes audio via DashScope WS & HTTP protocols", async () => {
+    const qwenPreset = TTS_VENDOR_CATALOG_PRESETS.find((p) => p.vendor_key === "qwen");
+    expect(qwenPreset).toBeDefined();
+    expect(qwenPreset?.default_region).toBe("CN-Region");
+    const modelIds = qwenPreset?.models?.map((m) => m.model_id) ?? [];
+    expect(modelIds.includes("qwen3-tts-flash")).toBe(true);
+    expect(modelIds.includes("qwen-audio-3.1-tts-plus")).toBe(true);
+    const flashModel = qwenPreset?.models?.find((m) => m.model_id === "qwen3-tts-flash");
+    const wsModel = qwenPreset?.models?.find((m) => m.model_id === "qwen-audio-3.1-tts-plus");
+    expect(flashModel?.protocol).toBe("dashscope_http_tts");
+    expect(flashModel?.default_billing.price_rate).toBe(0.8);
+    expect(wsModel?.protocol).toBe("dashscope_ws_tts");
+    expect(wsModel?.default_billing.price_rate).toBe(1.4);
+
+    const seenActions: string[] = [];
+    let seenUrl = "";
+    let seenAuth = "";
+    const part1 = new Uint8Array([0x49, 0x44, 0x33]);
+    const part2 = new Uint8Array([0x04, 0x00, 0x00]);
+
+    const mockWsFactory: TtsWebSocketFactory = (url, headers) => {
+      seenUrl = url;
+      seenAuth = headers.Authorization ?? "";
+      const listeners = new Map<string, Array<(ev: unknown) => void>>();
+      const emit = (type: string, ev: unknown) => {
+        for (const fn of listeners.get(type) ?? []) {
+          fn(ev);
+        }
+      };
+      queueMicrotask(() => emit("open", undefined));
+      return {
+        binaryType: "blob",
+        addEventListener(type: string, listener: (ev: never) => void) {
+          const list = listeners.get(type) ?? [];
+          list.push(listener as (ev: unknown) => void);
+          listeners.set(type, list);
+        },
+        send(raw: string) {
+          const parsed = JSON.parse(raw) as {
+            header: { action: string; task_id: string };
+            payload?: { model?: string; parameters?: { voice?: string } };
+          };
+          seenActions.push(parsed.header.action);
+          if (parsed.header.action === "run-task") {
+            expect(parsed.payload?.model).toBe("qwen-audio-3.1-tts-plus");
+            expect(parsed.payload?.parameters?.voice).toBe("longanhuan_v3.1");
+            queueMicrotask(() =>
+              emit("message", {
+                data: JSON.stringify({
+                  header: { event: "task-started", task_id: parsed.header.task_id },
+                }),
+              }),
+            );
+          } else if (parsed.header.action === "finish-task") {
+            queueMicrotask(() => {
+              emit("message", { data: part1.buffer });
+              emit("message", { data: part2.buffer });
+              emit("message", {
+                data: JSON.stringify({
+                  header: { event: "task-finished", task_id: parsed.header.task_id },
+                }),
+              });
+            });
+          }
+        },
+        close() {
+          // no-op
+        },
+      };
+    };
+
+    const qwenAdapter = new HttpNeuralTtsAdapter(
+      {
+        id: "qwen-tts-1",
+        displayName: "千问 Qwen-Audio-3.1 TTS",
+        region: "CN-Region",
+        protocol: "dashscope_ws_tts",
+        baseUrl: "wss://cn-beijing.maas.qianwenaiapi.com/api-ws/v1/inference",
+        apiKey: "sk-qwen-ws-test-key",
+        modelId: "qwen-audio-3.1-tts-plus",
+        enabled: true,
+        priority: 1,
+        voiceMap: { HOST_PRIMARY: "longanhuan_v3.1" },
+        timeoutMs: 5000,
+      },
+      fetch,
+      mockWsFactory,
+    );
+
+    const chunk = await qwenAdapter.synthesizeUtterance({
+      ephemeralTaskId: "tsk_qwen_ws_1",
+      text: "你好，这是千问语音合成测试。",
+      targetLang: "zh-CN",
+      voiceSlot: "HOST_PRIMARY",
+      emotion: "NEUTRAL",
+    });
+
+    expect(seenUrl).toBe("wss://cn-beijing.maas.qianwenaiapi.com/api-ws/v1/inference");
+    expect(seenAuth).toBe("bearer sk-qwen-ws-test-key");
+    expect(seenActions).toEqual(["run-task", "continue-task", "finish-task"]);
+    expect(Array.from(chunk.audioBytes)).toEqual([0x49, 0x44, 0x33, 0x04, 0x00, 0x00]);
+
+    const wavBytes = createFakeWavBuffer(950);
+    let capturedBody = "";
+    const mockHttpFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("multimodal-generation/generation")) {
+        capturedBody = typeof init?.body === "string" ? init.body : "";
+        return Response.json({
+          output: { audio: { url: "https://cdn.example.test/qwen3-flash.wav" } },
+        });
+      }
+      return url === "https://cdn.example.test/qwen3-flash.wav"
+        ? new Response(wavBytes, { status: 200, headers: { "Content-Type": "audio/wav" } })
+        : new Response("not found", { status: 404 });
+    };
+
+    const flashAdapter = new HttpNeuralTtsAdapter(
+      {
+        id: "qwen-http-1",
+        displayName: "千问 Qwen3-TTS Flash",
+        region: "CN-Region",
+        protocol: "dashscope_http_tts",
+        baseUrl:
+          "https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation",
+        apiKey: "sk-qwen-http-key",
+        modelId: "qwen3-tts-flash",
+        enabled: true,
+        priority: 1,
+        voiceMap: { HOST_PRIMARY: "Cherry" },
+        timeoutMs: 5000,
+      },
+      mockHttpFetch,
+    );
+    const httpChunk = await flashAdapter.synthesizeUtterance({
+      ephemeralTaskId: "tsk_qwen_http_1",
+      text: "测试千问 Qwen3-TTS Flash 语音合成。",
+      targetLang: "zh-CN",
+      voiceSlot: "HOST_PRIMARY",
+      emotion: "NEUTRAL",
+    });
+    expect(capturedBody).toContain('"model":"qwen3-tts-flash"');
+    expect(capturedBody).toContain('"voice":"Cherry"');
+    expect(capturedBody).toContain('"language_type":"Chinese"');
+    expect(httpChunk.durationMs).toBe(950);
   });
 });

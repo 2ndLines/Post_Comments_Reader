@@ -57,6 +57,13 @@ export {
 export { MockTtsProvider } from "./mock-tts-provider";
 export { InMemoryObservabilitySink } from "./observability";
 export { type OpsRoutesDeps, registerWorkbenchV3OpsRoutes } from "./ops-routes";
+export {
+  PersistentProviderHubStore,
+  type ProviderAccountPublicView,
+  type StoredModelMetadata,
+  UNIFIED_VENDOR_CATALOG,
+  type UnifiedVendorCatalogEntry,
+} from "./persistent-provider-hub";
 export { PersistentQuotaLedger } from "./persistent-quota-ledger";
 export {
   EmailVerificationProviderSchema,

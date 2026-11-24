@@ -133,16 +133,18 @@ export const LLM_ROLE_LABELS: Readonly<Record<LlmRoleSlot, string>> = {
 export const LLM_PROTOCOL_LABELS: Readonly<Record<LlmProtocolKind, string>> = {
   openai_compatible: "OpenAI 兼容接口",
   gemini_native: "Gemini 原生接口",
-  anthropic_native: "Anthropic 原生接口",
+  anthropic_native: "Anthropic 兼容接口",
 };
 
 export const TTS_PROTOCOL_LABELS: Readonly<Record<TtsProtocolKind, string>> = {
-  openai_speech: "OpenAI 语音接口",
+  openai_speech: "OpenAI 兼容语音接口",
   elevenlabs: "ElevenLabs 语音接口",
   volcengine_http: "火山引擎语音接口",
   minimax_t2a: "MiniMax 语音接口",
   deepseek_tts: "DeepSeek 原生语音",
   gemini_tts: "Gemini 原生语音",
+  dashscope_http_tts: "千问 DashScope 语音接口 (HTTP)",
+  dashscope_ws_tts: "千问 DashScope 语音接口 (WebSocket)",
 };
 
 export const TTS_CATEGORY_LABELS: Readonly<Record<TtsVendorCategory, string>> = {
@@ -216,6 +218,7 @@ const KNOWN_VENDOR_LABELS: Readonly<Record<string, string>> = {
   ref_minimax: "MiniMax 语音",
   ref_openai_tts: "OpenAI 语音",
   ref_elevenlabs: "ElevenLabs 语音",
+  ref_qwen_audio_tts: "千问 Qwen-Audio-3.1 TTS",
   ref_deepseek_tts: "DeepSeek 原生语音",
   ref_gemini_tts: "Gemini 原生语音",
 };

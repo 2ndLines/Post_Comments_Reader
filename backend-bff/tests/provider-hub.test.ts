@@ -1,0 +1,218 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Hono } from "hono";
+import { describe, expect, it } from "vitest";
+import { PersistentProviderHubStore } from "../src/adapters/local/persistent-provider-hub";
+import { PersistentTtsVendorStore } from "../src/adapters/local/persistent-tts-store";
+import { registerProviderHubOpsRoutes } from "../src/adapters/local/provider-hub-ops";
+import type { ScriptSynthesisService } from "../src/adapters/local/script-synthesis";
+
+function withTempDir<T>(fn: (dir: string) => T | Promise<T>): Promise<T> {
+  const dir = mkdtempSync(join(tmpdir(), "pcr-provider-hub-"));
+  return Promise.resolve()
+    .then(() => fn(dir))
+    .finally(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+}
+
+function createMockOrchestratorFetch(
+  calls: Array<{ url: string; method: string; body: string }>,
+): typeof fetch {
+  return async (input, init) => {
+    const url = String(input);
+    const method = init?.method ?? "GET";
+    const body = typeof init?.body === "string" ? init.body : "";
+    calls.push({ url, method, body });
+
+    if (url.endsWith("/internal/v2/vendors/llm/models")) {
+      return Response.json({
+        ok: true,
+        latency_ms: 42,
+        protocol: "openai_compatible",
+        models: [
+          { model_id: "qwen-max-latest", display_name: "Qwen Max Latest", owned_by: "qwen" },
+          { model_id: "qwen3-tts-flash", display_name: "Qwen3 TTS Flash", owned_by: "qwen" },
+        ],
+        error: "",
+        error_detail: "",
+      });
+    }
+    if (url.endsWith("/internal/v2/vendors/llm/sync-provider")) {
+      return Response.json({ updated_count: 1 });
+    }
+    if (url.includes("/internal/v2/vendors/llm/by-provider/")) {
+      return Response.json({ deleted_count: 1 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+}
+
+describe("Unified Provider Hub & Model Metadata Registry", () => {
+  it("persists providers and model metadata across restarts and masks secrets", async () => {
+    await withTempDir((dir) => {
+      const store1 = new PersistentProviderHubStore(dir);
+      const builtin = store1.getMergedModelsMetadata();
+      const qwenFlash = builtin.find(
+        (m) => m.vendor_key === "qwen" && m.model_id === "qwen3-tts-flash",
+      );
+      const qwenWs = builtin.find(
+        (m) => m.vendor_key === "qwen" && m.model_id === "qwen-audio-3.1-tts-plus",
+      );
+      expect(qwenFlash?.protocol).toBe("dashscope_http_tts");
+      expect(qwenFlash?.voices.some((v) => v.voice_id === "Cherry")).toBe(true);
+      expect(qwenWs?.protocol).toBe("dashscope_ws_tts");
+      expect(qwenWs?.voices.some((v) => v.voice_id === "longanhuan_v3.1")).toBe(true);
+
+      const saved = store1.upsertProvider({
+        vendor_key: "qwen",
+        display_name: "千问主账号",
+        region: "CN-Region",
+        api_key: "sk-qwen-secret-9988",
+        default_llm_base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+        default_tts_base_url:
+          "https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation",
+      });
+      expect(saved.has_api_key).toBe(true);
+      expect(saved.masked_key_preview).toBe("***9988");
+      expect(JSON.stringify(saved)).not.toContain("sk-qwen-secret-9988");
+
+      store1.upsertModelMetadata({
+        vendor_key: "qwen",
+        model_id: "qwen3-tts-custom",
+        label: "Qwen3 TTS Custom",
+        capability: "tts",
+        tts_category: "LLM_TTS",
+        protocol: "dashscope_http_tts",
+        base_url: "https://custom.qianwen.example/tts",
+        supported_languages: ["zh-CN", "en-US", "ja-JP"],
+        voices: [{ voice_id: "MyVoice", label: "自定义主播" }],
+        default_voice_map: { HOST_PRIMARY: "MyVoice" },
+        tts_billing: { currency: "CNY", billing_mode: "PER_10K_CHARS", price_rate: 0.9 },
+        source: "custom",
+      });
+
+      const store2 = new PersistentProviderHubStore(dir);
+      expect(store2.listProvidersPublic().length).toBe(1);
+      expect(store2.getProviderRecord(saved.id)?.api_key).toBe("sk-qwen-secret-9988");
+      const recoveredMeta = store2
+        .getMergedModelsMetadata()
+        .find((m) => m.vendor_key === "qwen" && m.model_id === "qwen3-tts-custom");
+      expect(recoveredMeta?.base_url).toBe("https://custom.qianwen.example/tts");
+      expect(recoveredMeta?.supported_languages).toEqual(["zh-CN", "en-US", "ja-JP"]);
+      expect(recoveredMeta?.voices[0]?.voice_id).toBe("MyVoice");
+    });
+  });
+
+  it("supports provider creation, model discovery, TTS attachment without re-entering API key, credential sync, and cascade delete", async () => {
+    await withTempDir(async (dir) => {
+      const providerHubStore = new PersistentProviderHubStore(dir);
+      const orchestratorCalls: Array<{ url: string; method: string; body: string }> = [];
+      const mockFetch = createMockOrchestratorFetch(orchestratorCalls);
+      const ttsVendorStore = new PersistentTtsVendorStore(dir, "http://127.0.0.1:8788", mockFetch);
+
+      const app = new Hono();
+      registerProviderHubOpsRoutes(app, {
+        providerHubStore,
+        ttsVendorStore,
+        scriptSynthesis: {} as ScriptSynthesisService,
+        orchestratorUrl: "http://127.0.0.1:8788",
+        fetchImpl: mockFetch,
+      });
+
+      const createResp = await app.request("/v2/ops/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vendor_key: "qwen",
+          display_name: "阿里云千问",
+          region: "CN-Region",
+          api_key: "sk-qwen-first-key-1111",
+          default_llm_base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+        }),
+      });
+      expect(createResp.status).toBe(200);
+      const createdJson = (await createResp.json()) as {
+        provider: { id: string; masked_key_preview: string };
+      };
+      const providerId = createdJson.provider.id;
+      expect(createdJson.provider.masked_key_preview).toBe("***1111");
+
+      const discoverResp = await app.request(`/v2/ops/providers/${providerId}/models/discover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      expect(discoverResp.status).toBe(200);
+      const discoverJson = (await discoverResp.json()) as {
+        ok: boolean;
+        discovered_count: number;
+        stored_models: Array<{ model_id: string; capability: string }>;
+      };
+      expect(discoverJson.ok).toBe(true);
+      expect(discoverJson.discovered_count).toBe(2);
+      expect(
+        discoverJson.stored_models.some(
+          (m) => m.model_id === "qwen-max-latest" && m.capability === "llm",
+        ),
+      ).toBe(true);
+
+      const attachTtsResp = await app.request(`/v2/ops/providers/${providerId}/models/attach`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          capability: "tts",
+          vendor_category: "LLM_TTS",
+          display_name: "阿里云千问 · qwen3-tts-flash",
+          protocol: "dashscope_http_tts",
+          base_url:
+            "https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation",
+          model_id: "qwen3-tts-flash",
+          enabled: true,
+          priority: 5,
+          timeout_ms: 12000,
+          billing: { currency: "CNY", billing_mode: "PER_10K_CHARS", price_rate: 0.8 },
+          voice_map: { HOST_PRIMARY: "Cherry", OP_DEDICATED: "Ethan" },
+          voices: [
+            { voice_id: "Cherry", label: "Cherry (阳光女声)" },
+            { voice_id: "Ethan", label: "Ethan (阳光男声)" },
+          ],
+          supported_languages: ["zh-CN", "en-US", "ja-JP"],
+        }),
+      });
+      expect(attachTtsResp.status).toBe(200);
+      const attachedJson = (await attachTtsResp.json()) as {
+        vendor: { id: string; provider_id?: string; masked_key_preview: string };
+      };
+      expect(attachedJson.vendor.provider_id).toBe(providerId);
+      expect(attachedJson.vendor.masked_key_preview).toBe("***1111");
+
+      const rotateResp = await app.request("/v2/ops/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: providerId,
+          vendor_key: "qwen",
+          display_name: "阿里云千问",
+          region: "CN-Region",
+          api_key: "sk-qwen-rotated-2222",
+        }),
+      });
+      expect(rotateResp.status).toBe(200);
+      expect(ttsVendorStore.listPublicViews()[0]?.masked_key_preview).toBe("***2222");
+      expect(
+        orchestratorCalls.some((c) => c.url.endsWith("/internal/v2/vendors/llm/sync-provider")),
+      ).toBe(true);
+
+      const delResp = await app.request(`/v2/ops/providers/${providerId}`, { method: "DELETE" });
+      expect(delResp.status).toBe(200);
+      expect(ttsVendorStore.listPublicViews().length).toBe(0);
+      expect(
+        orchestratorCalls.some((c) =>
+          c.url.endsWith(`/internal/v2/vendors/llm/by-provider/${providerId}`),
+        ),
+      ).toBe(true);
+    });
+  });
+});

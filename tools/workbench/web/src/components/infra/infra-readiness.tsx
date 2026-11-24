@@ -16,7 +16,7 @@ import type {
   TtsVendorInstance,
 } from "@/types/workbench";
 
-export type InfraCategoryTab = "llm" | "neural_tts" | "llm_tts" | "macos_cache";
+export type InfraCategoryTab = "providers" | "llm" | "neural_tts" | "llm_tts" | "macos_cache";
 
 export interface VendorCheckRecord {
   readonly ok: boolean;
@@ -24,7 +24,7 @@ export interface VendorCheckRecord {
 }
 
 export interface PendingDeleteVendor {
-  readonly kind: "llm" | "tts";
+  readonly kind: "provider" | "llm" | "tts";
   readonly id: string;
   readonly displayName: string;
   readonly modelId: string;
@@ -205,10 +205,13 @@ export function DeleteVendorConfirmDialog(props: {
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>确认删除供应商配置</DialogTitle>
+          <DialogTitle>
+            {props.target?.kind === "provider" ? "确认删除厂商凭证" : "确认删除模型配置"}
+          </DialogTitle>
           <DialogDescription>
-            删除后将永久移除「{props.target?.displayName}」（模型 {props.target?.modelId}
-            ）及其存储密钥，且无法恢复。若仅需临时停用，建议使用列表行内的开关直接停用。
+            {props.target?.kind === "provider"
+              ? `删除后将永久移除厂商「${props.target.displayName}」及其存储密钥，并同步清理该厂商下挂载的所有模型（${props.target.modelId}）。该操作无法恢复。`
+              : `删除后将永久移除「${props.target?.displayName}」（模型 ${props.target?.modelId}）及其存储密钥，且无法恢复。若仅需临时停用，建议使用行内开关直接停用。`}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

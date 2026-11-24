@@ -228,6 +228,7 @@ def merge_llm_usage(items: Sequence[LlmUsageMetrics]) -> LlmUsageMetrics:
 def to_vendor_instance(record: LlmVendorRecord) -> LlmVendorInstance:
     return LlmVendorInstance(
         id=record.id,
+        provider_id=record.provider_id,
         preset_vendor_key=record.preset_vendor_key,
         display_name=record.display_name,
         region=record.region,
@@ -240,6 +241,7 @@ def to_vendor_instance(record: LlmVendorRecord) -> LlmVendorInstance:
         timeout_ms=record.timeout_ms,
         billing=record.billing,
         inference_params=record.inference_params,
+        supported_languages=record.supported_languages,
         has_api_key=bool(record.api_key.strip()),
         masked_key_preview=mask_secret_preview(record.api_key),
     )

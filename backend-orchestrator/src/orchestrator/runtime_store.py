@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from orchestrator.cleaning import clean_raw_items, merge_units_deduplicated
+from orchestrator.contracts import RegionCode
 from orchestrator.language_router import detect_post_source_language
 from orchestrator.text_cache_store import (
     MS_PER_HOUR,
@@ -299,6 +300,11 @@ class OrchestratorRuntimeStore:
             )
             record = LlmVendorRecord(
                 id=vid,
+                provider_id=(
+                    req.provider_id
+                    if req.provider_id is not None
+                    else (existing.provider_id if existing is not None else None)
+                ),
                 preset_vendor_key=req.preset_vendor_key,
                 display_name=req.display_name.strip(),
                 region=req.region,
@@ -312,6 +318,11 @@ class OrchestratorRuntimeStore:
                 timeout_ms=req.timeout_ms,
                 billing=req.billing,
                 inference_params=req.inference_params,
+                supported_languages=(
+                    req.supported_languages
+                    if req.supported_languages
+                    else (existing.supported_languages if existing is not None else ())
+                ),
             )
             replaced = False
             updated: list[LlmVendorRecord] = []
@@ -335,6 +346,44 @@ class OrchestratorRuntimeStore:
                 return False
             self._persist_vendors()
             return True
+
+    def sync_provider_credentials(
+        self,
+        provider_id: str,
+        *,
+        region: RegionCode,
+        api_key: str | None = None,
+    ) -> int:
+        with self._lock:
+            updated_count = 0
+            clean_key = (api_key or "").strip()
+            next_list: list[LlmVendorRecord] = []
+            for item in self._vendors:
+                if item.provider_id != provider_id:
+                    next_list.append(item)
+                    continue
+                next_list.append(
+                    item.model_copy(
+                        update={
+                            "region": region,
+                            "api_key": clean_key if clean_key else item.api_key,
+                        }
+                    )
+                )
+                updated_count += 1
+            if updated_count > 0:
+                self._vendors = next_list
+                self._persist_vendors()
+            return updated_count
+
+    def delete_vendors_for_provider(self, provider_id: str) -> int:
+        with self._lock:
+            before = len(self._vendors)
+            self._vendors = [v for v in self._vendors if v.provider_id != provider_id]
+            deleted = before - len(self._vendors)
+            if deleted > 0:
+                self._persist_vendors()
+            return deleted
 
     def get_prompts_state(self) -> PromptsStoreState:
         with self._lock:

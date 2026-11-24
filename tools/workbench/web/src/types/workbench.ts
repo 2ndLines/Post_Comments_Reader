@@ -95,6 +95,11 @@ export type LlmBillingMode = (typeof LLM_BILLING_MODES)[number];
 export const LLM_PROTOCOLS = ["openai_compatible", "gemini_native", "anthropic_native"] as const;
 export type LlmProtocolKind = (typeof LLM_PROTOCOLS)[number];
 
+export const LLM_PROTOCOLS_BY_REGION: Readonly<Record<RegionCode, readonly LlmProtocolKind[]>> = {
+  "CN-Region": ["openai_compatible", "anthropic_native"],
+  "Global-Region": ["openai_compatible", "gemini_native", "anthropic_native"],
+};
+
 export const LLM_ROLES = ["selector", "translator", "verifier", "moderator"] as const;
 export type LlmRoleSlot = (typeof LLM_ROLES)[number];
 
@@ -108,8 +113,22 @@ export const TTS_PROTOCOLS = [
   "minimax_t2a",
   "deepseek_tts",
   "gemini_tts",
+  "dashscope_ws_tts",
+  "dashscope_http_tts",
 ] as const;
 export type TtsProtocolKind = (typeof TTS_PROTOCOLS)[number];
+
+export const TTS_PROTOCOLS_BY_REGION: Readonly<Record<RegionCode, readonly TtsProtocolKind[]>> = {
+  "CN-Region": [
+    "dashscope_http_tts",
+    "dashscope_ws_tts",
+    "volcengine_http",
+    "minimax_t2a",
+    "deepseek_tts",
+    "openai_speech",
+  ],
+  "Global-Region": ["openai_speech", "elevenlabs", "gemini_tts", "minimax_t2a"],
+};
 
 export const TTS_BILLING_MODES = ["PER_10K_CHARS", "PER_MINUTE_AUDIO", "PER_1M_TOKENS"] as const;
 export type TtsBillingMode = (typeof TTS_BILLING_MODES)[number];
@@ -236,6 +255,7 @@ export interface LlmInferenceParams {
 
 export interface LlmVendorInstance {
   id: string;
+  provider_id?: string | null;
   preset_vendor_key: string;
   display_name: string;
   region: RegionCode;
@@ -248,6 +268,7 @@ export interface LlmVendorInstance {
   timeout_ms: number;
   billing: LlmBillingConfig;
   inference_params: LlmInferenceParams;
+  supported_languages?: string[];
   has_api_key: boolean;
   masked_key_preview: string;
 }
@@ -312,6 +333,7 @@ export interface TtsBillingConfig {
 
 export interface TtsVendorInstance {
   id: string;
+  provider_id?: string | null;
   preset_vendor_key: string;
   vendor_category: TtsVendorCategory;
   display_name: string;
@@ -325,10 +347,73 @@ export interface TtsVendorInstance {
   billing: TtsBillingConfig;
   linked_llm_vendor_id: string | null;
   voice_map: Record<string, string>;
+  supported_languages?: string[];
   app_id?: string;
   group_id?: string;
   has_api_key: boolean;
   masked_key_preview: string;
+}
+
+export type ModelCapabilityKind = "llm" | "tts";
+
+export interface UnifiedVendorCatalogEntry {
+  vendor_key: string;
+  display_name: string;
+  default_region: RegionCode;
+  capabilities: ModelCapabilityKind[];
+  default_llm_protocol?: LlmProtocolKind;
+  default_llm_base_url: string;
+  default_tts_protocol?: TtsProtocolKind;
+  default_tts_base_url: string;
+  requires_app_id?: boolean;
+  requires_group_id?: boolean;
+}
+
+export interface ProviderAccountView {
+  id: string;
+  vendor_key: string;
+  display_name: string;
+  region: RegionCode;
+  default_llm_base_url: string;
+  default_tts_base_url: string;
+  app_id?: string;
+  group_id?: string;
+  has_api_key: boolean;
+  masked_key_preview: string;
+  created_at_ms: number;
+  updated_at_ms: number;
+}
+
+export interface StoredModelMetadata {
+  vendor_key: string;
+  model_id: string;
+  label: string;
+  capability: ModelCapabilityKind;
+  tts_category?: TtsVendorCategory;
+  protocol: LlmProtocolKind | TtsProtocolKind;
+  base_url: string;
+  supported_languages: string[];
+  voices: { voice_id: string; label: string; lang?: string }[];
+  default_voice_map: Record<string, string>;
+  llm_billing?: LlmBillingConfig;
+  tts_billing?: TtsBillingConfig;
+  source: "builtin" | "discovered" | "custom";
+  updated_at_ms: number;
+}
+
+export interface ProviderHubSnapshot {
+  catalog_vendors: UnifiedVendorCatalogEntry[];
+  providers: ProviderAccountView[];
+  stored_models: StoredModelMetadata[];
+}
+
+export interface ProviderModelDiscoverResult {
+  ok: boolean;
+  latency_ms: number;
+  discovered_count: number;
+  stored_models: StoredModelMetadata[];
+  notice?: string;
+  error_detail?: string;
 }
 
 export interface TtsPresetVoiceOption {

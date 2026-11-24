@@ -11,7 +11,27 @@ export type TtsProtocolKind =
   | "volcengine_http"
   | "minimax_t2a"
   | "deepseek_tts"
-  | "gemini_tts";
+  | "gemini_tts"
+  | "dashscope_ws_tts"
+  | "dashscope_http_tts";
+
+export interface TtsWebSocketLike {
+  binaryType: string;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  addEventListener(type: "open", listener: () => void): void;
+  addEventListener(type: "message", listener: (ev: { readonly data: unknown }) => void): void;
+  addEventListener(type: "error", listener: (ev: unknown) => void): void;
+  addEventListener(
+    type: "close",
+    listener: (ev: { readonly code?: number; readonly reason?: string }) => void,
+  ): void;
+}
+
+export type TtsWebSocketFactory = (
+  url: string,
+  headers: Readonly<Record<string, string>>,
+) => TtsWebSocketLike;
 
 export interface CloudTtsVendorConfig {
   readonly id: string;
@@ -78,7 +98,12 @@ interface ProtocolHttpSpec {
   readonly url: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: string;
-  readonly responseMode: "binary" | "volcengine_json" | "minimax_json" | "gemini_interactions_json";
+  readonly responseMode:
+    | "binary"
+    | "volcengine_json"
+    | "minimax_json"
+    | "gemini_interactions_json"
+    | "dashscope_http_json";
 }
 
 const DEFAULT_VOICE_BY_PROTOCOL: Readonly<Record<TtsProtocolKind, string>> = {
@@ -88,6 +113,8 @@ const DEFAULT_VOICE_BY_PROTOCOL: Readonly<Record<TtsProtocolKind, string>> = {
   minimax_t2a: "male-qn-qingse",
   deepseek_tts: "stella",
   gemini_tts: "Kore",
+  dashscope_ws_tts: "longanhuan_v3.1",
+  dashscope_http_tts: "Cherry",
 };
 
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -157,11 +184,36 @@ function stripUrlSuffix(baseUrl: string, suffixes: readonly string[]): string {
   return baseUrl;
 }
 
+function mapTargetLangToDashscopeLanguageType(targetLang: string): string {
+  const lower = targetLang.trim().toLowerCase();
+  if (lower.startsWith("zh")) return "Chinese";
+  if (lower.startsWith("en")) return "English";
+  if (lower.startsWith("ja")) return "Japanese";
+  if (lower.startsWith("ko")) return "Korean";
+  if (lower.startsWith("es")) return "Spanish";
+  if (lower.startsWith("fr")) return "French";
+  if (lower.startsWith("de")) return "German";
+  if (lower.startsWith("pt")) return "Portuguese";
+  if (lower.startsWith("it")) return "Italian";
+  if (lower.startsWith("ru")) return "Russian";
+  return "Auto";
+}
+
+function resolveDashscopeHttpUrl(rawBaseUrl: string): string {
+  const normalized = normalizeBaseUrl(rawBaseUrl);
+  if (normalized.endsWith("/services/aigc/multimodal-generation/generation")) {
+    return normalized;
+  }
+  const root = stripUrlSuffix(normalized, ["/compatible-mode/v1", "/api/v1", "/v1"]);
+  return `${root}/api/v1/services/aigc/multimodal-generation/generation`;
+}
+
 function buildProtocolHttpSpec(
   config: CloudTtsVendorConfig,
   voiceId: string,
   text: string,
   ephemeralTaskId: string,
+  targetLang: string,
 ): ProtocolHttpSpec {
   const baseUrl = normalizeBaseUrl(config.baseUrl);
   const apiKey = config.apiKey.trim();
@@ -272,6 +324,25 @@ function buildProtocolHttpSpec(
     };
   }
 
+  if (config.protocol === "dashscope_http_tts") {
+    return {
+      url: resolveDashscopeHttpUrl(baseUrl),
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: config.modelId,
+        input: {
+          text,
+          voice: voiceId,
+          language_type: mapTargetLangToDashscopeLanguageType(targetLang),
+        },
+      }),
+      responseMode: "dashscope_http_json",
+    };
+  }
+
   const groupSuffix = config.groupId?.trim()
     ? `?GroupId=${encodeURIComponent(config.groupId.trim())}`
     : "";
@@ -310,6 +381,41 @@ function decodeBase64ToBytes(encoded: string): Uint8Array {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes;
+}
+
+async function extractDashscopeHttpAudioBytes(
+  payload: unknown,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal,
+  providerId: string,
+): Promise<Uint8Array> {
+  if (typeof payload !== "object" || payload === null) {
+    throw new Error(`${providerId}: malformed dashscope response payload`);
+  }
+  const outer = payload as {
+    readonly code?: unknown;
+    readonly message?: unknown;
+    readonly output?: {
+      readonly audio?: { readonly data?: unknown; readonly url?: unknown };
+    };
+  };
+  if (typeof outer.code === "string" && outer.code.trim().length > 0) {
+    const msg = typeof outer.message === "string" ? outer.message.slice(0, 140) : "error";
+    throw new Error(`${providerId}: dashscope ${outer.code} (${msg})`);
+  }
+  const audioData = outer.output?.audio?.data;
+  if (typeof audioData === "string" && audioData.trim().length > 0) {
+    return decodeBase64ToBytes(audioData);
+  }
+  const audioUrl = outer.output?.audio?.url;
+  if (typeof audioUrl === "string" && /^https?:\/\//i.test(audioUrl.trim())) {
+    const downloadResp = await fetchImpl(audioUrl.trim(), { method: "GET", signal });
+    if (!downloadResp.ok) {
+      throw new Error(`${providerId}: failed to download audio (${downloadResp.status})`);
+    }
+    return new Uint8Array(await downloadResp.arrayBuffer());
+  }
+  throw new Error(`${providerId}: dashscope response missing output.audio data or url`);
 }
 
 function extractVolcengineAudioBytes(payload: unknown, providerId: string): Uint8Array {
@@ -527,6 +633,228 @@ function mergeAbortSignals(
   };
 }
 
+function createDefaultTtsWebSocket(
+  url: string,
+  headers: Readonly<Record<string, string>>,
+): TtsWebSocketLike {
+  const WsCtor = globalThis.WebSocket as new (
+    wsUrl: string,
+    options?: { readonly headers?: Readonly<Record<string, string>> },
+  ) => TtsWebSocketLike;
+  return new WsCtor(url, { headers });
+}
+
+function resolveDashscopeWsUrl(rawBaseUrl: string): string {
+  const normalized = normalizeBaseUrl(rawBaseUrl);
+  let wsBase = normalized;
+  if (wsBase.startsWith("https://")) {
+    wsBase = `wss://${wsBase.slice("https://".length)}`;
+  } else if (wsBase.startsWith("http://")) {
+    wsBase = `ws://${wsBase.slice("http://".length)}`;
+  }
+  if (wsBase.endsWith("/api-ws/v1/inference")) {
+    return wsBase;
+  }
+  const root = stripUrlSuffix(wsBase, ["/compatible-mode/v1", "/api/v1", "/v1"]);
+  return `${root}/api-ws/v1/inference`;
+}
+
+function buildDashscopeTaskId(ephemeralTaskId: string, text: string): string {
+  const seed = `${ephemeralTaskId}:${Date.now()}:${text.length}`;
+  return bytesToHex(sha256BytesSync(new TextEncoder().encode(seed))).slice(0, 32);
+}
+
+function concatUint8Arrays(chunks: readonly Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const chunk of chunks) {
+    total += chunk.byteLength;
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+function decodeSyncWsBinaryChunk(data: unknown): Uint8Array | null {
+  if (data instanceof ArrayBuffer) {
+    return new Uint8Array(data);
+  }
+  if (ArrayBuffer.isView(data)) {
+    return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  }
+  return null;
+}
+
+function createDashscopeRunTaskPayload(taskId: string, modelId: string, voiceId: string): string {
+  return JSON.stringify({
+    header: { action: "run-task", task_id: taskId, streaming: "duplex" },
+    payload: {
+      task_group: "audio",
+      task: "tts",
+      function: "SpeechSynthesizer",
+      model: modelId,
+      parameters: {
+        text_type: "PlainText",
+        voice: voiceId,
+        format: "mp3",
+        sample_rate: 22050,
+        volume: 50,
+        rate: 1.0,
+        pitch: 1.0,
+      },
+      input: {},
+    },
+  });
+}
+
+interface DashscopeWsEventHeader {
+  readonly event?: string;
+  readonly error_code?: string;
+  readonly error_message?: string;
+}
+
+function parseDashscopeEventHeader(rawText: string): DashscopeWsEventHeader | null {
+  try {
+    const parsed = JSON.parse(rawText) as { readonly header?: DashscopeWsEventHeader };
+    return parsed?.header ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function dispatchDashscopeTextEvent(params: {
+  readonly rawText: string;
+  readonly ws: TtsWebSocketLike;
+  readonly taskId: string;
+  readonly text: string;
+  readonly vendorId: string;
+  readonly chunks: readonly Uint8Array[];
+  readonly alreadyStarted: boolean;
+  readonly onMarkStarted: () => void;
+  readonly onFinish: (outcome: { ok: true; data: Uint8Array } | { ok: false; err: Error }) => void;
+}): void {
+  const hdr = parseDashscopeEventHeader(params.rawText);
+  if (!hdr?.event) return;
+  if (hdr.event === "task-started" && !params.alreadyStarted) {
+    params.onMarkStarted();
+    params.ws.send(
+      JSON.stringify({
+        header: { action: "continue-task", task_id: params.taskId, streaming: "duplex" },
+        payload: { input: { text: params.text } },
+      }),
+    );
+    params.ws.send(
+      JSON.stringify({
+        header: { action: "finish-task", task_id: params.taskId, streaming: "duplex" },
+        payload: { input: {} },
+      }),
+    );
+    return;
+  }
+  if (hdr.event === "task-finished") {
+    params.onFinish({ ok: true, data: concatUint8Arrays(params.chunks) });
+    return;
+  }
+  if (hdr.event === "task-failed") {
+    const code = hdr.error_code ?? "DASHSCOPE_TASK_FAILED";
+    const detail = (hdr.error_message ?? "DashScope TTS synthesis failed").slice(0, 140);
+    params.onFinish({ ok: false, err: new Error(`${params.vendorId}: ${code} (${detail})`) });
+  }
+}
+
+async function synthesizeDashscopeWsAudio(params: {
+  readonly config: CloudTtsVendorConfig;
+  readonly voiceId: string;
+  readonly text: string;
+  readonly ephemeralTaskId: string;
+  readonly signal: AbortSignal;
+  readonly wsFactory: TtsWebSocketFactory;
+}): Promise<Uint8Array> {
+  const { config, voiceId, text, ephemeralTaskId, signal, wsFactory } = params;
+  const wsUrl = resolveDashscopeWsUrl(config.baseUrl);
+  const taskId = buildDashscopeTaskId(ephemeralTaskId, text);
+  const ws = wsFactory(wsUrl, { Authorization: `bearer ${config.apiKey.trim()}` });
+  ws.binaryType = "arraybuffer";
+
+  const chunks: Uint8Array[] = [];
+  let settled = false;
+  let taskStartedSent = false;
+
+  return new Promise<Uint8Array>((resolve, reject) => {
+    const finish = (outcome: { ok: true; data: Uint8Array } | { ok: false; err: Error }) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      try {
+        ws.close(1000, "done");
+      } catch {
+        // Ignore close errors on already-closed sockets.
+      }
+      if (outcome.ok) {
+        resolve(outcome.data);
+      } else {
+        reject(outcome.err);
+      }
+    };
+
+    const onAbort = () => {
+      const reason = signal.reason instanceof Error ? signal.reason : new Error("TTS aborted");
+      finish({ ok: false, err: reason });
+    };
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    ws.addEventListener("open", () => {
+      ws.send(createDashscopeRunTaskPayload(taskId, config.modelId, voiceId));
+    });
+
+    ws.addEventListener("message", (ev) => {
+      if (typeof ev.data !== "string") {
+        const bin = decodeSyncWsBinaryChunk(ev.data);
+        if (bin && bin.byteLength > 0) {
+          chunks.push(bin);
+        }
+        return;
+      }
+      dispatchDashscopeTextEvent({
+        rawText: ev.data,
+        ws,
+        taskId,
+        text,
+        vendorId: config.id,
+        chunks,
+        alreadyStarted: taskStartedSent,
+        onMarkStarted: () => {
+          taskStartedSent = true;
+        },
+        onFinish: finish,
+      });
+    });
+
+    ws.addEventListener("error", () => {
+      finish({ ok: false, err: new Error(`${config.id}: WebSocket connection failed (${wsUrl})`) });
+    });
+
+    ws.addEventListener("close", (ev) => {
+      if (settled) return;
+      if (chunks.length > 0 && ev.code === 1000) {
+        finish({ ok: true, data: concatUint8Arrays(chunks) });
+      } else {
+        finish({
+          ok: false,
+          err: new Error(`${config.id}: WebSocket closed unexpectedly (code=${ev.code ?? 0})`),
+        });
+      }
+    });
+  });
+}
+
 /**
  * Worker-compatible HTTP neural TTS adapter backed strictly by Web-standard fetch + AbortSignal.
  */
@@ -534,11 +862,17 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
   public readonly providerName: string;
   private readonly config: CloudTtsVendorConfig;
   private readonly fetchImpl: typeof fetch;
+  private readonly wsFactory: TtsWebSocketFactory;
 
-  constructor(config: CloudTtsVendorConfig, fetchImpl: typeof fetch = fetch) {
+  constructor(
+    config: CloudTtsVendorConfig,
+    fetchImpl: typeof fetch = fetch,
+    wsFactory: TtsWebSocketFactory = createDefaultTtsWebSocket,
+  ) {
     this.config = config;
     this.providerName = config.id;
     this.fetchImpl = fetchImpl;
+    this.wsFactory = wsFactory;
   }
 
   public async synthesizeUtterance(params: {
@@ -578,23 +912,27 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
             params.targetLang,
             this.config.protocol,
           );
-    const spec = buildProtocolHttpSpec(this.config, voiceId, sanitizedText, params.ephemeralTaskId);
     const timeoutMs = this.config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const { signal, cleanup } = mergeAbortSignals(params.signal, timeoutMs);
 
     try {
-      const response = await this.fetchImpl(spec.url, {
-        method: "POST",
-        headers: spec.headers,
-        body: spec.body,
-        signal,
-      });
-
-      if (!response.ok) {
-        throw new Error(`${this.providerName}: upstream HTTP ${response.status} from ${spec.url}`);
-      }
-
-      const rawAudioBytes = await this.parseResponseAudioBytes(response, spec.responseMode);
+      const rawAudioBytes =
+        this.config.protocol === "dashscope_ws_tts"
+          ? await synthesizeDashscopeWsAudio({
+              config: this.config,
+              voiceId,
+              text: sanitizedText,
+              ephemeralTaskId: params.ephemeralTaskId,
+              signal,
+              wsFactory: this.wsFactory,
+            })
+          : await this.dispatchHttpProtocol(
+              voiceId,
+              sanitizedText,
+              params.ephemeralTaskId,
+              params.targetLang,
+              signal,
+            );
       const audioBytes = normalizeStreamingWavHeader(rawAudioBytes);
       if (audioBytes.byteLength === 0) {
         throw new Error(`${this.providerName}: upstream returned empty audio payload`);
@@ -610,9 +948,36 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
     }
   }
 
+  private async dispatchHttpProtocol(
+    voiceId: string,
+    sanitizedText: string,
+    ephemeralTaskId: string,
+    targetLang: string,
+    signal: AbortSignal,
+  ): Promise<Uint8Array> {
+    const spec = buildProtocolHttpSpec(
+      this.config,
+      voiceId,
+      sanitizedText,
+      ephemeralTaskId,
+      targetLang,
+    );
+    const response = await this.fetchImpl(spec.url, {
+      method: "POST",
+      headers: spec.headers,
+      body: spec.body,
+      signal,
+    });
+    if (!response.ok) {
+      throw new Error(`${this.providerName}: upstream HTTP ${response.status} from ${spec.url}`);
+    }
+    return this.parseResponseAudioBytes(response, spec.responseMode, signal);
+  }
+
   private async parseResponseAudioBytes(
     response: Response,
     mode: ProtocolHttpSpec["responseMode"],
+    signal: AbortSignal,
   ): Promise<Uint8Array> {
     if (mode === "binary") {
       return new Uint8Array(await response.arrayBuffer());
@@ -623,6 +988,9 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
     }
     if (mode === "gemini_interactions_json") {
       return extractGeminiInteractionsAudioBytes(parsed, this.providerName);
+    }
+    if (mode === "dashscope_http_json") {
+      return extractDashscopeHttpAudioBytes(parsed, this.fetchImpl, signal, this.providerName);
     }
     return extractMinimaxAudioBytes(parsed, this.providerName);
   }

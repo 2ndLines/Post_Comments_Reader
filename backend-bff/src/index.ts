@@ -19,6 +19,7 @@ import {
   MockTtsProvider,
   type OidcAuthRuntimeConfig,
   PersistentBillingTransactionStore,
+  PersistentProviderHubStore,
   PersistentQuotaLedger,
   PersistentRecommendedFeedStore,
   PersistentRoutingPolicyStore,
@@ -407,6 +408,7 @@ interface PersistentBundle {
   readonly billingTxStore: PersistentBillingTransactionStore;
   readonly verificationConfigStore: PersistentVerificationConfigStore;
   readonly recommendedFeedStore: PersistentRecommendedFeedStore;
+  readonly providerHubStore: PersistentProviderHubStore;
   readonly orchestratorUrl: string;
 }
 
@@ -476,6 +478,7 @@ function createPersistentBundleIfConfigured(params: {
     params.config.dataDir,
     params.nowEpochMs,
   );
+  const providerHubStore = new PersistentProviderHubStore(params.config.dataDir, params.nowEpochMs);
 
   return {
     quotaLedger,
@@ -489,6 +492,7 @@ function createPersistentBundleIfConfigured(params: {
     billingTxStore,
     verificationConfigStore,
     recommendedFeedStore,
+    providerHubStore,
     orchestratorUrl,
   };
 }
@@ -949,6 +953,7 @@ function mountPersistentOpsIfConfigured(params: {
     billingTxStore: params.bundle.billingTxStore,
     verificationConfigStore: params.bundle.verificationConfigStore,
     recommendedFeedStore: params.bundle.recommendedFeedStore,
+    providerHubStore: params.bundle.providerHubStore,
     ...(params.oidcAuthConfig ? { oidcConfig: params.oidcAuthConfig } : {}),
     ...(params.verificationDeliveryConfig
       ? { verificationDeliveryConfig: params.verificationDeliveryConfig }

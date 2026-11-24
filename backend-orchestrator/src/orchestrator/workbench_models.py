@@ -150,6 +150,7 @@ class LlmVendorRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str = Field(min_length=1, max_length=64)
+    provider_id: str | None = Field(default=None, max_length=80)
     preset_vendor_key: str = Field(default="custom", min_length=1, max_length=64)
     display_name: str = Field(min_length=1, max_length=120)
     region: RegionCode
@@ -163,12 +164,14 @@ class LlmVendorRecord(BaseModel):
     timeout_ms: int = Field(default=20000, ge=500, le=180000)
     billing: LlmBillingConfig
     inference_params: LlmInferenceParams = Field(default_factory=LlmInferenceParams)
+    supported_languages: tuple[str, ...] = ()
 
 
 class LlmVendorInstance(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str
+    provider_id: str | None = None
     preset_vendor_key: str
     display_name: str
     region: RegionCode
@@ -181,6 +184,7 @@ class LlmVendorInstance(BaseModel):
     timeout_ms: int
     billing: LlmBillingConfig
     inference_params: LlmInferenceParams
+    supported_languages: tuple[str, ...] = ()
     has_api_key: bool
     masked_key_preview: str
 
@@ -189,6 +193,7 @@ class UpsertLlmVendorRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str | None = Field(default=None, max_length=64)
+    provider_id: str | None = Field(default=None, max_length=80)
     preset_vendor_key: str = Field(default="custom", min_length=1, max_length=64)
     display_name: str = Field(min_length=1, max_length=120)
     region: RegionCode
@@ -202,6 +207,15 @@ class UpsertLlmVendorRequest(BaseModel):
     timeout_ms: int = Field(default=20000, ge=500, le=180000)
     billing: LlmBillingConfig
     inference_params: LlmInferenceParams = Field(default_factory=LlmInferenceParams)
+    supported_languages: tuple[str, ...] = ()
+
+
+class SyncProviderLlmCredentialsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    provider_id: str = Field(min_length=1, max_length=80)
+    region: RegionCode
+    api_key: str | None = None
 
 
 class LlmProbeRequest(BaseModel):

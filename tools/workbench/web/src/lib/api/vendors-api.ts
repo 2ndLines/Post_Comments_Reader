@@ -7,16 +7,22 @@ import type {
   LlmInferenceParams,
   LlmModelDiscoveryResult,
   LlmProbeResult,
+  LlmProtocolKind,
   LlmVendorInstance,
   MacosNativeStatus,
+  ProviderAccountView,
+  ProviderHubSnapshot,
+  ProviderModelDiscoverResult,
   PublicAudioCacheStats,
   RegionCode,
   RouteSimulationResponse,
   RoutingPolicyConfig,
+  StoredModelMetadata,
   SubscriptionTier,
   TtsAuditionResponse,
   TtsBillingConfig,
   TtsCatalogPreset,
+  TtsProtocolKind,
   TtsVendorCategory,
   TtsVendorInstance,
 } from "@/types/workbench";
@@ -37,6 +43,7 @@ export async function apiListLlmVendors(): Promise<LlmVendorInstance[]> {
 
 export async function apiSaveLlmVendor(payload: {
   id?: string;
+  provider_id?: string | null;
   preset_vendor_key: string;
   display_name: string;
   region: RegionCode;
@@ -50,6 +57,7 @@ export async function apiSaveLlmVendor(payload: {
   timeout_ms: number;
   billing: LlmBillingConfig;
   inference_params: LlmInferenceParams;
+  supported_languages?: string[];
 }): Promise<LlmVendorInstance> {
   const raw = await requestJson<{ vendor: LlmVendorInstance }>("/v2/ops/orchestrator/vendors/llm", {
     method: "POST",
@@ -95,6 +103,146 @@ export async function apiDiscoverLlmModels(payload: {
   );
   const models: DiscoveredLlmModel[] = Array.isArray(raw.models) ? raw.models : [];
   return { ...raw, models };
+}
+
+export async function apiFetchProviderHub(): Promise<ProviderHubSnapshot> {
+  const raw = await requestJson<Partial<ProviderHubSnapshot>>("/v2/ops/providers/hub");
+  return {
+    catalog_vendors: Array.isArray(raw.catalog_vendors) ? raw.catalog_vendors : [],
+    providers: Array.isArray(raw.providers) ? raw.providers : [],
+    stored_models: Array.isArray(raw.stored_models) ? raw.stored_models : [],
+  };
+}
+
+export async function apiSaveProviderAccount(payload: {
+  id?: string;
+  vendor_key: string;
+  display_name: string;
+  region: RegionCode;
+  api_key?: string;
+  app_id?: string;
+  group_id?: string;
+  default_llm_base_url?: string;
+  default_tts_base_url?: string;
+}): Promise<ProviderAccountView> {
+  const raw = await requestJson<{ provider: ProviderAccountView }>("/v2/ops/providers", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return raw.provider;
+}
+
+export async function apiDeleteProviderAccount(providerId: string): Promise<void> {
+  await requestJson(`/v2/ops/providers/${encodeURIComponent(providerId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function apiDiscoverProviderModels(
+  providerId: string,
+  payload: { base_url?: string; protocol?: LlmProtocolKind; timeout_ms?: number } = {},
+): Promise<ProviderModelDiscoverResult> {
+  const raw = await requestJson<Partial<ProviderModelDiscoverResult>>(
+    `/v2/ops/providers/${encodeURIComponent(providerId)}/models/discover`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  return {
+    ok: raw.ok === true,
+    latency_ms: typeof raw.latency_ms === "number" ? raw.latency_ms : 0,
+    discovered_count: typeof raw.discovered_count === "number" ? raw.discovered_count : 0,
+    stored_models: Array.isArray(raw.stored_models) ? raw.stored_models : [],
+    ...(raw.notice ? { notice: raw.notice } : {}),
+    ...(raw.error_detail ? { error_detail: raw.error_detail } : {}),
+  };
+}
+
+export async function apiAttachProviderModel(
+  providerId: string,
+  payload:
+    | {
+        capability: "llm";
+        id?: string;
+        display_name: string;
+        protocol: LlmProtocolKind;
+        base_url: string;
+        model_id: string;
+        enabled: boolean;
+        priority: number;
+        roles: string[];
+        timeout_ms: number;
+        billing: LlmBillingConfig;
+        inference_params?: LlmInferenceParams;
+        supported_languages?: string[];
+      }
+    | {
+        capability: "tts";
+        id?: string;
+        vendor_category?: TtsVendorCategory;
+        display_name: string;
+        protocol: TtsProtocolKind;
+        base_url: string;
+        model_id: string;
+        enabled: boolean;
+        priority: number;
+        timeout_ms: number;
+        billing: TtsBillingConfig;
+        voice_map: Record<string, string>;
+        voices?: { voice_id: string; label: string; lang?: string }[];
+        supported_languages?: string[];
+      },
+): Promise<{
+  capability: "llm" | "tts";
+  vendor: LlmVendorInstance | TtsVendorInstance;
+  model_metadata: StoredModelMetadata;
+}> {
+  return requestJson(`/v2/ops/providers/${encodeURIComponent(providerId)}/models/attach`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function apiProbeProviderModel(
+  providerId: string,
+  payload: {
+    protocol: LlmProtocolKind;
+    base_url: string;
+    model_id: string;
+    timeout_ms?: number;
+    billing?: LlmBillingConfig;
+    inference_params?: LlmInferenceParams;
+  },
+): Promise<LlmProbeResult> {
+  return requestJson<LlmProbeResult>(
+    `/v2/ops/providers/${encodeURIComponent(providerId)}/models/probe`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function apiAuditionProviderModel(
+  providerId: string,
+  payload: {
+    protocol: TtsProtocolKind;
+    base_url: string;
+    model_id: string;
+    voice_id: string;
+    text: string;
+    cache_domain?: "PUBLIC" | "PRIVATE";
+    billing?: TtsBillingConfig;
+  },
+): Promise<TtsAuditionResponse> {
+  return requestJson<TtsAuditionResponse>(
+    `/v2/ops/providers/${encodeURIComponent(providerId)}/models/audition`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
 }
 
 export async function apiFetchTtsCatalog(): Promise<{
@@ -144,6 +292,7 @@ export async function apiListTtsVendors(): Promise<{
 
 export async function apiSaveTtsVendor(payload: {
   id?: string;
+  provider_id?: string | null;
   preset_vendor_key: string;
   vendor_category: TtsVendorCategory;
   display_name: string;
@@ -160,6 +309,7 @@ export async function apiSaveTtsVendor(payload: {
   billing: TtsBillingConfig;
   linked_llm_vendor_id?: string | null;
   voice_map: Record<string, string>;
+  supported_languages?: string[];
 }): Promise<TtsVendorInstance> {
   const raw = await requestJson<{ vendor: TtsVendorInstance }>("/v2/ops/vendors/tts", {
     method: "POST",

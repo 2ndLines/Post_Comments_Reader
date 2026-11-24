@@ -37,6 +37,7 @@ import {
   exchangeXAuthorizationCode,
   resolveOidcAuthRuntimeConfig,
 } from "./oidc-jwks";
+import type { PersistentProviderHubStore } from "./persistent-provider-hub";
 import type { PersistentQuotaLedger } from "./persistent-quota-ledger";
 import {
   type PersistentTestReportStore,
@@ -70,6 +71,7 @@ import {
   UpdateVerificationProvidersRequestSchema,
 } from "./persistent-verification-store";
 import { parseUserPostSource } from "./post-link-parser";
+import { registerProviderHubOpsRoutes } from "./provider-hub-ops";
 import type { PersistentRecommendedFeedStore } from "./recommended-feed";
 import { registerRecommendedFeedOpsRoutes } from "./recommended-feed-ops";
 import type { ScriptSynthesisService } from "./script-synthesis";
@@ -104,6 +106,7 @@ export interface OpsRoutesDeps {
   readonly storeKitBillingConfig?: Partial<StoreKitBillingRuntimeConfig>;
   readonly billingTxStore?: PersistentBillingTransactionStore;
   readonly recommendedFeedStore?: PersistentRecommendedFeedStore;
+  readonly providerHubStore?: PersistentProviderHubStore;
   readonly llmGateway?: StandardLlmGatewayPort;
   readonly enableOpsRoutes?: boolean;
   readonly fetchImpl?: typeof fetch;
@@ -1637,6 +1640,15 @@ export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): vo
       fetchImpl,
       llmGateway: deps.llmGateway ?? new HttpStandardLlmGateway(deps.orchestratorUrl, fetchImpl),
       nowEpochMs: deps.securityDeps.nowEpochMs,
+    });
+  }
+  if (deps.providerHubStore) {
+    registerProviderHubOpsRoutes(app, {
+      providerHubStore: deps.providerHubStore,
+      ttsVendorStore: deps.ttsVendorStore,
+      scriptSynthesis: deps.scriptSynthesis,
+      orchestratorUrl: deps.orchestratorUrl,
+      fetchImpl,
     });
   }
 

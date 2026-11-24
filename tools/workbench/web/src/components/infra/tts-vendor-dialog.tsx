@@ -38,7 +38,7 @@ import {
   REGION_CODES,
   type RegionCode,
   TTS_BILLING_MODES,
-  TTS_PROTOCOLS,
+  TTS_PROTOCOLS_BY_REGION,
   TTS_VENDOR_CATEGORIES,
   type TtsAuditionResponse,
   type TtsBillingMode,
@@ -188,6 +188,21 @@ export function TtsVendorDialog({
     (c) => c.vendor_category === category || c.vendor_category === "custom",
   );
   const activePreset = catalog.find((c) => c.vendor_key === presetKey) ?? null;
+  const availableProtocols = TTS_PROTOCOLS_BY_REGION[region];
+
+  const handleRegionChange = (nextRegion: RegionCode) => {
+    setRegion(nextRegion);
+    const nextProtocols = TTS_PROTOCOLS_BY_REGION[nextRegion];
+    if (!nextProtocols.includes(protocol) && nextProtocols[0]) {
+      setProtocol(nextProtocols[0]);
+    }
+    if (linkedLlmId !== "NONE") {
+      const linked = llmVendors.find((v) => v.id === linkedLlmId);
+      if (linked && linked.region !== nextRegion) {
+        setLinkedLlmId("NONE");
+      }
+    }
+  };
 
   const applyPreset = useCallback(
     (key: string, targetCategory: TtsVendorCategory) => {
@@ -434,7 +449,7 @@ export function TtsVendorDialog({
             </div>
             <div className="space-y-1.5">
               <Label>所属区域</Label>
-              <Select value={region} onValueChange={(v) => setRegion(v as RegionCode)}>
+              <Select value={region} onValueChange={(v) => handleRegionChange(v as RegionCode)}>
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -454,7 +469,7 @@ export function TtsVendorDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent position="popper">
-                  {TTS_PROTOCOLS.map((p) => (
+                  {availableProtocols.map((p) => (
                     <SelectItem key={p} value={p}>
                       {TTS_PROTOCOL_LABELS[p]}
                     </SelectItem>
