@@ -60,10 +60,22 @@ actor BffSessionStore: AccessTokenProviding, HmacSigningKeyProviding {
 
   func updateTier(_ tier: SubscriptionTier) async {
     guard let current = await loadSession(), current.tier != tier else { return }
+    await updateAccountProfile(
+      displayName: current.displayName, tier: tier, homeRegion: current.homeRegion)
+  }
+
+  func updateAccountProfile(displayName: String, tier: SubscriptionTier, homeRegion: RegionCode)
+    async
+  {
+    guard let current = await loadSession() else { return }
+    guard
+      current.displayName != displayName || current.tier != tier
+        || current.homeRegion != homeRegion
+    else { return }
     let updated = StoredBffSession(
       accountId: current.accountId,
-      displayName: current.displayName,
-      homeRegion: current.homeRegion,
+      displayName: displayName,
+      homeRegion: homeRegion,
       tier: tier,
       accessToken: current.accessToken,
       hmacSigningKey: current.hmacSigningKey

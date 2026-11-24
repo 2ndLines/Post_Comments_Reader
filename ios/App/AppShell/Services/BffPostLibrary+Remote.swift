@@ -6,15 +6,54 @@ extension BffPostLibrary {
     if let local = try await postStore.loadPost(postId: postId) {
       return local
     }
-    if let remote = try await fetchRemoteCanonicalPost(postId: postId) {
+    if let remote = try await fetchRemoteCanonicalPost(
+      pathPrefix: "v2/feed/posts", postId: postId)
+    {
       try await postStore.savePost(remote, nowEpochMs: epochMsProvider())
       return remote
+    }
+    if let accountPost = try await fetchRemoteCanonicalPost(
+      pathPrefix: "v2/account/posts", postId: postId)
+    {
+      try await postStore.savePost(accountPost, nowEpochMs: epochMsProvider())
+      return accountPost
     }
     if let fallback = Self.offlineFallbackSamplePost(for: postId) {
       try await postStore.savePost(fallback, nowEpochMs: epochMsProvider())
       return fallback
     }
     return nil
+  }
+
+  func refreshAccountPosts() async -> [PostCardModel] {
+    let token = await sessionStore.currentAccessToken()
+    let region = await sessionStore.currentRegion()
+    guard !token.isEmpty else {
+      accountCardsById = [:]
+      accountOrder = []
+      return []
+    }
+    let url = config.makeRouter(for: region).baseURL().appendingPathComponent("v2/account/posts")
+    let headers = [
+      "Authorization": "Bearer \(token)",
+      "Accept": "application/json",
+      "X-Region-Code": region.rawValue,
+    ]
+    guard
+      let (status, data) = try? await transport.fetchData(
+        url: url, method: "GET", headers: headers, body: nil),
+      status == 200,
+      let response = try? decoder.decode(BffAccountPostsResponseWire.self, from: data)
+    else {
+      return accountOrder.compactMap { accountCardsById[$0] }
+    }
+    let cards = response.items.map { item in
+      item.toPostCardModel(isFavoriteOverride: favoritePostIds.contains(item.postId))
+    }
+    accountCardsById = Dictionary(uniqueKeysWithValues: cards.map { ($0.postId, $0) })
+    accountOrder = cards.map(\.postId)
+    notifyUpdated()
+    return cards
   }
 
   func refreshRecommendedIfNeeded() async {
@@ -49,13 +88,15 @@ extension BffPostLibrary {
     }
   }
 
-  private func fetchRemoteCanonicalPost(postId: String) async throws -> CanonicalPost? {
+  private func fetchRemoteCanonicalPost(pathPrefix: String, postId: String) async throws
+    -> CanonicalPost?
+  {
     let token = await sessionStore.currentAccessToken()
     guard !token.isEmpty else { return nil }
     let region = await sessionStore.currentRegion()
     let encodedId = postId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? postId
     let url = config.makeRouter(for: region).baseURL()
-      .appendingPathComponent("v2/feed/posts/\(encodedId)/canonical")
+      .appendingPathComponent("\(pathPrefix)/\(encodedId)/canonical")
     let headers = [
       "Authorization": "Bearer \(token)",
       "Accept": "application/json",

@@ -21,6 +21,7 @@ final class NowPlayingViewModel: ObservableObject {
   @Published private(set) var totalDurationMs = StubTranscript.totalDurationMs
   var onToggleFavorite: (String, Bool) async -> Void = { _, _ in }
   var favoriteStatus: (String) async -> Bool = { _ in false }
+  var onPreferencesUpdated: (DirectorPreferences) async -> Void = { _ in }
 
   /// The playback position. Only the progress views observe it, so a per-second tick leaves the rest
   /// of the player untouched.
@@ -178,9 +179,15 @@ final class NowPlayingViewModel: ObservableObject {
     await controller.setLockScreenPrivacyEnabled(isEnabled)
   }
 
+  func applyRemoteDirectorPreferences(_ next: DirectorPreferences) {
+    guard preferences != next else { return }
+    preferences = next
+  }
+
   /// Closed enumerations and switches only; a change restarts the current post with the new preferences.
   func update(preferences next: DirectorPreferences) async {
     preferences = next
+    await onPreferencesUpdated(next)
     guard let postId = display.postId, display.controlsEnabled else { return }
     try? await controller.startPlayback(postId: postId, preferences: next)
     await refresh()

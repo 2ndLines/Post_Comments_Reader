@@ -23,6 +23,18 @@ private struct ProductionPlaybackBundle {
   let remoteRouter: RemoteCommandRouter
 }
 
+private struct ProductionFeatureServices {
+  let authenticator: BffAccountAuthenticator
+  let library: BffPostLibrary
+  let queue: PersistentPlaybackQueue
+  let playback: ProductionPlaybackBundle
+  let quota: BffQuotaGateService
+  let capturer: PostCaptureService
+  let notices: AppNoticeStore
+  let profileSync: BffAccountProfileSync
+  let inboxBootstrap: InboxKeyBootstrap
+}
+
 extension AppServiceContainer {
   static func makeProduction(
     config: BffRuntimeConfig = .fromProcessEnvironment(),
@@ -30,6 +42,17 @@ extension AppServiceContainer {
   ) -> AppServiceContainer {
     let storage = makeStorageBundle()
     let network = makeNetworkBundle(config: config, keychain: storage.keychain)
+    let services = makeFeatureServices(
+      storage: storage, network: network, epochMsProvider: epochMsProvider)
+    return buildProductionContainer(
+      storage: storage, services: services, epochMsProvider: epochMsProvider)
+  }
+
+  private static func makeFeatureServices(
+    storage: ProductionStorageBundle,
+    network: ProductionNetworkBundle,
+    epochMsProvider: @escaping @Sendable () -> Int64
+  ) -> ProductionFeatureServices {
     let library = BffPostLibrary(
       config: network.config, transport: network.transport, sessionStore: network.sessionStore,
       postStore: storage.postStore, epochMsProvider: epochMsProvider)
@@ -37,34 +60,62 @@ extension AppServiceContainer {
     let playback = makePlaybackEngine(storage: storage, network: network, library: library)
     let sharedContainer = FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")
-    let capturer = makeCaptureService(
-      sharedContainer: sharedContainer, storage: storage, library: library, notices: notices)
-    let quotaService = BffQuotaGateService(
-      config: network.config, transport: network.transport, sessionStore: network.sessionStore,
-      playbackController: playback.engine, postStore: storage.postStore, notices: notices)
-    let inboxBootstrap = InboxKeyBootstrap(
-      keychain: storage.keychain, sharedContainerDirectory: sharedContainer)
-    let authenticator = BffAccountAuthenticator(
-      config: network.config, transport: network.transport, sessionStore: network.sessionStore,
-      signer: network.signer, postStore: storage.postStore, epochMsProvider: epochMsProvider)
-    return AppServiceContainer(
-      authenticator: authenticator, library: library,
+    return ProductionFeatureServices(
+      authenticator: BffAccountAuthenticator(
+        config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+        signer: network.signer, postStore: storage.postStore, epochMsProvider: epochMsProvider),
+      library: library,
       queue: PersistentPlaybackQueue(library: library),
-      playbackController: playback.engine, playbackResumer: playback.engine,
-      playbackSeeker: playback.engine,
-      playbackStarter: ControllerBackedPlayback(controller: playback.engine),
-      quotaReserver: quotaService, quotaGate: quotaService, capturer: capturer, notices: notices,
+      playback: playback,
+      quota: BffQuotaGateService(
+        config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+        playbackController: playback.engine, postStore: storage.postStore, notices: notices),
+      capturer: makeCaptureService(
+        sharedContainer: sharedContainer, storage: storage, library: library, notices: notices),
+      notices: notices,
+      profileSync: BffAccountProfileSync(
+        config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+        playbackEngine: playback.engine),
+      inboxBootstrap: InboxKeyBootstrap(
+        keychain: storage.keychain, sharedContainerDirectory: sharedContainer)
+    )
+  }
+
+  private static func buildProductionContainer(
+    storage: ProductionStorageBundle,
+    services: ProductionFeatureServices,
+    epochMsProvider: @escaping @Sendable () -> Int64
+  ) -> AppServiceContainer {
+    AppServiceContainer(
+      authenticator: services.authenticator, library: services.library, queue: services.queue,
+      playbackController: services.playback.engine, playbackResumer: services.playback.engine,
+      playbackSeeker: services.playback.engine,
+      playbackStarter: ControllerBackedPlayback(controller: services.playback.engine),
+      quotaReserver: services.quota, quotaGate: services.quota, capturer: services.capturer,
+      notices: services.notices,
       siteSessions: KeychainSiteSessionManager(keychain: storage.keychain),
       makeBrowserEngine: { WKBrowserEngine() }, epochMsProvider: epochMsProvider,
-      favoriteStatus: { postId in await library.isFavorite(postId: postId) },
+      favoriteStatus: { postId in await services.library.isFavorite(postId: postId) },
       onAppLaunch: {
-        await playback.networkMonitor.startMonitoring()
-        playback.remoteRouter.bindSystemRemoteCommandCenter()
-        await inboxBootstrap.ensurePublicKeyExported()
+        await services.playback.networkMonitor.startMonitoring()
+        services.playback.remoteRouter.bindSystemRemoteCommandCenter()
+        await services.inboxBootstrap.ensurePublicKeyExported()
       },
       onSignedInRefresh: {
-        await library.refreshRecommendedFeed()
-        _ = await capturer.ingestSharedInboxEnvelopes()
+        await services.library.refreshRecommendedFeed()
+        let accountPosts = await services.library.refreshAccountPosts()
+        await services.queue.syncAccountPosts(accountPosts)
+        _ = await services.capturer.ingestSharedInboxEnvelopes()
+      },
+      fetchRemoteProfile: { await services.profileSync.fetchRemoteProfile() },
+      pushRemotePreferences: { targetLang, passthrough, director in
+        await services.profileSync.pushPreferences(
+          targetLanguageCode: targetLang, passthroughLanguageCodes: passthrough,
+          directorPreferences: director)
+      },
+      applyEngineLanguagePreferences: { targetLang, passthrough in
+        await services.profileSync.applyEngineLanguagePreferences(
+          targetLanguageCode: targetLang, passthroughLanguageCodes: passthrough)
       }
     )
   }
@@ -179,33 +230,5 @@ extension AppServiceContainer {
       FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
     return root.appendingPathComponent("PostCommentsReader", isDirectory: true)
-  }
-}
-
-private actor InMemoryFallbackPostStore: EncryptedPostStoring {
-  private var posts: [String: CanonicalPost] = [:]
-
-  func savePost(_ post: CanonicalPost, nowEpochMs: Int64) async throws(StorageSecurityError) {
-    posts[post.postId] = post
-  }
-
-  func loadPost(postId: String) async throws(StorageSecurityError) -> CanonicalPost? {
-    posts[postId]
-  }
-
-  func verifyUnitSha256(postId: String, unitId: String, expectedSha256: String)
-    async throws(StorageSecurityError) -> Bool
-  {
-    posts[postId]?.units.first(where: { $0.unitId == unitId })?.textSha256 == expectedSha256
-  }
-
-  func recordAudioSegment(_ segment: AudioSegmentRecord) async throws(StorageSecurityError) {}
-
-  func enforceStoragePolicy(maxAudioBytes: Int64, retentionDays: Int, nowEpochMs: Int64)
-    async throws(StorageSecurityError)
-  {}
-
-  func performCryptoShredding(scope: WipeScope) async throws(StorageSecurityError) {
-    if case .allLocalUserData = scope { posts.removeAll() }
   }
 }

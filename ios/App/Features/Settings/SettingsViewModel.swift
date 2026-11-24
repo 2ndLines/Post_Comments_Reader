@@ -13,15 +13,24 @@ final class SettingsViewModel: ObservableObject {
   let cacheMaxMb = 100.0
   let totalMaxMb = 400.0
   @Published private(set) var errorMessage: String?
-  @Published var preferences = SettingsPreferences()
+  @Published var preferences = SettingsPreferences() {
+    didSet {
+      guard !isApplyingRemoteProfile, preferences != oldValue else { return }
+      let snapshot = preferences
+      Task { await onPreferencesChanged(snapshot) }
+    }
+  }
   @Published private(set) var summary: AccountSummary?
   /// Opens a legal or support page in the in-app browser.
   var onOpenDocument: (SettingsDocument) -> Void = { _ in }
+  var onRefreshRemoteProfile: () async -> Void = {}
+  var onPreferencesChanged: (SettingsPreferences) async -> Void = { _ in }
   /// Development stand-in: the account service does not report how the user signed in yet.
   var signInMethodTitle: String { SettingsCopy.signInMethodApple }
 
   private let account: any AccountAuthenticating
   private let siteSessions: any SiteSessionManaging
+  private var isApplyingRemoteProfile = false
 
   init(account: any AccountAuthenticating, siteSessions: any SiteSessionManaging) {
     self.account = account
@@ -32,7 +41,28 @@ final class SettingsViewModel: ObservableObject {
   var preferredColorScheme: ColorScheme? { preferences.appearance.colorScheme }
 
   func loadAccount() async {
+    await onRefreshRemoteProfile()
     if case .signedIn(let account) = await account.currentPhase() { summary = account }
+  }
+
+  func applyRemoteProfile(
+    summary nextSummary: AccountSummary,
+    targetLanguageCode: String?,
+    passthroughLanguageCodes: Set<String>?
+  ) {
+    summary = nextSummary
+    isApplyingRemoteProfile = true
+    defer { isApplyingRemoteProfile = false }
+    if let targetLanguageCode, !targetLanguageCode.isEmpty,
+      preferences.targetLanguageCode != targetLanguageCode
+    {
+      preferences.targetLanguageCode = targetLanguageCode
+    }
+    if let passthroughLanguageCodes,
+      preferences.passthroughLanguageCodes != passthroughLanguageCodes
+    {
+      preferences.passthroughLanguageCodes = passthroughLanguageCodes
+    }
   }
   var hasSites: Bool { !sites.isEmpty }
 

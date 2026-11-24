@@ -31,11 +31,14 @@ import {
   ScriptSynthesisService,
   type StoreKitBillingRuntimeConfig,
   TestingSuiteRunner,
+  UserIosPrefsSchema,
   WebCryptoPayloadHmacAdapter,
   buildBillingCatalog,
   buildIosAccountSummary,
   getCanonicalRecommendedPost,
   listRecommendedFeedItems,
+  mapWorkspacePostToCanonical,
+  mapWorkspacePostToClientCard,
   registerWorkbenchV3OpsRoutes,
   resolveRegionalAuthBootstrapConfig,
   resolveStoreKitBillingConfig,
@@ -344,6 +347,110 @@ async function handleGetAccountMe(
     },
     200,
   );
+}
+
+async function handleGetAccountPosts(
+  c: Context,
+  deps: {
+    readonly deployRegion: RegionCode;
+    readonly dynamicRegionRouting: boolean;
+    readonly authTokenPort: LocalAuthTokenAdapter;
+    readonly persistentBundle: PersistentBundle | null;
+    readonly nowEpochMs: () => number;
+  },
+): Promise<Response> {
+  const traceId = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
+  const authRes = await verifyGatewayBearerRequest(c, deps, traceId);
+  if (!authRes.ok) {
+    return sendBffError(c, authRes.error);
+  }
+  const store = deps.persistentBundle?.userWorkspaceStore;
+  if (!store) {
+    return c.json({ items: [] }, 200);
+  }
+  const snapshot = store.getUserWorkspace(authRes.value.userId);
+  const items = snapshot.posts.map(mapWorkspacePostToClientCard);
+  return c.json({ items }, 200);
+}
+
+async function handleGetAccountPostCanonical(
+  c: Context,
+  deps: {
+    readonly deployRegion: RegionCode;
+    readonly dynamicRegionRouting: boolean;
+    readonly authTokenPort: LocalAuthTokenAdapter;
+    readonly persistentBundle: PersistentBundle | null;
+    readonly nowEpochMs: () => number;
+  },
+): Promise<Response> {
+  const traceId = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
+  const authRes = await verifyGatewayBearerRequest(c, deps, traceId);
+  if (!authRes.ok) {
+    return sendBffError(c, authRes.error);
+  }
+  const postId = c.req.param("postId") ?? "";
+  const record = deps.persistentBundle?.userWorkspaceStore.getPost(authRes.value.userId, postId);
+  if (!record) {
+    return sendBffError(c, {
+      status: 404,
+      error_code: "ACCOUNT_POST_NOT_FOUND",
+      message: "Requested account post was not found.",
+      trace_id: traceId,
+    });
+  }
+  return c.json(mapWorkspacePostToCanonical(record), 200);
+}
+
+async function handlePatchAccountPreferences(
+  c: Context,
+  deps: {
+    readonly deployRegion: RegionCode;
+    readonly dynamicRegionRouting: boolean;
+    readonly authTokenPort: LocalAuthTokenAdapter;
+    readonly quotaLedger: InMemoryQuotaLedger | PersistentQuotaLedger;
+    readonly runtimeParams: RuntimeParams;
+    readonly persistentBundle: PersistentBundle | null;
+    readonly nowEpochMs: () => number;
+  },
+): Promise<Response> {
+  const traceId = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
+  const authRes = await verifyGatewayBearerRequest(c, deps, traceId);
+  if (!authRes.ok) {
+    return sendBffError(c, authRes.error);
+  }
+  let rawBody: unknown;
+  try {
+    rawBody = await c.req.json();
+  } catch {
+    return sendBffError(c, {
+      status: 400,
+      error_code: "INVALID_PREFERENCES_PAYLOAD",
+      message: "Request body must be valid JSON.",
+      trace_id: traceId,
+    });
+  }
+  const parsed = UserIosPrefsSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return sendBffError(c, {
+      status: 400,
+      error_code: "INVALID_PREFERENCES_PAYLOAD",
+      message: parsed.error.issues.map((i) => i.message).join("; "),
+      trace_id: traceId,
+    });
+  }
+  const userStore = deps.persistentBundle?.userStore;
+  if (!userStore) {
+    return c.json({ ios_prefs: parsed.data }, 200);
+  }
+  const updated = await userStore.updateUser(
+    authRes.value.userId,
+    { ios_prefs: parsed.data },
+    traceId,
+  );
+  if (!updated.ok) {
+    return sendBffError(c, updated.error);
+  }
+  return handleGetAccountMe(c, deps);
 }
 
 async function handlePrivateAudioSlice(
@@ -659,6 +766,38 @@ function registerCoreGatewayRoutes(params: {
 
   app.get("/v2/account/me", (c) =>
     handleGetAccountMe(c, {
+      deployRegion: params.deployRegion,
+      dynamicRegionRouting: params.dynamicRegionRouting,
+      authTokenPort: params.authTokenPort,
+      quotaLedger: params.quotaLedger,
+      runtimeParams: params.runtimeParams,
+      persistentBundle: params.persistentBundle,
+      nowEpochMs: params.nowEpochMs,
+    }),
+  );
+
+  app.get("/v2/account/posts", (c) =>
+    handleGetAccountPosts(c, {
+      deployRegion: params.deployRegion,
+      dynamicRegionRouting: params.dynamicRegionRouting,
+      authTokenPort: params.authTokenPort,
+      persistentBundle: params.persistentBundle,
+      nowEpochMs: params.nowEpochMs,
+    }),
+  );
+
+  app.get("/v2/account/posts/:postId/canonical", (c) =>
+    handleGetAccountPostCanonical(c, {
+      deployRegion: params.deployRegion,
+      dynamicRegionRouting: params.dynamicRegionRouting,
+      authTokenPort: params.authTokenPort,
+      persistentBundle: params.persistentBundle,
+      nowEpochMs: params.nowEpochMs,
+    }),
+  );
+
+  app.patch("/v2/account/preferences", (c) =>
+    handlePatchAccountPreferences(c, {
       deployRegion: params.deployRegion,
       dynamicRegionRouting: params.dynamicRegionRouting,
       authTokenPort: params.authTokenPort,

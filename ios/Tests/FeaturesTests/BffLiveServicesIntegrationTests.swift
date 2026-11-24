@@ -356,6 +356,139 @@ struct BffLiveServicesIntegrationTests {
       #expect(await sessionStore.currentAccessToken() == "tok_bench_pro")
     }
   #endif
+
+  @Test
+  func accountPostsSyncIntoPlaylistAndProfileSyncAppliesWorkbenchEdits() async throws {
+    let config = try Self.makeLocalConfig()
+    let transport = MockBffTransport()
+    let keychain = InMemoryKeychainVault()
+    let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .globalRegion)
+    try await sessionStore.saveSession(
+      StoredBffSession(
+        accountId: "usr_test_bench", displayName: "Test Bench", homeRegion: .globalRegion,
+        tier: .pro, accessToken: "tok_sync", hmacSigningKey: "hmac_sync"
+      )
+    )
+    let postStore = MemoryEncryptedStore()
+    let library = BffPostLibrary(
+      config: config, transport: transport, sessionStore: sessionStore,
+      postStore: postStore, epochMsProvider: { 1_700_000_000_000 }
+    )
+    let queue = PersistentPlaybackQueue(library: library)
+    let bodySha = DeterministicTextCleaner.computeUnitSha256(
+      unitId: "u_ws_1", authorId: "op_ws", cleanText: "工作台同步正文")
+
+    await transport.register(path: "/v2/account/posts") { _, _, _, _ in
+      let json = """
+        {
+          "items": [
+            {
+              "post_id": "ws_post_1",
+              "title": "工作台导入帖",
+              "source_domain": "news.ycombinator.com",
+              "source_url": "https://news.ycombinator.com/item?id=101",
+              "excerpt": "工作台同步正文",
+              "media_kind": "NONE",
+              "is_sample": false,
+              "is_favorite": false,
+              "estimated_duration_sec": 95
+            }
+          ]
+        }
+        """
+      return (200, Data(json.utf8))
+    }
+    await transport.register(path: "/v2/account/posts/ws_post_1/canonical") { _, _, _, _ in
+      let json = """
+        {
+          "post_id": "ws_post_1",
+          "source_url": "https://news.ycombinator.com/item?id=101",
+          "source_domain": "news.ycombinator.com",
+          "client_cache_domain": "PUBLIC",
+          "detected_source_lang": "zh-CN",
+          "video_chapter": {
+            "has_video": false,
+            "video_chapter_mode": "NONE",
+            "detected_audio_lang": null
+          },
+          "units": [
+            {
+              "unit_id": "u_ws_1",
+              "unit_kind": "POST_BODY",
+              "author_id": "op_ws",
+              "is_anonymous": false,
+              "parent_id": null,
+              "lineage_degraded": false,
+              "media_only_type": "NONE",
+              "upvotes": 0,
+              "published_offset_hours": 0,
+              "clean_text": "工作台同步正文",
+              "text_sha256": "\(bodySha)"
+            }
+          ]
+        }
+        """
+      return (200, Data(json.utf8))
+    }
+    await transport.register(path: "/v2/account/me") { _, _, _, _ in
+      let json = """
+        {
+          "account": {
+            "account_id": "usr_test_bench",
+            "display_name": "Bench Updated",
+            "home_region": "Global-Region",
+            "tier": "PLUS",
+            "remaining_quota_ms": 900000
+          },
+          "ios_prefs": {
+            "language_prefs": {
+              "target_lang": "en-US",
+              "passthrough_langs": ["en-US", "ja-JP"],
+              "per_post_override": "AUTO"
+            },
+            "director_prefs": {
+              "mode": "FIRESIDE",
+              "density_tier": "DEEP",
+              "op_must_read": false,
+              "pitfall_boost": true,
+              "filter_low_info": false
+            }
+          }
+        }
+        """
+      return (200, Data(json.utf8))
+    }
+    await transport.register(path: "/v2/account/preferences") { _, _, _, _ in
+      return (200, Data(#"{}"#.utf8))
+    }
+
+    let accountCards = await library.refreshAccountPosts()
+    await queue.syncAccountPosts(accountCards)
+    #expect(await queue.queue().map(\.postId) == ["ws_post_1"])
+    #expect(await library.posts(in: .favorites).isEmpty)
+
+    let canonical = try await library.loadOrFetchCanonicalPost(postId: "ws_post_1")
+    #expect(canonical?.units.first?.cleanText == "工作台同步正文")
+
+    let profileSync = BffAccountProfileSync(
+      config: config, transport: transport, sessionStore: sessionStore)
+    let snapshot = try #require(await profileSync.fetchRemoteProfile())
+    #expect(snapshot.summary.displayName == "Bench Updated")
+    #expect(snapshot.summary.tier == .plus)
+    #expect(snapshot.targetLanguageCode == "en-US")
+    #expect(snapshot.passthroughLanguageCodes == ["en-US", "ja-JP"])
+    #expect(snapshot.directorPreferences?.mode == .fireside)
+    #expect(snapshot.directorPreferences?.densityTier == .deep)
+    #expect(await sessionStore.loadSession()?.displayName == "Bench Updated")
+
+    await profileSync.pushPreferences(
+      targetLanguageCode: "ja-JP",
+      passthroughLanguageCodes: ["ja-JP"],
+      directorPreferences: DirectorPreferences(mode: .soloRadio, densityTier: .brief)
+    )
+    let recorded = await transport.recordedRequests
+    #expect(recorded.contains { $0.method == "PATCH" && $0.path == "/v2/account/preferences" })
+  }
 }
 
 private actor MissingEntitlementKeychainStub: KeychainStoring {

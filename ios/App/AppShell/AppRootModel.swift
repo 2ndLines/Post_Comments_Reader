@@ -27,6 +27,9 @@ final class AppRootModel: ObservableObject {
   private let capturer: any PostCapturing
   private let onAppLaunch: () async -> Void
   private let onSignedInRefresh: () async -> Void
+  private let fetchRemoteProfile: () async -> RemoteAccountProfileSnapshot?
+  private let pushRemotePreferences: (String, Set<String>, DirectorPreferences) async -> Void
+  private let applyEngineLanguagePreferences: (String, Set<String>) async -> Void
   private var libraryObservationTask: Task<Void, Never>?
   fileprivate var forwardChanges: [AnyCancellable] = []
 
@@ -36,6 +39,9 @@ final class AppRootModel: ObservableObject {
     self.capturer = services.capturer
     self.onAppLaunch = services.onAppLaunch
     self.onSignedInRefresh = services.onSignedInRefresh
+    self.fetchRemoteProfile = services.fetchRemoteProfile
+    self.pushRemotePreferences = services.pushRemotePreferences
+    self.applyEngineLanguagePreferences = services.applyEngineLanguagePreferences
 
     home = HomeViewModel(
       library: services.library, queue: services.queue, playback: services.playbackStarter,
@@ -76,6 +82,26 @@ final class AppRootModel: ObservableObject {
       try? await services.library.setFavorite(postId: postId, isFavorite: isOn)
     }
     nowPlaying.favoriteStatus = services.favoriteStatus
+    nowPlaying.onPreferencesUpdated = { [weak self] directorPrefs in
+      guard let self else { return }
+      await self.pushRemotePreferences(
+        self.settings.preferences.targetLanguageCode,
+        self.settings.preferences.passthroughLanguageCodes,
+        directorPrefs
+      )
+    }
+    settings.onRefreshRemoteProfile = { [weak self] in
+      await self?.syncRemoteProfileOnly()
+    }
+    settings.onPreferencesChanged = { [weak self] prefs in
+      guard let self else { return }
+      await self.applyEngineLanguagePreferences(
+        prefs.targetLanguageCode, prefs.passthroughLanguageCodes)
+      await self.nowPlaying.setRate(prefs.defaultRate)
+      await self.nowPlaying.setLockScreenPrivacy(prefs.isLockScreenPrivacyEnabled)
+      await self.pushRemotePreferences(
+        prefs.targetLanguageCode, prefs.passthroughLanguageCodes, self.nowPlaying.preferences)
+    }
     addLinkModel.onPlayNow = { postId in
       await services.playbackStarter.startPlayback(postId: postId)
     }
@@ -116,9 +142,28 @@ final class AppRootModel: ObservableObject {
 
   func handleDidBecomeActive() async {
     guard phase?.isSignedIn == true else { return }
-    _ = await capturer.ingestSharedInboxEnvelopes()
+    await syncRemoteAccountAndPosts()
     await home.load()
     await notices.refresh()
+  }
+
+  func syncRemoteProfileOnly() async {
+    guard phase?.isSignedIn == true, let snapshot = await fetchRemoteProfile() else { return }
+    phase = .signedIn(snapshot.summary)
+    settings.applyRemoteProfile(
+      summary: snapshot.summary,
+      targetLanguageCode: snapshot.targetLanguageCode,
+      passthroughLanguageCodes: snapshot.passthroughLanguageCodes
+    )
+    if let directorPrefs = snapshot.directorPreferences {
+      nowPlaying.applyRemoteDirectorPreferences(directorPrefs)
+    }
+  }
+
+  func syncRemoteAccountAndPosts() async {
+    await syncRemoteProfileOnly()
+    await onSignedInRefresh()
+    await playlist.refresh()
   }
 
   func handleIncomingURL(_ url: URL) async {
@@ -198,7 +243,7 @@ extension AppRootModel {
     ).write(isSignedIn: next.isSignedIn)
     await shareIntents.phaseDidChange(next)
     if next.isSignedIn {
-      await onSignedInRefresh()
+      await syncRemoteAccountAndPosts()
       await home.load()
     }
   }

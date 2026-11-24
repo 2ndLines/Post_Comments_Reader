@@ -21,6 +21,9 @@ struct AppServiceContainer {
   let favoriteStatus: (String) async -> Bool
   let onAppLaunch: () async -> Void
   let onSignedInRefresh: () async -> Void
+  let fetchRemoteProfile: () async -> RemoteAccountProfileSnapshot?
+  let pushRemotePreferences: (String, Set<String>, DirectorPreferences) async -> Void
+  let applyEngineLanguagePreferences: (String, Set<String>) async -> Void
 
   static func makeDevelopmentStub(
     authenticator: any AccountAuthenticating,
@@ -50,7 +53,10 @@ struct AppServiceContainer {
       epochMsProvider: epochMsProvider,
       favoriteStatus: { postId in await library.isFavorite(postId: postId) },
       onAppLaunch: {},
-      onSignedInRefresh: {}
+      onSignedInRefresh: {},
+      fetchRemoteProfile: { nil },
+      pushRemotePreferences: { _, _, _ in },
+      applyEngineLanguagePreferences: { _, _ in }
     )
   }
 

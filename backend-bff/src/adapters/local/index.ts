@@ -1,4 +1,9 @@
 export {
+  type AccountClientPostItem,
+  mapWorkspacePostToCanonical,
+  mapWorkspacePostToClientCard,
+} from "./account-client-mapper";
+export {
   DEFAULT_REGION_AUTH_SECRETS,
   DEFAULT_REGION_HMAC_SECRETS,
   LocalAuthTokenAdapter,
@@ -108,6 +113,7 @@ export {
   type IosAuthOutcome,
   type PersistedIdentityBinding,
   PersistentUserStore,
+  UserIosPrefsSchema,
   buildIosAccountSummary,
 } from "./persistent-user-store";
 export {

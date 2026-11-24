@@ -37,6 +37,20 @@ actor PersistentPlaybackQueue: PlaybackQueueManaging {
     await emit()
   }
 
+  func syncAccountPosts(_ cards: [PostCardModel]) async {
+    var didChange = false
+    for card in cards {
+      cachedCards[card.postId] = card
+      if !orderedPostIds.contains(card.postId) {
+        orderedPostIds.append(card.postId)
+        didChange = true
+      }
+    }
+    if didChange || !cards.isEmpty {
+      await emit()
+    }
+  }
+
   func insertNext(postId: String) async {
     if let card = await library.card(forPostId: postId) {
       cachedCards[postId] = card

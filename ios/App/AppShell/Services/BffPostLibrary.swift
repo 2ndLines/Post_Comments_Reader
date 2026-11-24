@@ -12,6 +12,8 @@ actor BffPostLibrary: PostLibraryProviding {
   let decoder = JSONDecoder()
 
   var recommendedCards: [PostCardModel] = []
+  var accountCardsById: [String: PostCardModel] = [:]
+  var accountOrder: [String] = []
   var capturedCardsById: [String: PostCardModel] = [:]
   var capturedOrder: [String] = []
   var favoritePostIds: [String] = []
@@ -117,6 +119,7 @@ actor BffPostLibrary: PostLibraryProviding {
 
   func resolveCard(postId: String) -> PostCardModel? {
     if let captured = capturedCardsById[postId] { return withFavoriteFlag(captured) }
+    if let accountCard = accountCardsById[postId] { return withFavoriteFlag(accountCard) }
     if let rec = recommendedCards.first(where: { $0.postId == postId }) {
       return withFavoriteFlag(rec)
     }
@@ -135,6 +138,11 @@ actor BffPostLibrary: PostLibraryProviding {
     var result: [PostCardModel] = []
     for id in capturedOrder {
       if let card = capturedCardsById[id], seen.insert(card.postId).inserted {
+        result.append(withFavoriteFlag(card))
+      }
+    }
+    for id in accountOrder {
+      if let card = accountCardsById[id], seen.insert(card.postId).inserted {
         result.append(withFavoriteFlag(card))
       }
     }
