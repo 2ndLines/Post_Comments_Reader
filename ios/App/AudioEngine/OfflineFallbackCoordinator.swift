@@ -36,6 +36,10 @@ public actor OfflineFallbackCoordinator {
     self.config = config
   }
 
+  public func stopSpeaking() async {
+    await speechSynthesizer.stopSpeaking()
+  }
+
   public func executeQuotaExhaustedHandover(
     postId: String,
     handoverUnits: [HandoverUnit],

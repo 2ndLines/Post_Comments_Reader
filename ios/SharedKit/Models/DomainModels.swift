@@ -120,6 +120,32 @@ public struct CanonicalUnit: Codable, Sendable, Equatable {
       cleanText: cleaned
     )
   }
+
+  public init(
+    verifiedUnitId unitId: String,
+    unitKind: UnitKind,
+    authorId: String,
+    isAnonymous: Bool,
+    parentId: String?,
+    lineageDegraded: Bool,
+    mediaOnlyType: MediaOnlyType,
+    upvotes: Int,
+    publishedOffsetHours: Double,
+    cleanText: String,
+    textSha256: String
+  ) {
+    self.unitId = unitId
+    self.unitKind = unitKind
+    self.authorId = authorId
+    self.isAnonymous = isAnonymous
+    self.parentId = parentId
+    self.lineageDegraded = lineageDegraded
+    self.mediaOnlyType = mediaOnlyType
+    self.upvotes = upvotes
+    self.publishedOffsetHours = max(0.0, publishedOffsetHours)
+    self.cleanText = cleanText
+    self.textSha256 = textSha256
+  }
 }
 
 public struct CanonicalPost: Codable, Sendable, Equatable {

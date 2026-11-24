@@ -5,12 +5,16 @@ import SwiftUI
 struct DirectorPreferencesView: View {
   @ObservedObject var model: NowPlayingViewModel
   let onClose: () -> Void
+  var onApplied: (() -> Void)?
   @State private var draft = DirectorPreferences()
 
   private static let modes: [DirectorMode] = [
     .soloRadio, .roundtable, .fireside, .rapidFire, .crowdsourcedList,
   ]
-  private static let tiers: [DensityTier] = [.brief, .standard, .deep]
+
+  private var availableTiers: [DensityTier] {
+    model.isProUser ? [.brief, .standard, .deep] : [.brief, .standard]
+  }
 
   var body: some View {
     VStack(spacing: 0) {
@@ -18,9 +22,16 @@ struct DirectorPreferencesView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
           GroupedSection(title: DirectorCopy.densityTitle) {
-            PillPicker(
-              options: Self.tiers, selection: densityBinding, title: { DirectorCopy.title(for: $0) }
-            )
+            VStack(alignment: .leading, spacing: 8) {
+              PillPicker(
+                options: availableTiers, selection: densityBinding,
+                title: { DirectorCopy.title(for: $0) }
+              )
+              if !model.isProUser {
+                Text(DirectorCopy.deepProOnlyNote).dsText(.caption)
+                  .foregroundStyle(DSColor.mutedForeground).padding(.horizontal, 4)
+              }
+            }
             .padding(8)
           }
           GroupedSection(title: DirectorCopy.styleTitle) {
@@ -99,6 +110,6 @@ struct DirectorPreferencesView: View {
 
   private func apply() async {
     await model.update(preferences: draft)
-    onClose()
+    if let onApplied { onApplied() } else { onClose() }
   }
 }

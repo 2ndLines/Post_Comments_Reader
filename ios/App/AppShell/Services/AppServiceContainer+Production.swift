@@ -86,11 +86,12 @@ extension AppServiceContainer {
     services: ProductionFeatureServices,
     epochMsProvider: @escaping @Sendable () -> Int64
   ) -> AppServiceContainer {
-    AppServiceContainer(
+    let starter = ControllerBackedPlayback(controller: services.playback.engine)
+    return AppServiceContainer(
       authenticator: services.authenticator, library: services.library, queue: services.queue,
       playbackController: services.playback.engine, playbackResumer: services.playback.engine,
       playbackSeeker: services.playback.engine,
-      playbackStarter: ControllerBackedPlayback(controller: services.playback.engine),
+      playbackStarter: starter,
       quotaReserver: services.quota, quotaGate: services.quota, capturer: services.capturer,
       notices: services.notices,
       siteSessions: KeychainSiteSessionManager(keychain: storage.keychain),
@@ -108,14 +109,18 @@ extension AppServiceContainer {
         _ = await services.capturer.ingestSharedInboxEnvelopes()
       },
       fetchRemoteProfile: { await services.profileSync.fetchRemoteProfile() },
-      pushRemotePreferences: { targetLang, passthrough, director in
+      pushRemotePreferences: { targetLang, passthrough, overrideMode, director in
         await services.profileSync.pushPreferences(
           targetLanguageCode: targetLang, passthroughLanguageCodes: passthrough,
-          directorPreferences: director)
+          perPostOverride: overrideMode, directorPreferences: director)
       },
-      applyEngineLanguagePreferences: { targetLang, passthrough in
+      applyEngineLanguagePreferences: { targetLang, passthrough, overrideMode in
         await services.profileSync.applyEngineLanguagePreferences(
-          targetLanguageCode: targetLang, passthroughLanguageCodes: passthrough)
+          targetLanguageCode: targetLang, passthroughLanguageCodes: passthrough,
+          perPostOverride: overrideMode)
+      },
+      restartPlaybackWithPreferences: { postId, director in
+        await starter.startPlayback(postId: postId, preferences: director)
       }
     )
   }

@@ -5,7 +5,6 @@ import SwiftUI
 /// Follows the authentication phase: signed out stays in the sign-in flow, signed in shows the main interface.
 @MainActor
 final class AppRootModel: ObservableObject {
-  /// nil until the stored session has been read, so a signed-in user never sees the sign-in flow flash.
   @Published private(set) var phase: AuthPhase?
   let signIn: SignInViewModel
   let home: HomeViewModel
@@ -18,25 +17,27 @@ final class AppRootModel: ObservableObject {
   let playlist: PlaylistViewModel
   let browser: InAppBrowserModel
   let siteGated: SiteGatedCaptureCoordinator
-  /// The single modal shown over the main interface.
   @Published var sheet: RootSheet?
   @Published var cover: RootCover?
 
-  private let authenticator: any AccountAuthenticating
-  private let library: any PostLibraryProviding
-  private let capturer: any PostCapturing
-  private let onAppLaunch: () async -> Void
-  private let onSignedInRefresh: () async -> Void
-  private let fetchRemoteProfile: () async -> RemoteAccountProfileSnapshot?
-  private let pushRemotePreferences: (String, Set<String>, DirectorPreferences) async -> Void
-  private let applyEngineLanguagePreferences: (String, Set<String>) async -> Void
-  private var libraryObservationTask: Task<Void, Never>?
-  fileprivate var forwardChanges: [AnyCancellable] = []
+  let authenticator: any AccountAuthenticating
+  let library: any PostLibraryProviding
+  let capturer: any PostCapturing
+  let playbackStarter: any PostPlaybackStarting
+  let onAppLaunch: () async -> Void
+  let onSignedInRefresh: () async -> Void
+  let fetchRemoteProfile: () async -> RemoteAccountProfileSnapshot?
+  let pushRemotePreferences:
+    (String, Set<String>, PerPostOverride, DirectorPreferences) async -> Void
+  let applyEngineLanguagePreferences: (String, Set<String>, PerPostOverride) async -> Void
+  var libraryObservationTask: Task<Void, Never>?
+  var forwardChanges: [AnyCancellable] = []
 
   init(services: AppServiceContainer) {
     self.authenticator = services.authenticator
     self.library = services.library
     self.capturer = services.capturer
+    self.playbackStarter = services.playbackStarter
     self.onAppLaunch = services.onAppLaunch
     self.onSignedInRefresh = services.onSignedInRefresh
     self.fetchRemoteProfile = services.fetchRemoteProfile
@@ -77,36 +78,6 @@ final class AppRootModel: ObservableObject {
     wireRootObservation()
   }
 
-  private func wireCallbacks(services: AppServiceContainer, addLinkModel: AddLinkViewModel) {
-    nowPlaying.onToggleFavorite = { postId, isOn in
-      try? await services.library.setFavorite(postId: postId, isFavorite: isOn)
-    }
-    nowPlaying.favoriteStatus = services.favoriteStatus
-    nowPlaying.onPreferencesUpdated = { [weak self] directorPrefs in
-      guard let self else { return }
-      await self.pushRemotePreferences(
-        self.settings.preferences.targetLanguageCode,
-        self.settings.preferences.passthroughLanguageCodes,
-        directorPrefs
-      )
-    }
-    settings.onRefreshRemoteProfile = { [weak self] in
-      await self?.syncRemoteProfileOnly()
-    }
-    settings.onPreferencesChanged = { [weak self] prefs in
-      guard let self else { return }
-      await self.applyEngineLanguagePreferences(
-        prefs.targetLanguageCode, prefs.passthroughLanguageCodes)
-      await self.nowPlaying.setRate(prefs.defaultRate)
-      await self.nowPlaying.setLockScreenPrivacy(prefs.isLockScreenPrivacyEnabled)
-      await self.pushRemotePreferences(
-        prefs.targetLanguageCode, prefs.passthroughLanguageCodes, self.nowPlaying.preferences)
-    }
-    addLinkModel.onPlayNow = { postId in
-      await services.playbackStarter.startPlayback(postId: postId)
-    }
-  }
-
   convenience init(
     authenticator: any AccountAuthenticating,
     epochMsProvider: @escaping @Sendable () -> Int64
@@ -123,7 +94,6 @@ final class AppRootModel: ObservableObject {
     libraryObservationTask?.cancel()
   }
 
-  /// Opens the playing post's original page in the in-app browser.
   func openOriginalOfPlayingPost() {
     guard let postId = nowPlaying.display.postId else { return }
     Task { @MainActor [weak self] in
@@ -147,16 +117,47 @@ final class AppRootModel: ObservableObject {
     await notices.refresh()
   }
 
+  func postTitle(forPostId postId: String?) -> String {
+    let fromHome = home.title(forPostId: postId)
+    if !fromHome.isEmpty { return fromHome }
+    return playlist.items.first { $0.postId == postId }?.title ?? ""
+  }
+
+  func postBody(forPostId postId: String?) -> String {
+    let fromHome = home.excerpt(forPostId: postId)
+    if !fromHome.isEmpty { return fromHome }
+    return playlist.items.first { $0.postId == postId }?.excerpt ?? ""
+  }
+
+  func postSourceDomain(forPostId postId: String?) -> String {
+    if let card = playlist.items.first(where: { $0.postId == postId }) {
+      return card.sourceDomain
+    }
+    if let card = home.posts.first(where: { $0.postId == postId }) {
+      return card.sourceDomain
+    }
+    return ""
+  }
+
+  func setPhase(_ next: AuthPhase) { phase = next }
+
   func syncRemoteProfileOnly() async {
     guard phase?.isSignedIn == true, let snapshot = await fetchRemoteProfile() else { return }
     phase = .signedIn(snapshot.summary)
+    nowPlaying.updateSubscriptionTier(snapshot.summary.tier)
     settings.applyRemoteProfile(
       summary: snapshot.summary,
       targetLanguageCode: snapshot.targetLanguageCode,
       passthroughLanguageCodes: snapshot.passthroughLanguageCodes
     )
+    if let overrideMode = snapshot.perPostOverride {
+      nowPlaying.applyRemoteReadingMode(Self.toReadingMode(overrideMode))
+    }
     if let directorPrefs = snapshot.directorPreferences {
       nowPlaying.applyRemoteDirectorPreferences(directorPrefs)
+      if let starter = playbackStarter as? ControllerBackedPlayback {
+        await starter.updatePreferences(directorPrefs)
+      }
     }
   }
 
@@ -178,72 +179,6 @@ final class AppRootModel: ObservableObject {
     }
     if phase?.isSignedIn == true {
       _ = await capturer.ingestSharedInboxEnvelopes()
-      await home.load()
-    }
-  }
-}
-
-extension AppRootModel {
-  fileprivate func observeLibraryUpdates() {
-    libraryObservationTask?.cancel()
-    let updates = library.libraryUpdates()
-    libraryObservationTask = Task { @MainActor [weak self] in
-      for await _ in updates {
-        guard let self else { return }
-        await self.home.load()
-        await self.playlist.refresh()
-      }
-    }
-  }
-
-  /// Site-gated capture, the in-app browser and original-post links talk to each other here.
-  fileprivate func connect(gated: SiteGatedCaptureCoordinator, browser: InAppBrowserModel) {
-    gated.observePlayback(isPlaying: nowPlaying.$display.map(\.isPlaying).eraseToAnyPublisher())
-    gated.onNeedsSiteLogin = { domain in
-      guard let url = URL(string: "https://\(domain)/") else { return }
-      Task { await browser.open(.siteLogin(domain: domain, url: url)) }
-    }
-    browser.onSiteLoginStored = { domain in Task { await gated.siteLoginStored(domain: domain) } }
-    browser.onSiteLoginAbandoned = { domain in gated.siteLoginAbandoned(domain: domain) }
-    settings.onOpenDocument = { document in
-      guard let url = document.url else { return }
-      Task { await browser.open(.help(url)) }
-    }
-    home.onOpenPlayer = { [weak self] in self?.sheet = .nowPlaying }
-    home.onViewOriginal = { card in
-      guard let url = card.sourceUrl ?? URL(string: "https://\(card.sourceDomain)/") else { return }
-      Task { await browser.open(.originalPost(url)) }
-    }
-  }
-
-  fileprivate func wireRootObservation() {
-    notices.$notices.map { $0.contains { !$0.isRead } }.assign(to: &home.$hasUnreadNotices)
-    // Root-level UI reads these models (sheets, mini player), so root must redraw when they change.
-    forwardChanges = [
-      browser.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
-      // Root reads only whether something is loaded and which post; per-tick changes stay inside the player.
-      nowPlaying.$display.map(\.postId).removeDuplicates().dropFirst().sink { [weak self] _ in
-        self?.objectWillChange.send()
-      },
-      settings.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
-      home.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
-    ]
-  }
-
-  fileprivate func apply(_ next: AuthPhase) async {
-    phase = next
-    if !next.isSignedIn {
-      // Whatever was open belongs to the account that just left; the next sign-in starts clean.
-      sheet = nil
-      cover = nil
-    }
-    FileSignInMarker(
-      directory: FileManager.default.containerURL(
-        forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")
-    ).write(isSignedIn: next.isSignedIn)
-    await shareIntents.phaseDidChange(next)
-    if next.isSignedIn {
-      await syncRemoteAccountAndPosts()
       await home.load()
     }
   }

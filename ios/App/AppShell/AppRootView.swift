@@ -50,7 +50,7 @@ struct AppRootView: View {
       if model.nowPlaying.display.postId != nil {
         MiniPlayerBar(
           model: model.nowPlaying,
-          title: model.home.title(forPostId: model.nowPlaying.display.postId),
+          title: model.postTitle(forPostId: model.nowPlaying.display.postId),
           onOpen: { model.sheet = .nowPlaying })
       }
     }
@@ -100,8 +100,9 @@ struct AppRootView: View {
   private var nowPlayingView: some View {
     NowPlayingView(
       model: model.nowPlaying,
-      postTitle: model.home.title(forPostId: model.nowPlaying.display.postId),
-      postBody: model.home.excerpt(forPostId: model.nowPlaying.display.postId),
+      postTitle: model.postTitle(forPostId: model.nowPlaying.display.postId),
+      postBody: model.postBody(forPostId: model.nowPlaying.display.postId),
+      postSourceDomain: model.postSourceDomain(forPostId: model.nowPlaying.display.postId),
       onClose: { model.sheet = nil }, playlist: model.playlist,
       onPlayPost: { card in Task { await model.home.playNow(card) } },
       onAddLink: { model.sheet = .addLink },

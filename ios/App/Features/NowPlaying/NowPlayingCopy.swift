@@ -33,6 +33,8 @@ enum NowPlayingCopy {
   static var translate: String { String(appLocalized: "翻译") }
   static var favorite: String { String(appLocalized: "收藏") }
   static var favorited: String { String(appLocalized: "已收藏") }
+  static var defaultChapterHeading: String { String(appLocalized: "评论区讨论") }
+  static var loadingTranscript: String { String(appLocalized: "正在生成播报内容…") }
 
   static var allStrings: [String] {
     [
@@ -40,7 +42,7 @@ enum NowPlayingCopy {
       offlineServer, quotaHandover, integrityHalted, playlistTitle, playlistEmpty, remove, moveUp,
       moveDown, play, pause, previous, next, rate, privateListening, preferences,
       miniBarOpen, optionsLabel, viewOriginalPost, imageOnlyComment, previousPost, nextPost,
-      translate, favorite, favorited,
+      translate, favorite, favorited, defaultChapterHeading, loadingTranscript,
     ]
   }
 }

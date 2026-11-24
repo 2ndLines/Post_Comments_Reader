@@ -35,9 +35,14 @@ public protocol AudioRenderBackend: Sendable {
   func scheduleSpeechBuffer(_ buffer: PcmAudioBuffer, utteranceId: String, chapterId: String) async
   func scheduleSilenceBuffer(_ buffer: PcmAudioBuffer) async
   func playEarcon(_ cue: EarconCue, buffer: PcmAudioBuffer) async
+  func setPlaybackRate(_ rate: Double) async
   func pause() async
   func resume() async
   func stop() async
+}
+
+extension AudioRenderBackend {
+  public func setPlaybackRate(_ rate: Double) async {}
 }
 
 /// Deterministic headless audio render spy/backend for Simulator & unit testing.
@@ -95,8 +100,10 @@ public actor InMemoryAudioRenderBackend: AudioRenderBackend {
 
 /// Production AVAudioEngine multi-track audio render backend.
 public actor AVAudioEngineRenderBackend: AudioRenderBackend {
+  private static let renderSampleRateHz = 48_000
   private let engine = AVAudioEngine()
   private let speechNode = AVAudioPlayerNode()
+  private let timePitchNode = AVAudioUnitTimePitch()
   private let earconNode = AVAudioPlayerNode()
   private var isConfigured = false
 
@@ -104,24 +111,34 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
 
   public func scheduleSpeechBuffer(_ buffer: PcmAudioBuffer, utteranceId: String, chapterId: String)
   {
-    configureIfNeeded(sampleRateHz: buffer.sampleRateHz, channels: buffer.channelCount)
-    guard let avBuffer = Self.makeAvBuffer(from: buffer) else { return }
+    configureIfNeeded()
+    let normalized = AudioPayloadDecoder.resampleToMono(
+      buffer, targetSampleRateHz: Self.renderSampleRateHz)
+    guard let avBuffer = Self.makeAvBuffer(from: normalized) else { return }
     speechNode.scheduleBuffer(avBuffer)
     if !speechNode.isPlaying { speechNode.play() }
   }
 
   public func scheduleSilenceBuffer(_ buffer: PcmAudioBuffer) {
-    configureIfNeeded(sampleRateHz: buffer.sampleRateHz, channels: buffer.channelCount)
-    guard let avBuffer = Self.makeAvBuffer(from: buffer) else { return }
+    configureIfNeeded()
+    let normalized = AudioPayloadDecoder.resampleToMono(
+      buffer, targetSampleRateHz: Self.renderSampleRateHz)
+    guard let avBuffer = Self.makeAvBuffer(from: normalized) else { return }
     speechNode.scheduleBuffer(avBuffer)
     if !speechNode.isPlaying { speechNode.play() }
   }
 
   public func playEarcon(_ cue: EarconCue, buffer: PcmAudioBuffer) {
-    configureIfNeeded(sampleRateHz: buffer.sampleRateHz, channels: buffer.channelCount)
-    guard let avBuffer = Self.makeAvBuffer(from: buffer) else { return }
+    configureIfNeeded()
+    let normalized = AudioPayloadDecoder.resampleToMono(
+      buffer, targetSampleRateHz: Self.renderSampleRateHz)
+    guard let avBuffer = Self.makeAvBuffer(from: normalized) else { return }
     earconNode.scheduleBuffer(avBuffer)
     if !earconNode.isPlaying { earconNode.play() }
+  }
+
+  public func setPlaybackRate(_ rate: Double) {
+    timePitchNode.rate = Float(min(3.0, max(0.5, rate)))
   }
 
   public func pause() {
@@ -140,18 +157,20 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
     earconNode.stop()
   }
 
-  private func configureIfNeeded(sampleRateHz: Int, channels: Int) {
+  private func configureIfNeeded() {
     guard !isConfigured else { return }
     let session = AVAudioSession.sharedInstance()
     try? session.setCategory(.playback, mode: .spokenAudio, options: [.allowBluetoothA2DP])
     try? session.setActive(true)
     let format = AVAudioFormat(
-      standardFormatWithSampleRate: Double(sampleRateHz),
-      channels: AVAudioChannelCount(channels)
+      standardFormatWithSampleRate: Double(Self.renderSampleRateHz),
+      channels: 1
     )
     engine.attach(speechNode)
+    engine.attach(timePitchNode)
     engine.attach(earconNode)
-    engine.connect(speechNode, to: engine.mainMixerNode, format: format)
+    engine.connect(speechNode, to: timePitchNode, format: format)
+    engine.connect(timePitchNode, to: engine.mainMixerNode, format: format)
     engine.connect(earconNode, to: engine.mainMixerNode, format: format)
     try? engine.start()
     isConfigured = true

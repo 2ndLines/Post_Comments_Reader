@@ -5,6 +5,7 @@ import SwiftUI
 struct PlaylistView: View {
   @ObservedObject var model: PlaylistViewModel
   let currentPostId: String?
+  let isPlaying: Bool
   let onPlay: (PostCardModel) -> Void
   let onAdd: () -> Void
   let onClose: () -> Void
@@ -31,45 +32,55 @@ struct PlaylistView: View {
     .presentationDragIndicator(.hidden)
   }
 
-  /// The post's first image or video poster, else the platform's initial on a neutral tile.
   @ViewBuilder private func artwork(_ card: PostCardModel) -> some View {
-    if card.mediaKind == .none {
-      Text(String(PlatformName.display(for: card.sourceDomain).prefix(1)).uppercased())
-        .dsText(.cardTitle).foregroundStyle(DSColor.mutedForeground).frame(width: 48, height: 48)
-        .background(DSColor.secondary, in: RoundedRectangle(cornerRadius: DSRadius.small))
-    } else {
-      PostThumbnail(kind: card.mediaKind, width: 48, height: 48)
-    }
+    let platform = PlatformName.display(for: card.sourceDomain)
+    Text(String(platform.prefix(1)).uppercased())
+      .dsText(.cardTitle).foregroundStyle(DSColor.mutedForeground).frame(width: 48, height: 48)
+      .background(DSColor.secondary, in: RoundedRectangle(cornerRadius: DSRadius.small))
   }
 
-  /// One post as its own card: artwork, title, a platform chip, and a ring while it is playing.
   private func row(_ card: PostCardModel) -> some View {
     let isCurrent = card.postId == currentPostId
-    return Button {
-      onPlay(card)
-    } label: {
-      HStack(spacing: 12) {
-        artwork(card)
-        VStack(alignment: .leading, spacing: 6) {
-          Text(card.title).dsText(.listRow).fontWeight(isCurrent ? .semibold : .medium)
-            .foregroundStyle(isCurrent ? DSColor.primary : DSColor.foreground).lineLimit(2)
-            .multilineTextAlignment(.leading)
-          HStack(spacing: 6) {
-            Text(PlatformName.display(for: card.sourceDomain)).dsText(.caption)
-              .foregroundStyle(DSColor.mutedForeground).lineLimit(1)
-            if isCurrent { DSSpeakingWave() }
+    return HStack(spacing: 8) {
+      Button {
+        onPlay(card)
+      } label: {
+        HStack(spacing: 12) {
+          artwork(card)
+          VStack(alignment: .leading, spacing: 6) {
+            Text(card.title).dsText(.listRow).fontWeight(isCurrent ? .semibold : .medium)
+              .foregroundStyle(isCurrent ? DSColor.primary : DSColor.foreground).lineLimit(2)
+              .multilineTextAlignment(.leading)
+            HStack(spacing: 6) {
+              Text(PlatformName.display(for: card.sourceDomain)).dsText(.caption)
+                .foregroundStyle(DSColor.mutedForeground).lineLimit(1)
+              if isCurrent && isPlaying { DSSpeakingWave() }
+            }
           }
+          Spacer(minLength: 0)
         }
-        Spacer(minLength: 0)
+        .contentShape(Rectangle())
       }
-      .padding(12).frame(maxWidth: .infinity)
-      .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
-      .overlay(
-        RoundedRectangle(cornerRadius: DSRadius.card)
-          .strokeBorder(isCurrent ? DSColor.primary.opacity(0.45) : .clear, lineWidth: 1.5)
-      )
-      .contentShape(RoundedRectangle(cornerRadius: DSRadius.card))
+      .buttonStyle(.plain)
+
+      Button {
+        Task { await model.remove(card) }
+      } label: {
+        Image(systemName: "xmark")
+          .font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(DSColor.mutedForeground)
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(NowPlayingCopy.remove)
     }
-    .buttonStyle(.plain)
+    .padding(.leading, 12).padding(.trailing, 4).padding(.vertical, 12)
+    .frame(maxWidth: .infinity)
+    .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
+    .overlay(
+      RoundedRectangle(cornerRadius: DSRadius.card)
+        .strokeBorder(isCurrent ? DSColor.primary.opacity(0.45) : .clear, lineWidth: 1.5)
+    )
   }
 }

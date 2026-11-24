@@ -140,6 +140,7 @@ public struct PlaybackTranscriptEntry: Sendable, Equatable, Identifiable {
 
 public protocol PlaybackControlling: Sendable {
   func currentState() async -> PlaybackSessionState
+  func preparePlayback(postId: String) async
   func startPlayback(postId: String, preferences: DirectorPreferences) async throws
   func pausePlayback() async
   func resumePlayback() async
@@ -150,13 +151,22 @@ public protocol PlaybackControlling: Sendable {
   func addBookmarkAtCurrentPosition(nowEpochMs: Int64) async throws
   func setLockScreenPrivacyEnabled(_ isEnabled: Bool) async
   func transcriptEntries(forPostId postId: String) async -> [PlaybackTranscriptEntry]
+  func currentChapterTitle() async -> String?
+  func currentPostSourceDomain() async -> String?
+  func currentPostSourceLang() async -> String?
   func startOfflineReading(postId: String) async throws
 }
 
 extension PlaybackControlling {
+  public func preparePlayback(postId: String) async {}
+
   public func transcriptEntries(forPostId postId: String) async -> [PlaybackTranscriptEntry] {
     []
   }
+
+  public func currentChapterTitle() async -> String? { nil }
+  public func currentPostSourceDomain() async -> String? { nil }
+  public func currentPostSourceLang() async -> String? { nil }
 
   public func startOfflineReading(postId: String) async throws {}
 }

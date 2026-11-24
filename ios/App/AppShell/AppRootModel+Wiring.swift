@@ -1,0 +1,152 @@
+import Combine
+import SharedKit
+import SwiftUI
+
+extension AppRootModel {
+  func wireCallbacks(services: AppServiceContainer, addLinkModel: AddLinkViewModel) {
+    wirePlaybackCallbacks(services: services)
+    wireSettingsCallbacks()
+    addLinkModel.onPlayNow = { [weak self] postId in
+      guard let self else { return }
+      if let restart = services.restartPlaybackWithPreferences {
+        await restart(postId, self.nowPlaying.preferences)
+      } else {
+        await services.playbackStarter.startPlayback(postId: postId)
+      }
+      self.sheet = .nowPlaying
+    }
+  }
+
+  private func wirePlaybackCallbacks(services: AppServiceContainer) {
+    nowPlaying.onToggleFavorite = { postId, isOn in
+      try? await services.library.setFavorite(postId: postId, isFavorite: isOn)
+    }
+    nowPlaying.favoriteStatus = services.favoriteStatus
+    nowPlaying.onRestartPlayback = services.restartPlaybackWithPreferences
+    nowPlaying.onPreferencesUpdated = { [weak self] directorPrefs in
+      guard let self else { return }
+      if let starter = self.playbackStarter as? ControllerBackedPlayback {
+        await starter.updatePreferences(directorPrefs)
+      }
+      await self.pushRemotePreferences(
+        self.settings.preferences.targetLanguageCode,
+        self.settings.preferences.passthroughLanguageCodes,
+        Self.toPerPostOverride(self.nowPlaying.readingMode),
+        directorPrefs
+      )
+    }
+    nowPlaying.onReadingModeChanged = { [weak self] mode in
+      guard let self else { return }
+      let overrideMode = Self.toPerPostOverride(mode)
+      await self.applyEngineLanguagePreferences(
+        self.settings.preferences.targetLanguageCode,
+        self.settings.preferences.passthroughLanguageCodes,
+        overrideMode
+      )
+      await self.pushRemotePreferences(
+        self.settings.preferences.targetLanguageCode,
+        self.settings.preferences.passthroughLanguageCodes,
+        overrideMode,
+        self.nowPlaying.preferences
+      )
+    }
+  }
+
+  private func wireSettingsCallbacks() {
+    settings.onRefreshRemoteProfile = { [weak self] in
+      await self?.syncRemoteProfileOnly()
+    }
+    settings.onPreferencesChanged = { [weak self] prefs in
+      guard let self else { return }
+      let overrideMode = Self.toPerPostOverride(self.nowPlaying.readingMode)
+      await self.applyEngineLanguagePreferences(
+        prefs.targetLanguageCode, prefs.passthroughLanguageCodes, overrideMode)
+      await self.nowPlaying.setRate(prefs.defaultRate)
+      await self.nowPlaying.setLockScreenPrivacy(prefs.isLockScreenPrivacyEnabled)
+      await self.pushRemotePreferences(
+        prefs.targetLanguageCode, prefs.passthroughLanguageCodes, overrideMode,
+        self.nowPlaying.preferences)
+    }
+  }
+
+  func observeLibraryUpdates() {
+    libraryObservationTask?.cancel()
+    let updates = library.libraryUpdates()
+    libraryObservationTask = Task { @MainActor [weak self] in
+      for await _ in updates {
+        guard let self else { return }
+        await self.home.load()
+        await self.playlist.refresh()
+      }
+    }
+  }
+
+  func connect(gated: SiteGatedCaptureCoordinator, browser: InAppBrowserModel) {
+    gated.observePlayback(isPlaying: nowPlaying.$display.map(\.isPlaying).eraseToAnyPublisher())
+    gated.onNeedsSiteLogin = { domain in
+      guard let url = URL(string: "https://\(domain)/") else { return }
+      Task { await browser.open(.siteLogin(domain: domain, url: url)) }
+    }
+    browser.onSiteLoginStored = { domain in Task { await gated.siteLoginStored(domain: domain) } }
+    browser.onSiteLoginAbandoned = { domain in gated.siteLoginAbandoned(domain: domain) }
+    settings.onOpenDocument = { document in
+      guard let url = document.url else { return }
+      Task { await browser.open(.help(url)) }
+    }
+    home.onOpenPlayer = { [weak self] in self?.sheet = .nowPlaying }
+    home.onViewOriginal = { card in
+      guard !PlatformName.isInternalSampleDomain(card.sourceDomain),
+        let url = card.sourceUrl ?? URL(string: "https://\(card.sourceDomain)/")
+      else { return }
+      Task { await browser.open(.originalPost(url)) }
+    }
+  }
+
+  func wireRootObservation() {
+    notices.$notices.map { $0.contains { !$0.isRead } }.assign(to: &home.$hasUnreadNotices)
+    forwardChanges = [
+      browser.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+      nowPlaying.$display.map(\.postId).removeDuplicates().dropFirst().sink { [weak self] _ in
+        self?.objectWillChange.send()
+      },
+      settings.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+      home.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+    ]
+  }
+
+  func apply(_ next: AuthPhase) async {
+    setPhase(next)
+    if case .signedIn(let summary) = next {
+      nowPlaying.updateSubscriptionTier(summary.tier)
+    }
+    if !next.isSignedIn {
+      sheet = nil
+      cover = nil
+    }
+    FileSignInMarker(
+      directory: FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")
+    ).write(isSignedIn: next.isSignedIn)
+    await shareIntents.phaseDidChange(next)
+    if next.isSignedIn {
+      await syncRemoteAccountAndPosts()
+      await home.load()
+    }
+  }
+
+  static func toPerPostOverride(_ mode: ReadingMode) -> PerPostOverride {
+    switch mode {
+    case .auto: return .auto
+    case .translated: return .translatedOnly
+    case .original: return .originalAudio
+    }
+  }
+
+  static func toReadingMode(_ overrideMode: PerPostOverride) -> ReadingMode {
+    switch overrideMode {
+    case .auto: return .auto
+    case .translatedOnly: return .translated
+    case .originalAudio: return .original
+    }
+  }
+}

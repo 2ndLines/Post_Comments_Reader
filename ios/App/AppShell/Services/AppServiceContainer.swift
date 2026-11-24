@@ -22,8 +22,10 @@ struct AppServiceContainer {
   let onAppLaunch: () async -> Void
   let onSignedInRefresh: () async -> Void
   let fetchRemoteProfile: () async -> RemoteAccountProfileSnapshot?
-  let pushRemotePreferences: (String, Set<String>, DirectorPreferences) async -> Void
-  let applyEngineLanguagePreferences: (String, Set<String>) async -> Void
+  let pushRemotePreferences:
+    (String, Set<String>, PerPostOverride, DirectorPreferences) async -> Void
+  let applyEngineLanguagePreferences: (String, Set<String>, PerPostOverride) async -> Void
+  let restartPlaybackWithPreferences: ((String, DirectorPreferences) async -> Void)?
 
   static func makeDevelopmentStub(
     authenticator: any AccountAuthenticating,
@@ -55,8 +57,9 @@ struct AppServiceContainer {
       onAppLaunch: {},
       onSignedInRefresh: {},
       fetchRemoteProfile: { nil },
-      pushRemotePreferences: { _, _, _ in },
-      applyEngineLanguagePreferences: { _, _ in }
+      pushRemotePreferences: { _, _, _, _ in },
+      applyEngineLanguagePreferences: { _, _, _ in },
+      restartPlaybackWithPreferences: nil
     )
   }
 

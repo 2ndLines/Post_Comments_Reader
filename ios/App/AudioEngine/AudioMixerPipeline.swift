@@ -77,11 +77,15 @@ public actor AudioMixerPipeline {
       )
       await renderBackend.scheduleSilenceBuffer(silence)
     }
-    let decoded = try PcmAudioCodec.decodePcmFloat32(audioData)
+    let decoded = try AudioPayloadDecoder.decode(audioData)
     let limited = limiter.process(buffer: decoded)
     await renderBackend.scheduleSpeechBuffer(
       limited, utteranceId: utteranceId, chapterId: chapterId)
     enqueuePreloadDuration(durationMs: durationMs)
+  }
+
+  public func setPlaybackRate(_ rate: Double) async {
+    await renderBackend.setPlaybackRate(rate)
   }
 
   public func renderNativeTrackChapter(

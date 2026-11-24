@@ -10,7 +10,7 @@ struct PostBodyBlockView: View {
   var sourceText = ""
   var showsSource = false
   let onSelect: () -> Void
-  let onOpenOriginal: () -> Void
+  let onOpenOriginal: (() -> Void)?
   @State private var isExpanded = false
   @State private var fullHeight: CGFloat = 0
 
@@ -36,12 +36,14 @@ struct PostBodyBlockView: View {
           .buttonStyle(.plain)
         }
       }
-      Button(action: onOpenOriginal) {
-        Text(NowPlayingCopy.viewOriginalPost).dsText(.secondary).fontWeight(.medium)
-          .foregroundStyle(DSColor.primary).padding(.horizontal, 12).frame(height: 32)
-          .background(DSColor.primary.opacity(0.1), in: Capsule())
+      if let onOpenOriginal {
+        Button(action: onOpenOriginal) {
+          Text(NowPlayingCopy.viewOriginalPost).dsText(.secondary).fontWeight(.medium)
+            .foregroundStyle(DSColor.primary).padding(.horizontal, 12).frame(height: 32)
+            .background(DSColor.primary.opacity(0.1), in: Capsule())
+        }
+        .buttonStyle(.plain).padding(.top, 12).padding(.trailing, 12)
       }
-      .buttonStyle(.plain).padding(.top, 12).padding(.trailing, 12)
     }
     .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
     .overlay(activeRing(isActive))

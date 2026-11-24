@@ -6,6 +6,7 @@ struct NowPlayingView: View {
   @ObservedObject var model: NowPlayingViewModel
   let postTitle: String
   let postBody: String
+  let postSourceDomain: String
   let onClose: () -> Void
   @ObservedObject var playlist: PlaylistViewModel
   let onPlayPost: (PostCardModel) -> Void
@@ -15,7 +16,7 @@ struct NowPlayingView: View {
   @ObservedObject var browser: InAppBrowserModel
   /// One sheet at a time over the player: playback options or the playlist.
   @State private var activeSheet: PlayerSheet?
-  /// With Reduce Motion on, the top bar swaps with a plain change and no movement.
+
   private func setHeaderHidden(_ isHidden: Bool) {
     if reduceMotion {
       isHeaderHidden = isHidden
@@ -24,7 +25,6 @@ struct NowPlayingView: View {
     }
   }
 
-  /// Immersive scrolling: past a small scroll the big title folds into the top bar.
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var isHeaderHidden = false
   @State private var lastScrollOffset: CGFloat = 0
@@ -32,6 +32,21 @@ struct NowPlayingView: View {
   private enum PlayerSheet: Identifiable {
     case options, playlist
     var id: Self { self }
+  }
+
+  private var resolvedPlatformName: String {
+    if !model.currentPlatformName.isEmpty { return model.currentPlatformName }
+    return postSourceDomain.isEmpty ? "" : PlatformName.display(for: postSourceDomain)
+  }
+
+  private var resolvedChapterHeading: String {
+    model.currentChapterTitle.isEmpty
+      ? NowPlayingCopy.defaultChapterHeading : model.currentChapterTitle
+  }
+
+  private var showsOriginalAction: Bool {
+    let domain = model.currentSourceDomain.isEmpty ? postSourceDomain : model.currentSourceDomain
+    return !domain.isEmpty && !PlatformName.isInternalSampleDomain(domain)
   }
 
   var body: some View {
@@ -43,9 +58,13 @@ struct NowPlayingView: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
             if let message = model.display.banner.message { banner(message) }
-            ForEach(model.transcript) { line in
-              if line.id == 1 { chapterHeading.padding(.top, 12) }
-              block(for: line).id(line.id)
+            if model.transcript.isEmpty {
+              loadingPlaceholder
+            } else {
+              ForEach(model.transcript) { line in
+                if line.id == 1 { chapterHeading.padding(.top, 12) }
+                block(for: line).id(line.id)
+              }
             }
           }
           .padding(.horizontal, 16).padding(.bottom, 16)
@@ -86,6 +105,7 @@ struct NowPlayingView: View {
       case .playlist:
         PlaylistView(
           model: playlist, currentPostId: model.display.postId,
+          isPlaying: model.display.isPlaying,
           onPlay: { card in
             activeSheet = nil
             onPlayPost(card)
@@ -95,7 +115,6 @@ struct NowPlayingView: View {
     }
   }
 
-  /// Immersive scrolling: scrolling down hides the whole top bar; scrolling back up brings it back.
   private func updateCompact(offset: CGFloat) {
     let delta = offset - lastScrollOffset
     lastScrollOffset = offset
@@ -106,7 +125,6 @@ struct NowPlayingView: View {
     }
   }
 
-  /// The playlist neighbour before (-1) or after (+1) the playing post, if any.
   private func neighbour(offset: Int) -> PostCardModel? {
     guard let index = playlist.items.firstIndex(where: { $0.postId == model.display.postId })
     else { return nil }
@@ -120,7 +138,7 @@ struct NowPlayingView: View {
         DSIconButton(
           systemName: "chevron.down", label: String(appLocalized: "收起播放页"), action: onClose)
         Spacer()
-        Text(StubTranscript.platformName).dsText(.caption).fontWeight(.medium)
+        Text(resolvedPlatformName).dsText(.caption).fontWeight(.medium)
           .foregroundStyle(DSColor.mutedForeground).lineLimit(1).frame(maxWidth: .infinity)
         Spacer()
         DSIconButton(systemName: "slider.horizontal.3", label: NowPlayingCopy.optionsLabel) {
@@ -134,9 +152,19 @@ struct NowPlayingView: View {
   }
 
   private var chapterHeading: some View {
-    Text(StubTranscript.chapterTitle).dsText(.secondary).fontWeight(.medium)
+    Text(resolvedChapterHeading).dsText(.secondary).fontWeight(.medium)
       .foregroundStyle(DSColor.mutedForeground).padding(.horizontal, 4)
       .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private var loadingPlaceholder: some View {
+    HStack(spacing: 10) {
+      ProgressView()
+      Text(NowPlayingCopy.loadingTranscript).dsText(.secondary)
+        .foregroundStyle(DSColor.mutedForeground)
+    }
+    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+    .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
   }
 
   @ViewBuilder private func block(for line: TranscriptLine) -> some View {
@@ -144,9 +172,10 @@ struct NowPlayingView: View {
     let isSpeaking = isActive && model.display.isPlaying
     if line.role == .postBody {
       PostBodyBlockView(
-        author: line.speaker, text: postBody, isActive: isActive, isSpeaking: isSpeaking,
-        sourceText: line.sourceText, showsSource: model.isTranslationShown,
-        onSelect: { Task { await model.selectLine(line) } }, onOpenOriginal: onOpenOriginal)
+        author: line.speaker, text: line.text.isEmpty ? postBody : line.text, isActive: isActive,
+        isSpeaking: isSpeaking, sourceText: line.sourceText, showsSource: model.isTranslationShown,
+        onSelect: { Task { await model.selectLine(line) } },
+        onOpenOriginal: showsOriginalAction ? onOpenOriginal : nil)
     } else {
       TranscriptLineView(
         line: line, isActive: isActive, isSpeaking: isSpeaking,

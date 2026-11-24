@@ -7,35 +7,52 @@ final class NowPlayingViewModel: ObservableObject {
   static let previousGuardSec = 3.0
   static let rewindStepSec = 10.0
   static let rateChoices: [Double] = [1.0, 1.25, 1.5, 2.0]
+  private static let supportedOriginalVoicePrefixes: Set<String> = [
+    "zh", "en", "ja", "ko", "es", "fr", "de", "pt", "it", "ru", "id", "th", "vi", "ar",
+  ]
 
   @Published private(set) var display = NowPlayingDisplay.idle
   @Published private(set) var rate = 1.0
   @Published private(set) var preferences: DirectorPreferences
+  @Published private(set) var readingMode: ReadingMode = .auto
   @Published private(set) var isLockScreenPrivate = false
   @Published private(set) var errorMessage: String?
   @Published private(set) var isTranslationShown = false
   @Published private(set) var isFavorite = false
+  @Published private(set) var isProUser = false
+  @Published private(set) var currentPlatformName = ""
+  @Published private(set) var currentChapterTitle = ""
+  @Published private(set) var currentSourceLang: String?
+  @Published private(set) var currentSourceDomain = ""
+  @Published private(set) var transcript: [TranscriptLine]
+  @Published private(set) var totalDurationMs: Int
 
-  /// Starts with development fixture lines and swaps to live core entries once a post streams.
-  @Published private(set) var transcript = StubTranscript.lines
-  @Published private(set) var totalDurationMs = StubTranscript.totalDurationMs
   var onToggleFavorite: (String, Bool) async -> Void = { _, _ in }
   var favoriteStatus: (String) async -> Bool = { _ in false }
   var onPreferencesUpdated: (DirectorPreferences) async -> Void = { _ in }
+  var onReadingModeChanged: (ReadingMode) async -> Void = { _ in }
+  var onRestartPlayback: ((String, DirectorPreferences) async -> Void)?
 
-  /// The playback position. Only the progress views observe it, so a per-second tick leaves the rest
-  /// of the player untouched.
   let clock = PlaybackClock()
-  /// The last line that has started by the current position. Updated only when the line changes.
   @Published private(set) var activeLineIndex = 0
   var activeSpeaker: String {
     guard display.postId != nil, transcript.indices.contains(activeLineIndex) else { return "" }
     return transcript[activeLineIndex].speaker
   }
-  var activeSpeakerInitial: String { String(activeSpeaker.prefix(1)).uppercased() }
+  var activeSpeakerInitial: String {
+    let source = activeSpeaker.isEmpty ? currentPlatformName : activeSpeaker
+    return String(source.prefix(1)).uppercased()
+  }
   var rateLabel: String { Self.format(rate: rate) }
+  var canOpenOriginalPost: Bool { !PlatformName.isInternalSampleDomain(currentSourceDomain) }
+  var isOriginalAudioDisabled: Bool {
+    guard let lang = currentSourceLang?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !lang.isEmpty
+    else { return false }
+    let primary = lang.lowercased().split(separator: "-").first.map(String.init) ?? ""
+    return !Self.supportedOriginalVoicePrefixes.contains(primary)
+  }
 
-  /// 1.0x, 1.25x, 1.5x, 2.0x: whole numbers keep one decimal.
   static func format(rate: Double) -> String {
     rate == rate.rounded() ? String(format: "%.1fx", rate) : "\(rate)x"
   }
@@ -45,7 +62,6 @@ final class NowPlayingViewModel: ObservableObject {
     return String(format: "%02d:%02d", total / 60, total % 60)
   }
 
-  /// Tapping a block starts playback from that line; a paused player resumes.
   func selectLine(_ line: TranscriptLine) async {
     guard display.controlsEnabled else { return }
     await seeker?.seek(toMilliseconds: line.startMs)
@@ -56,21 +72,16 @@ final class NowPlayingViewModel: ObservableObject {
   var hasPreviousLine: Bool { activeLineIndex > 0 }
   var hasNextLine: Bool { activeLineIndex < transcript.count - 1 }
 
-  /// 上一段 / 下一段: jump between the post body and its comment blocks.
   func previousLine() async {
-    guard hasPreviousLine else { return }
-    await selectLine(transcript[activeLineIndex - 1])
+    if hasPreviousLine { await selectLine(transcript[activeLineIndex - 1]) }
   }
 
   func nextLine() async {
-    guard hasNextLine else { return }
-    await selectLine(transcript[activeLineIndex + 1])
+    if hasNextLine { await selectLine(transcript[activeLineIndex + 1]) }
   }
 
   func cycleRate() async {
-    let choices = Self.rateChoices
-    let next = choices.first { $0 > rate } ?? choices[0]
-    await setRate(next)
+    await setRate(Self.rateChoices.first { $0 > rate } ?? Self.rateChoices[0])
   }
 
   func toggleTranslation() { isTranslationShown.toggle() }
@@ -79,6 +90,16 @@ final class NowPlayingViewModel: ObservableObject {
     guard let postId = display.postId else { return }
     isFavorite.toggle()
     await onToggleFavorite(postId, isFavorite)
+  }
+
+  func updateSubscriptionTier(_ tier: SubscriptionTier) {
+    isProUser = tier == .pro
+    if !isProUser && preferences.densityTier == .deep {
+      preferences = DirectorPreferences(
+        mode: preferences.mode, densityTier: .standard, isOpMustRead: preferences.isOpMustRead,
+        isPitfallBoostEnabled: preferences.isPitfallBoostEnabled,
+        shouldFilterLowInfo: preferences.shouldFilterLowInfo)
+    }
   }
 
   private let controller: any PlaybackControlling
@@ -90,23 +111,33 @@ final class NowPlayingViewModel: ObservableObject {
     controller: any PlaybackControlling, resumer: any PlaybackResuming,
     seeker: (any PlaybackSeeking)? = nil,
     epochMsProvider: @escaping @Sendable () -> Int64,
-    preferences: DirectorPreferences = DirectorPreferences()
+    preferences: DirectorPreferences = DirectorPreferences(),
+    initialTranscript: [TranscriptLine] = [],
+    initialTotalDurationMs: Int = 0
   ) {
     self.controller = controller
     self.resumer = resumer
     self.seeker = seeker
     self.epochMsProvider = epochMsProvider
     self.preferences = preferences
+    self.transcript = initialTranscript
+    self.totalDurationMs = initialTotalDurationMs
   }
 
   func refresh() async {
     let previousPostId = display.postId
     let next = NowPlayingDisplay(state: await controller.currentState())
-    if let postId = next.postId {
-      await syncTranscriptIfAvailable(forPostId: postId)
+    if next.postId != previousPostId {
+      transcript = []
+      totalDurationMs = 0
+      activeLineIndex = 0
+      clock.elapsedMs = 0
+      currentChapterTitle = ""
+      currentSourceLang = nil
     }
-    // `display` carries a stale position: read it from `clock`. Assigning only on a real change keeps
-    // the half-second refresh from redrawing every screen that observes this model.
+    if let postId = next.postId {
+      await syncPostMetadataAndTranscript(forPostId: postId)
+    }
     if clock.elapsedMs != next.elapsedMs { clock.elapsedMs = next.elapsedMs }
     let line = transcript.last { $0.startMs <= next.elapsedMs }?.id ?? 0
     if line != activeLineIndex { activeLineIndex = line }
@@ -116,42 +147,14 @@ final class NowPlayingViewModel: ObservableObject {
     }
   }
 
-  private func syncTranscriptIfAvailable(forPostId postId: String) async {
-    let entries = await controller.transcriptEntries(forPostId: postId)
-    guard !entries.isEmpty else { return }
-    let mapped = entries.map(Self.mapTranscriptLine)
-    if mapped != transcript {
-      transcript = mapped
-      let computedDuration = entries.map { $0.startMs + $0.durationMs }.max() ?? 0
-      totalDurationMs = max(computedDuration, 1_000)
-    }
-  }
-
-  private static func mapTranscriptLine(_ entry: PlaybackTranscriptEntry) -> TranscriptLine {
-    let role: TranscriptLine.Role =
-      switch entry.role {
-      case .postBody: .postBody
-      case .host: .host
-      case .commenter: .commenter
-      case .reply: .reply
-      case .imageOnly: .imageOnly
-      }
-    return TranscriptLine(
-      id: entry.id,
-      speaker: entry.speaker,
-      text: entry.text,
-      role: role,
-      startMs: entry.startMs,
-      sourceText: entry.sourceText
-    )
-  }
-
   func togglePlayPause() async {
     guard display.controlsEnabled else { return }
     if display.isPlaying {
       await controller.pausePlayback()
     } else if display.isPaused {
       await resumer.resumePlayback()
+    } else if let postId = display.postId {
+      await restartCurrentPost(postId: postId, prefs: preferences)
     }
     await refresh()
   }
@@ -179,18 +182,70 @@ final class NowPlayingViewModel: ObservableObject {
     await controller.setLockScreenPrivacyEnabled(isEnabled)
   }
 
+  func applyRemoteReadingMode(_ mode: ReadingMode) {
+    guard readingMode != mode else { return }
+    readingMode = mode
+  }
+
+  func setReadingMode(_ mode: ReadingMode) async {
+    let effective: ReadingMode = (mode == .original && isOriginalAudioDisabled) ? .auto : mode
+    guard readingMode != effective else { return }
+    readingMode = effective
+    await onReadingModeChanged(effective)
+    if let postId = display.postId, display.controlsEnabled {
+      await restartCurrentPost(postId: postId, prefs: preferences)
+      await refresh()
+    }
+  }
+
   func applyRemoteDirectorPreferences(_ next: DirectorPreferences) {
     guard preferences != next else { return }
     preferences = next
   }
 
-  /// Closed enumerations and switches only; a change restarts the current post with the new preferences.
   func update(preferences next: DirectorPreferences) async {
-    preferences = next
-    await onPreferencesUpdated(next)
+    let gatedTier: DensityTier =
+      (!isProUser && next.densityTier == .deep) ? .standard : next.densityTier
+    let effective = DirectorPreferences(
+      mode: next.mode, densityTier: gatedTier, isOpMustRead: next.isOpMustRead,
+      isPitfallBoostEnabled: next.isPitfallBoostEnabled,
+      shouldFilterLowInfo: next.shouldFilterLowInfo
+    )
+    preferences = effective
+    await onPreferencesUpdated(effective)
     guard let postId = display.postId, display.controlsEnabled else { return }
-    try? await controller.startPlayback(postId: postId, preferences: next)
+    await restartCurrentPost(postId: postId, prefs: effective)
     await refresh()
+  }
+
+  private func restartCurrentPost(postId: String, prefs: DirectorPreferences) async {
+    if let onRestartPlayback {
+      await onRestartPlayback(postId, prefs)
+    } else {
+      try? await controller.startPlayback(postId: postId, preferences: prefs)
+    }
+  }
+
+  private func syncPostMetadataAndTranscript(forPostId postId: String) async {
+    if let domain = await controller.currentPostSourceDomain(), !domain.isEmpty {
+      currentSourceDomain = domain
+      currentPlatformName = PlatformName.display(for: domain)
+    }
+    if let chapterTitle = await controller.currentChapterTitle(), !chapterTitle.isEmpty {
+      currentChapterTitle = chapterTitle
+    }
+    currentSourceLang = await controller.currentPostSourceLang()
+    if isOriginalAudioDisabled && readingMode == .original {
+      readingMode = .auto
+    }
+    let entries = await controller.transcriptEntries(forPostId: postId)
+    guard !entries.isEmpty else { return }
+    let mapped = entries.map(TranscriptLine.init(entry:))
+    if mapped != transcript {
+      transcript = mapped
+      let computedDuration = entries.map { $0.startMs + $0.durationMs }.max() ?? 0
+      totalDurationMs = max(computedDuration, 1_000)
+    }
   }
 }
 

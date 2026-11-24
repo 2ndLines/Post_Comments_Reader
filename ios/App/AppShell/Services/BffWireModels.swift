@@ -203,17 +203,17 @@ struct BffCanonicalPostWire: Decodable, Sendable {
   func toCanonicalPost() -> CanonicalPost {
     let mappedUnits = units.map { unit in
       CanonicalUnit(
-        unitId: unit.unitId,
+        verifiedUnitId: unit.unitId,
         unitKind: unit.unitKind,
         authorId: unit.authorId,
         isAnonymous: unit.isAnonymous,
         parentId: unit.parentId,
-        domConfidence: unit.lineageDegraded ? 0.0 : 1.0,
-        lineageThreshold: 0.85,
+        lineageDegraded: unit.lineageDegraded,
         mediaOnlyType: unit.mediaOnlyType,
         upvotes: unit.upvotes,
         publishedOffsetHours: unit.publishedOffsetHours,
-        rawText: unit.cleanText
+        cleanText: unit.cleanText,
+        textSha256: unit.textSha256
       )
     }
     return CanonicalPost(

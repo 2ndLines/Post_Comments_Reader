@@ -6,8 +6,14 @@ import Testing
 
 private actor SpyController: PlaybackControlling, PlaybackResuming, PlaybackSeeking {
   var state: PlaybackSessionState = .paused(postId: "p", chapterId: "c", elapsedMs: 1_000)
+  var entries: [PlaybackTranscriptEntry] = []
+  var domain: String?
+  var sourceLang: String?
   private(set) var calls: [String] = []
   func set(_ value: PlaybackSessionState) { state = value }
+  func setEntries(_ value: [PlaybackTranscriptEntry]) { entries = value }
+  func setDomain(_ value: String?) { domain = value }
+  func setSourceLang(_ value: String?) { sourceLang = value }
   func currentState() async -> PlaybackSessionState { state }
   func startPlayback(postId: String, preferences: DirectorPreferences) async throws {
     calls.append("start:\(postId)")
@@ -24,19 +30,39 @@ private actor SpyController: PlaybackControlling, PlaybackResuming, PlaybackSeek
     calls.append("bookmark:\(nowEpochMs)")
   }
   func setLockScreenPrivacyEnabled(_ isEnabled: Bool) async { calls.append("privacy:\(isEnabled)") }
+  func transcriptEntries(forPostId postId: String) async -> [PlaybackTranscriptEntry] { entries }
+  func currentPostSourceDomain() async -> String? { domain }
+  func currentPostSourceLang() async -> String? { sourceLang }
 }
 
 @MainActor
 struct NowPlayingViewModelTests {
-  private func make() -> (NowPlayingViewModel, SpyController) {
+  private static let sampleEntries: [PlaybackTranscriptEntry] = [
+    PlaybackTranscriptEntry(
+      id: 0, speaker: "author_a", text: "Body", role: .postBody, startMs: 0, durationMs: 30_000),
+    PlaybackTranscriptEntry(
+      id: 1, speaker: "主持人", text: "Intro", role: .host, startMs: 30_000, durationMs: 20_000),
+    PlaybackTranscriptEntry(
+      id: 2, speaker: "user_1", text: "Comment", role: .commenter, startMs: 50_000,
+      durationMs: 30_000),
+    PlaybackTranscriptEntry(
+      id: 3, speaker: "author_a", text: "Reply", role: .reply, startMs: 80_000, durationMs: 30_000),
+    PlaybackTranscriptEntry(
+      id: 4, speaker: "user_2", text: "", role: .imageOnly, startMs: 110_000, durationMs: 10_000),
+  ]
+
+  private func make(withSampleEntries: Bool = true) async -> (NowPlayingViewModel, SpyController) {
     let spy = SpyController()
+    if withSampleEntries {
+      await spy.setEntries(Self.sampleEntries)
+    }
     return (
       NowPlayingViewModel(controller: spy, resumer: spy, seeker: spy, epochMsProvider: { 42 }), spy
     )
   }
 
   @Test func `Each button calls core once`() async {
-    let (model, spy) = make()
+    let (model, spy) = await make()
     await model.refresh()
     await model.togglePlayPause()
     await spy.set(.playingCloudPrimary(postId: "p", chapterId: "c", elapsedMs: 0))
@@ -79,7 +105,7 @@ struct NowPlayingViewModelTests {
   }
 
   @Test func `Integrity halt stops playing and disables controls`() async {
-    let (model, spy) = make()
+    let (model, spy) = await make()
     await spy.set(.haltedIntegrityViolation(postId: "p", unitId: "u"))
     await model.refresh()
     #expect(!model.display.isPlaying)
@@ -99,7 +125,7 @@ struct NowPlayingViewModelTests {
   }
 
   @Test func `Preference change restarts current post with closed values`() async {
-    let (model, spy) = make()
+    let (model, spy) = await make()
     await model.refresh()
     await model.update(preferences: model.preferences.setting(\.isOpMustRead, to: false))
     #expect(!model.preferences.isOpMustRead)
@@ -109,7 +135,7 @@ struct NowPlayingViewModelTests {
   }
 
   @Test func `Tapping a block seeks to it and resumes when paused`() async {
-    let (model, spy) = make()
+    let (model, spy) = await make()
     await model.refresh()
     let line = model.transcript[2]
     await model.selectLine(line)
@@ -118,7 +144,7 @@ struct NowPlayingViewModelTests {
   }
 
   @Test func `Tapping a block while playing only seeks`() async {
-    let (model, spy) = make()
+    let (model, spy) = await make()
     await spy.set(.playingCloudPrimary(postId: "p", chapterId: "c", elapsedMs: 0))
     await model.refresh()
     await model.selectLine(model.transcript[3])
@@ -127,7 +153,7 @@ struct NowPlayingViewModelTests {
   }
 
   @Test func `Blocks are inert when integrity halted`() async {
-    let (model, spy) = make()
+    let (model, spy) = await make()
     await spy.set(.haltedIntegrityViolation(postId: "p", unitId: "u"))
     await model.refresh()
     await model.selectLine(model.transcript[1])
@@ -136,12 +162,35 @@ struct NowPlayingViewModelTests {
   }
 
   @Test func `Active line follows elapsed time`() async {
-    let (model, spy) = make()
+    let (model, spy) = await make()
     for (elapsed, expected) in [(0, 0), (29_999, 0), (30_000, 1), (55_000, 2), (115_000, 4)] {
       await spy.set(.playingCloudPrimary(postId: "p", chapterId: "c", elapsedMs: elapsed))
       await model.refresh()
       #expect(model.activeLineIndex == expected, "at \(elapsed) ms")
     }
+  }
+
+  @Test func `Starts empty without hardcoded stub transcript and gates options`() async {
+    let (model, spy) = await make(withSampleEntries: false)
+    #expect(model.transcript.isEmpty)
+    #expect(model.totalDurationMs == 0)
+
+    await spy.setSourceLang("sw-KE")
+    await spy.setDomain("www.reddit.com")
+    await model.refresh()
+    #expect(model.currentPlatformName == "Reddit")
+    #expect(model.isOriginalAudioDisabled)
+
+    await model.setReadingMode(.original)
+    #expect(model.readingMode == .auto)
+
+    await model.update(preferences: DirectorPreferences(mode: .rapidFire, densityTier: .deep))
+    #expect(model.preferences.densityTier == .standard)
+
+    model.updateSubscriptionTier(.pro)
+    await model.update(preferences: DirectorPreferences(mode: .rapidFire, densityTier: .deep))
+    #expect(model.preferences.densityTier == .deep)
+    #expect(PlatformName.display(for: "public.samples.internal") == String(appLocalized: "精选样帖"))
   }
 
   @Test func `Transcript shape`() {

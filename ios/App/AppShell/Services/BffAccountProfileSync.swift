@@ -46,6 +46,7 @@ actor BffAccountProfileSync {
   func pushPreferences(
     targetLanguageCode: String,
     passthroughLanguageCodes: Set<String>,
+    perPostOverride: PerPostOverride = .auto,
     directorPreferences: DirectorPreferences
   ) async {
     let token = await sessionStore.currentAccessToken()
@@ -58,7 +59,7 @@ actor BffAccountProfileSync {
     let languageWire = BffRemoteLanguagePrefsWire(
       targetLang: validTarget.rawValue,
       passthroughLangs: validPassthrough.map(\.rawValue),
-      perPostOverride: PerPostOverride.auto.rawValue
+      perPostOverride: perPostOverride.rawValue
     )
     let payload = BffRemoteIosPrefsWire(
       languagePrefs: languageWire,

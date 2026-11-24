@@ -9,11 +9,11 @@ public actor PlaybackEngine: PlaybackControlling {
   let mixer: AudioMixerPipeline
   let offlineCoordinator: OfflineFallbackCoordinator
   let privacyGuard: LockScreenPrivacyGuard
-  private let bookmarkStore: (any BookmarkPersisting)?
+  let bookmarkStore: (any BookmarkPersisting)?
   private let networkMonitor: any NetworkStatusMonitoring
-  private let clock: any AudioClock
+  let clock: any AudioClock
   private let utteranceExecutor: PlaybackUtteranceExecutor
-  private let remotePostLoader: (@Sendable (String) async throws -> CanonicalPost?)?
+  let remotePostLoader: (@Sendable (String) async throws -> CanonicalPost?)?
 
   var state: PlaybackSessionState = .idle
   var timeline = PlaybackTimelineTracker()
@@ -21,6 +21,7 @@ public actor PlaybackEngine: PlaybackControlling {
   var candidateOfflinePostIds: [String] = []
   var playbackRate = 1.0
   var isLockScreenPrivacyEnabled = false
+  var activeGeneration: UInt64 = 0
 
   public init(
     postStore: any EncryptedPostStoring,
@@ -55,14 +56,34 @@ public actor PlaybackEngine: PlaybackControlling {
     _ = config
   }
 
-  public func currentState() -> PlaybackSessionState { state }
+  public func currentState() async -> PlaybackSessionState {
+    let nowMs = await clock.nowEpochMs()
+    return timeline.resolvedState(current: state, nowEpochMs: nowMs, playbackRate: playbackRate)
+  }
+
   public func configureLanguagePreferences(_ prefs: LanguagePreferences) { languagePrefs = prefs }
+
+  public func setPerPostOverride(_ overrideMode: PerPostOverride) {
+    languagePrefs = LanguagePreferences(
+      targetLang: languagePrefs.targetLang,
+      passthroughLangs: languagePrefs.passthroughLangs,
+      perPostOverride: overrideMode
+    )
+  }
+
+  public func currentLanguagePreferences() -> LanguagePreferences { languagePrefs }
+
   public func enqueueOfflineCandidatePosts(_ postIds: [String]) {
     candidateOfflinePostIds = postIds
   }
 
   public func setPlaybackRate(_ rate: Double) async {
+    let nowMs = await clock.nowEpochMs()
+    timeline.bankElapsed(
+      nowEpochMs: nowMs, playbackRate: playbackRate, keepRunning: timeline.clockAnchorEpochMs != nil
+    )
     playbackRate = min(3.0, max(0.5, rate))
+    await mixer.setPlaybackRate(playbackRate)
     await publishNowPlayingMetadata()
   }
 
@@ -83,24 +104,33 @@ public actor PlaybackEngine: PlaybackControlling {
   }
 
   public func startPlayback(postId: String, preferences: DirectorPreferences) async throws {
+    activeGeneration &+= 1
+    let generation = activeGeneration
+    await mixer.stopRendering()
+    await offlineCoordinator.stopSpeaking()
     state = .buffering(postId: postId)
     guard await networkMonitor.isConnected() else {
       try await runOfflineFallback(startingPostId: postId, reason: .clientNetworkDisconnected)
       return
     }
     let post = try await resolveLocalOrRemotePost(postId: postId)
+    guard generation == activeGeneration else { return }
     let nowMs = await clock.nowEpochMs()
     try await postStore.savePost(post, nowEpochMs: nowMs)
     timeline.resetForPost(post)
+    await mixer.setPlaybackRate(playbackRate)
     await publishNowPlayingMetadata()
     do {
-      try await streamAndVerifyPost(post: post, preferences: preferences)
+      try await streamAndVerifyPost(post: post, preferences: preferences, generation: generation)
     } catch let err as AudioEngineError {
+      guard generation == activeGeneration else { return }
       try await handleStreamFailure(err, postId: postId)
+    } catch is CancellationError {
+      return
     }
   }
 
-  private func resolveLocalOrRemotePost(postId: String) async throws -> CanonicalPost {
+  func resolveLocalOrRemotePost(postId: String) async throws -> CanonicalPost {
     if let cached = try await postStore.loadPost(postId: postId) {
       return cached
     }
@@ -111,55 +141,23 @@ public actor PlaybackEngine: PlaybackControlling {
   }
 
   public func pausePlayback() async {
-    let paused = timeline.applyPause(current: state)
+    let nowMs = await clock.nowEpochMs()
+    let paused = timeline.applyPause(current: state, nowEpochMs: nowMs, playbackRate: playbackRate)
     if paused != state {
       await mixer.pauseRendering()
+      await offlineCoordinator.stopSpeaking()
       state = paused
     }
     await publishNowPlayingMetadata()
   }
 
   public func resumePlayback() async {
-    let resumed = timeline.applyResume(current: state)
+    let nowMs = await clock.nowEpochMs()
+    let resumed = timeline.applyResume(current: state, nowEpochMs: nowMs)
     guard resumed != state else { return }
     await mixer.resumeRendering()
     state = resumed
     await publishNowPlayingMetadata()
-  }
-
-  public func togglePlayPause() async {
-    if case .paused = state { await resumePlayback() } else { await pausePlayback() }
-  }
-
-  public func handleRemoteNextChapter() async {
-    guard timeline.chapters.indices.contains(timeline.currentChapterIndex + 1) else { return }
-    timeline.currentChapterIndex += 1
-    timeline.currentChapterElapsedMs = 0
-    await mixer.playEarcon(.topicSwitch)
-    state = timeline.nextPlayingState(current: state)
-    await publishNowPlayingMetadata()
-  }
-
-  public func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {
-    let switchedChapter = timeline.applyPreviousOrRewind(
-      prevGuardSec: prevGuardSec, rewindStepSec: rewindStepSec)
-    if switchedChapter { await mixer.playEarcon(.topicSwitch) }
-    state = timeline.nextPlayingState(current: state)
-    await publishNowPlayingMetadata()
-  }
-
-  public func addBookmarkAtCurrentPosition(nowEpochMs: Int64) async throws {
-    guard let postId = timeline.activePostId else { return }
-    let bookmark = PlaybackBookmark(
-      bookmarkId: UUID().uuidString,
-      postId: postId,
-      unitId: timeline.activeUnitId,
-      chapterId: timeline.activeChapter?.chapterId ?? "ch_01",
-      offsetMs: timeline.currentChapterElapsedMs,
-      createdAtEpochMs: nowEpochMs
-    )
-    try await bookmarkStore?.saveBookmark(bookmark)
-    await mixer.playEarcon(.bookmarkConfirm)
   }
 
   public func setLockScreenPrivacyEnabled(_ isEnabled: Bool) async {
@@ -167,29 +165,16 @@ public actor PlaybackEngine: PlaybackControlling {
     await publishNowPlayingMetadata()
   }
 
-  public func processNativeVideoTrack(_ buffer: PcmAudioBuffer, chapterId: String, unitId: String)
-    async
-  {
-    await mixer.renderNativeTrackChapter(
-      rawBuffer: buffer, chapterId: chapterId, utteranceId: unitId)
-  }
-
-  public func debugAdvanceChapterElapsedForTesting(elapsedMs: Int) {
-    timeline.currentChapterElapsedMs = max(0, elapsedMs)
-    state = timeline.nextPlayingState(current: state)
-  }
-
-  private func streamAndVerifyPost(post: CanonicalPost, preferences: DirectorPreferences)
-    async throws
-  {
+  private func streamAndVerifyPost(
+    post: CanonicalPost, preferences: DirectorPreferences, generation: UInt64
+  ) async throws {
     let activeMixer = mixer
     let stream = sseClient.streamOrchestration(
-      post: post,
-      languagePrefs: languagePrefs,
-      directorPrefs: preferences,
+      post: post, languagePrefs: languagePrefs, directorPrefs: preferences,
       onTuningWaitEarconRequired: { await activeMixer.playEarcon(.tuningWait) }
     )
     for try await item in stream {
+      guard generation == activeGeneration, !Task.isCancelled else { return }
       try await handleStreamEvent(item.event, postId: post.postId)
     }
   }
@@ -209,7 +194,8 @@ public actor PlaybackEngine: PlaybackControlling {
         timeline.isUsingHedgedSecondary = true
       }
       await sseClient.acknowledgeUtterance(seq: utt.utteranceSeq)
-      timeline.recordUtterance(utt)
+      let nowMs = await clock.nowEpochMs()
+      timeline.recordUtterance(utt, nowEpochMs: nowMs)
       state = timeline.nextPlayingState(current: state)
       await publishNowPlayingMetadata()
     case .meteringCheckpoint(let ckpt):
@@ -224,10 +210,8 @@ public actor PlaybackEngine: PlaybackControlling {
   {
     timeline.remainingQuotaMs = handover.remainingQuotaMs
     try await offlineCoordinator.executeQuotaExhaustedHandover(
-      postId: postId,
-      handoverUnits: handover.handoverUnits,
-      targetLanguage: languagePrefs.targetLang,
-      playbackRate: playbackRate
+      postId: postId, handoverUnits: handover.handoverUnits,
+      targetLanguage: languagePrefs.targetLang, playbackRate: playbackRate
     )
     state = .playingLocalOfflineFallback(postId: postId, reason: .midPostQuotaExhaustedHandover)
     await publishNowPlayingMetadata()
@@ -236,6 +220,7 @@ public actor PlaybackEngine: PlaybackControlling {
   private func handleStreamFailure(_ error: AudioEngineError, postId: String) async throws {
     if case .integrityViolation(let badPostId, let unitId) = error {
       await mixer.stopRendering()
+      timeline.clockAnchorEpochMs = nil
       state = .haltedIntegrityViolation(postId: badPostId, unitId: unitId)
       throw error
     }

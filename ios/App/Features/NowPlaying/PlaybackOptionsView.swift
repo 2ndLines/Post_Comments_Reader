@@ -1,24 +1,14 @@
 import SharedKit
 import SwiftUI
 
-/// 播放选项 sheet (prototype `PlaybackOptionsSheet`): 朗读方式, 播放倍速 and a row into 编导偏好.
+/// 播放选项 sheet: 朗读方式, 播放倍速 and a row into 编导偏好.
 struct PlaybackOptionsView: View {
   @ObservedObject var model: NowPlayingViewModel
   let onClose: () -> Void
-  @State private var readingMode = ReadingMode.auto
   @State private var isDirectorOpen = false
 
-  /// How the post is read aloud. Held on screen only until a contract field carries it.
-  enum ReadingMode: String, CaseIterable {
-    case auto, translated, original
-
-    var title: String {
-      switch self {
-      case .auto: return String(appLocalized: "自动")
-      case .translated: return String(appLocalized: "译文")
-      case .original: return String(appLocalized: "原文")
-      }
-    }
+  private var availableModes: [ReadingMode] {
+    model.isOriginalAudioDisabled ? [.auto, .translated] : ReadingMode.allCases
   }
 
   var body: some View {
@@ -27,9 +17,15 @@ struct PlaybackOptionsView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
           GroupedSection(title: DirectorCopy.readingModeTitle) {
-            PillPicker(
-              options: ReadingMode.allCases, selection: $readingMode, title: \.title
-            )
+            VStack(alignment: .leading, spacing: 8) {
+              PillPicker(
+                options: availableModes, selection: readingModeBinding, title: \.title
+              )
+              if model.isOriginalAudioDisabled {
+                Text(DirectorCopy.tier3OriginalDisabledNote).dsText(.caption)
+                  .foregroundStyle(DSColor.mutedForeground).padding(.horizontal, 4)
+              }
+            }
             .padding(8)
           }
           GroupedSection(title: NowPlayingCopy.rate) {
@@ -52,8 +48,22 @@ struct PlaybackOptionsView: View {
     .background(DSColor.background.ignoresSafeArea())
     .presentationDetents([.medium, .large]).presentationDragIndicator(.hidden)
     .sheet(isPresented: $isDirectorOpen) {
-      DirectorPreferencesView(model: model, onClose: { isDirectorOpen = false })
+      DirectorPreferencesView(
+        model: model,
+        onClose: { isDirectorOpen = false },
+        onApplied: {
+          isDirectorOpen = false
+          onClose()
+        }
+      )
     }
+  }
+
+  private var readingModeBinding: Binding<ReadingMode> {
+    Binding(
+      get: { model.readingMode },
+      set: { value in Task { await model.setReadingMode(value) } }
+    )
   }
 
   private var rateBinding: Binding<Double> {

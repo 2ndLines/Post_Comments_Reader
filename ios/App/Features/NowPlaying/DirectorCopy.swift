@@ -12,6 +12,10 @@ enum DirectorCopy {
   static var selectionTitle: String { String(appLocalized: "选取偏好") }
   static var apply: String { String(appLocalized: "应用并重新生成") }
   static var applyNote: String { String(appLocalized: "重新生成会按新任务计算时长。") }
+  static var deepProOnlyNote: String { String(appLocalized: "深度模式为 Pro 专属，升级后可用。") }
+  static var tier3OriginalDisabledNote: String {
+    String(appLocalized: "当前帖子语种暂不支持原文朗读，将自动翻译播报。")
+  }
 
   static func rateLabel(_ rate: Double) -> String {
     rate == rate.rounded() ? String(format: "%.1fx", rate) : "\(rate)x"
