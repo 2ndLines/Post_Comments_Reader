@@ -56,7 +56,7 @@ function buildImportPayload(params: {
   readonly sourceUrl: string;
   readonly title: string;
   readonly excerpt: string;
-  readonly mediaKind: RecommendedMediaKind;
+  readonly mediaKind: "AUTO" | RecommendedMediaKind;
   readonly lang: string;
   readonly autoSummarize: boolean;
   readonly summaryLang: string;
@@ -67,6 +67,7 @@ function buildImportPayload(params: {
   readonly commentText: string;
 }): RecommendedFeedImportRequest {
   const langPatch = params.lang !== "AUTO" ? { detected_source_lang: params.lang } : {};
+  const mediaPatch = params.mediaKind !== "AUTO" ? { media_kind: params.mediaKind } : {};
   const summaryLangPatch =
     params.summaryLang !== "AUTO" ? { summary_lang: params.summaryLang } : {};
   const excerptPatch = params.excerpt.trim() ? { excerpt: params.excerpt.trim() } : {};
@@ -77,7 +78,7 @@ function buildImportPayload(params: {
       source_url: params.sourceUrl.trim(),
       ...(params.title.trim() ? { title: params.title.trim() } : {}),
       ...excerptPatch,
-      media_kind: params.mediaKind,
+      ...mediaPatch,
       ...langPatch,
       auto_summarize: params.autoSummarize,
       ...summaryLangPatch,
@@ -111,7 +112,7 @@ function buildImportPayload(params: {
     title: params.title.trim(),
     source_url: params.sourceUrl.trim(),
     ...excerptPatch,
-    media_kind: params.mediaKind,
+    ...mediaPatch,
     ...langPatch,
     auto_summarize: params.autoSummarize,
     ...summaryLangPatch,
@@ -142,7 +143,7 @@ function ImportFeedSideSheet(props: {
   const [sourceUrl, setSourceUrl] = useState("");
   const [title, setTitle] = useState("");
   const [excerpt, setExcerpt] = useState("");
-  const [mediaKind, setMediaKind] = useState<RecommendedMediaKind>("NONE");
+  const [mediaKind, setMediaKind] = useState<"AUTO" | RecommendedMediaKind>("AUTO");
   const [lang, setLang] = useState("AUTO");
   const [autoSummarize, setAutoSummarize] = useState(true);
   const [summaryLang, setSummaryLang] = useState("AUTO");
@@ -274,17 +275,18 @@ function ImportFeedSideSheet(props: {
         </div>
         <div className="form-field">
           <label htmlFor="feed-import-media" className="form-label">
-            媒体类型
+            内容形式
           </label>
           <select
             id="feed-import-media"
             className="select-control mono-code"
             value={mediaKind}
-            onChange={(ev) => setMediaKind(ev.target.value as RecommendedMediaKind)}
+            onChange={(ev) => setMediaKind(ev.target.value as "AUTO" | RecommendedMediaKind)}
           >
-            <option value="NONE">无媒体</option>
-            <option value="IMAGE">图片</option>
-            <option value="VIDEO">视频</option>
+            <option value="AUTO">自动识别</option>
+            <option value="NONE">纯文本</option>
+            <option value="IMAGE">图文</option>
+            <option value="VIDEO">含视频</option>
           </select>
         </div>
         <div className="form-field">
@@ -593,7 +595,7 @@ function DetailAndAuditionSideSheet(props: {
         </div>
         <div className="form-field">
           <label htmlFor="detail-media" className="form-label">
-            媒体类型
+            内容形式
           </label>
           <select
             id="detail-media"
@@ -602,9 +604,9 @@ function DetailAndAuditionSideSheet(props: {
             value={mediaKind}
             onChange={(ev) => setMediaKind(ev.target.value as RecommendedMediaKind)}
           >
-            <option value="NONE">无媒体</option>
-            <option value="IMAGE">图片</option>
-            <option value="VIDEO">视频</option>
+            <option value="NONE">纯文本</option>
+            <option value="IMAGE">图文</option>
+            <option value="VIDEO">含视频</option>
           </select>
         </div>
         <div className="form-field">

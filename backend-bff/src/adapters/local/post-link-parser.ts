@@ -19,6 +19,7 @@ export interface ParsedPostPayload {
   readonly source_domain: string;
   readonly units: readonly UserParsedUnit[];
   readonly summary: UserParsedSummary;
+  readonly detected_media_kind?: "NONE" | "IMAGE" | "VIDEO";
 }
 
 function safeFromCodePoint(codePoint: number): string {
@@ -143,13 +144,17 @@ function buildParsedPayload(params: {
   readonly units: readonly UserParsedUnit[];
   readonly rawExcerpt: string;
   readonly nowMs: number;
+  readonly detectedMediaKind?: "NONE" | "IMAGE" | "VIDEO";
 }): ParsedPostPayload {
   const postBodyCount = params.units.filter((u) => u.unit_kind === "POST_BODY").length;
   const commentCount = params.units.filter((u) => u.unit_kind === "COMMENT").length;
+  const inferredMediaKind: "NONE" | "IMAGE" | "VIDEO" =
+    params.detectedMediaKind ?? (params.units.some((u) => u.has_image) ? "IMAGE" : "NONE");
   return {
     title: params.title.slice(0, 240),
     source_domain: params.sourceDomain,
     units: params.units,
+    detected_media_kind: inferredMediaKind,
     summary: {
       parser_kind: params.parserKind,
       parsed_at_ms: params.nowMs,
@@ -784,6 +789,13 @@ async function parseGenericHtmlPost(
     });
   }
 
+  const detectedMediaKind: "NONE" | "IMAGE" | "VIDEO" =
+    /<video\b|property=["']og:video["']|youtube\.com\/embed|player\.vimeo\.com/i.test(html)
+      ? "VIDEO"
+      : /<img\b|property=["']og:image["']/i.test(html)
+        ? "IMAGE"
+        : "NONE";
+
   return {
     ok: true,
     value: buildParsedPayload({
@@ -794,6 +806,7 @@ async function parseGenericHtmlPost(
       units,
       rawExcerpt: paragraphs.join("\n\n") || title,
       nowMs,
+      detectedMediaKind,
     }),
   };
 }
