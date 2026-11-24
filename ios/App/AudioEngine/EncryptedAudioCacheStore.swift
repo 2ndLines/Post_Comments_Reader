@@ -69,18 +69,19 @@ public actor EncryptedAudioCacheStore {
     }
 
     let key = try await obtainOrCreateCacheKey()
+    let storageKey = Self.entryKey(postId: postId, segmentId: segmentId, audioSha256: normalizedSha)
     let aad = Data("\(segmentId)|\(postId)|\(normalizedSha)".utf8)
     let sealed = try AES.GCM.seal(data, using: key, authenticating: aad)
     guard let combined = sealed.combined else {
       throw StorageSecurityError.ioFailure(reason: "Failed to seal audio segment")
     }
 
-    let fileUrl = segmentFileUrl(segmentId: segmentId)
+    let fileUrl = segmentFileUrl(cacheKey: storageKey)
     try combined.write(
       to: fileUrl, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
 
     let byteSize = Int64(data.count)
-    entries[segmentId] = CachedSegmentEntry(
+    entries[storageKey] = CachedSegmentEntry(
       segmentId: segmentId,
       postId: postId,
       fileUrl: fileUrl,
@@ -89,7 +90,7 @@ public actor EncryptedAudioCacheStore {
       lastAccessedEpochMs: nowEpochMs
     )
     let record = AudioSegmentRecord(
-      segmentId: segmentId,
+      segmentId: storageKey,
       postId: postId,
       byteSize: byteSize,
       audioSha256: normalizedSha,
@@ -106,14 +107,16 @@ public actor EncryptedAudioCacheStore {
     expectedSha256: String,
     nowEpochMs: Int64
   ) async throws -> Data? {
-    guard var entry = entries[segmentId],
+    let normalizedExpected = expectedSha256.lowercased()
+    let storageKey = Self.entryKey(
+      postId: postId, segmentId: segmentId, audioSha256: normalizedExpected)
+    guard var entry = entries[storageKey],
       FileManager.default.fileExists(atPath: entry.fileUrl.path)
     else {
       return nil
     }
-    let normalizedExpected = expectedSha256.lowercased()
     guard entry.audioSha256 == normalizedExpected, entry.postId == postId else {
-      removeEntryAndFile(segmentId: segmentId)
+      removeEntryAndFile(cacheKey: storageKey)
       throw AudioEngineError.integrityViolation(postId: postId, unitId: segmentId)
     }
     guard let keyRaw = try await keychain.loadSecret(accountKey: Self.cacheKeyAccount) else {
@@ -125,13 +128,13 @@ public actor EncryptedAudioCacheStore {
       let aad = Data("\(segmentId)|\(postId)|\(normalizedExpected)".utf8)
       let plaintext = try AES.GCM.open(box, using: SymmetricKey(data: keyRaw), authenticating: aad)
       guard Self.sha256Hex(plaintext) == normalizedExpected else {
-        removeEntryAndFile(segmentId: segmentId)
+        removeEntryAndFile(cacheKey: storageKey)
         throw AudioEngineError.integrityViolation(postId: postId, unitId: segmentId)
       }
       entry.lastAccessedEpochMs = nowEpochMs
-      entries[segmentId] = entry
+      entries[storageKey] = entry
       let updated = AudioSegmentRecord(
-        segmentId: segmentId,
+        segmentId: storageKey,
         postId: postId,
         byteSize: entry.byteSize,
         audioSha256: normalizedExpected,
@@ -143,7 +146,7 @@ public actor EncryptedAudioCacheStore {
     } catch let err as AudioEngineError {
       throw err
     } catch {
-      removeEntryAndFile(segmentId: segmentId)
+      removeEntryAndFile(cacheKey: storageKey)
       throw AudioEngineError.integrityViolation(postId: postId, unitId: segmentId)
     }
   }
@@ -163,8 +166,8 @@ public actor EncryptedAudioCacheStore {
 
   public func shredAllSegments() async throws {
     try await keychain.deleteSecret(accountKey: Self.cacheKeyAccount)
-    for id in Array(entries.keys) {
-      removeEntryAndFile(segmentId: id)
+    for cacheKey in Array(entries.keys) {
+      removeEntryAndFile(cacheKey: cacheKey)
     }
     shredIncompleteFragments()
   }
@@ -181,10 +184,10 @@ public actor EncryptedAudioCacheStore {
 
   private func enforceLruBudget(nowEpochMs: Int64) async throws {
     shredIncompleteFragments()
-    let sorted = entries.values.sorted { $0.lastAccessedEpochMs < $1.lastAccessedEpochMs }
-    var runningBytes = sorted.reduce(Int64(0)) { $0 + $1.byteSize }
-    for entry in sorted where runningBytes > maxCacheBytes {
-      removeEntryAndFile(segmentId: entry.segmentId)
+    let sorted = entries.sorted { $0.value.lastAccessedEpochMs < $1.value.lastAccessedEpochMs }
+    var runningBytes = sorted.reduce(Int64(0)) { $0 + $1.value.byteSize }
+    for (cacheKey, entry) in sorted where runningBytes > maxCacheBytes {
+      removeEntryAndFile(cacheKey: cacheKey)
       runningBytes -= entry.byteSize
     }
     try await postStore.enforceStoragePolicy(
@@ -194,8 +197,8 @@ public actor EncryptedAudioCacheStore {
     )
   }
 
-  private func removeEntryAndFile(segmentId: String) {
-    if let removed = entries.removeValue(forKey: segmentId) {
+  private func removeEntryAndFile(cacheKey: String) {
+    if let removed = entries.removeValue(forKey: cacheKey) {
       try? FileManager.default.removeItem(at: removed.fileUrl)
     }
   }
@@ -210,11 +213,13 @@ public actor EncryptedAudioCacheStore {
     return key
   }
 
-  private func segmentFileUrl(segmentId: String) -> URL {
-    let safe = Data(segmentId.utf8).base64EncodedString()
-      .replacingOccurrences(of: "/", with: "_")
-      .replacingOccurrences(of: "=", with: "")
-    return cacheDirectory.appendingPathComponent("aud_\(safe).enc")
+  private static func entryKey(postId: String, segmentId: String, audioSha256: String) -> String {
+    "\(postId)|\(segmentId)|\(audioSha256.prefix(16))"
+  }
+
+  private func segmentFileUrl(cacheKey: String) -> URL {
+    let hash = Self.sha256Hex(Data(cacheKey.utf8))
+    return cacheDirectory.appendingPathComponent("aud_\(hash.prefix(32)).enc")
   }
 
   private static func sha256Hex(_ data: Data) -> String {

@@ -51,9 +51,7 @@ struct NowPlayingView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if !isHeaderHidden {
-        header.transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-      }
+      header
       ScrollViewReader { proxy in
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
@@ -145,8 +143,11 @@ struct NowPlayingView: View {
           activeSheet = .options
         }
       }
-      Text(postTitle).dsText(.emphasis).foregroundStyle(DSColor.foreground)
-        .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+      if !isHeaderHidden {
+        Text(postTitle).dsText(.emphasis).foregroundStyle(DSColor.foreground)
+          .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+          .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+      }
     }
     .padding(.horizontal, 16).padding(.bottom, 8)
   }

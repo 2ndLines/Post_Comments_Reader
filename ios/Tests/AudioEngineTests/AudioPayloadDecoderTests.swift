@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SharedKit
 import Testing
@@ -78,6 +79,39 @@ struct AudioPayloadDecoderTests {
     let entries = await engine.transcriptEntries(forPostId: "p_fresh")
     #expect(entries.count == 1)
     #expect(entries.first?.speaker == "author_1")
+  }
+
+  @Test
+  func `Audio cache scopes shared bridge utterance ids per post without false integrity halt`()
+    async throws
+  {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("pcr_cache_scope_\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+    let vault = InMemoryKeychainVault()
+    let store = try EncryptedPostStore(rootDirectory: tempDir, keychain: vault)
+    let cache = try EncryptedAudioCacheStore(
+      cacheDirectory: tempDir.appendingPathComponent("audio_cache", isDirectory: true),
+      keychain: vault, postStore: store)
+    let bytesA = Data("audio_post_a".utf8)
+    let bytesB = Data("audio_post_b".utf8)
+    let shaA = SHA256.hash(data: bytesA).map { String(format: "%02x", $0) }.joined()
+    let shaB = SHA256.hash(data: bytesB).map { String(format: "%02x", $0) }.joined()
+
+    try await cache.storeVerifiedSegment(
+      segmentId: "utt_2_bridge", postId: "post_a", data: bytesA, audioSha256: shaA, nowEpochMs: 10)
+    // Loading same segmentId for a different post must be a clean cache miss, never an integrityViolation!
+    let missB = try await cache.loadVerifiedSegment(
+      segmentId: "utt_2_bridge", postId: "post_b", expectedSha256: shaB, nowEpochMs: 20)
+    #expect(missB == nil)
+    try await cache.storeVerifiedSegment(
+      segmentId: "utt_2_bridge", postId: "post_b", data: bytesB, audioSha256: shaB, nowEpochMs: 30)
+    let hitA = try await cache.loadVerifiedSegment(
+      segmentId: "utt_2_bridge", postId: "post_a", expectedSha256: shaA, nowEpochMs: 40)
+    let hitB = try await cache.loadVerifiedSegment(
+      segmentId: "utt_2_bridge", postId: "post_b", expectedSha256: shaB, nowEpochMs: 50)
+    #expect(hitA == bytesA)
+    #expect(hitB == bytesB)
   }
 
   @Test func `Decodes RIFF PCM16 WAV payloads from BFF cleanly`() throws {
