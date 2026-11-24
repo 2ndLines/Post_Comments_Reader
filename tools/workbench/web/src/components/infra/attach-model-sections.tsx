@@ -9,12 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  LANGUAGE_LABELS,
-  LLM_BILLING_MODE_LABELS,
-  LLM_ROLE_LABELS,
-  TTS_BILLING_MODE_LABELS,
-} from "@/lib/ui-labels";
+import { LLM_BILLING_MODE_LABELS, LLM_ROLE_LABELS, TTS_BILLING_MODE_LABELS } from "@/lib/ui-labels";
 import {
   CURRENCY_CODES,
   type CurrencyCode,
@@ -23,7 +18,6 @@ import {
   type LlmBillingConfig,
   type LlmBillingMode,
   type LlmRoleSlot,
-  TARGET_LANGUAGES,
   TTS_BILLING_MODES,
   type TtsBillingConfig,
   type TtsBillingMode,
@@ -32,47 +26,6 @@ import {
 } from "@/types/workbench";
 import { Plus, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
-
-export function LanguageChipsEditor(props: {
-  selected: readonly string[];
-  onChange: (next: string[]) => void;
-}) {
-  const toggleLang = (code: string) => {
-    if (props.selected.includes(code)) {
-      props.onChange(props.selected.filter((item) => item !== code));
-      return;
-    }
-    props.onChange([...props.selected, code]);
-  };
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex items-center justify-between">
-        <Label className="text-xs">支持语种（已关联 {props.selected.length} 项）</Label>
-        <span className="text-[11px] text-muted-foreground">点击标签可增删并随模型持久保存</span>
-      </div>
-      <div className="flex flex-wrap gap-1.5 rounded-lg border bg-muted/20 p-2">
-        {TARGET_LANGUAGES.map((code) => {
-          const active = props.selected.includes(code);
-          return (
-            <button
-              key={code}
-              type="button"
-              onClick={() => toggleLang(code)}
-              className={`rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
-                active
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-background text-muted-foreground hover:bg-accent"
-              }`}
-            >
-              {LANGUAGE_LABELS[code]} ({code})
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
 
 export function LlmRoleSelector(props: {
   roles: readonly LlmRoleSlot[];

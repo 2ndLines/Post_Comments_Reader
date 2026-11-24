@@ -37,6 +37,8 @@ from orchestrator.workbench_models import (
     StandardLlmCompletionRequest,
     StandardLlmCompletionResponse,
     StandardLlmMessage,
+    VendorRegionScope,
+    llm_vendor_region_matches,
 )
 
 AuditionScriptMode = Literal["TRANSLATE_ZH", "TRANSLATE_EN", "PODCAST_HOST", "VERBATIM"]
@@ -178,7 +180,7 @@ class LlmVendorConfig(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     display_name: str = Field(min_length=1, max_length=120)
     vendor_family: str = Field(default="generic", min_length=1, max_length=64)
-    region: RegionCode
+    region: VendorRegionScope
     protocol: LlmProtocolKind
     base_url: str = Field(min_length=8, max_length=256)
     api_key: str = ""
@@ -204,7 +206,7 @@ class RedactedLlmVendorStatus(BaseModel):
     id: str
     display_name: str
     vendor_family: str
-    region: RegionCode
+    region: VendorRegionScope
     protocol: LlmProtocolKind
     base_url: str
     model_id: str
@@ -903,11 +905,25 @@ class MultiVendorLlmRouter:
     def transport(self) -> httpx.AsyncBaseTransport | None:
         return self._transport
 
+    @staticmethod
+    def _matches_region(vendor: LlmVendorConfig, target_region: RegionCode) -> bool:
+        return llm_vendor_region_matches(
+            vendor.region,
+            target_region,
+            vendor_key=vendor.vendor_family,
+            protocol=vendor.protocol,
+            base_url=vendor.base_url,
+        )
+
     def list_public_status(
         self, region_filter: RegionCode | None = None
     ) -> list[RedactedLlmVendorStatus]:
         ordered = sorted(
-            (v for v in self._vendors if region_filter is None or v.region == region_filter),
+            (
+                v
+                for v in self._vendors
+                if region_filter is None or self._matches_region(v, region_filter)
+            ),
             key=lambda item: (item.priority, item.id),
         )
         return [redact_llm_vendor(item) for item in ordered]
@@ -923,7 +939,9 @@ class MultiVendorLlmRouter:
                 (
                     v
                     for v in self._vendors
-                    if v.id == explicit_vendor_id and v.region == region and bool(v.api_key.strip())
+                    if v.id == explicit_vendor_id
+                    and self._matches_region(v, region)
+                    and bool(v.api_key.strip())
                 ),
                 None,
             )
@@ -935,7 +953,7 @@ class MultiVendorLlmRouter:
             (
                 v
                 for v in self._vendors
-                if v.region == region
+                if self._matches_region(v, region)
                 and v.enabled
                 and bool(v.api_key.strip())
                 and role in v.supported_roles
@@ -1051,7 +1069,7 @@ class MultiVendorLlmRouter:
                 (
                     v
                     for v in self._vendors
-                    if v.region == region and v.enabled and bool(v.api_key.strip())
+                    if self._matches_region(v, region) and v.enabled and bool(v.api_key.strip())
                 ),
                 key=lambda item: (item.priority, item.id),
             )

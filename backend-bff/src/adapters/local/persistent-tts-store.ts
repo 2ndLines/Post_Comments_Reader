@@ -1,12 +1,7 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
-import {
-  type BffError,
-  type RegionCode,
-  RegionCodeSchema,
-  type Result,
-} from "../../domain/contracts";
+import type { BffError, RegionCode, Result } from "../../domain/contracts";
 import {
   type RoutingPolicyConfig,
   type SimVendorCandidate,
@@ -14,6 +9,10 @@ import {
   TtsBillingConfigSchema,
   type TtsVendorCategory,
   TtsVendorCategorySchema,
+  type VendorRegionScope,
+  VendorRegionScopeSchema,
+  isGlobalOnlyVendor,
+  vendorRegionMatches,
 } from "../../domain/tts-pricing";
 import {
   type CloudTtsVendorConfig,
@@ -73,7 +72,7 @@ export interface PersistedTtsVendorRecord {
   preset_vendor_key: string;
   vendor_category: TtsVendorCategory;
   display_name: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   protocol: TtsProtocolKind;
   base_url: string;
   api_key: string;
@@ -95,7 +94,7 @@ export interface TtsVendorPublicView {
   readonly preset_vendor_key: string;
   readonly vendor_category: TtsVendorCategory;
   readonly display_name: string;
-  readonly region: RegionCode;
+  readonly region: VendorRegionScope;
   readonly protocol: TtsProtocolKind;
   readonly base_url: string;
   readonly model_id: string;
@@ -118,7 +117,7 @@ export const UpsertTtsVendorRequestSchema = z.object({
   preset_vendor_key: z.string().trim().min(1).max(64).optional(),
   vendor_category: z.enum(["NEURAL_TTS", "LLM_TTS", "custom"]).optional(),
   display_name: z.string().trim().min(1).max(120),
-  region: RegionCodeSchema,
+  region: VendorRegionScopeSchema,
   protocol: TtsProtocolKindSchema,
   base_url: z.string().trim().max(512).optional(),
   api_key: z.string().max(512).optional(),
@@ -704,6 +703,9 @@ export class PersistentTtsVendorStore {
         priority: v.priority,
         has_api_key: v.has_api_key,
         billing: v.billing,
+        preset_vendor_key: v.preset_vendor_key,
+        protocol: v.protocol,
+        base_url: v.base_url,
       }));
     }
     return TTS_VENDOR_CATALOG_PRESETS.filter(
@@ -727,7 +729,7 @@ export class PersistentTtsVendorStore {
 
   public async resolveLinkedLlmCredentials(
     llmVendorId: string,
-    expectedRegion: RegionCode,
+    expectedRegion: VendorRegionScope,
     traceId: string,
   ): Promise<Result<{ readonly apiKey: string; readonly baseUrl: string }, BffError>> {
     const targetUrl = `${this.orchestratorUrl.replace(/\/+$/, "")}/internal/v2/vendors/resolve-linked-key`;
@@ -796,6 +798,25 @@ export class PersistentTtsVendorStore {
       };
     }
     const input = parsed.data;
+    if (
+      isGlobalOnlyVendor({
+        vendorKey: input.preset_vendor_key,
+        protocol: input.protocol,
+        baseUrl: input.base_url,
+      }) &&
+      input.region !== "Global-Region"
+    ) {
+      return {
+        ok: false,
+        error: {
+          status: 422,
+          error_code: "INVALID_VENDOR_REGION",
+          message:
+            "海外厂商（OpenAI / Gemini / ElevenLabs）仅允许配置为「海外通用 (Global-Region)」。",
+          trace_id: traceId,
+        },
+      };
+    }
     if (!input.billing) {
       return {
         ok: false,
@@ -865,10 +886,36 @@ export class PersistentTtsVendorStore {
     };
   }
 
+  private static applyProviderSyncPatch(
+    rec: PersistedTtsVendorRecord,
+    patch: {
+      readonly region: VendorRegionScope;
+      readonly apiKey?: string;
+      readonly appId?: string;
+      readonly groupId?: string;
+    },
+  ): PersistedTtsVendorRecord {
+    const effectiveRegion: VendorRegionScope = isGlobalOnlyVendor({
+      vendorKey: rec.preset_vendor_key,
+      protocol: rec.protocol,
+      baseUrl: rec.base_url,
+    })
+      ? "Global-Region"
+      : patch.region;
+    const trimmedKey = patch.apiKey?.trim() ?? "";
+    return {
+      ...rec,
+      region: effectiveRegion,
+      ...(trimmedKey.length > 0 ? { api_key: trimmedKey } : {}),
+      ...(patch.appId !== undefined ? { app_id: patch.appId } : {}),
+      ...(patch.groupId !== undefined ? { group_id: patch.groupId } : {}),
+    };
+  }
+
   public syncProviderCredentials(
     providerId: string,
     patch: {
-      readonly region: RegionCode;
+      readonly region: VendorRegionScope;
       readonly apiKey?: string;
       readonly appId?: string;
       readonly groupId?: string;
@@ -879,14 +926,7 @@ export class PersistentTtsVendorStore {
       if (rec.provider_id !== providerId) {
         continue;
       }
-      const next: PersistedTtsVendorRecord = {
-        ...rec,
-        region: patch.region,
-        ...(patch.apiKey && patch.apiKey.trim().length > 0 ? { api_key: patch.apiKey.trim() } : {}),
-        ...(patch.appId !== undefined ? { app_id: patch.appId } : {}),
-        ...(patch.groupId !== undefined ? { group_id: patch.groupId } : {}),
-      };
-      this.vendorsById.set(id, next);
+      this.vendorsById.set(id, PersistentTtsVendorStore.applyProviderSyncPatch(rec, patch));
       updatedCount += 1;
     }
     if (updatedCount > 0) {
@@ -975,7 +1015,14 @@ export class PersistentTtsVendorStore {
   ): Promise<readonly CloudTtsVendorConfig[]> {
     const out: CloudTtsVendorConfig[] = [];
     for (const rec of this.vendorsById.values()) {
-      if (regionFilter && rec.region !== regionFilter) {
+      if (
+        regionFilter &&
+        !vendorRegionMatches(rec.region, regionFilter, {
+          vendorKey: rec.preset_vendor_key,
+          protocol: rec.protocol,
+          baseUrl: rec.base_url,
+        })
+      ) {
         continue;
       }
       const resolved = await this.toCloudConfigWithResolvedKey(rec, "trc_runtime_route");

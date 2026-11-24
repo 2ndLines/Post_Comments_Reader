@@ -1,6 +1,18 @@
 export const REGION_CODES = ["CN-Region", "Global-Region"] as const;
 export type RegionCode = (typeof REGION_CODES)[number];
 
+export const VENDOR_REGION_SCOPES = ["CN-Region", "Global-Region", "ALL-Regions"] as const;
+export type VendorRegionScope = (typeof VENDOR_REGION_SCOPES)[number];
+
+export const GLOBAL_ONLY_VENDOR_KEYS: ReadonlySet<string> = new Set([
+  "openai",
+  "openai_speech",
+  "gemini",
+  "gemini_tts",
+  "anthropic",
+  "elevenlabs",
+]);
+
 export const CACHE_DOMAINS = ["PUBLIC", "PRIVATE"] as const;
 export type CacheDomain = (typeof CACHE_DOMAINS)[number];
 
@@ -95,9 +107,12 @@ export type LlmBillingMode = (typeof LLM_BILLING_MODES)[number];
 export const LLM_PROTOCOLS = ["openai_compatible", "gemini_native", "anthropic_native"] as const;
 export type LlmProtocolKind = (typeof LLM_PROTOCOLS)[number];
 
-export const LLM_PROTOCOLS_BY_REGION: Readonly<Record<RegionCode, readonly LlmProtocolKind[]>> = {
+export const LLM_PROTOCOLS_BY_REGION: Readonly<
+  Record<VendorRegionScope, readonly LlmProtocolKind[]>
+> = {
   "CN-Region": ["openai_compatible", "anthropic_native"],
   "Global-Region": ["openai_compatible", "gemini_native", "anthropic_native"],
+  "ALL-Regions": ["openai_compatible", "anthropic_native"],
 };
 
 export const LLM_ROLES = ["selector", "translator", "verifier", "moderator"] as const;
@@ -118,7 +133,9 @@ export const TTS_PROTOCOLS = [
 ] as const;
 export type TtsProtocolKind = (typeof TTS_PROTOCOLS)[number];
 
-export const TTS_PROTOCOLS_BY_REGION: Readonly<Record<RegionCode, readonly TtsProtocolKind[]>> = {
+export const TTS_PROTOCOLS_BY_REGION: Readonly<
+  Record<VendorRegionScope, readonly TtsProtocolKind[]>
+> = {
   "CN-Region": [
     "dashscope_http_tts",
     "dashscope_ws_tts",
@@ -128,6 +145,14 @@ export const TTS_PROTOCOLS_BY_REGION: Readonly<Record<RegionCode, readonly TtsPr
     "openai_speech",
   ],
   "Global-Region": ["openai_speech", "elevenlabs", "gemini_tts", "minimax_t2a"],
+  "ALL-Regions": [
+    "dashscope_http_tts",
+    "dashscope_ws_tts",
+    "volcengine_http",
+    "minimax_t2a",
+    "deepseek_tts",
+    "openai_speech",
+  ],
 };
 
 export const TTS_BILLING_MODES = ["PER_10K_CHARS", "PER_MINUTE_AUDIO", "PER_1M_TOKENS"] as const;
@@ -258,7 +283,7 @@ export interface LlmVendorInstance {
   provider_id?: string | null;
   preset_vendor_key: string;
   display_name: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   protocol: LlmProtocolKind;
   base_url: string;
   model_id: string;
@@ -337,7 +362,7 @@ export interface TtsVendorInstance {
   preset_vendor_key: string;
   vendor_category: TtsVendorCategory;
   display_name: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   protocol: TtsProtocolKind;
   base_url: string;
   model_id: string;
@@ -373,7 +398,7 @@ export interface ProviderAccountView {
   id: string;
   vendor_key: string;
   display_name: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   default_llm_base_url: string;
   default_tts_base_url: string;
   app_id?: string;
@@ -738,7 +763,7 @@ export interface RouteSimulationRow {
   vendor_id: string;
   display_name: string;
   vendor_category: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   eligible: boolean;
   role_in_chain: string;
   reason: string;

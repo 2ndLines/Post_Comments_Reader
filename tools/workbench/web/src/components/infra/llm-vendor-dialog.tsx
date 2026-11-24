@@ -365,7 +365,7 @@ export function LlmVendorDialog({
     if (editingVendor) {
       setPresetKey(editingVendor.preset_vendor_key || "custom");
       setDisplayName(editingVendor.display_name);
-      setRegion(editingVendor.region);
+      setRegion(editingVendor.region === "ALL-Regions" ? "CN-Region" : editingVendor.region);
       setProtocol(editingVendor.protocol);
       setBaseUrl(editingVendor.base_url);
       setModelId(editingVendor.model_id);

@@ -1,11 +1,13 @@
 import crypto from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
-import { type RegionCode, RegionCodeSchema } from "../../domain/contracts";
+import type { RegionCode } from "../../domain/contracts";
 import {
   type TtsBillingConfig,
   TtsBillingConfigSchema,
   type TtsVendorCategory,
+  type VendorRegionScope,
+  VendorRegionScopeSchema,
 } from "../../domain/tts-pricing";
 import { type TtsProtocolKind, maskSecretPreview } from "../cloud/multi-vendor-tts";
 import { readJsonFileOrNullSync, writeSecureJsonFileSync } from "./json-file-store";
@@ -75,7 +77,7 @@ export interface ProviderAccountRecord {
   readonly id: string;
   vendor_key: string;
   display_name: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   api_key: string;
   app_id?: string;
   group_id?: string;
@@ -89,7 +91,7 @@ export interface ProviderAccountPublicView {
   readonly id: string;
   readonly vendor_key: string;
   readonly display_name: string;
-  readonly region: RegionCode;
+  readonly region: VendorRegionScope;
   readonly default_llm_base_url: string;
   readonly default_tts_base_url: string;
   readonly app_id?: string;
@@ -104,7 +106,7 @@ export const UpsertProviderAccountRequestSchema = z.object({
   id: z.string().trim().min(1).max(80).optional(),
   vendor_key: z.string().trim().min(1).max(64),
   display_name: z.string().trim().min(1).max(120),
-  region: RegionCodeSchema,
+  region: VendorRegionScopeSchema,
   api_key: z.string().max(512).optional(),
   app_id: z.string().trim().max(128).optional(),
   group_id: z.string().trim().max(128).optional(),

@@ -1,6 +1,10 @@
 import type { Context, Hono } from "hono";
 import { z } from "zod";
-import { TtsBillingConfigSchema } from "../../domain/tts-pricing";
+import {
+  TtsBillingConfigSchema,
+  isGlobalOnlyVendor,
+  resolveConcreteRegion,
+} from "../../domain/tts-pricing";
 import {
   LlmBillingConfigSchema,
   LlmProtocolKindSchema,
@@ -466,6 +470,22 @@ async function handleUpsertProviderAccount(
       400,
     );
   }
+  if (
+    isGlobalOnlyVendor({
+      vendorKey: parsed.data.vendor_key,
+      baseUrl: parsed.data.default_llm_base_url,
+    }) &&
+    parsed.data.region !== "Global-Region"
+  ) {
+    return c.json(
+      {
+        error_code: "INVALID_VENDOR_REGION",
+        message:
+          "海外厂商（OpenAI / Gemini / Anthropic / ElevenLabs）仅允许配置为「海外通用 (Global-Region)」。",
+      },
+      400,
+    );
+  }
   const saved = deps.providerHubStore.upsertProvider(parsed.data);
   const record = deps.providerHubStore.getProviderRecord(saved.id);
   if (record) {
@@ -496,7 +516,7 @@ async function handleAuditionProviderModel(
   const res = await deps.scriptSynthesis.handleAudition(
     {
       mode: "vendor",
-      region: provider.region,
+      region: resolveConcreteRegion(provider.region),
       protocol: parsed.data.protocol,
       base_url: parsed.data.base_url,
       api_key: provider.api_key,
@@ -567,7 +587,7 @@ async function handleDiscoverProviderVoices(
     parsed.data.base_url?.trim() || prior?.base_url || provider.default_tts_base_url;
   const outcome = await discoverProviderVoices({
     protocol: parsed.data.protocol,
-    region: provider.region,
+    region: resolveConcreteRegion(provider.region),
     baseUrl: effectiveBaseUrl,
     apiKey: provider.api_key,
     ...(modelId ? { modelId } : {}),

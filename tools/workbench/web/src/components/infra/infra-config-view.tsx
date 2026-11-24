@@ -6,12 +6,11 @@ import {
   type PendingDeleteVendor,
   type VendorCheckRecord,
 } from "@/components/infra/infra-readiness";
-import { LlmVendorDialog } from "@/components/infra/llm-vendor-dialog";
 import { MacosAndCachePanel } from "@/components/infra/macos-and-cache-panel";
 import { ProviderAccountDialog } from "@/components/infra/provider-account-dialog";
 import { ProviderCenterPanel } from "@/components/infra/provider-center-panel";
 import { TtsVendorDialog } from "@/components/infra/tts-vendor-dialog";
-import { LlmVendorsCard, TtsVendorSubTable } from "@/components/infra/vendor-tables";
+import { TtsVendorSubTable } from "@/components/infra/vendor-tables";
 import { AppleSegmented, type SegmentedOption } from "@/components/shared/apple-segmented";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +23,6 @@ import {
   apiDeleteProviderAccount,
   apiDeleteTtsVendor,
   apiDiscoverProviderModels,
-  apiFetchLlmCatalog,
   apiFetchProviderHub,
   apiFetchTtsCatalog,
   apiListLlmVendors,
@@ -33,11 +31,10 @@ import {
   apiSaveLlmVendor,
   apiSaveTtsVendor,
 } from "@/lib/api-client";
-import { FALLBACK_LLM_PRESETS, FALLBACK_TTS_PRESETS } from "@/lib/fallback-catalogs";
+import { FALLBACK_TTS_PRESETS } from "@/lib/fallback-catalogs";
 import { resolveAuditionPlayableUrl } from "@/lib/formatters";
 import { useUrlQueryParam } from "@/lib/url-state";
 import type {
-  LlmCatalogPreset,
   LlmVendorInstance,
   MacosNativeStatus,
   ModelCapabilityKind,
@@ -51,18 +48,6 @@ import type {
 } from "@/types/workbench";
 import { Plus, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-
-function mergeLlmCatalog(remote: LlmCatalogPreset[]): LlmCatalogPreset[] {
-  if (remote.length === 0) {
-    return [...FALLBACK_LLM_PRESETS];
-  }
-  const hasCustom = remote.some((r) => r.vendor_key === "custom");
-  if (hasCustom) {
-    return remote;
-  }
-  const customPreset = FALLBACK_LLM_PRESETS.find((p) => p.vendor_key === "custom");
-  return customPreset ? [...remote, customPreset] : remote;
-}
 
 function mergeTtsCatalog(remote: TtsCatalogPreset[]): TtsCatalogPreset[] {
   if (remote.length === 0) {
@@ -83,13 +68,7 @@ function formatInfraError(err: unknown): string {
   return err instanceof Error ? err.message : "基础设施接口调用失败";
 }
 
-const VALID_INFRA_TABS: readonly InfraCategoryTab[] = [
-  "providers",
-  "llm",
-  "neural_tts",
-  "llm_tts",
-  "macos_cache",
-];
+const VALID_INFRA_TABS: readonly InfraCategoryTab[] = ["providers", "neural_tts", "macos_cache"];
 
 interface AttachDialogState {
   open: boolean;
@@ -108,7 +87,6 @@ export function InfraConfigView() {
   const [catalogVendors, setCatalogVendors] = useState<UnifiedVendorCatalogEntry[]>([]);
   const [providers, setProviders] = useState<ProviderAccountView[]>([]);
   const [storedModels, setStoredModels] = useState<StoredModelMetadata[]>([]);
-  const [llmCatalog, setLlmCatalog] = useState<LlmCatalogPreset[]>([...FALLBACK_LLM_PRESETS]);
   const [ttsCatalog, setTtsCatalog] = useState<TtsCatalogPreset[]>([...FALLBACK_TTS_PRESETS]);
   const [llmVendors, setLlmVendors] = useState<LlmVendorInstance[]>([]);
   const [ttsVendors, setTtsVendors] = useState<TtsVendorInstance[]>([]);
@@ -149,8 +127,6 @@ export function InfraConfigView() {
     editingTts: null,
   });
 
-  const [llmDialogOpen, setLlmDialogOpen] = useState(false);
-  const [editingLlm, setEditingLlm] = useState<LlmVendorInstance | null>(null);
   const [ttsDialogOpen, setTtsDialogOpen] = useState(false);
   const [ttsDefaultCategory, setTtsDefaultCategory] = useState<TtsVendorCategory>("NEURAL_TTS");
   const [editingTts, setEditingTts] = useState<TtsVendorInstance | null>(null);
@@ -160,9 +136,8 @@ export function InfraConfigView() {
   const loadAllInfra = useCallback(async () => {
     setLoading(true);
     try {
-      const [hubRes, llmCatRes, llmListRes, ttsCatRes, ttsListRes] = await Promise.allSettled([
+      const [hubRes, llmListRes, ttsCatRes, ttsListRes] = await Promise.allSettled([
         apiFetchProviderHub(),
-        apiFetchLlmCatalog(),
         apiListLlmVendors(),
         apiFetchTtsCatalog(),
         apiListTtsVendors(),
@@ -171,9 +146,6 @@ export function InfraConfigView() {
         setCatalogVendors(hubRes.value.catalog_vendors);
         setProviders(hubRes.value.providers);
         setStoredModels(hubRes.value.stored_models);
-      }
-      if (llmCatRes.status === "fulfilled") {
-        setLlmCatalog(mergeLlmCatalog(llmCatRes.value));
       }
       if (llmListRes.status === "fulfilled") {
         setLlmVendors(llmListRes.value);
@@ -400,13 +372,10 @@ export function InfraConfigView() {
   };
 
   const neuralTtsList = ttsVendors.filter((v) => v.vendor_category === "NEURAL_TTS");
-  const llmTtsList = ttsVendors.filter((v) => v.vendor_category === "LLM_TTS");
 
   const categoryOptions: ReadonlyArray<SegmentedOption<InfraCategoryTab>> = [
     { value: "providers", label: "厂商与模型中心", count: providers.length },
-    { value: "llm", label: "大模型明细", count: llmVendors.length },
     { value: "neural_tts", label: "神经语音合成", count: neuralTtsList.length },
-    { value: "llm_tts", label: "大模型原生语音", count: llmTtsList.length },
     { value: "macos_cache", label: "本机语音与缓存池", count: cacheStats.entry_count },
   ];
 
@@ -417,7 +386,7 @@ export function InfraConfigView() {
           <h2 className="text-xl font-semibold tracking-tight text-ink">基础设施管理</h2>
           <p className="mt-1 text-xs leading-relaxed text-ink-muted">
             统一管理厂商凭证与专项模型元数据库（Base
-            URL、音色、语种与计价），同时提供本机离线语音与公开音频缓存池监控。
+            URL、音色与计价），同时提供神经语音合成、本机离线语音与公开音频缓存池监控。
           </p>
         </div>
         <Button
@@ -481,7 +450,6 @@ export function InfraConfigView() {
           storedModels={storedModels}
           llmVendors={llmVendors}
           ttsVendors={ttsVendors}
-          loading={loading}
           discoveringProviderId={discoveringProviderId}
           probingIds={probingIds}
           batchProbing={batchProbing}
@@ -534,19 +502,6 @@ export function InfraConfigView() {
               editingTts: m,
             })
           }
-          onEditLegacyLlm={(m) => {
-            setEditingLlm(m);
-            setLlmDialogOpen(true);
-          }}
-          onEditLegacyTts={(m) => {
-            setEditingTts(m);
-            setTtsDefaultCategory(m.vendor_category);
-            setTtsDialogOpen(true);
-          }}
-          onAddLegacyLlm={() => {
-            setEditingLlm(null);
-            setLlmDialogOpen(true);
-          }}
           onBatchProbeLlm={() => {
             void handleBatchProbeLlm();
           }}
@@ -577,43 +532,6 @@ export function InfraConfigView() {
               id: m.id,
               displayName: m.display_name,
               modelId: m.model_id,
-            })
-          }
-        />
-      )}
-
-      {activeCategory === "llm" && (
-        <LlmVendorsCard
-          llmVendors={llmVendors}
-          loading={loading}
-          probingIds={probingIds}
-          togglingId={togglingId}
-          batchProbing={batchProbing}
-          checkMap={checkMap}
-          onAdd={() => {
-            setEditingLlm(null);
-            setLlmDialogOpen(true);
-          }}
-          onBatchProbe={() => {
-            void handleBatchProbeLlm();
-          }}
-          onToggleEnabled={(v, enabled) => {
-            void handleToggleLlmEnabled(v, enabled);
-          }}
-          onProbe={(v) => {
-            setBannerAlert(null);
-            void probeSingleLlm(v, true);
-          }}
-          onEdit={(v) => {
-            setEditingLlm(v);
-            setLlmDialogOpen(true);
-          }}
-          onRequestDelete={(v) =>
-            setPendingDelete({
-              kind: "llm",
-              id: v.id,
-              displayName: v.display_name,
-              modelId: v.model_id,
             })
           }
         />
@@ -676,64 +594,6 @@ export function InfraConfigView() {
         </Card>
       )}
 
-      {activeCategory === "llm_tts" && (
-        <Card>
-          <CardHeader className="pb-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <CardTitle className="text-base">大模型原生语音供应商</CardTitle>
-                <CardDescription>
-                  管理支持直接输出音频的原生语音模型（如千问 Qwen3-TTS /
-                  Qwen-Audio-3.1、DeepSeek、Gemini）。
-                </CardDescription>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  setEditingTts(null);
-                  setTtsDefaultCategory("LLM_TTS");
-                  setTtsDialogOpen(true);
-                }}
-              >
-                <Plus aria-hidden="true" className="size-3.5" />
-                新增原生语音
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <TtsVendorSubTable
-              vendors={llmTtsList}
-              llmVendors={llmVendors}
-              loading={loading}
-              emptyText="尚未添加大模型原生语音供应商，建议在「厂商与模型中心」选择对应厂商并挂载语音模型。"
-              auditioningId={auditioningId}
-              togglingId={togglingId}
-              checkMap={checkMap}
-              onToggleEnabled={(v, enabled) => {
-                void handleToggleTtsEnabled(v, enabled);
-              }}
-              onAudition={(v) => {
-                void handleAuditionSavedTts(v);
-              }}
-              onEdit={(v) => {
-                setEditingTts(v);
-                setTtsDefaultCategory("LLM_TTS");
-                setTtsDialogOpen(true);
-              }}
-              onRequestDelete={(v) =>
-                setPendingDelete({
-                  kind: "tts",
-                  id: v.id,
-                  displayName: v.display_name,
-                  modelId: v.model_id,
-                })
-              }
-            />
-          </CardContent>
-        </Card>
-      )}
-
       {activeCategory === "macos_cache" && (
         <MacosAndCachePanel
           macosNative={macosNative}
@@ -770,16 +630,6 @@ export function InfraConfigView() {
         editingLlm={attachState.editingLlm}
         editingTts={attachState.editingTts}
         onStoredModelsUpdated={setStoredModels}
-        onSaved={() => {
-          void loadAllInfra();
-        }}
-      />
-
-      <LlmVendorDialog
-        open={llmDialogOpen}
-        onOpenChange={setLlmDialogOpen}
-        catalog={llmCatalog}
-        editingVendor={editingLlm}
         onSaved={() => {
           void loadAllInfra();
         }}

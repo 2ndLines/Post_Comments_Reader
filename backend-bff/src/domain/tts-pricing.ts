@@ -9,6 +9,71 @@ import {
 export const TtsCurrencyCodeSchema = z.enum(["CNY", "USD"]);
 export type TtsCurrencyCode = z.infer<typeof TtsCurrencyCodeSchema>;
 
+export const VendorRegionScopeSchema = z.enum(["CN-Region", "Global-Region", "ALL-Regions"]);
+export type VendorRegionScope = z.infer<typeof VendorRegionScopeSchema>;
+
+export const GLOBAL_ONLY_VENDOR_KEYS: ReadonlySet<string> = new Set([
+  "openai",
+  "openai_speech",
+  "gemini",
+  "gemini_tts",
+  "anthropic",
+  "elevenlabs",
+]);
+
+const GLOBAL_ONLY_PROTOCOLS: ReadonlySet<string> = new Set([
+  "gemini_native",
+  "anthropic_native",
+  "gemini_tts",
+  "elevenlabs",
+]);
+
+const GLOBAL_ONLY_HOST_MARKERS: readonly string[] = [
+  "api.openai.com",
+  "api.anthropic.com",
+  "generativelanguage.googleapis.com",
+  "api.elevenlabs.io",
+];
+
+export function isGlobalOnlyVendor(params: {
+  readonly vendorKey?: string | undefined;
+  readonly protocol?: string | undefined;
+  readonly baseUrl?: string | undefined;
+}): boolean {
+  const key = (params.vendorKey ?? "").trim().toLowerCase();
+  if (GLOBAL_ONLY_VENDOR_KEYS.has(key)) {
+    return true;
+  }
+  const proto = (params.protocol ?? "").trim().toLowerCase();
+  if (GLOBAL_ONLY_PROTOCOLS.has(proto)) {
+    return true;
+  }
+  const url = (params.baseUrl ?? "").trim().toLowerCase();
+  return GLOBAL_ONLY_HOST_MARKERS.some((marker) => url.includes(marker));
+}
+
+export function vendorRegionMatches(
+  vendorRegion: VendorRegionScope,
+  targetRegion: RegionCode,
+  guard?: {
+    readonly vendorKey?: string | undefined;
+    readonly protocol?: string | undefined;
+    readonly baseUrl?: string | undefined;
+  },
+): boolean {
+  if (targetRegion === "CN-Region" && guard && isGlobalOnlyVendor(guard)) {
+    return false;
+  }
+  return vendorRegion === targetRegion || vendorRegion === "ALL-Regions";
+}
+
+export function resolveConcreteRegion(
+  scope: VendorRegionScope,
+  fallback: RegionCode = "CN-Region",
+): RegionCode {
+  return scope === "ALL-Regions" ? fallback : scope;
+}
+
 export const TtsBillingModeSchema = z.enum(["PER_10K_CHARS", "PER_MINUTE_AUDIO", "PER_1M_TOKENS"]);
 export type TtsBillingMode = z.infer<typeof TtsBillingModeSchema>;
 
@@ -45,18 +110,21 @@ export interface SimVendorCandidate {
   readonly id: string;
   readonly display_name: string;
   readonly vendor_category: TtsVendorCategory;
-  readonly region: RegionCode;
+  readonly region: VendorRegionScope;
   readonly enabled: boolean;
   readonly priority: number;
   readonly has_api_key: boolean;
   readonly billing: TtsBillingConfig;
+  readonly preset_vendor_key?: string;
+  readonly protocol?: string;
+  readonly base_url?: string;
 }
 
 export interface RouteSimulationRow {
   readonly vendor_id: string;
   readonly display_name: string;
   readonly vendor_category: string;
-  readonly region: RegionCode;
+  readonly region: VendorRegionScope;
   readonly eligible: boolean;
   readonly role_in_chain: "PRIMARY" | "SECONDARY" | "STANDBY" | "INELIGIBLE";
   readonly reason: string;
@@ -151,7 +219,13 @@ function evaluateCandidateEligibility(
   vendor: SimVendorCandidate,
   regionCode: RegionCode,
 ): { readonly eligible: boolean; readonly reason: string } {
-  if (vendor.region !== regionCode) {
+  if (
+    !vendorRegionMatches(vendor.region, regionCode, {
+      vendorKey: vendor.preset_vendor_key,
+      protocol: vendor.protocol,
+      baseUrl: vendor.base_url,
+    })
+  ) {
     return { eligible: false, reason: `region_mismatch:${vendor.region}!=${regionCode}` };
   }
   if (!vendor.enabled) {
@@ -167,7 +241,7 @@ function buildPostSimulationRow(params: {
   readonly vendorId: string;
   readonly displayName: string;
   readonly vendorCategory: string;
-  readonly region: RegionCode;
+  readonly region: VendorRegionScope;
   readonly eligible: boolean;
   readonly roleInChain: RouteSimulationRow["role_in_chain"];
   readonly reason: string;

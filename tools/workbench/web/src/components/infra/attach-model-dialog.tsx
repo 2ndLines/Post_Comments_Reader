@@ -1,5 +1,4 @@
 import {
-  LanguageChipsEditor,
   LlmBillingFields,
   LlmRoleSelector,
   TtsBillingFields,
@@ -50,7 +49,6 @@ import {
   type LlmVendorInstance,
   type ModelCapabilityKind,
   type ProviderAccountView,
-  type RegionCode,
   type StoredModelMetadata,
   TTS_PROTOCOLS_BY_REGION,
   TTS_VENDOR_CATEGORIES,
@@ -60,6 +58,7 @@ import {
   type TtsVendorCategory,
   type TtsVendorInstance,
   VOICE_SLOTS,
+  type VendorRegionScope,
 } from "@/types/workbench";
 import { Activity, AudioLines, Cpu, RefreshCw, Sparkles, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -125,7 +124,7 @@ function buildDefaultVoiceMap(
   return out;
 }
 
-function pickLlmProtocolForRegion(region: RegionCode, candidate?: string): LlmProtocolKind {
+function pickLlmProtocolForRegion(region: VendorRegionScope, candidate?: string): LlmProtocolKind {
   const allowed = LLM_PROTOCOLS_BY_REGION[region];
   if (candidate && (allowed as readonly string[]).includes(candidate)) {
     return candidate as LlmProtocolKind;
@@ -133,7 +132,7 @@ function pickLlmProtocolForRegion(region: RegionCode, candidate?: string): LlmPr
   return allowed[0] ?? "openai_compatible";
 }
 
-function pickTtsProtocolForRegion(region: RegionCode, candidate?: string): TtsProtocolKind {
+function pickTtsProtocolForRegion(region: VendorRegionScope, candidate?: string): TtsProtocolKind {
   const allowed = TTS_PROTOCOLS_BY_REGION[region];
   if (candidate && (allowed as readonly string[]).includes(candidate)) {
     return candidate as TtsProtocolKind;
@@ -357,7 +356,7 @@ async function runDraftVerification(
 }
 
 function ModelProtocolField(props: {
-  region: RegionCode;
+  region: VendorRegionScope;
   capability: ModelCapabilityKind;
   llmProtocol: LlmProtocolKind;
   ttsProtocol: TtsProtocolKind;
@@ -677,11 +676,6 @@ function AttachModelFormBody(props: {
 
       <RoutingAndStatusFields draft={draft} onPatch={props.onPatch} />
 
-      <LanguageChipsEditor
-        selected={draft.supportedLanguages}
-        onChange={(v) => props.onPatch({ supportedLanguages: v })}
-      />
-
       {draft.capability === "llm" ? (
         <>
           <LlmRoleSelector roles={draft.roles} onChange={(v) => props.onPatch({ roles: v })} />
@@ -870,7 +864,7 @@ export function AttachModelDialog(props: AttachModelDialogProps) {
     const voiceHint = meta.capability === "tts" ? `、${meta.voices.length} 个音色` : "";
     setNotice({
       kind: "ok",
-      text: `已自动关联「${meta.model_id}」的协议、Base URL、${meta.supported_languages.length} 种支持语种${voiceHint}与计价配置。`,
+      text: `已自动关联「${meta.model_id}」的协议、Base URL${voiceHint}与计价配置。`,
     });
   };
 
@@ -975,7 +969,7 @@ export function AttachModelDialog(props: AttachModelDialogProps) {
           </DialogTitle>
           <DialogDescription>
             复用当前厂商已存凭证（{REGION_LABELS[provider.region]} · {provider.masked_key_preview}
-            ），选择模型后自动回填协议、Base URL、支持语种、音色与计价方式。
+            ），选择模型后自动回填协议、Base URL、音色与计价方式。
           </DialogDescription>
         </DialogHeader>
 

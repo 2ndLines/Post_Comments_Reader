@@ -26,6 +26,7 @@ import type {
   TtsProtocolKind,
   TtsVendorCategory,
   TtsVendorInstance,
+  VendorRegionScope,
 } from "@/types/workbench";
 
 export async function apiFetchLlmCatalog(): Promise<LlmCatalogPreset[]> {
@@ -47,7 +48,7 @@ export async function apiSaveLlmVendor(payload: {
   provider_id?: string | null;
   preset_vendor_key: string;
   display_name: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   protocol: string;
   base_url: string;
   api_key?: string;
@@ -119,7 +120,7 @@ export async function apiSaveProviderAccount(payload: {
   id?: string;
   vendor_key: string;
   display_name: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   api_key?: string;
   app_id?: string;
   group_id?: string;
@@ -325,7 +326,7 @@ export async function apiSaveTtsVendor(payload: {
   preset_vendor_key: string;
   vendor_category: TtsVendorCategory;
   display_name: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   protocol: string;
   base_url: string;
   api_key?: string;

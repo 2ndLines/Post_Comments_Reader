@@ -498,4 +498,100 @@ describe("Unified Provider Hub & Model Metadata Registry", () => {
       expect(migratedRealtime?.base_url).toBe("wss://maas.qianwenaiapi.com/api-ws/v1/inference");
     });
   });
+
+  it("supports ALL-Regions for CN-compliant vendors while blocking overseas vendors from CN/ALL", async () => {
+    await withTempDir(async (dir) => {
+      const app = new Hono();
+      const providerHubStore = new PersistentProviderHubStore(dir);
+      const mockFetch: typeof fetch = async () =>
+        new Response(JSON.stringify({ ok: true }), { status: 200 });
+      const ttsVendorStore = new PersistentTtsVendorStore(dir, "http://orch.mock", mockFetch);
+
+      registerProviderHubOpsRoutes(app, {
+        providerHubStore,
+        ttsVendorStore,
+        scriptSynthesis: {} as never,
+        orchestratorUrl: "http://orch.mock",
+        fetchImpl: mockFetch,
+      });
+
+      // 1. Overseas vendor (OpenAI) rejected for ALL-Regions and CN-Region
+      const badOpenAi = await app.request("/v2/ops/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vendor_key: "openai",
+          display_name: "OpenAI",
+          region: "ALL-Regions",
+          api_key: "sk-openai-test-9999",
+          default_llm_base_url: "https://api.openai.com/v1",
+        }),
+      });
+      expect(badOpenAi.status).toBe(400);
+      const badOpenAiJson = (await badOpenAi.json()) as { error_code: string };
+      expect(badOpenAiJson.error_code).toBe("INVALID_VENDOR_REGION");
+
+      // 2. Overseas TTS vendor (ElevenLabs) rejected for ALL-Regions directly in TTS store
+      const badTts = await ttsVendorStore.upsertVendor(
+        {
+          preset_vendor_key: "elevenlabs",
+          display_name: "ElevenLabs Illegal ALL",
+          region: "ALL-Regions",
+          protocol: "elevenlabs",
+          base_url: "https://api.elevenlabs.io",
+          api_key: "sk-el-9999",
+          model_id: "eleven_multilingual_v2",
+          billing: { currency: "USD", billing_mode: "PER_10K_CHARS", price_rate: 1.5 },
+        },
+        "trc_bad_region",
+      );
+      expect(badTts.ok).toBe(false);
+      if (!badTts.ok) {
+        expect(badTts.error.error_code).toBe("INVALID_VENDOR_REGION");
+      }
+
+      // 3. CN-compliant vendor (Qwen) accepted for ALL-Regions and routed in BOTH CN and Global
+      const okQwen = await app.request("/v2/ops/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vendor_key: "qwen",
+          display_name: "千问全球通用",
+          region: "ALL-Regions",
+          api_key: "sk-qwen-all-1234",
+          default_llm_base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+        }),
+      });
+      expect(okQwen.status).toBe(200);
+      const okQwenBody = (await okQwen.json()) as { provider: { id: string; region: string } };
+      expect(okQwenBody.provider.region).toBe("ALL-Regions");
+
+      const attachRes = await app.request(
+        `/v2/ops/providers/${encodeURIComponent(okQwenBody.provider.id)}/models/attach`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            capability: "tts",
+            display_name: "Qwen3 TTS Flash ALL",
+            protocol: "dashscope_http_tts",
+            base_url:
+              "https://maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation",
+            model_id: "qwen3-tts-flash",
+            enabled: true,
+            priority: 1,
+            timeout_ms: 12000,
+            billing: { currency: "CNY", billing_mode: "PER_10K_CHARS", price_rate: 0.8 },
+            voices: [{ voice_id: "Cherry", label: "Cherry" }],
+          }),
+        },
+      );
+      expect(attachRes.status).toBe(200);
+
+      const cnVendors = await ttsVendorStore.buildRuntimeCloudVendors("CN-Region");
+      const globalVendors = await ttsVendorStore.buildRuntimeCloudVendors("Global-Region");
+      expect(cnVendors.some((v) => v.modelId === "qwen3-tts-flash")).toBe(true);
+      expect(globalVendors.some((v) => v.modelId === "qwen3-tts-flash")).toBe(true);
+    });
+  });
 });

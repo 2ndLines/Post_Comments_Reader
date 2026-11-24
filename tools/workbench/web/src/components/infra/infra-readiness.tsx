@@ -16,7 +16,7 @@ import type {
   TtsVendorInstance,
 } from "@/types/workbench";
 
-export type InfraCategoryTab = "providers" | "llm" | "neural_tts" | "llm_tts" | "macos_cache";
+export type InfraCategoryTab = "providers" | "neural_tts" | "macos_cache";
 
 export interface VendorCheckRecord {
   readonly ok: boolean;
@@ -53,7 +53,10 @@ function countReadyByRegion<
     if (!hasKey) {
       missingKey += 1;
     }
-    if (item.region === "CN-Region") {
+    if (item.region === "ALL-Regions") {
+      cnReady += 1;
+      globalReady += 1;
+    } else if (item.region === "CN-Region") {
       cnReady += 1;
     } else {
       globalReady += 1;
@@ -91,15 +94,15 @@ export function InfraReadinessStrip(props: {
 }) {
   const llmStat = countReadyByRegion(props.llmVendors);
   const ttsStat = countReadyByRegion(props.ttsVendors);
-  const ttsActive = props.activeCategory === "neural_tts" || props.activeCategory === "llm_tts";
+  const ttsActive = props.activeCategory === "neural_tts";
 
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
       <button
         type="button"
-        onClick={() => props.onSelectCategory("llm")}
+        onClick={() => props.onSelectCategory("providers")}
         className={`rounded-[10px] border p-3.5 text-left transition-colors ${
-          props.activeCategory === "llm"
+          props.activeCategory === "providers"
             ? "border-cool/45 bg-cool-soft/35"
             : "border-rule bg-surface hover:bg-paper-2/60"
         }`}

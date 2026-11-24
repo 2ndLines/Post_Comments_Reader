@@ -531,3 +531,54 @@ def test_real_uvicorn_daemon_ephemeral_port_boot_and_restart_persistence(
     assert len(reloaded["vendors"]) == 1
     assert reloaded["vendors"][0]["id"] == "daemon_v1"
     assert reloaded["vendors"][0]["masked_key_preview"] == "***7788"
+
+
+def test_all_regions_vendor_routing_and_overseas_compliance_guard(tmp_path: Path) -> None:
+    app = create_app(data_dir=tmp_path / "orch_all_regions")
+    client = TestClient(app)
+
+    # Overseas vendor (OpenAI / Gemini) MUST be rejected when configured as ALL-Regions or CN-Region
+    bad_openai = client.post(
+        "/internal/v2/vendors/llm",
+        json={
+            "id": "illegal_openai_all",
+            "preset_vendor_key": "openai",
+            "display_name": "Illegal OpenAI ALL",
+            "region": "ALL-Regions",
+            "protocol": "openai_compatible",
+            "base_url": "https://api.openai.com/v1",
+            "api_key": "sk-oa-bad-1111",
+            "model_id": "gpt-4o-mini",
+            "billing": {
+                "currency": "USD",
+                "billing_mode": "PER_1M_TOKENS",
+                "input_price_per_1m_tokens": 0.15,
+                "output_price_per_1m_tokens": 0.60,
+            },
+        },
+    )
+    assert bad_openai.status_code == 422
+
+    # CN-compliant vendor (Qwen) CAN be configured as ALL-Regions and serves BOTH CN and Global
+    ok_qwen = client.post(
+        "/internal/v2/vendors/llm",
+        json={
+            "id": "qwen_all_01",
+            "preset_vendor_key": "qwen",
+            "display_name": "Qwen ALL Regions",
+            "region": "ALL-Regions",
+            "protocol": "openai_compatible",
+            "base_url": "https://maas.qianwenaiapi.com/compatible-mode/v1",
+            "api_key": "sk-qwen-all-8888",
+            "model_id": "qwen-plus",
+            "priority": 1,
+            "billing": _sample_billing_cny(),
+        },
+    )
+    assert ok_qwen.status_code == 200
+    assert ok_qwen.json()["vendor"]["region"] == "ALL-Regions"
+
+    cn_plan = client.get("/internal/v2/llm/route-plan?region_code=CN-Region").json()
+    global_plan = client.get("/internal/v2/llm/route-plan?region_code=Global-Region").json()
+    assert cn_plan["roles"][0]["vendor_id"] == "qwen_all_01"
+    assert global_plan["roles"][0]["vendor_id"] == "qwen_all_01"

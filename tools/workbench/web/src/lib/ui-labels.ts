@@ -8,7 +8,6 @@ import type {
   LlmRoleSlot,
   MountedWorkflowKind,
   PerPostOverride,
-  RegionCode,
   SubscriptionTier,
   TargetLanguageCode,
   TtsBillingMode,
@@ -16,13 +15,15 @@ import type {
   TtsVendorCategory,
   UnitKind,
   UtteranceKind,
+  VendorRegionScope,
   VideoChapterMode,
   VoiceSlot,
 } from "@/types/workbench";
 
-export const REGION_LABELS: Readonly<Record<RegionCode, string>> = {
+export const REGION_LABELS: Readonly<Record<VendorRegionScope, string>> = {
   "CN-Region": "中国内地",
   "Global-Region": "海外通用",
+  "ALL-Regions": "全球通用",
 };
 
 export const CACHE_DOMAIN_LABELS: Readonly<Record<CacheDomain, string>> = {

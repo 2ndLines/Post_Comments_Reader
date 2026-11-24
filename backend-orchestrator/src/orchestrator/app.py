@@ -393,7 +393,8 @@ def _handle_resolve_linked_key(
     rec = store.get_vendor_record(req.llm_vendor_id)
     if rec is None:
         return _json_error(404, "LLM_VENDOR_NOT_FOUND", "关联的大模型供应商不存在")
-    if rec.region != req.expected_region:
+    region_ok = rec.region == req.expected_region or rec.region == "ALL-Regions"
+    if not region_ok:
         return _json_error(
             403,
             "REGION_ISOLATION_MISMATCH",

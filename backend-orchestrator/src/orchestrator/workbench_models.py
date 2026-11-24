@@ -18,6 +18,7 @@ from orchestrator.contracts import (
 )
 
 BillingCurrency = Literal["CNY", "USD"]
+VendorRegionScope = Literal["CN-Region", "Global-Region", "ALL-Regions"]
 LlmBillingMode = Literal["PER_1M_TOKENS", "PER_CALL"]
 ThinkingMode = Literal["disabled", "enabled", "auto"]
 LlmProtocolKind = Literal["openai_compatible", "gemini_native", "anthropic_native"]
@@ -34,6 +35,43 @@ VoiceSlot = Literal[
 ]
 
 ALL_LLM_ROLES: tuple[LlmRoleSlot, ...] = ("selector", "translator", "verifier", "moderator")
+GLOBAL_ONLY_LLM_VENDOR_KEYS: frozenset[str] = frozenset({"openai", "gemini", "anthropic"})
+GLOBAL_ONLY_LLM_PROTOCOLS: frozenset[str] = frozenset({"gemini_native", "anthropic_native"})
+GLOBAL_ONLY_LLM_HOST_MARKERS: tuple[str, ...] = (
+    "api.openai.com",
+    "api.anthropic.com",
+    "generativelanguage.googleapis.com",
+)
+
+
+def is_global_only_llm_vendor(
+    vendor_key: str,
+    protocol: str = "",
+    base_url: str = "",
+) -> bool:
+    """Return True when the vendor/protocol/endpoint is restricted to Global-Region only."""
+    if vendor_key.strip().lower() in GLOBAL_ONLY_LLM_VENDOR_KEYS:
+        return True
+    if protocol in GLOBAL_ONLY_LLM_PROTOCOLS:
+        return True
+    url_lower = base_url.strip().lower()
+    return any(marker in url_lower for marker in GLOBAL_ONLY_LLM_HOST_MARKERS)
+
+
+def llm_vendor_region_matches(
+    vendor_region: VendorRegionScope,
+    target_region: RegionCode,
+    *,
+    vendor_key: str = "",
+    protocol: str = "",
+    base_url: str = "",
+) -> bool:
+    """Check whether a configured LLM vendor may legally serve the target user region."""
+    if target_region == "CN-Region" and is_global_only_llm_vendor(
+        vendor_key, protocol, base_url
+    ):
+        return False
+    return vendor_region == target_region or vendor_region == "ALL-Regions"
 
 
 def _require_non_neg_float(raw: dict[str, Any], key: str) -> float:
@@ -153,7 +191,7 @@ class LlmVendorRecord(BaseModel):
     provider_id: str | None = Field(default=None, max_length=80)
     preset_vendor_key: str = Field(default="custom", min_length=1, max_length=64)
     display_name: str = Field(min_length=1, max_length=120)
-    region: RegionCode
+    region: VendorRegionScope
     protocol: LlmProtocolKind
     base_url: str = Field(min_length=8, max_length=256)
     api_key: str = ""
@@ -174,7 +212,7 @@ class LlmVendorInstance(BaseModel):
     provider_id: str | None = None
     preset_vendor_key: str
     display_name: str
-    region: RegionCode
+    region: VendorRegionScope
     protocol: LlmProtocolKind
     base_url: str
     model_id: str
@@ -196,7 +234,7 @@ class UpsertLlmVendorRequest(BaseModel):
     provider_id: str | None = Field(default=None, max_length=80)
     preset_vendor_key: str = Field(default="custom", min_length=1, max_length=64)
     display_name: str = Field(min_length=1, max_length=120)
-    region: RegionCode
+    region: VendorRegionScope
     protocol: LlmProtocolKind
     base_url: str = Field(min_length=8, max_length=256)
     api_key: str | None = None
@@ -209,12 +247,23 @@ class UpsertLlmVendorRequest(BaseModel):
     inference_params: LlmInferenceParams = Field(default_factory=LlmInferenceParams)
     supported_languages: tuple[str, ...] = ()
 
+    @model_validator(mode="after")
+    def _validate_region_compliance(self) -> UpsertLlmVendorRequest:
+        if (
+            is_global_only_llm_vendor(self.preset_vendor_key, self.protocol, self.base_url)
+            and self.region != "Global-Region"
+        ):
+            raise ValueError(
+                "海外厂商（OpenAI / Gemini / Anthropic）仅允许配置为「海外通用 (Global-Region)」"
+            )
+        return self
+
 
 class SyncProviderLlmCredentialsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     provider_id: str = Field(min_length=1, max_length=80)
-    region: RegionCode
+    region: VendorRegionScope
     api_key: str | None = None
 
 
@@ -222,7 +271,7 @@ class LlmProbeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     vendor_id: str | None = Field(default=None, max_length=64)
-    region: RegionCode | None = None
+    region: VendorRegionScope | None = None
     preset_vendor_key: str | None = Field(default=None, max_length=64)
     protocol: LlmProtocolKind | None = None
     base_url: str | None = Field(default=None, max_length=256)
@@ -281,7 +330,7 @@ class ResolveLinkedKeyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     llm_vendor_id: str = Field(min_length=1, max_length=64)
-    expected_region: RegionCode
+    expected_region: VendorRegionScope
 
 
 class PromptVersionRecord(BaseModel):

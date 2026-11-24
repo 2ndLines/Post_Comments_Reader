@@ -1,6 +1,7 @@
 import { synthesizeDeterministicPcmWav, synthesizeSilentPcmWav } from "../../domain/audio-format";
 import type { RegionCode, SubscriptionTier } from "../../domain/contracts";
 import { bytesToHex, hexToBytes, sha256BytesSync } from "../../domain/sha256";
+import { type VendorRegionScope, vendorRegionMatches } from "../../domain/tts-pricing";
 import { sanitizeTtsInputText } from "../../domain/tts-sanitizer";
 import { type HedgedTtsConfig, HedgedTtsGateway } from "../../pipeline/hedged-tts";
 import type { ObservabilityPort, TtsProviderPort, TtsSynthesisChunk } from "../../ports";
@@ -36,7 +37,7 @@ export type TtsWebSocketFactory = (
 export interface CloudTtsVendorConfig {
   readonly id: string;
   readonly displayName: string;
-  readonly region: RegionCode;
+  readonly region: VendorRegionScope;
   readonly protocol: TtsProtocolKind;
   readonly baseUrl: string;
   readonly apiKey: string;
@@ -52,7 +53,7 @@ export interface CloudTtsVendorConfig {
 export interface RedactedTtsVendorStatus {
   readonly id: string;
   readonly displayName: string;
-  readonly region: RegionCode;
+  readonly region: VendorRegionScope;
   readonly protocol: TtsProtocolKind;
   readonly baseUrl: string;
   readonly modelId: string;
@@ -67,7 +68,7 @@ export interface RedactedTtsVendorStatus {
 
 export interface TtsRouteCandidateAudit {
   readonly id: string;
-  readonly region: RegionCode;
+  readonly region: VendorRegionScope;
   readonly eligible: boolean;
   readonly reason: string;
 }
@@ -1157,7 +1158,12 @@ function evaluateVendorCandidate(
   vendor: CloudTtsVendorConfig,
   deployRegion: RegionCode,
 ): TtsRouteCandidateAudit {
-  if (vendor.region !== deployRegion) {
+  if (
+    !vendorRegionMatches(vendor.region, deployRegion, {
+      protocol: vendor.protocol,
+      baseUrl: vendor.baseUrl,
+    })
+  ) {
     return {
       id: vendor.id,
       region: vendor.region,
@@ -1203,7 +1209,14 @@ export class SessionTtsIntelligentRouter {
 
   public listPublicStatus(filterRegion?: RegionCode): readonly RedactedTtsVendorStatus[] {
     return this.vendors
-      .filter((vendor) => (filterRegion ? vendor.region === filterRegion : true))
+      .filter((vendor) =>
+        filterRegion
+          ? vendorRegionMatches(vendor.region, filterRegion, {
+              protocol: vendor.protocol,
+              baseUrl: vendor.baseUrl,
+            })
+          : true,
+      )
       .slice()
       .sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id))
       .map(redactTtsVendorConfig);

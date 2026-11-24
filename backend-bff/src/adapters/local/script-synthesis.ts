@@ -25,7 +25,11 @@ import { bytesToHex, computeUnitSha256, sha256HexSync } from "../../domain/sha25
 import {
   type TtsBillingConfig,
   TtsBillingConfigSchema,
+  type VendorRegionScope,
+  VendorRegionScopeSchema,
   computeTtsSliceCost,
+  resolveConcreteRegion,
+  vendorRegionMatches,
 } from "../../domain/tts-pricing";
 import { sanitizeTtsInputText } from "../../domain/tts-sanitizer";
 import type { VerifiedGatewayContext } from "../../pipeline/security-gate";
@@ -86,7 +90,7 @@ export const SynthesizeScriptRequestSchema = z.object({
 });
 
 const DraftVendorInputSchema = z.object({
-  region: RegionCodeSchema.optional(),
+  region: VendorRegionScopeSchema.optional(),
   protocol: TtsProtocolKindSchema,
   base_url: z.string().trim().max(512).optional(),
   api_key: z.string().max(512).optional(),
@@ -111,7 +115,7 @@ export const AuditionTtsRequestSchema = z.object({
   account_id: z.string().trim().max(128).optional(),
   draft_vendor: z.record(z.unknown()).optional(),
   draft: z.record(z.unknown()).optional(),
-  region: RegionCodeSchema.optional(),
+  region: VendorRegionScopeSchema.optional(),
   protocol: TtsProtocolKindSchema.optional(),
   base_url: z.string().trim().max(512).optional(),
   api_key: z.string().max(512).optional(),
@@ -279,6 +283,7 @@ function buildCloudVendorExecutor(
   cloudConfig: CloudTtsVendorConfig,
   billing: TtsBillingConfig | null,
   fetchImpl: typeof fetch,
+  effectiveRegion?: RegionCode,
 ): ResolvedSynthesisExecutor {
   const adapter = new HttpNeuralTtsAdapter(cloudConfig, fetchImpl);
   const pickCloudVoice = (p: {
@@ -293,7 +298,7 @@ function buildCloudVendorExecutor(
   };
   return {
     providerId: cloudConfig.id,
-    region: cloudConfig.region,
+    region: effectiveRegion ?? resolveConcreteRegion(cloudConfig.region),
     billing,
     secretToScrub: cloudConfig.apiKey,
     resolveVoiceId: async (p) => pickCloudVoice(p),
@@ -562,7 +567,10 @@ export class ScriptSynthesisService {
     if (input.mode === "macos" || input.vendor_id === "macos") {
       return {
         ok: true,
-        value: buildMacOsExecutor(input.region ?? "Global-Region", input.voice_id),
+        value: buildMacOsExecutor(
+          resolveConcreteRegion(input.region ?? "Global-Region", "Global-Region"),
+          input.voice_id,
+        ),
       };
     }
 
@@ -648,7 +656,7 @@ export class ScriptSynthesisService {
 
   private buildDraftCloudVendorConfig(
     draft: z.infer<typeof DraftVendorInputSchema>,
-    region: RegionCode,
+    region: VendorRegionScope,
     baseUrl: string,
     apiKey: string,
   ): CloudTtsVendorConfig {
@@ -798,7 +806,13 @@ export class ScriptSynthesisService {
           },
         };
       }
-      if (saved.region !== regionCode) {
+      if (
+        !vendorRegionMatches(saved.region, regionCode, {
+          vendorKey: saved.preset_vendor_key,
+          protocol: saved.protocol,
+          baseUrl: saved.base_url,
+        })
+      ) {
         return {
           ok: false,
           error: {
@@ -815,7 +829,7 @@ export class ScriptSynthesisService {
       }
       return {
         ok: true,
-        value: buildCloudVendorExecutor(cloudRes.value, saved.billing, this.fetchImpl),
+        value: buildCloudVendorExecutor(cloudRes.value, saved.billing, this.fetchImpl, regionCode),
       };
     }
 
@@ -854,7 +868,12 @@ export class ScriptSynthesisService {
       route.explanation.selectedProviderId,
     );
     if (matchedCloud) {
-      return buildCloudVendorExecutor(matchedCloud, matchedVendor?.billing ?? null, this.fetchImpl);
+      return buildCloudVendorExecutor(
+        matchedCloud,
+        matchedVendor?.billing ?? null,
+        this.fetchImpl,
+        regionCode,
+      );
     }
     if (route.primary === macAdapter) {
       return buildMacOsExecutor(regionCode, voiceOverride);

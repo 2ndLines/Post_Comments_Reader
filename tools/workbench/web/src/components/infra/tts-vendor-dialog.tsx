@@ -33,9 +33,8 @@ import {
   CURRENCY_CODES,
   type CacheDomain,
   type CurrencyCode,
+  GLOBAL_ONLY_VENDOR_KEYS,
   type LlmVendorInstance,
-  REGION_CODES,
-  type RegionCode,
   TTS_BILLING_MODES,
   TTS_PROTOCOLS_BY_REGION,
   TTS_VENDOR_CATEGORIES,
@@ -45,7 +44,9 @@ import {
   type TtsProtocolKind,
   type TtsVendorCategory,
   type TtsVendorInstance,
+  VENDOR_REGION_SCOPES,
   VOICE_SLOTS,
+  type VendorRegionScope,
 } from "@/types/workbench";
 import { AudioLines, Link2, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -86,7 +87,7 @@ function buildTtsSaveRequestPayload(params: {
   presetKey: string;
   category: TtsVendorCategory;
   displayName: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   protocol: TtsProtocolKind;
   baseUrl: string;
   apiKey: string;
@@ -158,7 +159,7 @@ export function TtsVendorDialog({
   const [category, setCategory] = useState<TtsVendorCategory>(defaultCategory);
   const [presetKey, setPresetKey] = useState("volcengine");
   const [displayName, setDisplayName] = useState("");
-  const [region, setRegion] = useState<RegionCode>("CN-Region");
+  const [region, setRegion] = useState<VendorRegionScope>("CN-Region");
   const [protocol, setProtocol] = useState<TtsProtocolKind>("volcengine_http");
   const [baseUrl, setBaseUrl] = useState("");
   const [modelId, setModelId] = useState("");
@@ -188,8 +189,13 @@ export function TtsVendorDialog({
   );
   const activePreset = catalog.find((c) => c.vendor_key === presetKey) ?? null;
   const availableProtocols = TTS_PROTOCOLS_BY_REGION[region];
+  const allowedRegions: readonly VendorRegionScope[] = GLOBAL_ONLY_VENDOR_KEYS.has(
+    presetKey.toLowerCase(),
+  )
+    ? ["Global-Region"]
+    : VENDOR_REGION_SCOPES;
 
-  const handleRegionChange = (nextRegion: RegionCode) => {
+  const handleRegionChange = (nextRegion: VendorRegionScope) => {
     setRegion(nextRegion);
     const nextProtocols = TTS_PROTOCOLS_BY_REGION[nextRegion];
     if (!nextProtocols.includes(protocol) && nextProtocols[0]) {
@@ -197,7 +203,7 @@ export function TtsVendorDialog({
     }
     if (linkedLlmId !== "NONE") {
       const linked = llmVendors.find((v) => v.id === linkedLlmId);
-      if (linked && linked.region !== nextRegion) {
+      if (linked && linked.region !== nextRegion && linked.region !== "ALL-Regions") {
         setLinkedLlmId("NONE");
       }
     }
@@ -448,12 +454,15 @@ export function TtsVendorDialog({
             </div>
             <div className="space-y-1.5">
               <Label>所属区域</Label>
-              <Select value={region} onValueChange={(v) => handleRegionChange(v as RegionCode)}>
+              <Select
+                value={region}
+                onValueChange={(v) => handleRegionChange(v as VendorRegionScope)}
+              >
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent position="popper">
-                  {REGION_CODES.map((r) => (
+                  {allowedRegions.map((r) => (
                     <SelectItem key={r} value={r}>
                       {REGION_LABELS[r]}
                     </SelectItem>
@@ -605,7 +614,7 @@ export function TtsVendorDialog({
 }
 
 function TtsCredentialsBox(props: {
-  region: RegionCode;
+  region: VendorRegionScope;
   protocol: TtsProtocolKind;
   llmVendors: readonly LlmVendorInstance[];
   linkedLlmId: string;
@@ -636,7 +645,9 @@ function TtsCredentialsBox(props: {
               {props.llmVendors.map((llm) => (
                 <SelectItem key={llm.id} value={llm.id}>
                   {llm.display_name}（{REGION_LABELS[llm.region]}）
-                  {llm.region === props.region ? " · 同区域可共享" : " · 跨区域不可共享"}
+                  {llm.region === props.region || llm.region === "ALL-Regions"
+                    ? " · 同区域可共享"
+                    : " · 跨区域不可共享"}
                 </SelectItem>
               ))}
             </SelectContent>

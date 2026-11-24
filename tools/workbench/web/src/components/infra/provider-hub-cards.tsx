@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import {
-  LANGUAGE_LABELS,
   LLM_PROTOCOL_LABELS,
   LLM_ROLE_LABELS,
   REGION_LABELS,
@@ -15,7 +14,6 @@ import type {
   LlmVendorInstance,
   ModelCapabilityKind,
   ProviderAccountView,
-  TargetLanguageCode,
   TtsVendorInstance,
 } from "@/types/workbench";
 import {
@@ -29,11 +27,6 @@ import {
   Trash2,
   Volume2,
 } from "lucide-react";
-
-function formatLanguageChip(code: string): string {
-  const known = LANGUAGE_LABELS[code as TargetLanguageCode];
-  return known ? `${known}` : code;
-}
 
 function formatLlmBillingShort(v: LlmVendorInstance): string {
   if (v.billing.billing_mode === "PER_CALL") {
@@ -57,7 +50,6 @@ function AttachedLlmRow(props: {
   onDelete: () => void;
 }) {
   const { model } = props;
-  const langs = model.supported_languages ?? [];
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background px-3.5 py-2.5">
       <div className="min-w-0 flex-1 space-y-1">
@@ -80,9 +72,6 @@ function AttachedLlmRow(props: {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
           <span className="truncate font-mono">{model.base_url}</span>
           <span>计价：{formatLlmBillingShort(model)}</span>
-          {langs.length > 0 ? (
-            <span>语言：{langs.slice(0, 4).map(formatLanguageChip).join(" / ")}</span>
-          ) : null}
         </div>
       </div>
 
@@ -140,7 +129,6 @@ function AttachedTtsRow(props: {
   onDelete: () => void;
 }) {
   const { model } = props;
-  const langs = model.supported_languages ?? [];
   const hostVoice = model.voice_map.HOST_PRIMARY || Object.values(model.voice_map)[0] || "默认音色";
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-background px-3.5 py-2.5">
@@ -162,9 +150,6 @@ function AttachedTtsRow(props: {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
           <span className="truncate font-mono">{model.base_url}</span>
           <span>计价：{formatTtsBillingShort(model)}</span>
-          {langs.length > 0 ? (
-            <span>语言：{langs.slice(0, 4).map(formatLanguageChip).join(" / ")}</span>
-          ) : null}
         </div>
       </div>
 
@@ -254,7 +239,7 @@ export function ProviderHubCard(props: {
               </Badge>
             </div>
             <CardDescription className="text-xs">
-              共享同一份厂商访问凭证，按需挂载多个文本大模型与语音合成模型；选中模型时自动回填接口地址、音色、支持语言与计价方式。
+              共享同一份厂商访问凭证，按需挂载多个文本大模型与语音合成模型；选中模型时自动回填接口地址、音色与计价方式。
             </CardDescription>
           </div>
 

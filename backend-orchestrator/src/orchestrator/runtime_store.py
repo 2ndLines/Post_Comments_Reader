@@ -9,7 +9,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from orchestrator.cleaning import clean_raw_items, merge_units_deduplicated
-from orchestrator.contracts import RegionCode
 from orchestrator.language_router import detect_post_source_language
 from orchestrator.text_cache_store import (
     MS_PER_HOUR,
@@ -42,6 +41,8 @@ from orchestrator.workbench_models import (
     UpdateTextCachePolicyRequest,
     UpdateTextCachePolicyResponse,
     UpsertLlmVendorRequest,
+    VendorRegionScope,
+    is_global_only_llm_vendor,
 )
 
 DIRECTOR_SEED_PROMPT_BODY = (
@@ -351,7 +352,7 @@ class OrchestratorRuntimeStore:
         self,
         provider_id: str,
         *,
-        region: RegionCode,
+        region: VendorRegionScope,
         api_key: str | None = None,
     ) -> int:
         with self._lock:
@@ -362,10 +363,17 @@ class OrchestratorRuntimeStore:
                 if item.provider_id != provider_id:
                     next_list.append(item)
                     continue
+                effective_region: VendorRegionScope = (
+                    "Global-Region"
+                    if is_global_only_llm_vendor(
+                        item.preset_vendor_key, item.protocol, item.base_url
+                    )
+                    else region
+                )
                 next_list.append(
                     item.model_copy(
                         update={
-                            "region": region,
+                            "region": effective_region,
                             "api_key": clean_key if clean_key else item.api_key,
                         }
                     )

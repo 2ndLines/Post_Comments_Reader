@@ -1,4 +1,5 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,10 +21,11 @@ import {
 import { WorkbenchApiError, apiSaveProviderAccount } from "@/lib/api-client";
 import { REGION_LABELS } from "@/lib/ui-labels";
 import {
+  GLOBAL_ONLY_VENDOR_KEYS,
   type ProviderAccountView,
-  REGION_CODES,
-  type RegionCode,
   type UnifiedVendorCatalogEntry,
+  VENDOR_REGION_SCOPES,
+  type VendorRegionScope,
 } from "@/types/workbench";
 import { KeyRound } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -43,23 +45,54 @@ function formatError(err: unknown): string {
   return err instanceof Error ? err.message : "保存厂商凭证失败";
 }
 
+function resolveAllowedRegionsForVendor(vendorKey: string): readonly VendorRegionScope[] {
+  return GLOBAL_ONLY_VENDOR_KEYS.has(vendorKey.toLowerCase())
+    ? ["Global-Region"]
+    : VENDOR_REGION_SCOPES;
+}
+
+function isOpenAiCompatibleVendor(tpl: UnifiedVendorCatalogEntry | null): boolean {
+  if (!tpl) {
+    return false;
+  }
+  return tpl.default_llm_protocol === "openai_compatible";
+}
+
+function resolveInitialBaseUrl(
+  tpl: UnifiedVendorCatalogEntry | null,
+  editing: ProviderAccountView | null,
+): string {
+  if (editing) {
+    return editing.default_llm_base_url || editing.default_tts_base_url || "";
+  }
+  return tpl?.default_llm_base_url || tpl?.default_tts_base_url || "";
+}
+
 function buildProviderSavePayload(params: {
   editingId?: string;
   vendorKey: string;
   displayName: string;
-  region: RegionCode;
+  region: VendorRegionScope;
   apiKey: string;
   appId: string;
   groupId: string;
-  defaultLlmBaseUrl: string;
-  defaultTtsBaseUrl: string;
+  baseUrl: string;
+  preservedTtsBaseUrl: string;
+  supportsLlm: boolean;
 }): Parameters<typeof apiSaveProviderAccount>[0] {
+  const trimmedUrl = params.baseUrl.trim();
   const payload: Parameters<typeof apiSaveProviderAccount>[0] = {
     vendor_key: params.vendorKey,
     display_name: params.displayName.trim(),
     region: params.region,
-    default_llm_base_url: params.defaultLlmBaseUrl.trim(),
-    default_tts_base_url: params.defaultTtsBaseUrl.trim(),
+    ...(params.supportsLlm
+      ? {
+          default_llm_base_url: trimmedUrl,
+          ...(params.preservedTtsBaseUrl
+            ? { default_tts_base_url: params.preservedTtsBaseUrl }
+            : {}),
+        }
+      : { default_tts_base_url: trimmedUrl }),
   };
   if (params.editingId) {
     payload.id = params.editingId;
@@ -85,27 +118,33 @@ export function ProviderAccountDialog({
 }: ProviderAccountDialogProps) {
   const [vendorKey, setVendorKey] = useState("qwen");
   const [displayName, setDisplayName] = useState("");
-  const [region, setRegion] = useState<RegionCode>("CN-Region");
+  const [region, setRegion] = useState<VendorRegionScope>("CN-Region");
   const [apiKey, setApiKey] = useState("");
   const [appId, setAppId] = useState("");
   const [groupId, setGroupId] = useState("");
-  const [defaultLlmBaseUrl, setDefaultLlmBaseUrl] = useState("");
-  const [defaultTtsBaseUrl, setDefaultTtsBaseUrl] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [preservedTtsBaseUrl, setPreservedTtsBaseUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const selectedTemplate = catalogVendors.find((c) => c.vendor_key === vendorKey) ?? null;
+  const allowedRegions = resolveAllowedRegionsForVendor(vendorKey);
+  const isGlobalOnly = allowedRegions.length === 1 && allowedRegions[0] === "Global-Region";
+  const openAiCompatible = isOpenAiCompatibleVendor(selectedTemplate);
+  const supportsLlm = selectedTemplate ? selectedTemplate.capabilities.includes("llm") : true;
 
   const applyTemplate = useCallback(
     (nextKey: string) => {
       setVendorKey(nextKey);
       setErrorMsg(null);
-      const tpl = catalogVendors.find((c) => c.vendor_key === nextKey);
+      const tpl = catalogVendors.find((c) => c.vendor_key === nextKey) ?? null;
       if (!tpl) return;
       setDisplayName(tpl.display_name);
-      setRegion(tpl.default_region);
-      setDefaultLlmBaseUrl(tpl.default_llm_base_url);
-      setDefaultTtsBaseUrl(tpl.default_tts_base_url);
+      setRegion(
+        GLOBAL_ONLY_VENDOR_KEYS.has(nextKey.toLowerCase()) ? "Global-Region" : tpl.default_region,
+      );
+      setBaseUrl(resolveInitialBaseUrl(tpl, null));
+      setPreservedTtsBaseUrl(tpl.default_tts_base_url);
     },
     [catalogVendors],
   );
@@ -115,13 +154,20 @@ export function ProviderAccountDialog({
     setErrorMsg(null);
     setApiKey("");
     if (editingProvider) {
+      const tpl = catalogVendors.find((c) => c.vendor_key === editingProvider.vendor_key) ?? null;
       setVendorKey(editingProvider.vendor_key);
       setDisplayName(editingProvider.display_name);
-      setRegion(editingProvider.region);
+      setRegion(
+        GLOBAL_ONLY_VENDOR_KEYS.has(editingProvider.vendor_key.toLowerCase())
+          ? "Global-Region"
+          : editingProvider.region,
+      );
       setAppId(editingProvider.app_id ?? "");
       setGroupId(editingProvider.group_id ?? "");
-      setDefaultLlmBaseUrl(editingProvider.default_llm_base_url);
-      setDefaultTtsBaseUrl(editingProvider.default_tts_base_url);
+      setBaseUrl(resolveInitialBaseUrl(tpl, editingProvider));
+      setPreservedTtsBaseUrl(
+        editingProvider.default_tts_base_url || tpl?.default_tts_base_url || "",
+      );
       return;
     }
     const firstKey = catalogVendors[0]?.vendor_key ?? "qwen";
@@ -154,8 +200,9 @@ export function ProviderAccountDialog({
         apiKey,
         appId,
         groupId,
-        defaultLlmBaseUrl,
-        defaultTtsBaseUrl,
+        baseUrl,
+        preservedTtsBaseUrl,
+        supportsLlm,
       });
       const saved = await apiSaveProviderAccount(payload);
       onSaved(saved);
@@ -190,7 +237,7 @@ export function ProviderAccountDialog({
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>厂商模板</Label>
+              <Label>大模型厂商</Label>
               <Select
                 value={vendorKey}
                 disabled={Boolean(editingProvider)}
@@ -210,18 +257,23 @@ export function ProviderAccountDialog({
             </div>
             <div className="space-y-1.5">
               <Label>所属区域</Label>
-              <Select value={region} onValueChange={(v) => setRegion(v as RegionCode)}>
+              <Select value={region} onValueChange={(v) => setRegion(v as VendorRegionScope)}>
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent position="popper">
-                  {REGION_CODES.map((r) => (
+                  {allowedRegions.map((r) => (
                     <SelectItem key={r} value={r}>
                       {REGION_LABELS[r]}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {isGlobalOnly ? (
+                <p className="text-[11px] text-muted-foreground">
+                  海外厂商仅限「海外通用」，中国内地流量不会路由至此。
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -256,27 +308,22 @@ export function ProviderAccountDialog({
             />
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="prov-llm-url">默认文本模型接口地址（选填）</Label>
-              <Input
-                id="prov-llm-url"
-                value={defaultLlmBaseUrl}
-                onChange={(e) => setDefaultLlmBaseUrl(e.target.value)}
-                placeholder="https://maas.qianwenaiapi.com/compatible-mode/v1"
-                className="font-mono text-xs"
-              />
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <Label htmlFor="prov-base-url">Base URL</Label>
+              {openAiCompatible ? (
+                <Badge variant="secondary" className="text-[10px]">
+                  OpenAI 兼容
+                </Badge>
+              ) : null}
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="prov-tts-url">默认语音模型接口地址（选填）</Label>
-              <Input
-                id="prov-tts-url"
-                value={defaultTtsBaseUrl}
-                onChange={(e) => setDefaultTtsBaseUrl(e.target.value)}
-                placeholder="https://cn-beijing.maas.qianwenaiapi.com/api/v1"
-                className="font-mono text-xs"
-              />
-            </div>
+            <Input
+              id="prov-base-url"
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder="https://api.deepseek.com"
+              className="font-mono text-xs"
+            />
           </div>
 
           {showAppOrGroup ? (

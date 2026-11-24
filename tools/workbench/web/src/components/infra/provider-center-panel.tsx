@@ -1,8 +1,7 @@
 import type { VendorCheckRecord } from "@/components/infra/infra-readiness";
 import { ProviderHubCard } from "@/components/infra/provider-hub-cards";
-import { LlmVendorsCard, TtsVendorSubTable } from "@/components/infra/vendor-tables";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import type {
   LlmVendorInstance,
   ModelCapabilityKind,
@@ -17,7 +16,6 @@ export function ProviderCenterPanel(props: {
   storedModels: readonly StoredModelMetadata[];
   llmVendors: readonly LlmVendorInstance[];
   ttsVendors: readonly TtsVendorInstance[];
-  loading: boolean;
   discoveringProviderId: string | null;
   probingIds: ReadonlySet<string>;
   batchProbing: boolean;
@@ -31,9 +29,6 @@ export function ProviderCenterPanel(props: {
   onAttachModel: (provider: ProviderAccountView, capability: ModelCapabilityKind) => void;
   onEditAttachedLlm: (provider: ProviderAccountView, model: LlmVendorInstance) => void;
   onEditAttachedTts: (provider: ProviderAccountView, model: TtsVendorInstance) => void;
-  onEditLegacyLlm: (model: LlmVendorInstance) => void;
-  onEditLegacyTts: (model: TtsVendorInstance) => void;
-  onAddLegacyLlm: () => void;
   onBatchProbeLlm: () => void;
   onToggleLlm: (model: LlmVendorInstance, enabled: boolean) => void;
   onToggleTts: (model: TtsVendorInstance, enabled: boolean) => void;
@@ -42,13 +37,6 @@ export function ProviderCenterPanel(props: {
   onDeleteLlm: (model: LlmVendorInstance) => void;
   onDeleteTts: (model: TtsVendorInstance) => void;
 }) {
-  const providerIds = new Set(props.providers.map((p) => p.id));
-  const legacyLlms = props.llmVendors.filter(
-    (m) => !m.provider_id || !providerIds.has(m.provider_id),
-  );
-  const legacyTts = props.ttsVendors.filter(
-    (m) => !m.provider_id || !providerIds.has(m.provider_id),
-  );
   const enabledLlmCount = props.llmVendors.filter((v) => v.enabled).length;
 
   return (
@@ -58,7 +46,7 @@ export function ProviderCenterPanel(props: {
           <h3 className="text-sm font-semibold text-ink">统一厂商凭证与专项模型中心</h3>
           <p className="mt-0.5 text-xs text-ink-muted">
             每个云厂商仅维护一份区域与密钥凭证；同一厂商下可挂载多个文本大模型与语音合成模型，选择模型时自动关联
-            Base URL、协议、支持语种、音色库与计价方式。
+            Base URL、协议、音色库与计价方式。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -135,49 +123,6 @@ export function ProviderCenterPanel(props: {
           })}
         </div>
       )}
-
-      {legacyLlms.length > 0 ? (
-        <LlmVendorsCard
-          llmVendors={legacyLlms}
-          loading={props.loading}
-          probingIds={props.probingIds}
-          togglingId={props.togglingId}
-          batchProbing={props.batchProbing}
-          checkMap={props.checkMap}
-          onAdd={props.onAddLegacyLlm}
-          onBatchProbe={props.onBatchProbeLlm}
-          onToggleEnabled={props.onToggleLlm}
-          onProbe={props.onProbeLlm}
-          onEdit={props.onEditLegacyLlm}
-          onRequestDelete={props.onDeleteLlm}
-        />
-      ) : null}
-
-      {legacyTts.length > 0 ? (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base">独立历史语音模型</CardTitle>
-            <CardDescription>
-              以下语音配置尚未绑定统一厂商凭证，仍可正常参与路由、启停、试听与编辑。
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <TtsVendorSubTable
-              vendors={legacyTts}
-              llmVendors={props.llmVendors}
-              loading={props.loading}
-              emptyText="暂无独立历史语音模型。"
-              auditioningId={props.auditioningId}
-              togglingId={props.togglingId}
-              checkMap={props.checkMap}
-              onToggleEnabled={props.onToggleTts}
-              onAudition={props.onAuditionTts}
-              onEdit={props.onEditLegacyTts}
-              onRequestDelete={props.onDeleteTts}
-            />
-          </CardContent>
-        </Card>
-      ) : null}
     </div>
   );
 }

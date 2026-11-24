@@ -19,6 +19,7 @@ from orchestrator.workbench_models import (
     LlmVendorInstance,
     LlmVendorPreset,
     LlmVendorRecord,
+    VendorRegionScope,
 )
 
 
@@ -179,7 +180,7 @@ def get_llm_vendor_catalog() -> tuple[LlmVendorPreset, ...]:
 def resolve_reference_billing(
     preset_vendor_key: str,
     model_id: str,
-    region: RegionCode,
+    region: VendorRegionScope,
 ) -> LlmBillingConfig:
     """Resolve official reference billing for migrated legacy vendors."""
     for preset in _CATALOG_PRESETS:
@@ -189,7 +190,7 @@ def resolve_reference_billing(
                     return model.default_billing
             if preset.models:
                 return preset.models[0].default_billing
-    if region == "CN-Region":
+    if region in ("CN-Region", "ALL-Regions"):
         return _token_billing("CNY", 2.0, 0.5, 8.0)
     return _token_billing("USD", 0.15, 0.075, 0.60)
 
