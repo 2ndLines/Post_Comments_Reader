@@ -14,6 +14,10 @@ enum AppLanguage: String, CaseIterable, Identifiable {
   case german = "de"
   case french = "fr"
   case spanish = "es"
+  case brazilianPortuguese = "pt-BR"
+  case italian = "it"
+  case russian = "ru"
+  case arabic = "ar"
 
   var id: String { rawValue }
 
@@ -29,6 +33,10 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     case .german: return "Deutsch"
     case .french: return "Français"
     case .spanish: return "Español"
+    case .brazilianPortuguese: return "Português (Brasil)"
+    case .italian: return "Italiano"
+    case .russian: return "Русский"
+    case .arabic: return "العربية"
     }
   }
 

@@ -19,6 +19,7 @@ struct AppRootView: View {
       }
     }
     .environment(\.locale, AppLocalization.locale)
+    .environment(\.layoutDirection, AppLocalization.layoutDirection)
     .task { await model.start() }
     .task { await model.notices.refresh() }
     .onOpenURL { url in

@@ -1,59 +1,161 @@
 {
-  "sourceLanguage": "zh-Hans",
-  "strings": {
-    "NSCameraUsageDescription": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR-Code scannen, um einen Beitragslink hinzuzufügen"
+  "sourceLanguage" : "zh-Hans",
+  "strings" : {
+    "CFBundleName" : {
+      "comment" : "Bundle name",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
           }
         },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scan a QR code to add a post link"
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
           }
         },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escanea un código QR para añadir un enlace de publicación"
+        "en" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
           }
         },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scannez un code QR pour ajouter un lien de publication"
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
           }
         },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QRコードをスキャンして投稿リンクを追加します"
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
           }
         },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR 코드를 스캔하여 게시물 링크를 추가합니다"
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
           }
         },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "扫描二维码添加帖子链接"
+        "ja" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
           }
         },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "掃描 QR 碼以新增貼文連結"
+        "ko" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "PostCommentsReader"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "PostCommentsReader"
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "مسح رمز QR لإضافة رابط منشور"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-Code scannen, um einen Beitragslink hinzuzufügen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan a QR code to add a post link"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escanea un código QR para añadir un enlace de publicación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scannez un code QR pour ajouter un lien de publication"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Scansiona un codice QR per aggiungere il link di un post"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QRコードをスキャンして投稿リンクを追加します"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR 코드를 스캔하여 게시물 링크를 추가합니다"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Escaneie um código QR para adicionar um link de publicação"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Сканирование QR-кода для добавления ссылки на публикацию"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扫描二维码添加帖子链接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "掃描 QR 碼以新增貼文連結"
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.3"
 }

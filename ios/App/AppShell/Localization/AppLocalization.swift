@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// Resolves the app's own text in the language chosen in settings, so a change shows at once
 /// instead of at the next launch. With no choice made, the system's language order applies.
@@ -22,5 +23,16 @@ enum AppLocalization {
   static var locale: Locale {
     let language = AppLanguage.stored
     return language == .system ? .autoupdatingCurrent : Locale(identifier: language.rawValue)
+  }
+
+  /// Mirrors the active language's reading direction so switching to or from RTL languages takes effect immediately.
+  static var layoutDirection: LayoutDirection {
+    let code =
+      AppLanguage.stored == .system
+      ? (Locale.preferredLanguages.first ?? "en")
+      : AppLanguage.stored.rawValue
+    return Locale.Language(identifier: code).characterDirection == .rightToLeft
+      ? .rightToLeft
+      : .leftToRight
   }
 }
