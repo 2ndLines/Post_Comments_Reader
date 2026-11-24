@@ -733,9 +733,6 @@ export function QuotaAnalyticsView(_props: ViewCommonProps): ReactNode {
 
 export function PresetDemosView(props: ViewCommonProps): ReactNode {
   const regionSlug = props.regionCode === "CN-Region" ? "cn" : "gl";
-  const [activeTab, setActiveTab] = useState<"recommended_feed" | "static_samples">(
-    "recommended_feed",
-  );
   const [samples, setSamples] = useState<readonly StaticSamplePostItem[]>([]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [title, setTitle] = useState("分布式存储共识协议工程实践公开样帖");
@@ -812,205 +809,209 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
     }
   };
 
+  const staticSamplesSection = (
+    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          flexWrap: "wrap",
+        }}
+      >
+        <h2 className="section-title">预置样帖审批 ({samples.length})</h2>
+        {isOperations ? (
+          <button type="button" className="btn btn-primary" onClick={() => setSheetOpen(true)}>
+            <PlusCircle size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>{ACTION_BUTTON_COPY.uploadSamplePost}</span>
+          </button>
+        ) : (
+          <ReadOnlyRoleBadge />
+        )}
+      </div>
+
+      {errorMsg ? <AlertBanner tone="p0" title="操作未通过" description={errorMsg} /> : null}
+
+      {feedback ? <AlertBanner tone="pending" title="已提交复核" description={feedback} /> : null}
+
+      <ScrollableTableWrap>
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>样帖编号</th>
+              <th>标题</th>
+              <th>语言</th>
+              <th className="col-num">{METRIC_TITLES.opsDemoAudioDurationSec}</th>
+              <th className="col-num">{METRIC_TITLES.opsDemoPackageSizeBytes}</th>
+              <th>SHA-256</th>
+              <th>状态</th>
+              <th className="col-num">完播率</th>
+              <th className="col-num">注册转化率</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {samples.map((s, idx) => (
+              <tr key={s.sample_id}>
+                <td className="mono-code">{s.sample_id}</td>
+                <td>{s.title}</td>
+                <td className="mono-code">{s.language_code}</td>
+                <td className="col-num">{formatSec(165 + idx * 45)}</td>
+                <td className="col-num">{formatBytes(s.package_size_bytes)}</td>
+                <td>
+                  <CopyableHash value={s.package_sha256} ariaDescription="样帖包 SHA-256" />
+                </td>
+                <td>
+                  {s.is_published ? (
+                    <StatusBadge tone="healthy" label="已上架" />
+                  ) : (
+                    <StatusBadge tone="pending" label="待审或已下架" />
+                  )}
+                </td>
+                <td className="col-num">{formatPct(s.completion_rate_pct)}</td>
+                <td className="col-num">{formatPct(s.signup_conversion_pct)}</td>
+                <td>
+                  {isOperations ? (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => void handleUnpublishSample(s)}
+                    >
+                      {ACTION_BUTTON_COPY.proposeUnpublishSample}
+                    </button>
+                  ) : (
+                    <span className="metric-card-sub">只读</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </ScrollableTableWrap>
+    </div>
+  );
+
   return (
     <>
       <div className="page-header-row">
         <div>
           <h1 className="page-title">{NAV_ITEM_LABELS["nav.business.preset_demos"]}</h1>
-          <p className="page-subtitle">管理 Global-Region 推荐帖子和预置样帖审批。</p>
+          <p className="page-subtitle">
+            按导入草稿、生成音频、上架推荐流的顺序管理 Global-Region
+            公开帖子；置顶样帖不扣配额，其余公开帖按听读时长扣配额。
+          </p>
         </div>
-        {activeTab === "static_samples" ? (
-          isOperations ? (
-            <button type="button" className="btn btn-primary" onClick={() => setSheetOpen(true)}>
-              <PlusCircle size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span>{ACTION_BUTTON_COPY.uploadSamplePost}</span>
-            </button>
-          ) : (
-            <ReadOnlyRoleBadge />
-          )
-        ) : null}
       </div>
 
-      <Tabs
-        defaultValue="recommended_feed"
-        value={activeTab}
-        onValueChange={(v) => setActiveTab(v as "recommended_feed" | "static_samples")}
+      <RecommendedFeedOpsPanel
+        {...props}
+        staticSamplesCount={samples.length}
+        staticSamplesSection={staticSamplesSection}
+      />
+
+      <SideSheet
+        open={sheetOpen}
+        title={ACTION_BUTTON_COPY.uploadSamplePost}
+        regionCode={props.regionCode}
+        onClose={() => setSheetOpen(false)}
+        footer={
+          <>
+            <button type="button" className="btn" onClick={() => setSheetOpen(false)}>
+              {ACTION_BUTTON_COPY.backToSampleList}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!isValidSha256Hex(sha256) || title.trim().length < 2}
+              onClick={() => void handlePublishNewSample()}
+            >
+              <Upload size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>{ACTION_BUTTON_COPY.proposePublishSample}</span>
+            </button>
+          </>
+        }
       >
-        <TabsList ariaLabel="内容管理标签切换">
-          <TabsTrigger value="recommended_feed">推荐流管理</TabsTrigger>
-          <TabsTrigger value="static_samples">预置样帖审批</TabsTrigger>
-        </TabsList>
-      </Tabs>
-
-      {activeTab === "recommended_feed" ? (
-        <RecommendedFeedOpsPanel {...props} />
-      ) : (
-        <>
-          {errorMsg ? <AlertBanner tone="p0" title="操作未通过" description={errorMsg} /> : null}
-
-          {feedback ? (
-            <AlertBanner tone="pending" title="已提交复核" description={feedback} />
-          ) : null}
-
-          <ScrollableTableWrap>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>样帖编号</th>
-                  <th>标题</th>
-                  <th>语言</th>
-                  <th className="col-num">{METRIC_TITLES.opsDemoAudioDurationSec}</th>
-                  <th className="col-num">{METRIC_TITLES.opsDemoPackageSizeBytes}</th>
-                  <th>SHA-256</th>
-                  <th>状态</th>
-                  <th className="col-num">完播率</th>
-                  <th className="col-num">注册转化率</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {samples.map((s, idx) => (
-                  <tr key={s.sample_id}>
-                    <td className="mono-code">{s.sample_id}</td>
-                    <td>{s.title}</td>
-                    <td className="mono-code">{s.language_code}</td>
-                    <td className="col-num">{formatSec(165 + idx * 45)}</td>
-                    <td className="col-num">{formatBytes(s.package_size_bytes)}</td>
-                    <td>
-                      <CopyableHash value={s.package_sha256} ariaDescription="样帖包 SHA-256" />
-                    </td>
-                    <td>
-                      {s.is_published ? (
-                        <StatusBadge tone="healthy" label="已上架" />
-                      ) : (
-                        <StatusBadge tone="pending" label="待审或已下架" />
-                      )}
-                    </td>
-                    <td className="col-num">{formatPct(s.completion_rate_pct)}</td>
-                    <td className="col-num">{formatPct(s.signup_conversion_pct)}</td>
-                    <td>
-                      {isOperations ? (
-                        <button
-                          type="button"
-                          className="btn"
-                          onClick={() => void handleUnpublishSample(s)}
-                        >
-                          {ACTION_BUTTON_COPY.proposeUnpublishSample}
-                        </button>
-                      ) : (
-                        <span className="metric-card-sub">只读</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </ScrollableTableWrap>
-
-          <SideSheet
-            open={sheetOpen}
-            title={ACTION_BUTTON_COPY.uploadSamplePost}
-            regionCode={props.regionCode}
-            onClose={() => setSheetOpen(false)}
-            footer={
-              <>
-                <button type="button" className="btn" onClick={() => setSheetOpen(false)}>
-                  {ACTION_BUTTON_COPY.backToSampleList}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={!isValidSha256Hex(sha256) || title.trim().length < 2}
-                  onClick={() => void handlePublishNewSample()}
-                >
-                  <Upload size={14} strokeWidth={1.75} aria-hidden="true" />
-                  <span>{ACTION_BUTTON_COPY.proposePublishSample}</span>
-                </button>
-              </>
-            }
-          >
-            <AlertBanner
-              tone="neutral"
-              title="样帖包要求"
-              description={`仅上传公开 JSON 和预合成音频。音频响度须为 ${formatLufs(-16.0)}，真峰值不超过 ${formatDbtp(-1.0)}，不能包含用户私有数据。`}
+        <AlertBanner
+          tone="neutral"
+          title="样帖包要求"
+          description={`仅上传公开 JSON 和预合成音频。音频响度须为 ${formatLufs(-16.0)}，真峰值不超过 ${formatDbtp(-1.0)}，不能包含用户私有数据。`}
+        />
+        <div className="form-field">
+          <label htmlFor="demo-title-input" className="form-label">
+            样帖标题
+          </label>
+          <input
+            id="demo-title-input"
+            className="input-control"
+            value={title}
+            onChange={(ev) => setTitle(ev.target.value)}
+          />
+        </div>
+        <div className="form-grid">
+          <div className="form-field">
+            <label htmlFor="demo-lang-select" className="form-label">
+              目标语言
+            </label>
+            <select
+              id="demo-lang-select"
+              className="select-control mono-code"
+              value={langCode}
+              onChange={(ev) => setLangCode(ev.target.value)}
+            >
+              <option value="zh-CN">中文 zh-CN</option>
+              <option value="en-US">英文 en-US</option>
+              <option value="ja-JP">日文 ja-JP</option>
+            </select>
+          </div>
+          <UnitNumberInput
+            label="音频时长"
+            value={durationSec}
+            unit="sec"
+            min={10}
+            onChange={setDurationSec}
+          />
+          <UnitNumberInput
+            label="资源包大小"
+            value={sizeBytes}
+            unit="Bytes"
+            min={1024}
+            step={1024}
+            onChange={setSizeBytes}
+          />
+          <div className="form-field">
+            <label htmlFor="demo-ticket-ref" className="form-label">
+              需求单号
+            </label>
+            <input
+              id="demo-ticket-ref"
+              className="input-control mono-code"
+              value={ticketRef}
+              onChange={(ev) => setTicketRef(ev.target.value)}
             />
-            <div className="form-field">
-              <label htmlFor="demo-title-input" className="form-label">
-                样帖标题
-              </label>
-              <input
-                id="demo-title-input"
-                className="input-control"
-                value={title}
-                onChange={(ev) => setTitle(ev.target.value)}
-              />
-            </div>
-            <div className="form-grid">
-              <div className="form-field">
-                <label htmlFor="demo-lang-select" className="form-label">
-                  目标语言
-                </label>
-                <select
-                  id="demo-lang-select"
-                  className="select-control mono-code"
-                  value={langCode}
-                  onChange={(ev) => setLangCode(ev.target.value)}
-                >
-                  <option value="zh-CN">中文 zh-CN</option>
-                  <option value="en-US">英文 en-US</option>
-                  <option value="ja-JP">日文 ja-JP</option>
-                </select>
-              </div>
-              <UnitNumberInput
-                label="音频时长"
-                value={durationSec}
-                unit="sec"
-                min={10}
-                onChange={setDurationSec}
-              />
-              <UnitNumberInput
-                label="资源包大小"
-                value={sizeBytes}
-                unit="Bytes"
-                min={1024}
-                step={1024}
-                onChange={setSizeBytes}
-              />
-              <div className="form-field">
-                <label htmlFor="demo-ticket-ref" className="form-label">
-                  需求单号
-                </label>
-                <input
-                  id="demo-ticket-ref"
-                  className="input-control mono-code"
-                  value={ticketRef}
-                  onChange={(ev) => setTicketRef(ev.target.value)}
-                />
-              </div>
-            </div>
-            <div className="form-field">
-              <label htmlFor="demo-sha256" className="form-label">
-                SHA-256 校验值
-              </label>
-              <input
-                id="demo-sha256"
-                className="input-control mono-code"
-                value={sha256}
-                onChange={(ev) => setSha256(ev.target.value.toLowerCase())}
-              />
-            </div>
-            <div className="surface-card">
-              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <FileAudio size={16} strokeWidth={1.75} aria-hidden="true" />
-                <span className="metric-card-title">响度校验</span>
-              </div>
-              <div className="mono-code">
-                响度 {formatLufs(-16.0)}，真峰值 {formatDbtp(-1.0)}，SHA-256 校验一致
-              </div>
-            </div>
-          </SideSheet>
-        </>
-      )}
+          </div>
+        </div>
+        <div className="form-field">
+          <label htmlFor="demo-sha256" className="form-label">
+            SHA-256 校验值
+          </label>
+          <input
+            id="demo-sha256"
+            className="input-control mono-code"
+            value={sha256}
+            onChange={(ev) => setSha256(ev.target.value.toLowerCase())}
+          />
+        </div>
+        <div className="surface-card">
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <FileAudio size={16} strokeWidth={1.75} aria-hidden="true" />
+            <span className="metric-card-title">响度校验</span>
+          </div>
+          <div className="mono-code">
+            响度 {formatLufs(-16.0)}，真峰值 {formatDbtp(-1.0)}，SHA-256 校验一致
+          </div>
+        </div>
+      </SideSheet>
     </>
   );
 }
