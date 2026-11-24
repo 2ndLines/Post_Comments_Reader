@@ -224,6 +224,22 @@ export function App(): ReactNode {
     void syncSession();
   };
 
+  const handleManualRefresh = useCallback(() => {
+    setRefreshToken((n) => n + 1);
+    setLastRefreshText(formatCurrentClock());
+    void syncSession();
+  }, [syncSession]);
+
+  const handleToggleTheme = useCallback(() => {
+    setThemeMode(toggleColorScheme());
+  }, []);
+
+  const handleReauthenticate = useCallback(() => {
+    client.touchActivity();
+    setRemainingIdleSec(idleTimeoutMin * 60);
+    setRefreshToken((n) => n + 1);
+  }, [client, idleTimeoutMin]);
+
   if (currentPersona.bound_region !== instanceRegion) {
     return (
       <CrossRegionMismatchFullScreen
@@ -256,13 +272,9 @@ export function App(): ReactNode {
         currentPersona={currentPersona}
         personas={personas}
         onSelectPersona={handleSelectPersona}
-        onToggleTheme={() => setThemeMode(toggleColorScheme())}
+        onToggleTheme={handleToggleTheme}
         onOpenCommandPalette={() => setCmdOpen(true)}
-        onManualRefresh={() => {
-          setRefreshToken((n) => n + 1);
-          setLastRefreshText(formatCurrentClock());
-          void syncSession();
-        }}
+        onManualRefresh={handleManualRefresh}
       />
 
       <div className="console-body-frame">
@@ -298,17 +310,15 @@ export function App(): ReactNode {
         currentPersona={currentPersona}
         onClose={() => setCmdOpen(false)}
         onNavigate={navigateTo}
+        onToggleTheme={handleToggleTheme}
+        onManualRefresh={handleManualRefresh}
       />
 
       <IdleExpiredModal
         open={remainingIdleSec === 0}
         regionCode={instanceRegion}
         idleTimeoutMin={idleTimeoutMin}
-        onReauthenticate={() => {
-          client.touchActivity();
-          setRemainingIdleSec(idleTimeoutMin * 60);
-          setRefreshToken((n) => n + 1);
-        }}
+        onReauthenticate={handleReauthenticate}
       />
     </SidebarProvider>
   );

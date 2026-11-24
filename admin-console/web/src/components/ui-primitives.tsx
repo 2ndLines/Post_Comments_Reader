@@ -16,6 +16,7 @@ import {
   type ReactNode,
   createContext,
   useContext,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -310,6 +311,73 @@ export function SideSheet(props: {
       </div>
       {props.footer ? <div className="dialog-footer">{props.footer}</div> : null}
     </dialog>
+  );
+}
+
+export function InspectorDrawer(props: {
+  readonly open: boolean;
+  readonly title: string;
+  readonly regionCode?: RegionCode;
+  readonly onClose: () => void;
+  readonly children: ReactNode;
+  readonly footer?: ReactNode;
+}): ReactNode {
+  const titleId = useId();
+  const onCloseRef = useRef(props.onClose);
+  onCloseRef.current = props.onClose;
+
+  useEffect(() => {
+    if (!props.open) {
+      return;
+    }
+    const handleEsc = (ev: globalThis.KeyboardEvent) => {
+      if (ev.key !== "Escape") {
+        return;
+      }
+      if (document.querySelector("dialog[open]")) {
+        return;
+      }
+      onCloseRef.current();
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [props.open]);
+
+  return (
+    <aside
+      className={
+        props.open ? "inspector-slideover" : "inspector-slideover inspector-slideover--closed"
+      }
+      aria-labelledby={titleId}
+      aria-hidden={!props.open}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+        }}
+      >
+        <h2 id={titleId} className="section-title">
+          {props.title}
+        </h2>
+        <button
+          type="button"
+          className="btn btn-pill"
+          aria-label="收起检视检查器"
+          onClick={props.onClose}
+        >
+          <X size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span>Esc</span>
+        </button>
+      </div>
+      {props.regionCode ? <DialogRegionLockNotice regionCode={props.regionCode} /> : null}
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "14px" }}>
+        {props.children}
+      </div>
+      {props.footer ? <div className="dialog-footer">{props.footer}</div> : null}
+    </aside>
   );
 }
 

@@ -1,8 +1,6 @@
 import {
   BellRing,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Download,
   ExternalLink,
   FileSearch,
@@ -11,9 +9,11 @@ import {
   RotateCcw,
   Search,
   ShieldAlert,
+  SlidersHorizontal,
   ZapOff,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { resolveShortcutHint } from "../components/app-shell";
 import {
   HorizontalDistributionCard,
   LinearQuantileChart,
@@ -23,12 +23,14 @@ import {
   AlertBanner,
   CopyableHash,
   EmptyStateBox,
+  InspectorDrawer,
   MetricCard,
   ModalDialog,
   ReadOnlyRoleBadge,
   ScrollableTableWrap,
   SideSheet,
   StatusBadge,
+  UnitNumberInput,
 } from "../components/ui-primitives";
 import type { AdminApiClient } from "../protocols/api-client";
 import {
@@ -96,232 +98,110 @@ interface SloMetricSpec {
   readonly id: string;
   readonly title: string;
   readonly subtitle: string;
+  readonly category: string;
+  readonly unit: string;
+  readonly thresholdValue: number;
+  readonly currentP95: number;
+  readonly currentP50: number;
+  readonly currentP99?: number;
+  readonly usagePct: number;
+  readonly headroomText: string;
+  readonly points: readonly QuantilePoint[];
+}
+
+interface P0GateRowItem {
+  readonly key: P0CounterKey;
+  readonly title: string;
+  readonly gateHint: string;
+  readonly value: number;
+}
+
+function formatHeadroomLabel(currentP95: number, thresholdValue: number, unit: string): string {
+  const diff = thresholdValue - currentP95;
+  const formatted = Number.isInteger(diff) ? String(diff) : diff.toFixed(2);
+  return diff >= 0 ? `余量 +${formatted} ${unit}` : `超限 ${Math.abs(diff)} ${unit}`;
+}
+
+function createMetricSpec(raw: {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly category: string;
   readonly unit: string;
   readonly thresholdValue: number;
   readonly currentP95: number;
   readonly currentP50: number;
   readonly currentP99?: number;
   readonly points: readonly QuantilePoint[];
+}): SloMetricSpec {
+  const usagePct = Math.round((raw.currentP95 / Math.max(raw.thresholdValue, 0.0001)) * 100);
+  return {
+    ...raw,
+    usagePct,
+    headroomText: formatHeadroomLabel(raw.currentP95, raw.thresholdValue, raw.unit),
+  };
 }
 
-function P0TriageSection(props: {
-  readonly counters: SloSummaryResponse["p0_counters"];
-  readonly drillKey: P0CounterKey | null;
+function P0EmergencyBanner(props: {
+  readonly tripped: readonly P0GateRowItem[];
   readonly regionCode: RegionCode;
   readonly isDevops: boolean;
+  readonly acknowledged: boolean;
+  readonly onToggleAck: () => void;
   readonly onJumpLogs: () => void;
   readonly onJumpProviders: () => void;
 }): ReactNode {
-  const [expandedHealthy, setExpandedHealthy] = useState(false);
-  const [acknowledged, setAcknowledged] = useState(false);
-
-  const items = P0_KEYS.map((key) => ({
-    key,
-    val: props.drillKey === key ? 1 : props.counters[key],
-    meta: P0_COUNTER_META[key],
-  }));
-  const tripped = items.filter((item) => item.val > 0);
-
-  if (tripped.length === 0) {
-    return (
-      <>
-        <output
-          className="triage-summary-bar triage-summary-bar--healthy triage-enter"
-          aria-live="polite"
-        >
-          <div
-            style={{ display: "inline-flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}
-          >
-            <CheckCircle2 size={18} strokeWidth={1.75} aria-hidden="true" />
-            <strong style={{ fontSize: "14px" }}>全部 5 项 P0 零容忍门禁计数为 0 次。</strong>
-            <span style={{ fontSize: "12.5px", opacity: 0.9 }}>
-              正常状态默认折叠，计数大于 0 时置顶展开。
-            </span>
-          </div>
-          <button type="button" className="btn" onClick={() => setExpandedHealthy((prev) => !prev)}>
-            {expandedHealthy ? (
-              <>
-                <ChevronUp size={14} strokeWidth={1.75} aria-hidden="true" />
-                <span>收起 5 项明细</span>
-              </>
-            ) : (
-              <>
-                <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
-                <span>展开 5 项明细</span>
-              </>
-            )}
-          </button>
-        </output>
-        {expandedHealthy ? (
-          <div className="kpi-grid-5 triage-enter">
-            {items.map((item) => (
-              <MetricCard
-                key={item.key}
-                title={item.meta.title}
-                valueText={String(item.val)}
-                unit="次"
-                subtitle={item.meta.gateHint}
-                badge={<StatusBadge tone="healthy" label="正常" />}
-              />
-            ))}
-          </div>
-        ) : null}
-      </>
-    );
+  const firstTripped = props.tripped[0];
+  if (!firstTripped) {
+    return null;
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-      <div
-        className="triage-summary-bar triage-summary-bar--p0 triage-enter"
-        role="alert"
-        aria-live="assertive"
-      >
-        <div style={{ display: "flex", alignItems: "flex-start", gap: "10px" }}>
-          <OctagonAlert
-            size={20}
-            strokeWidth={1.75}
-            aria-hidden="true"
-            style={{ marginTop: "2px" }}
-          />
-          <div>
-            <strong style={{ fontSize: "14px" }}>
-              {tripped.length} 项 P0 零容忍门禁计数大于 0，已置顶显示。
-            </strong>
-            <div style={{ fontSize: "12.5px", marginTop: "2px" }}>
-              {interpolateCopy(GATE_AND_SECURITY_COPY.p0AlertBanner, {
-                region_code: props.regionCode,
-                counter_name: tripped[0]?.meta.title ?? "",
-                delta_count: tripped[0]?.val ?? 1,
-                window_start: "15:25 UTC",
-                window_end: "15:40 UTC",
-                service_version: "2.6.1",
-              })}
-            </div>
+    <div
+      className="triage-summary-bar triage-summary-bar--p0 triage-enter"
+      role="alert"
+      aria-live="assertive"
+    >
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "10px", flex: 1 }}>
+        <OctagonAlert
+          size={20}
+          strokeWidth={1.75}
+          aria-hidden="true"
+          style={{ marginTop: "2px", flexShrink: 0 }}
+        />
+        <div>
+          <strong style={{ fontSize: "14px" }}>
+            {props.tripped.length} 项 P0 零容忍门禁计数大于 0，已触发强制置顶告警。
+          </strong>
+          <div style={{ fontSize: "12.5px", marginTop: "2px" }}>
+            {interpolateCopy(GATE_AND_SECURITY_COPY.p0AlertBanner, {
+              region_code: props.regionCode,
+              counter_name: firstTripped.title,
+              delta_count: firstTripped.value,
+              window_start: "15:25 UTC",
+              window_end: "15:40 UTC",
+              service_version: "2.6.1",
+            })}
           </div>
         </div>
-        <button
-          type="button"
-          className="btn btn-danger"
-          onClick={() => setAcknowledged((prev) => !prev)}
-        >
-          <span>{acknowledged ? "已标记值班跟进中" : "确认接手处置"}</span>
+      </div>
+
+      <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+        <button type="button" className="btn btn-pill btn-danger" onClick={props.onToggleAck}>
+          <span>{props.acknowledged ? "已标记值班跟进中" : "确认接手处置"}</span>
         </button>
+        <button type="button" className="btn btn-pill" onClick={props.onJumpLogs}>
+          <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span>核查脱敏异常日志</span>
+        </button>
+        {props.isDevops ? (
+          <button type="button" className="btn btn-pill" onClick={props.onJumpProviders}>
+            <ZapOff size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>打开熔断控制</span>
+          </button>
+        ) : null}
       </div>
-
-      {tripped.map((item) => (
-        <div key={item.key} className="triage-alert-card triage-enter">
-          <div>
-            <div style={{ fontSize: "14px", fontWeight: 700 }}>{item.meta.title}</div>
-            <div className="mono-code" style={{ marginTop: "4px" }}>
-              实测 {item.val} 次，上限 0 次，区域 {props.regionCode}，窗口 15 min，版本 2.6.1
-            </div>
-          </div>
-          <div
-            style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}
-          >
-            <button type="button" className="btn btn-danger" onClick={props.onJumpLogs}>
-              <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span>核查脱敏异常日志</span>
-            </button>
-            {props.isDevops ? (
-              <button type="button" className="btn" onClick={props.onJumpProviders}>
-                <ZapOff size={14} strokeWidth={1.75} aria-hidden="true" />
-                <span>打开熔断控制</span>
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ))}
     </div>
-  );
-}
-
-function SloTriageSections(props: { readonly metrics: readonly SloMetricSpec[] }): ReactNode {
-  const [expandedIds, setExpandedIds] = useState<Readonly<Record<string, boolean>>>({});
-
-  const watchMetrics = props.metrics.filter(
-    (m) => m.thresholdValue > 0 && m.currentP95 / m.thresholdValue >= 0.75,
-  );
-  const healthyMetrics = props.metrics.filter(
-    (m) => !(m.thresholdValue > 0 && m.currentP95 / m.thresholdValue >= 0.75),
-  );
-
-  const toggleExpand = (id: string) => {
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
-
-  return (
-    <>
-      {watchMetrics.length > 0 ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <div className="triage-section-heading">
-            <span>接近门禁上限，{watchMetrics.length} 项</span>
-            <StatusBadge tone="warning" label="占用上限 >= 75%" />
-          </div>
-          <div className="dual-col-grid">
-            {watchMetrics.map((m) => (
-              <LinearQuantileChart
-                key={m.id}
-                title={m.title}
-                subtitle={m.subtitle}
-                unit={m.unit}
-                thresholdValue={m.thresholdValue}
-                points={m.points}
-                highlightWarning
-              />
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div className="triage-section-heading">
-          <span>低于阈值 75%，{healthyMetrics.length} 项</span>
-          <StatusBadge tone="healthy" label="点击卡片展开趋势图" />
-        </div>
-        <div className="triage-healthy-grid">
-          {healthyMetrics.map((m) => {
-            if (expandedIds[m.id]) {
-              return (
-                <div key={m.id} style={{ gridColumn: "1 / -1" }}>
-                  <LinearQuantileChart
-                    title={m.title}
-                    subtitle={m.subtitle}
-                    unit={m.unit}
-                    thresholdValue={m.thresholdValue}
-                    points={m.points}
-                    extraAction={
-                      <button type="button" className="btn" onClick={() => toggleExpand(m.id)}>
-                        <ChevronUp size={14} strokeWidth={1.75} aria-hidden="true" />
-                        <span>收起趋势图</span>
-                      </button>
-                    }
-                  />
-                </div>
-              );
-            }
-            const usedPct = Math.round((m.currentP95 / Math.max(m.thresholdValue, 0.0001)) * 100);
-            return (
-              <MetricCard
-                key={m.id}
-                title={m.title}
-                valueText={String(m.currentP95)}
-                unit={m.unit}
-                subtitle={`P50 ${m.currentP50}${m.currentP99 !== undefined ? ` | P99 ${m.currentP99}` : ""} | 上限 ${m.thresholdValue} ${m.unit} (占用 ${usedPct}%)`}
-                badge={<StatusBadge tone="healthy" label="正常" />}
-                footer={
-                  <button type="button" className="btn" onClick={() => toggleExpand(m.id)}>
-                    <ChevronDown size={14} strokeWidth={1.75} aria-hidden="true" />
-                    <span>展开分位数趋势图</span>
-                  </button>
-                }
-              />
-            );
-          })}
-        </div>
-      </div>
-    </>
   );
 }
 
@@ -334,10 +214,11 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
   const qps = summary?.current_qps ?? 84.6;
 
   return [
-    {
+    createMetricSpec({
       id: "ttfa_same_lang_cold_p95_ms",
       title: METRIC_TITLES.ttfa_same_lang_cold_p95_ms.title,
       subtitle: METRIC_TITLES.ttfa_same_lang_cold_p95_ms.subtitle,
+      category: "同语种冷启动",
       unit: "ms",
       thresholdValue: 1500,
       currentP50: 775,
@@ -349,11 +230,12 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
         { label: "T-20m", p50: 750, p95: 1160, p99: 1350 },
         { label: "T-10m", p50: 775, p95: sameLangP95, p99: 1390 },
       ],
-    },
-    {
+    }),
+    createMetricSpec({
       id: "ttfa_cross_lang_cold_p95_ms",
       title: METRIC_TITLES.ttfa_cross_lang_cold_p95_ms.title,
       subtitle: METRIC_TITLES.ttfa_cross_lang_cold_p95_ms.subtitle,
+      category: "跨语种冷启动",
       unit: "ms",
       thresholdValue: 2800,
       currentP50: 1605,
@@ -365,11 +247,12 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
         { label: "T-20m", p50: 1590, p95: 2310, p99: 2590 },
         { label: "T-10m", p50: 1605, p95: crossLangP95, p99: 2630 },
       ],
-    },
-    {
+    }),
+    createMetricSpec({
       id: "ttfa_cache_hit_p95_ms",
       title: METRIC_TITLES.ttfa_cache_hit_p95_ms.title,
       subtitle: METRIC_TITLES.ttfa_cache_hit_p95_ms.subtitle,
+      category: "缓存命中",
       unit: "ms",
       thresholdValue: 300,
       currentP50: 115,
@@ -381,11 +264,12 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
         { label: "T-20m", p50: 114, p95: 188, p99: 235 },
         { label: "T-10m", p50: 115, p95: cacheHitP95, p99: 242 },
       ],
-    },
-    {
+    }),
+    createMetricSpec({
       id: "ttfa_tuning_earcon_max_ms",
       title: METRIC_TITLES.ttfa_tuning_earcon_max_ms.title,
       subtitle: METRIC_TITLES.ttfa_tuning_earcon_max_ms.subtitle,
+      category: "端侧音频",
       unit: "ms",
       thresholdValue: 500,
       currentP50: 96,
@@ -397,11 +281,12 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
         { label: "T-20m", p50: 92, p95: 205, p99: 315 },
         { label: "T-10m", p50: 96, p95: 218, p99: 330 },
       ],
-    },
-    {
+    }),
+    createMetricSpec({
       id: "client_dom_clean_p95_ms",
       title: METRIC_TITLES.client_dom_clean_p95_ms.title,
       subtitle: METRIC_TITLES.client_dom_clean_p95_ms.subtitle,
+      category: "端侧清洗",
       unit: "ms",
       thresholdValue: 120,
       currentP50: 44,
@@ -413,11 +298,12 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
         { label: "T-20m", p50: 43, p95: 80, p99: 99 },
         { label: "T-10m", p50: 44, p95: 82, p99: 102 },
       ],
-    },
-    {
+    }),
+    createMetricSpec({
       id: "hedged_failover_switch_max_ms",
       title: METRIC_TITLES.hedged_failover_switch_max_ms.title,
       subtitle: METRIC_TITLES.hedged_failover_switch_max_ms.subtitle,
+      category: "容灾切流",
       unit: "ms",
       thresholdValue: 50,
       currentP50: 18,
@@ -429,11 +315,12 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
         { label: "T-20m", p50: 17, p95: 33, p99: 42 },
         { label: "T-10m", p50: 18, p95: hedgeSwitchP95, p99: 44 },
       ],
-    },
-    {
+    }),
+    createMetricSpec({
       id: "audio_playback_stall_max_ratio",
       title: METRIC_TITLES.audio_playback_stall_max_ratio.title,
       subtitle: METRIC_TITLES.audio_playback_stall_max_ratio.subtitle,
+      category: "播放稳定性",
       unit: "%",
       thresholdValue: 0.1,
       currentP50: 0.02,
@@ -444,11 +331,12 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
         { label: "T-20m", p50: 0.02, p95: 0.04 },
         { label: "T-10m", p50: 0.02, p95: stallPct },
       ],
-    },
-    {
+    }),
+    createMetricSpec({
       id: "capacity_baseline_qps",
       title: METRIC_TITLES.capacity_baseline_qps.title,
       subtitle: METRIC_TITLES.capacity_baseline_qps.subtitle,
+      category: "吞吐基线",
       unit: "QPS",
       thresholdValue: 100,
       currentP50: 74,
@@ -459,8 +347,259 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
         { label: "T-20m", p50: 70, p95: 83 },
         { label: "T-10m", p50: 74, p95: qps },
       ],
-    },
+    }),
   ];
+}
+
+function SloUnifiedTable(props: {
+  readonly p0Rows: readonly P0GateRowItem[];
+  readonly metrics: readonly SloMetricSpec[];
+  readonly selectedMetricId: string | null;
+  readonly inspectorMetricOpen: boolean;
+  readonly onInspectMetric: (id: string) => void;
+  readonly onJumpLogs: () => void;
+}): ReactNode {
+  const hasAnyRows = props.p0Rows.length > 0 || props.metrics.length > 0;
+  return (
+    <ScrollableTableWrap label="P0 与延迟 SLO 统一监测表">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>门禁分组与指标名称</th>
+            <th className="col-num">实时 P50</th>
+            <th className="col-num">实时 P95 / 计数</th>
+            <th className="col-num">门禁上限</th>
+            <th>阈值占用与余量</th>
+            <th className="col-num">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {props.p0Rows.length > 0 ? (
+            <tr className="table-group-header">
+              <td colSpan={6}>P0 零容忍安全门禁（任一计数大于 0 即触发置顶告警）</td>
+            </tr>
+          ) : null}
+          {props.p0Rows.map((p0) => {
+            const tripped = p0.value > 0;
+            return (
+              <tr key={p0.key}>
+                <td>
+                  <div style={{ fontWeight: 600 }}>{p0.title}</div>
+                  <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>{p0.gateHint}</div>
+                </td>
+                <td className="col-num">—</td>
+                <td className="col-num">{`${p0.value} 次`}</td>
+                <td className="col-num">0 次</td>
+                <td>
+                  <StatusBadge
+                    tone={tripped ? "p0" : "healthy"}
+                    label={tripped ? "已触发阻断条件" : "正常 0 次"}
+                  />
+                </td>
+                <td className="col-num">
+                  <button
+                    type="button"
+                    className={tripped ? "btn btn-pill btn-danger" : "btn btn-pill"}
+                    onClick={props.onJumpLogs}
+                  >
+                    <span>查日志</span>
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+
+          {props.metrics.length > 0 ? (
+            <tr className="table-group-header">
+              <td colSpan={6}>延迟与容量门禁（点击任意行在右侧滑出分位数检查器）</td>
+            </tr>
+          ) : null}
+          {props.metrics.map((m) => {
+            const isSelected = props.inspectorMetricOpen && props.selectedMetricId === m.id;
+            const isWarn = m.usagePct >= 75;
+            return (
+              <tr
+                key={m.id}
+                className={isSelected ? "clickable-row is-selected" : "clickable-row"}
+                onClick={() => props.onInspectMetric(m.id)}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter" || ev.key === " ") {
+                    ev.preventDefault();
+                    props.onInspectMetric(m.id);
+                  }
+                }}
+              >
+                <td>
+                  <div style={{ fontWeight: 600 }}>{m.title}</div>
+                  <div className="mono-code" style={{ color: "var(--text-muted)" }}>
+                    {`${m.category} · ${m.id}`}
+                  </div>
+                </td>
+                <td className="col-num">{`${m.currentP50} ${m.unit}`}</td>
+                <td className="col-num">{`${m.currentP95} ${m.unit}`}</td>
+                <td className="col-num">{`${m.thresholdValue} ${m.unit}`}</td>
+                <td>
+                  <div style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                    <span className="usage-meter-track" aria-hidden="true">
+                      <span
+                        className={
+                          isWarn ? "usage-meter-fill usage-meter-fill--warn" : "usage-meter-fill"
+                        }
+                        style={{ width: `${Math.min(100, m.usagePct)}%` }}
+                      />
+                    </span>
+                    <StatusBadge tone={isWarn ? "warning" : "healthy"} label={m.headroomText} />
+                  </div>
+                </td>
+                <td className="col-num">
+                  <button
+                    type="button"
+                    className="btn btn-pill"
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      props.onInspectMetric(m.id);
+                    }}
+                  >
+                    <span>检视</span>
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+
+          {hasAnyRows ? null : (
+            <tr>
+              <td colSpan={6} style={{ textAlign: "center", padding: "28px 16px" }}>
+                <span style={{ color: "var(--text-muted)" }}>
+                  未匹配到符合筛选条件的 P0 或延迟指标，请尝试清空关键词。
+                </span>
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </ScrollableTableWrap>
+  );
+}
+
+function SloMetricInspectorPane(props: {
+  readonly metric: SloMetricSpec;
+  readonly onJumpLogs: () => void;
+}): ReactNode {
+  const isWarn = props.metric.usagePct >= 75;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "8px",
+        }}
+      >
+        <StatusBadge tone="primary" label={props.metric.category} />
+        <StatusBadge tone={isWarn ? "warning" : "healthy"} label={props.metric.headroomText} />
+      </div>
+
+      <div>
+        <div style={{ fontSize: "15px", fontWeight: 600 }}>{props.metric.title}</div>
+        <div style={{ fontSize: "12.5px", color: "var(--text-muted)", marginTop: "2px" }}>
+          {props.metric.subtitle}
+        </div>
+      </div>
+
+      <div className="inspector-tinted-box">
+        <div className="metric-card-reading">
+          {props.metric.currentP95}
+          <span className="metric-card-unit">{`${props.metric.unit} (P95)`}</span>
+        </div>
+        <div className="mono-code" style={{ color: "var(--text-secondary)" }}>
+          {`P50 ${props.metric.currentP50}${props.metric.currentP99 !== undefined ? ` | P99 ${props.metric.currentP99}` : ""} | 上限 ${props.metric.thresholdValue} ${props.metric.unit} (${props.metric.usagePct}%)`}
+        </div>
+      </div>
+
+      <div className="inspector-chart-host">
+        <LinearQuantileChart
+          title="分位数切片趋势"
+          subtitle="移动指针查看对应切片 P50 / P95 / P99 读数"
+          unit={props.metric.unit}
+          thresholdValue={props.metric.thresholdValue}
+          points={props.metric.points}
+          highlightWarning={isWarn}
+        />
+      </div>
+
+      <button type="button" className="btn btn-pill" onClick={props.onJumpLogs}>
+        <ExternalLink size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span>前往脱敏异常日志定位堆栈</span>
+      </button>
+    </div>
+  );
+}
+
+function AlertRuleInspectorPane(props: {
+  readonly regionCode: RegionCode;
+  readonly webhookTarget: string;
+  readonly cooldownSec: number;
+  readonly savedMessage: string | null;
+  readonly onChangeWebhook: (val: string) => void;
+  readonly onChangeCooldown: (sec: number) => void;
+  readonly onSave: () => void;
+  readonly onClose: () => void;
+}): ReactNode {
+  const saveHint = resolveShortcutHint("S");
+  return (
+    <form
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        props.onSave();
+      }}
+      style={{ display: "flex", flexDirection: "column", gap: "14px" }}
+    >
+      <div className="form-field">
+        <label htmlFor="oncall-channel-select" className="form-label">
+          <span>受控值班回调目标标识</span>
+        </label>
+        <select
+          id="oncall-channel-select"
+          className="select-control"
+          value={props.webhookTarget}
+          onChange={(ev) => props.onChangeWebhook(ev.target.value)}
+        >
+          <option value="pagerduty-cn-oncall">pagerduty-cn-oncall (P0 即时电话呼叫)</option>
+          <option value="secops-regional-bus">secops-regional-bus (安全值班告警总线)</option>
+        </select>
+        <span className="field-hint">
+          通知载荷仅携带 {props.regionCode} 区域代码、计数器枚举名与时间窗口
+          (min)，零正文或用户信息。
+        </span>
+      </div>
+
+      <UnitNumberInput
+        label="告警静默收敛窗口"
+        codeName="alert_cooldown_sec"
+        value={props.cooldownSec}
+        unit="sec"
+        min={30}
+        max={3600}
+        step={30}
+        hint="允许配置范围 30 sec 至 3600 sec，防止同类瞬态波动重复呼叫值班人。"
+        onChange={(nextVal) => props.onChangeCooldown(Number.isFinite(nextVal) ? nextVal : 180)}
+      />
+
+      {props.savedMessage ? <StatusBadge tone="healthy" label={props.savedMessage} /> : null}
+
+      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+        <button type="submit" className="btn btn-pill btn-primary">
+          <BellRing size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span>{`保存告警通知通道 (${saveHint})`}</span>
+        </button>
+        <button type="button" className="btn btn-pill" onClick={props.onClose}>
+          {ACTION_BUTTON_COPY.discardChanges}
+        </button>
+      </div>
+    </form>
+  );
 }
 
 function toErrorMessage(err: unknown): string {
@@ -470,11 +609,16 @@ function toErrorMessage(err: unknown): string {
 export function SloGatesView(props: ViewCommonProps): ReactNode {
   const [windowMin, setWindowMin] = useState<number>(60);
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [queryText, setQueryText] = useState("");
   const [summary, setSummary] = useState<SloSummaryResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [drillP0, setDrillP0] = useState<P0CounterKey | null>(null);
-  const [alertRuleOpen, setAlertRuleOpen] = useState(false);
+  const [acknowledgedP0, setAcknowledgedP0] = useState(false);
+  const [selectedMetricId, setSelectedMetricId] = useState<string | null>(null);
+  const [inspectorMode, setInspectorMode] = useState<"closed" | "metric" | "alert">("closed");
   const [webhookTarget, setWebhookTarget] = useState("pagerduty-cn-oncall");
+  const [cooldownSec, setCooldownSec] = useState(180);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const isDevops = props.roles.includes("DEVOPS");
 
   const loadData = useCallback(async () => {
@@ -491,7 +635,67 @@ export function SloGatesView(props: ViewCommonProps): ReactNode {
     void loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    if (!autoRefresh) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void loadData();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh, loadData]);
+
+  const handleSaveAlertRule = useCallback(() => {
+    setSavedNotice(`已应用 ${webhookTarget} (${cooldownSec} sec)`);
+  }, [webhookTarget, cooldownSec]);
+
+  useEffect(() => {
+    const onShortcut = (ev: globalThis.KeyboardEvent) => {
+      const target = ev.target;
+      const editing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLSelectElement ||
+        target instanceof HTMLTextAreaElement;
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "s" && inspectorMode === "alert") {
+        ev.preventDefault();
+        handleSaveAlertRule();
+        return;
+      }
+      if (!editing && !ev.metaKey && !ev.ctrlKey && ev.key.toLowerCase() === "c" && isDevops) {
+        setSavedNotice(null);
+        setInspectorMode("alert");
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [inspectorMode, isDevops, handleSaveAlertRule]);
+
   const metricsList = buildSloMetricsList(summary);
+  const p0Items: readonly P0GateRowItem[] = P0_KEYS.map((key) => ({
+    key,
+    title: P0_COUNTER_META[key].title,
+    gateHint: P0_COUNTER_META[key].gateHint,
+    value: drillP0 === key ? 1 : (summary?.p0_counters[key] ?? 0),
+  }));
+  const trippedP0 = p0Items.filter((item) => item.value > 0);
+  const keyword = queryText.trim().toLowerCase();
+  const visibleP0 = keyword
+    ? p0Items.filter(
+        (it) =>
+          it.title.toLowerCase().includes(keyword) ||
+          it.key.toLowerCase().includes(keyword) ||
+          it.gateHint.toLowerCase().includes(keyword),
+      )
+    : p0Items;
+  const visibleMetrics = keyword
+    ? metricsList.filter(
+        (m) =>
+          m.title.toLowerCase().includes(keyword) ||
+          m.category.toLowerCase().includes(keyword) ||
+          m.id.toLowerCase().includes(keyword),
+      )
+    : metricsList;
+  const activeMetric = metricsList.find((m) => m.id === selectedMetricId) ?? metricsList[0];
 
   return (
     <>
@@ -499,108 +703,130 @@ export function SloGatesView(props: ViewCommonProps): ReactNode {
         <div>
           <h1 className="page-title">{NAV_ITEM_LABELS["nav.ops.slo_gates"]}</h1>
           <p className="page-subtitle">
-            查看区域 P0 零容忍计数与首包延迟分位数 (ms)。正常门禁默认折叠，异常项置顶显示处置入口。
+            P0 零容忍与延迟 SLO 统一监测表：点击任意指标行在右侧滑出 420px
+            检查器，不阻塞主视图对比。
           </p>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-          <fieldset
-            className="tabs-list"
-            style={{ border: "1px solid var(--border-default)", margin: 0 }}
-            aria-label="时间窗口选择"
+        {isDevops ? (
+          <button
+            type="button"
+            className="btn btn-pill btn-primary"
+            onClick={() => {
+              setSavedNotice(null);
+              setInspectorMode("alert");
+            }}
           >
-            {WINDOW_OPTIONS.map((opt) => (
-              <button
-                key={opt.minutes}
-                type="button"
-                className={
-                  windowMin === opt.minutes ? "tabs-trigger tabs-trigger--active" : "tabs-trigger"
-                }
-                onClick={() => setWindowMin(opt.minutes)}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </fieldset>
-          <button type="button" className="btn" onClick={() => setAutoRefresh((v) => !v)}>
+            <SlidersHorizontal size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>配置告警通知规则 (C)</span>
+          </button>
+        ) : (
+          <ReadOnlyRoleBadge />
+        )}
+      </div>
+
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          flexWrap: "wrap",
+        }}
+      >
+        <fieldset className="tabs-list" style={{ margin: 0 }} aria-label="时间窗口选择">
+          {WINDOW_OPTIONS.map((opt) => (
+            <button
+              key={opt.minutes}
+              type="button"
+              className={
+                windowMin === opt.minutes ? "tabs-trigger tabs-trigger--active" : "tabs-trigger"
+              }
+              onClick={() => setWindowMin(opt.minutes)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </fieldset>
+
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+          <input
+            type="search"
+            className="input-control"
+            aria-label="按指标名称、分类或枚举码筛选"
+            placeholder="筛选指标名称或分类"
+            value={queryText}
+            onChange={(ev) => setQueryText(ev.target.value)}
+          />
+          <button type="button" className="btn btn-pill" onClick={() => setAutoRefresh((v) => !v)}>
             <span>自动刷新: {autoRefresh ? "开启 (30 sec)" : "暂停"}</span>
           </button>
           <button
             type="button"
-            className={drillP0 ? "btn btn-danger" : "btn"}
-            onClick={() =>
-              setDrillP0((prev) => (prev ? null : "adjacent_speaker_voice_collision_total"))
-            }
+            className={drillP0 ? "btn btn-pill btn-danger" : "btn btn-pill"}
+            onClick={() => {
+              setAcknowledgedP0(false);
+              setDrillP0((prev) => (prev ? null : "adjacent_speaker_voice_collision_total"));
+            }}
           >
             <span>{drillP0 ? "结束 P0 告警演练" : "演练 P0 计数触发态"}</span>
           </button>
-          {isDevops ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setAlertRuleOpen(true)}
-            >
-              <BellRing size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span>配置告警通知规则</span>
-            </button>
-          ) : (
-            <ReadOnlyRoleBadge />
-          )}
         </div>
       </div>
 
       {errorMsg ? <AlertBanner tone="p0" title="SLO 指标加载失败" description={errorMsg} /> : null}
 
-      {summary ? (
-        <P0TriageSection
-          counters={summary.p0_counters}
-          drillKey={drillP0}
-          regionCode={props.regionCode}
-          isDevops={isDevops}
-          onJumpLogs={() => props.onNavigate("/ops/sanitized-logs")}
-          onJumpProviders={() => props.onNavigate("/ops/providers-cache")}
-        />
-      ) : null}
-
-      <SloTriageSections metrics={metricsList} />
-
-      <ModalDialog
-        open={alertRuleOpen}
-        title="配置区域值班告警通知通道"
+      <P0EmergencyBanner
+        tripped={trippedP0}
         regionCode={props.regionCode}
-        onClose={() => setAlertRuleOpen(false)}
-        footer={
-          <>
-            <button type="button" className="btn" onClick={() => setAlertRuleOpen(false)}>
-              {ACTION_BUTTON_COPY.discardChanges}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setAlertRuleOpen(false)}
-            >
-              保存区域告警订阅通道
-            </button>
-          </>
-        }
+        isDevops={isDevops}
+        acknowledged={acknowledgedP0}
+        onToggleAck={() => setAcknowledgedP0((prev) => !prev)}
+        onJumpLogs={() => props.onNavigate("/ops/sanitized-logs")}
+        onJumpProviders={() => props.onNavigate("/ops/providers-cache")}
+      />
+
+      <SloUnifiedTable
+        p0Rows={visibleP0}
+        metrics={visibleMetrics}
+        selectedMetricId={selectedMetricId}
+        inspectorMetricOpen={inspectorMode === "metric"}
+        onInspectMetric={(id) => {
+          setSelectedMetricId(id);
+          setInspectorMode("metric");
+        }}
+        onJumpLogs={() => props.onNavigate("/ops/sanitized-logs")}
+      />
+
+      <InspectorDrawer
+        open={inspectorMode !== "closed"}
+        title={inspectorMode === "alert" ? "配置区域值班告警通知通道" : "SLO 指标分位数检查器"}
+        regionCode={props.regionCode}
+        onClose={() => setInspectorMode("closed")}
       >
-        <div className="form-field">
-          <label htmlFor="oncall-channel-select" className="form-label">
-            受控值班回调目标标识
-          </label>
-          <select
-            id="oncall-channel-select"
-            className="select-control"
-            value={webhookTarget}
-            onChange={(ev) => setWebhookTarget(ev.target.value)}
-          >
-            <option value="pagerduty-cn-oncall">pagerduty-cn-oncall (P0 即时电话呼叫)</option>
-            <option value="secops-regional-bus">secops-regional-bus (安全值班告警总线)</option>
-          </select>
-          <span className="field-hint">
-            通知载荷仅携带区域代码、计数器枚举名与时间窗口 (min)，零正文或用户信息。
-          </span>
-        </div>
-      </ModalDialog>
+        {inspectorMode === "alert" ? (
+          <AlertRuleInspectorPane
+            regionCode={props.regionCode}
+            webhookTarget={webhookTarget}
+            cooldownSec={cooldownSec}
+            savedMessage={savedNotice}
+            onChangeWebhook={(val) => {
+              setSavedNotice(null);
+              setWebhookTarget(val);
+            }}
+            onChangeCooldown={(sec) => {
+              setSavedNotice(null);
+              setCooldownSec(sec);
+            }}
+            onSave={handleSaveAlertRule}
+            onClose={() => setInspectorMode("closed")}
+          />
+        ) : activeMetric && inspectorMode === "metric" ? (
+          <SloMetricInspectorPane
+            metric={activeMetric}
+            onJumpLogs={() => props.onNavigate("/ops/sanitized-logs")}
+          />
+        ) : null}
+      </InspectorDrawer>
     </>
   );
 }
@@ -1585,7 +1811,10 @@ export function SanitizedLogsView(props: ViewCommonProps): ReactNode {
             </thead>
             <tbody>
               {records.map((rec) => (
-                <tr key={rec.event_id}>
+                <tr
+                  key={rec.event_id}
+                  className={selectedRecord?.event_id === rec.event_id ? "is-selected" : undefined}
+                >
                   <td className="mono-code">{formatEpochTimestamp(rec.occurred_at_epoch_ms)}</td>
                   <td className="mono-code">
                     {rec.service_name}@{rec.service_version}

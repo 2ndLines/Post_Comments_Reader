@@ -45,23 +45,72 @@ import type {
 import { useTopLayerDialog } from "./top-layer-dialog";
 import { ModalDialog, RegionLockBadge } from "./ui-primitives";
 
+const TABLET_RAIL_MEDIA = "(min-width: 768px) and (max-width: 1279px)";
+const MOBILE_DRAWER_MEDIA = "(max-width: 767px)";
+
 interface SidebarContextValue {
   readonly collapsed: boolean;
+  readonly mobileOpen: boolean;
   readonly toggleCollapsed: () => void;
+  readonly closeMobile: () => void;
 }
 
 const SidebarContext = createContext<SidebarContextValue>({
   collapsed: false,
+  mobileOpen: false,
   toggleCollapsed: () => undefined,
+  closeMobile: () => undefined,
 });
 
+function matchesMedia(query: string): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia(query).matches;
+}
+
+export function resolveShortcutHint(keyChar: string): string {
+  if (typeof navigator === "undefined") {
+    return `⌘${keyChar}`;
+  }
+  const isApple = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+  return isApple ? `⌘${keyChar}` : `Ctrl+${keyChar}`;
+}
+
 export function SidebarProvider(props: { readonly children: ReactNode }): ReactNode {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => matchesMedia(TABLET_RAIL_MEDIA));
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mq = window.matchMedia(TABLET_RAIL_MEDIA);
+    const onChange = (ev: MediaQueryListEvent) => {
+      setCollapsed(ev.matches);
+      if (!matchesMedia(MOBILE_DRAWER_MEDIA)) {
+        setMobileOpen(false);
+      }
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const toggleCollapsed = () => {
+    if (matchesMedia(MOBILE_DRAWER_MEDIA)) {
+      setMobileOpen((prev) => !prev);
+      return;
+    }
+    setCollapsed((prev) => !prev);
+  };
+
   return (
     <SidebarContext.Provider
       value={{
         collapsed,
-        toggleCollapsed: () => setCollapsed((prev) => !prev),
+        mobileOpen,
+        toggleCollapsed,
+        closeMobile: () => setMobileOpen(false),
       }}
     >
       {props.children}
@@ -163,7 +212,7 @@ export function GlobalStatusTopbar(props: {
         >
           <Search size={14} strokeWidth={1.75} aria-hidden="true" />
           <span>快速跳转</span>
-          <kbd className="kbd-chip">⌘K</kbd>
+          <kbd className="kbd-chip">{resolveShortcutHint("K")}</kbd>
         </button>
 
         <span className="topbar-divider" aria-hidden="true" />
@@ -243,16 +292,90 @@ export function GlobalStatusTopbar(props: {
   );
 }
 
+interface CommandEntry {
+  readonly id: string;
+  readonly groupLabel: string;
+  readonly label: string;
+  readonly searchKey: string;
+  readonly badgeText: string;
+  readonly iconName: NavIconName;
+  readonly run: () => void;
+}
+
+function buildCommandEntries(options: {
+  readonly currentPersona: AdminBearerTokenPayload;
+  readonly onNavigate: (route: NavRoutePath) => void;
+  readonly onToggleTheme?: () => void;
+  readonly onManualRefresh?: () => void;
+  readonly onToggleSidebar: () => void;
+}): readonly CommandEntry[] {
+  const navEntries: CommandEntry[] = filterNavGroupsForRoles(options.currentPersona.roles).flatMap(
+    (group) =>
+      group.items.map((item) => ({
+        id: item.routePath,
+        groupLabel: group.label,
+        label: item.label,
+        searchKey: `${item.label} ${group.label} ${item.routePath}`.toLowerCase(),
+        badgeText: group.label,
+        iconName: item.iconName,
+        run: () => options.onNavigate(item.routePath),
+      })),
+  );
+
+  const quickActions: CommandEntry[] = [
+    ...(options.onManualRefresh
+      ? [
+          {
+            id: "action.refresh",
+            groupLabel: "快捷操作",
+            label: "立即刷新当前视图监控数据",
+            searchKey: "刷新 refresh reload 监控指标 快捷操作",
+            badgeText: "动作",
+            iconName: "Activity" as const,
+            run: options.onManualRefresh,
+          },
+        ]
+      : []),
+    ...(options.onToggleTheme
+      ? [
+          {
+            id: "action.theme",
+            groupLabel: "快捷操作",
+            label: "切换浅色 / 暗色界面主题",
+            searchKey: "暗色 亮色 主题 theme dark light color scheme 快捷操作",
+            badgeText: "外观",
+            iconName: "SlidersHorizontal" as const,
+            run: options.onToggleTheme,
+          },
+        ]
+      : []),
+    {
+      id: "action.sidebar",
+      groupLabel: "快捷操作",
+      label: "折叠或展开侧边模块导航栏",
+      searchKey: "侧边栏 折叠 展开 sidebar rail 快捷操作",
+      badgeText: "布局",
+      iconName: "Network",
+      run: options.onToggleSidebar,
+    },
+  ];
+
+  return [...navEntries, ...quickActions];
+}
+
 export function QuickCommandPalette(props: {
   readonly open: boolean;
   readonly currentPersona: AdminBearerTokenPayload;
   readonly onClose: () => void;
   readonly onNavigate: (route: NavRoutePath) => void;
+  readonly onToggleTheme?: () => void;
+  readonly onManualRefresh?: () => void;
 }): ReactNode {
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { toggleCollapsed } = useContext(SidebarContext);
 
   useTopLayerDialog({
     dialogRef,
@@ -261,23 +384,15 @@ export function QuickCommandPalette(props: {
     allowLightDismiss: true,
   });
 
-  const allItems = filterNavGroupsForRoles(props.currentPersona.roles).flatMap((group) =>
-    group.items.map((item) => ({
-      groupLabel: group.label,
-      label: item.label,
-      routePath: item.routePath,
-      iconName: item.iconName,
-    })),
-  );
+  const allEntries = buildCommandEntries({
+    currentPersona: props.currentPersona,
+    onNavigate: props.onNavigate,
+    ...(props.onToggleTheme ? { onToggleTheme: props.onToggleTheme } : {}),
+    ...(props.onManualRefresh ? { onManualRefresh: props.onManualRefresh } : {}),
+    onToggleSidebar: toggleCollapsed,
+  });
   const trimmed = query.trim().toLowerCase();
-  const filtered = trimmed
-    ? allItems.filter(
-        (it) =>
-          it.label.toLowerCase().includes(trimmed) ||
-          it.groupLabel.toLowerCase().includes(trimmed) ||
-          it.routePath.toLowerCase().includes(trimmed),
-      )
-    : allItems;
+  const filtered = trimmed ? allEntries.filter((it) => it.searchKey.includes(trimmed)) : allEntries;
 
   useEffect(() => {
     if (props.open) {
@@ -290,15 +405,23 @@ export function QuickCommandPalette(props: {
 
   const clampedIdx = Math.min(selectedIdx, Math.max(0, filtered.length - 1));
 
+  const executeEntry = (entry: CommandEntry) => {
+    entry.run();
+    window.requestAnimationFrame(() => {
+      props.onClose();
+      document.getElementById("main-workspace")?.focus();
+    });
+  };
+
   return (
-    <dialog ref={dialogRef} className="cmd-palette-dialog" aria-label="授权模块快速跳转">
+    <dialog ref={dialogRef} className="cmd-palette-dialog" aria-label="授权模块与快捷操作面板">
       <div className="cmd-palette-input-row">
         <Search size={16} strokeWidth={1.75} aria-hidden="true" />
         <input
           ref={inputRef}
           type="text"
           className="cmd-palette-input"
-          placeholder="输入模块名称或路由路径，仅列出当前角色已授权页面"
+          placeholder="输入模块名称、路由或快捷操作，仅列出当前角色已授权页面"
           value={query}
           onChange={(ev) => {
             setQuery(ev.target.value);
@@ -316,12 +439,7 @@ export function QuickCommandPalette(props: {
             if (ev.key === "Enter" && filtered[clampedIdx]) {
               ev.preventDefault();
               ev.stopPropagation();
-              const targetRoute = filtered[clampedIdx].routePath;
-              props.onNavigate(targetRoute);
-              window.requestAnimationFrame(() => {
-                props.onClose();
-                document.getElementById("main-workspace")?.focus();
-              });
+              executeEntry(filtered[clampedIdx]);
             }
           }}
         />
@@ -330,12 +448,12 @@ export function QuickCommandPalette(props: {
       <div className="cmd-palette-list">
         {filtered.length === 0 ? (
           <div style={{ padding: "20px 12px", fontSize: "13px", color: "var(--text-muted)" }}>
-            未匹配到当前角色有权访问的模块。
+            未匹配到当前角色有权访问的模块或操作。
           </div>
         ) : (
           filtered.map((item, idx) => (
             <button
-              key={item.routePath}
+              key={item.id}
               type="button"
               className={
                 idx === clampedIdx
@@ -343,25 +461,22 @@ export function QuickCommandPalette(props: {
                   : "cmd-palette-item"
               }
               onMouseEnter={() => setSelectedIdx(idx)}
-              onClick={() => {
-                props.onNavigate(item.routePath);
-                props.onClose();
-              }}
+              onClick={() => executeEntry(item)}
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
                 <NavMenuIcon iconName={item.iconName} />
                 <span>{item.label}</span>
               </span>
               <span className="mono-code" style={{ color: "var(--text-muted)" }}>
-                {item.groupLabel}
+                {item.badgeText}
               </span>
             </button>
           ))
         )}
       </div>
       <div className="cmd-palette-footer">
-        <span>上下方向键选择，回车跳转</span>
-        <span className="mono-code">{`已授权 ${allItems.length} 项模块`}</span>
+        <span>上下方向键选择，回车执行</span>
+        <span className="mono-code">{`共 ${allEntries.length} 项可用入口`}</span>
       </div>
     </dialog>
   );
@@ -372,14 +487,18 @@ export function RbacSidebar(props: {
   readonly activeRoute: string;
   readonly onNavigate: (route: NavRoutePath) => void;
 }): ReactNode {
-  const { collapsed } = useContext(SidebarContext);
+  const { collapsed, mobileOpen, closeMobile } = useContext(SidebarContext);
   const visibleGroups = filterNavGroupsForRoles(props.currentPersona.roles);
+  const sidebarClass = [
+    "console-sidebar",
+    collapsed ? "console-sidebar--collapsed" : "",
+    mobileOpen ? "console-sidebar--mobile-open" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <aside
-      className={collapsed ? "console-sidebar console-sidebar--collapsed" : "console-sidebar"}
-      aria-label="基于角色的侧边模块导航栏"
-    >
+    <aside className={sidebarClass} aria-label="基于角色的侧边模块导航栏">
       {visibleGroups.map((group) => (
         <div key={group.groupKey} className="sidebar-group">
           {collapsed ? null : <div className="sidebar-group-title">{group.label}</div>}
@@ -393,7 +512,10 @@ export function RbacSidebar(props: {
                 aria-label={collapsed ? `${group.label} ${item.label}` : undefined}
                 title={collapsed ? item.label : undefined}
                 className={isActive ? "sidebar-nav-btn sidebar-nav-btn--active" : "sidebar-nav-btn"}
-                onClick={() => props.onNavigate(item.routePath)}
+                onClick={() => {
+                  props.onNavigate(item.routePath);
+                  closeMobile();
+                }}
               >
                 <NavMenuIcon iconName={item.iconName} />
                 {collapsed ? null : <span>{item.label}</span>}

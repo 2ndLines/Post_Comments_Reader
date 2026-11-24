@@ -1149,7 +1149,10 @@ export function AuditLogsView(props: ViewCommonProps): ReactNode {
           </thead>
           <tbody>
             {filtered.map((entry) => (
-              <tr key={entry.audit_id}>
+              <tr
+                key={entry.audit_id}
+                className={selectedEntry?.audit_id === entry.audit_id ? "is-selected" : undefined}
+              >
                 <td className="mono-code">{entry.audit_id}</td>
                 <td className="mono-code">{formatEpochTimestamp(entry.occurred_at_epoch_ms)}</td>
                 <td className="mono-code">{entry.actor_admin_id}</td>
