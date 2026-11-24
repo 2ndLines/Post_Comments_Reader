@@ -563,3 +563,56 @@ class PostCacheAssociationsResponse(BaseModel):
     scripts: tuple[GeneratedScriptResponse, ...] = ()
     translation_ttl_hours: int = Field(default=DEFAULT_TEXT_CACHE_TTL_HOURS, ge=1, le=8760)
     script_ttl_hours: int = Field(default=DEFAULT_TEXT_CACHE_TTL_HOURS, ge=1, le=8760)
+
+
+LlmMessageRole = Literal["system", "user", "assistant"]
+LlmResponseFormat = Literal["text", "json_object"]
+
+
+class StandardLlmMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    role: LlmMessageRole
+    content: str = Field(min_length=1, max_length=64_000)
+
+
+class StandardLlmAttempt(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    vendor_id: str
+    vendor_family: str
+    model_id: str
+    protocol: LlmProtocolKind
+    ok: bool
+    error_code: str | None = None
+    latency_ms: int = Field(default=0, ge=0)
+
+
+class StandardLlmCompletionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    ephemeral_task_id: str = Field(default="tsk_llm_route", min_length=1, max_length=128)
+    region_code: RegionCode = "Global-Region"
+    role_slot: LlmRoleSlot = "selector"
+    messages: tuple[StandardLlmMessage, ...] = Field(min_length=1, max_length=32)
+    response_format: LlmResponseFormat = "text"
+    preferred_vendor_id: str | None = Field(default=None, max_length=128)
+    allow_cross_role_fallback: bool = True
+    inference_params: LlmInferenceParams | None = None
+
+
+class StandardLlmCompletionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    content: str
+    provider_id: str
+    vendor_family: str
+    model_id: str
+    protocol: LlmProtocolKind
+    region_code: RegionCode
+    role_slot: LlmRoleSlot
+    route_reason: str
+    fallback_used: bool
+    latency_ms: int = Field(default=0, ge=0)
+    usage: LlmUsageMetrics
+    attempts: tuple[StandardLlmAttempt, ...] = ()

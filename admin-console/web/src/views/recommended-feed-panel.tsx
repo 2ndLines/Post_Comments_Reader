@@ -7,6 +7,8 @@ import {
   PlusCircle,
   RefreshCw,
   ShieldAlert,
+  Sparkles,
+  Trash2,
   Volume2,
 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
@@ -49,6 +51,85 @@ function renderStatusBadge(status: RecommendedFeedStatus): ReactNode {
   return <StatusBadge tone="neutral" label="已下架归档" />;
 }
 
+function buildImportPayload(params: {
+  readonly importMode: "url" | "structured";
+  readonly sourceUrl: string;
+  readonly title: string;
+  readonly excerpt: string;
+  readonly mediaKind: RecommendedMediaKind;
+  readonly lang: string;
+  readonly autoSummarize: boolean;
+  readonly summaryLang: string;
+  readonly sortOrder: number;
+  readonly bodyAuthor: string;
+  readonly bodyText: string;
+  readonly commentAuthor: string;
+  readonly commentText: string;
+}): RecommendedFeedImportRequest {
+  const summaryLangPatch =
+    params.summaryLang !== "AUTO" ? { summary_lang: params.summaryLang } : {};
+  const excerptPatch = params.excerpt.trim() ? { excerpt: params.excerpt.trim() } : {};
+  if (params.importMode === "url") {
+    return {
+      mode: "url",
+      region: "Global-Region",
+      source_url: params.sourceUrl.trim(),
+      ...(params.title.trim() ? { title: params.title.trim() } : {}),
+      ...excerptPatch,
+      media_kind: params.mediaKind,
+      detected_source_lang: params.lang,
+      auto_summarize: params.autoSummarize,
+      ...summaryLangPatch,
+      sort_order: params.sortOrder,
+    };
+  }
+  const units: {
+    readonly unit_kind: "POST_BODY" | "COMMENT";
+    readonly author_id: string;
+    readonly parent_id?: string | null;
+    readonly clean_text: string;
+  }[] = [
+    {
+      unit_kind: "POST_BODY",
+      author_id: params.bodyAuthor.trim() || "author_op",
+      parent_id: null,
+      clean_text: params.bodyText.trim(),
+    },
+  ];
+  if (params.commentText.trim().length > 0) {
+    units.push({
+      unit_kind: "COMMENT",
+      author_id: params.commentAuthor.trim() || "author_reply_1",
+      parent_id: null,
+      clean_text: params.commentText.trim(),
+    });
+  }
+  return {
+    mode: "structured",
+    region: "Global-Region",
+    title: params.title.trim(),
+    source_url: params.sourceUrl.trim(),
+    ...excerptPatch,
+    media_kind: params.mediaKind,
+    detected_source_lang: params.lang,
+    auto_summarize: params.autoSummarize,
+    ...summaryLangPatch,
+    sort_order: params.sortOrder,
+    units,
+  };
+}
+
+function formatSummaryMetaDescription(detail: RecommendedFeedRecordDetail): string {
+  const meta = detail.summary_meta;
+  if (meta?.source === "llm") {
+    return `已由统一模型路由器生成 · ${meta.provider_id ?? "router"} / ${meta.model_id ?? "default"}`;
+  }
+  if (meta?.source === "fallback_excerpt") {
+    return `当前为兜底截断摘要（路由原因: ${meta.route_reason ?? "无可用模型"}）`;
+  }
+  return "当前为手工录入或默认摘要";
+}
+
 function ImportFeedSideSheet(props: {
   readonly open: boolean;
   readonly regionCode: ViewCommonProps["regionCode"];
@@ -62,6 +143,8 @@ function ImportFeedSideSheet(props: {
   const [excerpt, setExcerpt] = useState("");
   const [mediaKind, setMediaKind] = useState<RecommendedMediaKind>("NONE");
   const [lang, setLang] = useState("en-US");
+  const [autoSummarize, setAutoSummarize] = useState(true);
+  const [summaryLang, setSummaryLang] = useState("AUTO");
   const [sortOrder, setSortOrder] = useState(100);
   const [bodyAuthor, setBodyAuthor] = useState("author_op");
   const [bodyText, setBodyText] = useState("");
@@ -74,53 +157,23 @@ function ImportFeedSideSheet(props: {
       : sourceUrl.trim().length >= 8 && title.trim().length >= 1 && bodyText.trim().length >= 4;
 
   const handleConfirm = async () => {
-    if (importMode === "url") {
-      await props.onSubmit({
-        mode: "url",
-        region: "Global-Region",
-        source_url: sourceUrl.trim(),
-        ...(title.trim() ? { title: title.trim() } : {}),
-        ...(excerpt.trim() ? { excerpt: excerpt.trim() } : {}),
-        media_kind: mediaKind,
-        detected_source_lang: lang,
-        sort_order: sortOrder,
-      });
-      return;
-    }
-
-    const units: {
-      readonly unit_kind: "POST_BODY" | "COMMENT";
-      readonly author_id: string;
-      readonly parent_id?: string | null;
-      readonly clean_text: string;
-    }[] = [
-      {
-        unit_kind: "POST_BODY",
-        author_id: bodyAuthor.trim() || "author_op",
-        parent_id: null,
-        clean_text: bodyText.trim(),
-      },
-    ];
-    if (commentText.trim().length > 0) {
-      units.push({
-        unit_kind: "COMMENT",
-        author_id: commentAuthor.trim() || "author_reply_1",
-        parent_id: null,
-        clean_text: commentText.trim(),
-      });
-    }
-
-    await props.onSubmit({
-      mode: "structured",
-      region: "Global-Region",
-      title: title.trim(),
-      source_url: sourceUrl.trim(),
-      ...(excerpt.trim() ? { excerpt: excerpt.trim() } : {}),
-      media_kind: mediaKind,
-      detected_source_lang: lang,
-      sort_order: sortOrder,
-      units,
-    });
+    await props.onSubmit(
+      buildImportPayload({
+        importMode,
+        sourceUrl,
+        title,
+        excerpt,
+        mediaKind,
+        lang,
+        autoSummarize,
+        summaryLang,
+        sortOrder,
+        bodyAuthor,
+        bodyText,
+        commentAuthor,
+        commentText,
+      }),
+    );
   };
 
   return (
@@ -246,7 +299,39 @@ function ImportFeedSideSheet(props: {
             onChange={(ev) => setSortOrder(Number(ev.target.value) || 100)}
           />
         </div>
+        <div className="form-field">
+          <label htmlFor="feed-import-summary-lang" className="form-label">
+            摘要生成语种
+          </label>
+          <select
+            id="feed-import-summary-lang"
+            className="select-control mono-code"
+            value={summaryLang}
+            onChange={(ev) => setSummaryLang(ev.target.value)}
+          >
+            <option value="AUTO">自动跟随原帖语种</option>
+            <option value="zh-CN">统一生成中文 (zh-CN)</option>
+            <option value="en-US">统一生成英文 (en-US)</option>
+          </select>
+        </div>
       </div>
+
+      <label
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: "8px",
+          fontSize: "13px",
+          marginBottom: "8px",
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={autoSummarize}
+          onChange={(ev) => setAutoSummarize(ev.target.checked)}
+        />
+        <span>导入后通过统一大模型路由器自动提炼卡片标题与摘要（正文保持只读）</span>
+      </label>
 
       {importMode === "structured" ? (
         <>
@@ -321,6 +406,7 @@ function DetailAndAuditionSideSheet(props: {
     },
   ) => Promise<void>;
   readonly onWarmup: (postId: string) => Promise<void>;
+  readonly onSummarize: (postId: string) => Promise<void>;
   readonly onAuditionSlice: (slice: RecommendedWarmupSlice) => Promise<void>;
 }): ReactNode {
   const detail = props.detail;
@@ -439,6 +525,24 @@ function DetailAndAuditionSideSheet(props: {
             ))}
           </div>
         ) : null}
+      </div>
+
+      <div className="surface-card">
+        <div className="page-header-row" style={{ marginBottom: "8px" }}>
+          <span className="metric-card-title">卡片标题与摘要（统一大模型路由）</span>
+          {props.isOperations ? (
+            <button
+              type="button"
+              className="btn"
+              disabled={props.busy}
+              onClick={() => void props.onSummarize(detail.post_id)}
+            >
+              <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>大模型重新生成摘要</span>
+            </button>
+          ) : null}
+        </div>
+        <div className="metric-card-sub">{formatSummaryMetaDescription(detail)}</div>
       </div>
 
       <div className="form-field">
@@ -613,6 +717,7 @@ function RecommendedFeedTableRow(props: {
   readonly onWarmup: (postId: string) => void;
   readonly onPublish: (postId: string) => void;
   readonly onRequestTakedown: (item: RecommendedFeedAdminSummary) => void;
+  readonly onDelete: (postId: string) => void;
 }): ReactNode {
   const { item } = props;
   return (
@@ -681,6 +786,17 @@ function RecommendedFeedTableRow(props: {
               onClick={() => props.onRequestTakedown(item)}
             >
               紧急下架
+            </button>
+          ) : null}
+          {props.isOperations && !item.is_sample && item.status !== "PUBLISHED" ? (
+            <button
+              type="button"
+              className="btn"
+              disabled={props.busy}
+              onClick={() => props.onDelete(item.post_id)}
+            >
+              <Trash2 size={12} strokeWidth={1.75} aria-hidden="true" />
+              <span>删除</span>
             </button>
           ) : null}
         </div>
@@ -811,6 +927,43 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
       setFeedback(
         `帖子 ${postId} 公共音频缓存预热完成（共 ${res.item.audio_warmup.slice_count} 段，总时长 ${formatSec(Math.round(res.item.audio_warmup.total_duration_ms / 1000))}）。`,
       );
+      await reload();
+    } catch (err) {
+      setErrorMsg(toErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSummarize = async (postId: string) => {
+    setBusy(true);
+    try {
+      setErrorMsg(null);
+      const res = await props.client.summarizeRecommendedFeedPost(postId);
+      if (detail?.post_id === postId) {
+        setDetail(res.item);
+      }
+      setFeedback(
+        `帖子 ${postId} 已通过统一模型路由器生成新标题与摘要（模型: ${res.item.summary_meta?.model_id ?? "routed"}）。`,
+      );
+      await reload();
+    } catch (err) {
+      setErrorMsg(toErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (postId: string) => {
+    setBusy(true);
+    try {
+      setErrorMsg(null);
+      await props.client.deleteRecommendedFeedPost(postId);
+      if (detail?.post_id === postId) {
+        setDetail(null);
+        revokeAudioUrl();
+      }
+      setFeedback(`草稿/归档帖子 ${postId} 已删除。`);
       await reload();
     } catch (err) {
       setErrorMsg(toErrorMessage(err));
@@ -955,6 +1108,7 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
                   onWarmup={(postId) => void handleWarmup(postId)}
                   onPublish={(postId) => void handleQuickPublish(postId)}
                   onRequestTakedown={(target) => setTakedownTarget(target)}
+                  onDelete={(postId) => void handleDelete(postId)}
                 />
               ))}
             </tbody>
@@ -983,6 +1137,7 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
         }}
         onSaveMetadata={handleSaveMetadata}
         onWarmup={handleWarmup}
+        onSummarize={handleSummarize}
         onAuditionSlice={handleAuditionSlice}
       />
 

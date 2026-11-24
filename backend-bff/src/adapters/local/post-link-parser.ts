@@ -893,6 +893,268 @@ export function deriveParsedFromExistingScript(
   });
 }
 
+const X_SHELL_NOISE_PATTERNS: readonly RegExp[] = [
+  /javascript is not available/i,
+  /something went wrong,\s*but don't fret/i,
+  /advertisers are using \(and loving\) the new x ads manager/i,
+  /don't miss what's happening/i,
+  /log in to x/i,
+];
+
+function isXHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return (
+    lower === "x.com" ||
+    lower === "www.x.com" ||
+    lower === "twitter.com" ||
+    lower === "www.twitter.com" ||
+    lower === "mobile.twitter.com"
+  );
+}
+
+function extractXTweetId(parsedUrl: URL): string | null {
+  const match = parsedUrl.pathname.match(/\/status\/(\d{6,24})/i);
+  return match?.[1] ?? null;
+}
+
+function computeXSyndicationToken(tweetId: string): string {
+  const numeric = Number(tweetId);
+  if (!Number.isFinite(numeric)) {
+    return "0";
+  }
+  return ((numeric / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, "") || "0";
+}
+
+function isXShellPlaceholderText(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    return true;
+  }
+  return X_SHELL_NOISE_PATTERNS.some((re) => re.test(trimmed));
+}
+
+interface XSyndicationTweet {
+  readonly id_str?: string;
+  readonly text?: string;
+  readonly created_at?: string;
+  readonly user?: {
+    readonly name?: string;
+    readonly screen_name?: string;
+  };
+  readonly quoted_tweet?: XSyndicationTweet;
+  readonly parent?: XSyndicationTweet;
+}
+
+function cleanXTweetText(raw: string): string {
+  return cleanTextPreserveSemantics(raw)
+    .replace(/\s*https?:\/\/t\.co\/[a-zA-Z0-9]+/g, "")
+    .trim();
+}
+
+function buildExtraXContextUnit(
+  extra: XSyndicationTweet | undefined,
+  tweetId: string,
+  parentUnitId: string,
+  rootSec: number,
+): UserParsedUnit | null {
+  if (!extra) {
+    return null;
+  }
+  const extraText = cleanXTweetText(extra.text ?? "");
+  if (isXShellPlaceholderText(extraText)) {
+    return null;
+  }
+  const extraScreen = extra.user?.screen_name?.trim() || "x_quoted";
+  const extraSec = parseIsoSecOrFallback(extra.created_at, rootSec);
+  return {
+    unit_id: `x_${extra.id_str ?? `${tweetId}_ctx`}`,
+    unit_kind: "COMMENT",
+    author_label: `@${extraScreen}`,
+    is_op: false,
+    parent_id: parentUnitId,
+    depth: 1,
+    published_offset_hours: computeOffsetHours(extraSec, rootSec),
+    raw_text: extra.text ?? extraText,
+    clean_text: extraText,
+    has_image: false,
+  };
+}
+
+function buildUnitsFromXSyndication(
+  tweet: XSyndicationTweet,
+  tweetId: string,
+): { readonly title: string; readonly units: readonly UserParsedUnit[] } | null {
+  const mainText = cleanXTweetText(tweet.text ?? "");
+  if (isXShellPlaceholderText(mainText)) {
+    return null;
+  }
+  const screenName = tweet.user?.screen_name?.trim() || "x_author";
+  const displayName = tweet.user?.name?.trim() || screenName;
+  const authorLabel = `@${screenName}`;
+  const rootSec = parseIsoSecOrFallback(tweet.created_at, Math.floor(Date.now() / 1000));
+  const rootUnitId = `x_${tweet.id_str ?? tweetId}`;
+  const units: UserParsedUnit[] = [
+    {
+      unit_id: rootUnitId,
+      unit_kind: "POST_BODY",
+      author_label: authorLabel,
+      is_op: true,
+      parent_id: null,
+      depth: 0,
+      published_offset_hours: 0,
+      raw_text: tweet.text ?? mainText,
+      clean_text: mainText,
+      has_image: false,
+    },
+  ];
+
+  const extraUnit = buildExtraXContextUnit(
+    tweet.quoted_tweet ?? tweet.parent,
+    tweetId,
+    rootUnitId,
+    rootSec,
+  );
+  if (extraUnit) {
+    units.push(extraUnit);
+  }
+
+  const snippet = mainText.length > 88 ? `${mainText.slice(0, 85)}...` : mainText;
+  return { title: `${displayName} (${authorLabel}): ${snippet}`, units };
+}
+
+async function fetchXViaSyndication(
+  tweetId: string,
+  fetchImpl: typeof fetch,
+): Promise<{ readonly title: string; readonly units: readonly UserParsedUnit[] } | null> {
+  const token = computeXSyndicationToken(tweetId);
+  const apiUrl = `https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&lang=en&token=${encodeURIComponent(token)}`;
+  try {
+    const resp = await fetchImpl(apiUrl, {
+      method: "GET",
+      headers: {
+        "User-Agent": DEFAULT_USER_AGENT,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(PARSE_TIMEOUT_MS),
+    });
+    if (!resp.ok) {
+      return null;
+    }
+    const raw = (await resp.json()) as XSyndicationTweet;
+    return buildUnitsFromXSyndication(raw, tweetId);
+  } catch {
+    return null;
+  }
+}
+
+async function fetchXViaOembed(
+  canonicalUrl: string,
+  tweetId: string,
+  fetchImpl: typeof fetch,
+): Promise<{ readonly title: string; readonly units: readonly UserParsedUnit[] } | null> {
+  const oembedUrl = `https://publish.twitter.com/oembed?url=${encodeURIComponent(canonicalUrl)}&omit_script=true`;
+  try {
+    const resp = await fetchImpl(oembedUrl, {
+      method: "GET",
+      headers: {
+        "User-Agent": DEFAULT_USER_AGENT,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(PARSE_TIMEOUT_MS),
+    });
+    if (!resp.ok) {
+      return null;
+    }
+    const payload = (await resp.json()) as {
+      readonly html?: string;
+      readonly author_name?: string;
+      readonly author_url?: string;
+    };
+    const html = payload.html ?? "";
+    const paragraphMatch = html.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+    const tweetText = cleanXTweetText(paragraphMatch?.[1] ?? html);
+    if (isXShellPlaceholderText(tweetText)) {
+      return null;
+    }
+    const handleMatch = payload.author_url?.match(/\/([^/]+)\/?$/);
+    const authorLabel = handleMatch?.[1]
+      ? `@${handleMatch[1]}`
+      : payload.author_name?.trim() || "x_author";
+    const displayName = payload.author_name?.trim() || authorLabel;
+    const snippet = tweetText.length > 88 ? `${tweetText.slice(0, 85)}...` : tweetText;
+    return {
+      title: `${displayName} (${authorLabel}): ${snippet}`,
+      units: [
+        {
+          unit_id: `x_${tweetId}`,
+          unit_kind: "POST_BODY",
+          author_label: authorLabel,
+          is_op: true,
+          parent_id: null,
+          depth: 0,
+          published_offset_hours: 0,
+          raw_text: tweetText,
+          clean_text: tweetText,
+          has_image: false,
+        },
+      ],
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function parseXStatusPost(
+  parsedUrl: URL,
+  fetchImpl: typeof fetch,
+  nowMs: number,
+  traceId: string,
+): Promise<Result<ParsedPostPayload, BffError>> {
+  const tweetId = extractXTweetId(parsedUrl);
+  if (!tweetId) {
+    return {
+      ok: false,
+      error: {
+        status: 400,
+        error_code: "INVALID_X_STATUS_URL",
+        message: "X 推文链接格式无效，请提供包含 /status/<id> 的具体推文地址。",
+        trace_id: traceId,
+      },
+    };
+  }
+
+  const canonicalUrl = `https://x.com/i/status/${tweetId}`;
+  const extracted =
+    (await fetchXViaSyndication(tweetId, fetchImpl)) ??
+    (await fetchXViaOembed(canonicalUrl, tweetId, fetchImpl));
+
+  if (!extracted) {
+    return {
+      ok: false,
+      error: {
+        status: 422,
+        error_code: "X_TWEET_FETCH_BLOCKED",
+        message:
+          "无法通过公开接口获取该 X 推文正文（可能受登录墙、地区限制或反爬拦截）。请改用“结构化原文粘贴导入”。",
+        trace_id: traceId,
+      },
+    };
+  }
+
+  return {
+    ok: true,
+    value: buildParsedPayload({
+      title: extracted.title,
+      sourceDomain: parsedUrl.hostname.toLowerCase(),
+      sourceUrl: parsedUrl.toString(),
+      parserKind: "X_STATUS",
+      units: extracted.units,
+      rawExcerpt: extracted.units.map((u) => u.clean_text).join("\n\n"),
+      nowMs,
+    }),
+  };
+}
+
 function validateParseTargetUrl(
   rawUrl: string,
   allowPrivateHostsForTest: boolean,
@@ -989,6 +1251,9 @@ export async function parseUserPostSource(params: {
   }
   if (host === "github.com" || host === "www.github.com") {
     return parseGithubIssuePost(parsedUrl, params.fetchImpl, params.nowMs, params.traceId);
+  }
+  if (isXHost(host)) {
+    return parseXStatusPost(parsedUrl, params.fetchImpl, params.nowMs, params.traceId);
   }
   return parseGenericHtmlPost(
     parsedUrl,

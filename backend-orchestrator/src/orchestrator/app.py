@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from orchestrator.cleaning import clean_raw_items
 from orchestrator.cloud_adapters import (
+    LlmRouterUnavailableError,
     LlmVendorConfig,
     MultiVendorLlmRouter,
     format_probe_exception,
@@ -19,6 +20,7 @@ from orchestrator.cloud_adapters import (
 )
 from orchestrator.contracts import (
     AnonymousOrchestrateRequest,
+    RegionCode,
     StreamPlanResponse,
     _resolve_repo_root,
 )
@@ -54,6 +56,8 @@ from orchestrator.workbench_models import (
     PromptMutationRequest,
     PromptsStoreState,
     ResolveLinkedKeyRequest,
+    StandardLlmCompletionRequest,
+    StandardLlmCompletionResponse,
     TextCachePolicyState,
     TranslateTestRequest,
     TranslateTestResponse,
@@ -348,6 +352,47 @@ def _register_vendor_routes(
         return _handle_resolve_linked_key(store, req)
 
 
+def _register_standard_llm_routes(
+    service: FastAPI,
+    store: OrchestratorRuntimeStore,
+    llm_transport: httpx.AsyncBaseTransport | None,
+) -> None:
+    async def _handle_standard_llm_completion(
+        req: StandardLlmCompletionRequest,
+    ) -> Response | StandardLlmCompletionResponse:
+        vendors = [to_vendor_config(v) for v in store.list_vendor_records()]
+        router = MultiVendorLlmRouter(vendors, transport=llm_transport)
+        try:
+            return await router.route_and_complete(req)
+        except LlmRouterUnavailableError as exc:
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error_code": exc.code,
+                    "message": exc.message,
+                    "attempts": [a.model_dump() for a in exc.attempts],
+                },
+            )
+
+    @service.post("/internal/v2/llm/completions", response_model=None)
+    async def standard_llm_completions_v2(
+        req: StandardLlmCompletionRequest,
+    ) -> Response | StandardLlmCompletionResponse:
+        return await _handle_standard_llm_completion(req)
+
+    @service.post("/v1/llm/completions", response_model=None)
+    async def standard_llm_completions_v1(
+        req: StandardLlmCompletionRequest,
+    ) -> Response | StandardLlmCompletionResponse:
+        return await _handle_standard_llm_completion(req)
+
+    @service.get("/internal/v2/llm/route-plan")
+    async def get_llm_route_plan(region_code: RegionCode = "Global-Region") -> dict[str, object]:
+        vendors = [to_vendor_config(v) for v in store.list_vendor_records()]
+        router = MultiVendorLlmRouter(vendors, transport=llm_transport)
+        return router.resolve_role_plan(region_code).model_dump()
+
+
 def _handle_delete_prompt_version(
     store: OrchestratorRuntimeStore,
     target: str,
@@ -543,6 +588,7 @@ def create_app(
 
     _register_core_routes(service, store, pipeline, default_pipeline, llm_transport)
     _register_vendor_routes(service, store, llm_transport)
+    _register_standard_llm_routes(service, store, llm_transport)
     _register_prompt_routes(service, store)
     _register_testing_and_session_routes(service, store, llm_transport)
     _register_cache_routes(service, store)

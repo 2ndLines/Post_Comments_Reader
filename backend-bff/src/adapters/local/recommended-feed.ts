@@ -73,6 +73,15 @@ export interface RecommendedAudioWarmupState {
   readonly preview_slices: readonly RecommendedWarmupSlice[];
 }
 
+export interface RecommendedSummaryMeta {
+  readonly source: "llm" | "manual" | "fallback_excerpt";
+  readonly provider_id: string | null;
+  readonly model_id: string | null;
+  readonly route_reason: string | null;
+  readonly fallback_used: boolean;
+  readonly generated_at_ms: number | null;
+}
+
 export interface RecommendedFeedRecord {
   readonly post_id: string;
   readonly region: RegionCode;
@@ -85,6 +94,7 @@ export interface RecommendedFeedRecord {
   readonly card: RecommendedFeedItem;
   readonly canonical: CanonicalRecommendedPost;
   readonly audio_warmup: RecommendedAudioWarmupState;
+  readonly summary_meta?: RecommendedSummaryMeta;
   readonly created_at_ms: number;
   readonly updated_at_ms: number;
   readonly updated_by: string;
@@ -104,6 +114,7 @@ export interface RecommendedFeedAdminSummary {
   readonly post_body_count: number;
   readonly comment_count: number;
   readonly audio_warmup: RecommendedAudioWarmupState;
+  readonly summary_meta?: RecommendedSummaryMeta;
   readonly created_at_ms: number;
   readonly updated_at_ms: number;
   readonly updated_by: string;
@@ -139,6 +150,8 @@ export const ImportRecommendedFeedRequestSchema = z.discriminatedUnion("mode", [
       excerpt: z.string().min(1).max(600).optional(),
       media_kind: RecommendedMediaKindSchema.default("NONE"),
       detected_source_lang: TargetLanguageSchema.optional(),
+      auto_summarize: z.boolean().default(true),
+      summary_lang: TargetLanguageSchema.optional(),
       sort_order: z.number().int().min(0).max(10_000).default(100),
       publish_at_ms: z.number().int().min(0).nullable().optional(),
       expire_at_ms: z.number().int().min(0).nullable().optional(),
@@ -158,6 +171,8 @@ export const ImportRecommendedFeedRequestSchema = z.discriminatedUnion("mode", [
       excerpt: z.string().min(1).max(600).optional(),
       media_kind: RecommendedMediaKindSchema.default("NONE"),
       detected_source_lang: TargetLanguageSchema.default("en-US"),
+      auto_summarize: z.boolean().default(true),
+      summary_lang: TargetLanguageSchema.optional(),
       sort_order: z.number().int().min(0).max(10_000).default(100),
       publish_at_ms: z.number().int().min(0).nullable().optional(),
       expire_at_ms: z.number().int().min(0).nullable().optional(),
@@ -191,6 +206,13 @@ export const WarmupRecommendedFeedRequestSchema = z
 export const TakedownRecommendedFeedRequestSchema = z
   .object({
     reason: z.string().min(2).max(500),
+    updated_by: z.string().min(1).max(128).optional(),
+  })
+  .strict();
+
+export const SummarizeRecommendedFeedRequestSchema = z
+  .object({
+    summary_lang: TargetLanguageSchema.optional(),
     updated_by: z.string().min(1).max(128).optional(),
   })
   .strict();
@@ -558,6 +580,7 @@ function toAdminSummary(record: RecommendedFeedRecord): RecommendedFeedAdminSumm
       cache_keys: [...record.audio_warmup.cache_keys],
       preview_slices: record.audio_warmup.preview_slices.map((s) => ({ ...s })),
     },
+    ...(record.summary_meta ? { summary_meta: { ...record.summary_meta } } : {}),
     created_at_ms: record.created_at_ms,
     updated_at_ms: record.updated_at_ms,
     updated_by: record.updated_by,
@@ -1113,6 +1136,90 @@ export class PersistentRecommendedFeedStore {
         purged_cache_keys: keysToPurge,
       },
     };
+  }
+
+  public applySummaryMetadata(
+    postId: string,
+    params: {
+      readonly title?: string;
+      readonly excerpt?: string;
+      readonly summaryMeta: RecommendedSummaryMeta;
+      readonly updatedBy: string;
+      readonly traceId: string;
+    },
+  ): Result<RecommendedFeedRecord, BffError> {
+    const existing = this.records.get(postId);
+    if (!existing) {
+      return {
+        ok: false,
+        error: {
+          status: 404,
+          error_code: "FEED_POST_NOT_FOUND",
+          message: `Feed post '${postId}' was not found.`,
+          trace_id: params.traceId,
+        },
+      };
+    }
+    const nextTitle = params.title?.trim() || existing.card.title;
+    const nextExcerpt = params.excerpt?.trim() || existing.card.excerpt;
+    if (findProhibitedFeedTerm([nextTitle, nextExcerpt])) {
+      return {
+        ok: false,
+        error: {
+          status: 400,
+          error_code: "FEED_REDLINE_TERM_BLOCKED",
+          message: "Generated summary contains prohibited platform vanity metric or floor terms.",
+          trace_id: params.traceId,
+        },
+      };
+    }
+    const updated: RecommendedFeedRecord = {
+      ...existing,
+      card: {
+        ...existing.card,
+        title: nextTitle.slice(0, 240),
+        excerpt: nextExcerpt.slice(0, 600),
+      },
+      summary_meta: params.summaryMeta,
+      updated_at_ms: this.nowEpochMs(),
+      updated_by: params.updatedBy,
+    };
+    this.records.set(postId, updated);
+    this.flushToDisk();
+    return { ok: true, value: updated };
+  }
+
+  public deletePost(
+    postId: string,
+    traceId: string,
+  ): Result<{ readonly post_id: string; readonly purged_cache_keys: readonly string[] }, BffError> {
+    const existing = this.records.get(postId);
+    if (!existing) {
+      return {
+        ok: false,
+        error: {
+          status: 404,
+          error_code: "FEED_POST_NOT_FOUND",
+          message: `Feed post '${postId}' was not found.`,
+          trace_id: traceId,
+        },
+      };
+    }
+    if (existing.is_sample) {
+      return {
+        ok: false,
+        error: {
+          status: 409,
+          error_code: "SAMPLE_POST_PROTECTED",
+          message: "Built-in sample post cannot be deleted.",
+          trace_id: traceId,
+        },
+      };
+    }
+    const keysToPurge = [...existing.audio_warmup.cache_keys];
+    this.records.delete(postId);
+    this.flushToDisk();
+    return { ok: true, value: { post_id: postId, purged_cache_keys: keysToPurge } };
   }
 }
 

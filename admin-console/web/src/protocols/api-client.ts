@@ -697,6 +697,36 @@ export class AdminApiClient {
     );
   }
 
+  summarizeRecommendedFeedPost(
+    postId: string,
+    summaryLang?: string,
+  ): Promise<{ readonly item: RecommendedFeedRecordDetail }> {
+    return this.requestLiveEndpoint<{ readonly item: RecommendedFeedRecordDetail }>(
+      ADMIN_API_ROUTES.recommendedFeedSummarize(postId),
+      {
+        method: "POST",
+        withIdempotency: true,
+        bodyObj: summaryLang ? { summary_lang: summaryLang } : {},
+      },
+    );
+  }
+
+  deleteRecommendedFeedPost(postId: string): Promise<{
+    readonly deleted: true;
+    readonly post_id: string;
+    readonly removed_cache_entries: number;
+  }> {
+    return this.requestLiveEndpoint<{
+      readonly deleted: true;
+      readonly post_id: string;
+      readonly removed_cache_entries: number;
+    }>(ADMIN_API_ROUTES.recommendedFeedDelete(postId), {
+      method: "POST",
+      withIdempotency: true,
+      bodyObj: {},
+    });
+  }
+
   takedownRecommendedFeedPost(
     postId: string,
     reason: string,

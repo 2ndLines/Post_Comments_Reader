@@ -67,7 +67,7 @@ async function forwardJsonToBff(
   c: Context<AdminAppEnv>,
   deps: RecommendedFeedProxyDeps,
   params: {
-    readonly method: "GET" | "POST" | "PATCH";
+    readonly method: "GET" | "POST" | "PATCH" | "DELETE";
     readonly upstreamPath: string;
     readonly bodyObj?: Record<string, unknown>;
   },
@@ -321,6 +321,62 @@ export function registerRecommendedFeedProxyRoutes(
         }),
       });
 
+      return c.json(forwarded.data, 200);
+    },
+  );
+
+  app.post(
+    "/admin/v1/operations/recommended-feed/:post_id/summarize",
+    requireAdminRoles(["OPERATIONS"]),
+    idemGuard,
+    async (c) => {
+      const postId = c.req.param("post_id") ?? "";
+      const body = (await parseRequestJsonBody(c)) ?? {};
+      const claims = c.get("adminClaims");
+      const forwarded = await forwardJsonToBff(c, deps, {
+        method: "POST",
+        upstreamPath: `/v2/ops/feed/posts/${encodeURIComponent(postId)}/summarize`,
+        bodyObj: {
+          ...body,
+          updated_by: claims.admin_id,
+        },
+      });
+      if (!forwarded.ok) return forwarded.response;
+      return c.json(forwarded.data, 200);
+    },
+  );
+
+  app.post(
+    "/admin/v1/operations/recommended-feed/:post_id/delete",
+    requireAdminRoles(["OPERATIONS"]),
+    idemGuard,
+    async (c) => {
+      const postId = c.req.param("post_id") ?? "";
+      const claims = c.get("adminClaims");
+      const forwarded = await forwardJsonToBff(c, deps, {
+        method: "DELETE",
+        upstreamPath: `/v2/ops/feed/posts/${encodeURIComponent(postId)}`,
+      });
+      if (!forwarded.ok) return forwarded.response;
+
+      const removedCount =
+        isRecordObject(forwarded.data) && typeof forwarded.data.removed_cache_entries === "number"
+          ? forwarded.data.removed_cache_entries
+          : 0;
+      deps.store.appendAuditLog({
+        regionCode: deps.config.serverRegion,
+        occurredAtEpochMs: deps.clockEpochMs(),
+        actorAdminId: claims.admin_id,
+        actorRole: selectActorRole(claims.roles, ["OPERATIONS"]),
+        sourceIpMasked: c.get("sourceIpMasked"),
+        actionKind: "PUBLIC_CACHE_PURGE",
+        targetResourceId: postId,
+        afterSnapshotJson: JSON.stringify({
+          operation: "RECOMMENDED_FEED_DELETE",
+          post_id: postId,
+          removed_cache_entries: removedCount,
+        }),
+      });
       return c.json(forwarded.data, 200);
     },
   );

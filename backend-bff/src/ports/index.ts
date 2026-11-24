@@ -1,5 +1,16 @@
 export type { DocumentStorePort, DocumentStoreRecord } from "./document-store";
 export type {
+  StandardLlmAttempt,
+  StandardLlmCompletionRequest,
+  StandardLlmCompletionResponse,
+  StandardLlmGatewayPort,
+  StandardLlmMessage,
+  StandardLlmMessageRole,
+  StandardLlmResponseFormat,
+  StandardLlmRoleSlot,
+  StandardLlmUsage,
+} from "./llm-gateway";
+export type {
   EmailVerificationProviderId,
   RegionalVerificationProviderSnapshot,
   SmsVerificationProviderId,

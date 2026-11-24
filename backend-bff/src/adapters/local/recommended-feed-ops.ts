@@ -3,13 +3,16 @@ import type { Context, Hono } from "hono";
 import { type BffError, RegionCodeSchema } from "../../domain/contracts";
 import type { RuntimeParams } from "../../domain/runtime-params";
 import { extractSanitizedTraceId } from "../../pipeline/security-gate";
-import type { TtsProviderPort } from "../../ports";
+import type { StandardLlmGatewayPort, TtsProviderPort } from "../../ports";
+import { generateFeedCardSummaryViaLlm } from "../cloud/standard-llm-client";
 import type { DiskBackedDualDomainAudioCache } from "./disk-dual-domain-cache";
 import { parseUserPostSource } from "./post-link-parser";
 import {
   ImportRecommendedFeedRequestSchema,
   type PersistentRecommendedFeedStore,
+  type RecommendedFeedRecord,
   RecommendedFeedStatusSchema,
+  SummarizeRecommendedFeedRequestSchema,
   TakedownRecommendedFeedRequestSchema,
   UpdateRecommendedFeedRequestSchema,
   WarmupRecommendedFeedRequestSchema,
@@ -21,6 +24,7 @@ export interface RecommendedFeedOpsDeps {
   readonly diskAudioCache: DiskBackedDualDomainAudioCache;
   readonly runtimeParams: RuntimeParams;
   readonly fetchImpl: typeof fetch;
+  readonly llmGateway: StandardLlmGatewayPort;
   readonly nowEpochMs: () => number;
   readonly warmupTtsProvider?: TtsProviderPort;
 }
@@ -50,6 +54,78 @@ async function parseJsonBodyOrNull(c: Context): Promise<unknown> {
   } catch {
     return null;
   }
+}
+
+async function maybeAutoSummarizeImportedRecord(params: {
+  readonly record: RecommendedFeedRecord;
+  readonly autoSummarize: boolean;
+  readonly explicitTitleProvided: boolean;
+  readonly explicitExcerptProvided: boolean;
+  readonly summaryLang?: string;
+  readonly updatedBy: string;
+  readonly deps: RecommendedFeedOpsDeps;
+  readonly traceId: string;
+}): Promise<RecommendedFeedRecord> {
+  if (!params.autoSummarize || (params.explicitTitleProvided && params.explicitExcerptProvided)) {
+    const manualMeta = {
+      source: "manual" as const,
+      provider_id: null,
+      model_id: null,
+      route_reason: "explicit_editor_input",
+      fallback_used: false,
+      generated_at_ms: params.deps.nowEpochMs(),
+    };
+    const applied = params.deps.feedStore.applySummaryMetadata(params.record.post_id, {
+      summaryMeta: manualMeta,
+      updatedBy: params.updatedBy,
+      traceId: params.traceId,
+    });
+    return applied.ok ? applied.value : params.record;
+  }
+
+  const llmResult = await generateFeedCardSummaryViaLlm({
+    llmGateway: params.deps.llmGateway,
+    regionCode: params.record.region,
+    postId: params.record.post_id,
+    sourceDomain: params.record.card.source_domain,
+    fallbackTitle: params.record.card.title,
+    detectedSourceLang: params.record.card.detected_source_lang,
+    ...(params.summaryLang ? { summaryLang: params.summaryLang } : {}),
+    units: params.record.canonical.units,
+    traceId: params.traceId,
+  });
+
+  if (!llmResult.ok) {
+    const fallbackApplied = params.deps.feedStore.applySummaryMetadata(params.record.post_id, {
+      summaryMeta: {
+        source: "fallback_excerpt",
+        provider_id: null,
+        model_id: null,
+        route_reason: llmResult.error.error_code,
+        fallback_used: true,
+        generated_at_ms: params.deps.nowEpochMs(),
+      },
+      updatedBy: params.updatedBy,
+      traceId: params.traceId,
+    });
+    return fallbackApplied.ok ? fallbackApplied.value : params.record;
+  }
+
+  const applied = params.deps.feedStore.applySummaryMetadata(params.record.post_id, {
+    ...(params.explicitTitleProvided ? {} : { title: llmResult.value.title }),
+    ...(params.explicitExcerptProvided ? {} : { excerpt: llmResult.value.excerpt }),
+    summaryMeta: {
+      source: "llm",
+      provider_id: llmResult.value.provider_id,
+      model_id: llmResult.value.model_id,
+      route_reason: llmResult.value.route_reason,
+      fallback_used: llmResult.value.fallback_used,
+      generated_at_ms: params.deps.nowEpochMs(),
+    },
+    updatedBy: params.updatedBy,
+    traceId: params.traceId,
+  });
+  return applied.ok ? applied.value : params.record;
 }
 
 async function importFromUrlMode(
@@ -100,7 +176,18 @@ async function importFromUrlMode(
   if (!created.ok) {
     return respondError(c, created.error);
   }
-  return c.json({ item: created.value }, 201);
+
+  const finalRecord = await maybeAutoSummarizeImportedRecord({
+    record: created.value,
+    autoSummarize: input.auto_summarize,
+    explicitTitleProvided: Boolean(input.title?.trim()),
+    explicitExcerptProvided: Boolean(input.excerpt?.trim()),
+    ...(input.summary_lang ? { summaryLang: input.summary_lang } : {}),
+    updatedBy: input.updated_by,
+    deps,
+    traceId,
+  });
+  return c.json({ item: finalRecord }, 201);
 }
 
 async function handleImportFeedPost(c: Context, deps: RecommendedFeedOpsDeps): Promise<Response> {
@@ -139,7 +226,18 @@ async function handleImportFeedPost(c: Context, deps: RecommendedFeedOpsDeps): P
   if (!res.ok) {
     return respondError(c, res.error);
   }
-  return c.json({ item: res.value }, 201);
+
+  const finalRecord = await maybeAutoSummarizeImportedRecord({
+    record: res.value,
+    autoSummarize: input.auto_summarize,
+    explicitTitleProvided: true,
+    explicitExcerptProvided: Boolean(input.excerpt?.trim()),
+    ...(input.summary_lang ? { summaryLang: input.summary_lang } : {}),
+    updatedBy: input.updated_by,
+    deps,
+    traceId,
+  });
+  return c.json({ item: finalRecord }, 201);
 }
 
 async function handleUpdateFeedPost(c: Context, deps: RecommendedFeedOpsDeps): Promise<Response> {
@@ -160,6 +258,67 @@ async function handleUpdateFeedPost(c: Context, deps: RecommendedFeedOpsDeps): P
     return respondError(c, res.error);
   }
   return c.json({ item: res.value }, 200);
+}
+
+async function handleSummarizeFeedPost(
+  c: Context,
+  deps: RecommendedFeedOpsDeps,
+): Promise<Response> {
+  const traceId = resolveOpsTraceId(c);
+  const postId = c.req.param("postId") ?? "";
+  const existing = deps.feedStore.getAdminPost(postId);
+  if (!existing) {
+    return respondError(c, {
+      status: 404,
+      error_code: "FEED_POST_NOT_FOUND",
+      message: `Feed post '${postId}' was not found.`,
+      trace_id: traceId,
+    });
+  }
+  const rawBody = (await parseJsonBodyOrNull(c)) ?? {};
+  const parsedBody = SummarizeRecommendedFeedRequestSchema.safeParse(rawBody);
+  if (!parsedBody.success) {
+    return respondError(c, {
+      status: 400,
+      error_code: "INVALID_SUMMARIZE_PAYLOAD",
+      message: parsedBody.error.issues.map((i) => i.message).join("; "),
+      trace_id: traceId,
+    });
+  }
+
+  const llmResult = await generateFeedCardSummaryViaLlm({
+    llmGateway: deps.llmGateway,
+    regionCode: existing.region,
+    postId: existing.post_id,
+    sourceDomain: existing.card.source_domain,
+    fallbackTitle: existing.card.title,
+    detectedSourceLang: existing.card.detected_source_lang,
+    ...(parsedBody.data.summary_lang ? { summaryLang: parsedBody.data.summary_lang } : {}),
+    units: existing.canonical.units,
+    traceId,
+  });
+  if (!llmResult.ok) {
+    return respondError(c, llmResult.error);
+  }
+
+  const applied = deps.feedStore.applySummaryMetadata(postId, {
+    title: llmResult.value.title,
+    excerpt: llmResult.value.excerpt,
+    summaryMeta: {
+      source: "llm",
+      provider_id: llmResult.value.provider_id,
+      model_id: llmResult.value.model_id,
+      route_reason: llmResult.value.route_reason,
+      fallback_used: llmResult.value.fallback_used,
+      generated_at_ms: deps.nowEpochMs(),
+    },
+    updatedBy: parsedBody.data.updated_by?.trim() || "ops_summarize",
+    traceId,
+  });
+  if (!applied.ok) {
+    return respondError(c, applied.error);
+  }
+  return c.json({ item: applied.value, summary_meta: applied.value.summary_meta }, 200);
 }
 
 async function handleWarmupFeedPost(c: Context, deps: RecommendedFeedOpsDeps): Promise<Response> {
@@ -240,6 +399,25 @@ async function handleTakedownFeedPost(c: Context, deps: RecommendedFeedOpsDeps):
   );
 }
 
+function handleDeleteFeedPost(c: Context, deps: RecommendedFeedOpsDeps): Response {
+  const traceId = resolveOpsTraceId(c);
+  const postId = c.req.param("postId") ?? "";
+  const res = deps.feedStore.deletePost(postId, traceId);
+  if (!res.ok) {
+    return respondError(c, res.error);
+  }
+  const purged = deps.diskAudioCache.removePublicSlices(res.value.purged_cache_keys);
+  return c.json(
+    {
+      deleted: true,
+      post_id: res.value.post_id,
+      removed_cache_entries: purged.removed_count,
+      freed_bytes: purged.freed_bytes,
+    },
+    200,
+  );
+}
+
 export function registerRecommendedFeedOpsRoutes(app: Hono, deps: RecommendedFeedOpsDeps): void {
   app.get("/v2/ops/feed/posts", (c) => {
     const regionQuery = RegionCodeSchema.safeParse(c.req.query("region"));
@@ -284,6 +462,8 @@ export function registerRecommendedFeedOpsRoutes(app: Hono, deps: RecommendedFee
 
   app.post("/v2/ops/feed/posts/import", (c) => handleImportFeedPost(c, deps));
   app.patch("/v2/ops/feed/posts/:postId", (c) => handleUpdateFeedPost(c, deps));
+  app.post("/v2/ops/feed/posts/:postId/summarize", (c) => handleSummarizeFeedPost(c, deps));
   app.post("/v2/ops/feed/posts/:postId/warmup", (c) => handleWarmupFeedPost(c, deps));
   app.post("/v2/ops/feed/posts/:postId/takedown", (c) => handleTakedownFeedPost(c, deps));
+  app.delete("/v2/ops/feed/posts/:postId", (c) => handleDeleteFeedPost(c, deps));
 }

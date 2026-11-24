@@ -9,7 +9,8 @@ import {
   extractSanitizedTraceId,
   verifySignedGatewayRequest,
 } from "../../pipeline/security-gate";
-import type { VerificationDeliveryRouterPort } from "../../ports";
+import type { StandardLlmGatewayPort, VerificationDeliveryRouterPort } from "../../ports";
+import { HttpStandardLlmGateway } from "../cloud/standard-llm-client";
 import {
   RegionalVerificationDeliveryRouter,
   type VerificationDeliveryRuntimeConfig,
@@ -103,6 +104,7 @@ export interface OpsRoutesDeps {
   readonly storeKitBillingConfig?: Partial<StoreKitBillingRuntimeConfig>;
   readonly billingTxStore?: PersistentBillingTransactionStore;
   readonly recommendedFeedStore?: PersistentRecommendedFeedStore;
+  readonly llmGateway?: StandardLlmGatewayPort;
   readonly enableOpsRoutes?: boolean;
   readonly fetchImpl?: typeof fetch;
 }
@@ -1633,6 +1635,7 @@ export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): vo
       diskAudioCache: deps.diskAudioCache,
       runtimeParams: deps.runtimeParams ?? mergeRuntimeParams(),
       fetchImpl,
+      llmGateway: deps.llmGateway ?? new HttpStandardLlmGateway(deps.orchestratorUrl, fetchImpl),
       nowEpochMs: deps.securityDeps.nowEpochMs,
     });
   }

@@ -3,6 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  HttpStandardLlmGateway,
+  generateFeedCardSummaryViaLlm,
+} from "../src/adapters/cloud/standard-llm-client";
+import {
   DEFAULT_REGION_AUTH_SECRETS,
   DEFAULT_REGION_HMAC_SECRETS,
   LocalAnonymousOrchestratorAdapter,
@@ -66,6 +70,102 @@ function createMockHnFetch(): typeof fetch {
       });
     }
     return new Response("Not Found", { status: 404 });
+  };
+}
+
+function createMockXAndLlmFetch(): typeof fetch {
+  const matchers: readonly {
+    readonly match: (url: string) => boolean;
+    readonly build: () => Response;
+  }[] = [
+    {
+      match: (u) => u.includes("cdn.syndication.twimg.com/tweet-result?id=1900000000000000001"),
+      build: () =>
+        new Response(
+          JSON.stringify({
+            id_str: "1900000000000000001",
+            text: "Shipping a unified LLM router API lets every backend feature switch models without touching callers.",
+            created_at: "2026-11-23T10:00:00.000Z",
+            user: { name: "Systems Eng", screen_name: "syseng" },
+            quoted_tweet: {
+              id_str: "1900000000000000000",
+              text: "Always keep failover chains explicit and region-scoped.",
+              created_at: "2026-11-23T09:00:00.000Z",
+              user: { name: "Infra Lead", screen_name: "infralead" },
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    },
+    {
+      match: (u) => u.includes("cdn.syndication.twimg.com/tweet-result?id=1900000000000000002"),
+      build: () => new Response("Forbidden", { status: 403 }),
+    },
+    {
+      match: (u) => u.includes("publish.twitter.com/oembed") && u.includes("1900000000000000002"),
+      build: () =>
+        new Response(
+          JSON.stringify({
+            author_name: "OEmbed Dev",
+            author_url: "https://twitter.com/oembed_dev",
+            html: '<blockquote class="twitter-tweet"><p>Fallback oEmbed extraction works cleanly when syndication is rate limited.</p>&mdash; OEmbed Dev</blockquote>',
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    },
+    {
+      match: (u) => u.includes("1900000000000000003"),
+      build: () =>
+        new Response(
+          JSON.stringify({
+            text: "Advertisers are using (and loving) the new X Ads Manager",
+            user: { name: "Business", screen_name: "XBusiness" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    },
+    {
+      match: (u) => u.endsWith("/internal/v2/llm/completions"),
+      build: () =>
+        new Response(
+          JSON.stringify({
+            content:
+              '```json\n{"title": "Unified LLM Router Design Notes", "excerpt": "Routing backend LLM calls through a standard API enables automatic regional failover."}\n```',
+            provider_id: "gemini-global-primary",
+            vendor_family: "gemini",
+            model_id: "gemini-2.5-flash",
+            protocol: "gemini_native",
+            region_code: "Global-Region",
+            role_slot: "selector",
+            route_reason: "primary_role_match",
+            fallback_used: false,
+            latency_ms: 140,
+            usage: {
+              input_tokens: 120,
+              cached_input_tokens: 0,
+              output_tokens: 34,
+              is_estimated: false,
+            },
+            attempts: [
+              {
+                vendor_id: "gemini-global-primary",
+                vendor_family: "gemini",
+                model_id: "gemini-2.5-flash",
+                protocol: "gemini_native",
+                ok: true,
+                error_code: null,
+                latency_ms: 140,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+    },
+  ];
+  return async (input) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const matched = matchers.find((entry) => entry.match(url));
+    return matched ? matched.build() : new Response("Not Found", { status: 404 });
   };
 }
 
@@ -450,6 +550,168 @@ describe("Recommended Feed Persistence, Ops Lifecycle, Warmup & Emergency Takedo
       expect(cnFallback.fallback_used).toBe(true);
       expect(cnFallback.items[0]?.post_id).toBe("sample_bifl_espresso_01");
       expect(cnFallback.items[0]?.is_sample).toBe(true);
+    } finally {
+      removeDirSafe(dataDir);
+    }
+  });
+
+  it("parses X tweets via Syndication/oEmbed, blocks X shell placeholders, routes card summaries via Standard LLM API, and supports draft delete", async () => {
+    const dataDir = createTempDir("pcr-feed-x-llm-");
+    try {
+      const mockFetch = createMockXAndLlmFetch();
+      const llmGateway = new HttpStandardLlmGateway("http://orchestrator.internal", mockFetch);
+      const runtime = createBffRuntime({
+        deployRegion: "Global-Region",
+        dataDir,
+        enableOpsRoutes: true,
+        fetchImpl: mockFetch,
+        llmGateway,
+      });
+
+      // 1. Syndication X tweet import + automatic routed LLM card summary
+      const xImp1 = await runtime.app.request("/v2/ops/feed/posts/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "url",
+          source_url: "https://x.com/syseng/status/1900000000000000001",
+        }),
+      });
+      expect(xImp1.status).toBe(201);
+      const x1 = (await xImp1.json()) as {
+        item: {
+          post_id: string;
+          card: { title: string; excerpt: string };
+          summary_meta: { source: string; provider_id: string; model_id: string };
+          canonical: { units: { clean_text: string }[] };
+        };
+      };
+      expect(x1.item.card.title).toBe("Unified LLM Router Design Notes");
+      expect(x1.item.summary_meta.source).toBe("llm");
+      expect(x1.item.summary_meta.provider_id).toBe("gemini-global-primary");
+      expect(x1.item.canonical.units.length).toBe(2);
+      expect(x1.item.canonical.units[0]?.clean_text).toContain("unified LLM router API");
+
+      // 2. oEmbed fallback X tweet import + manual re-summarize endpoint
+      const xImp2 = await runtime.app.request("/v2/ops/feed/posts/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "url",
+          source_url: "https://x.com/oembed_dev/status/1900000000000000002",
+          auto_summarize: false,
+        }),
+      });
+      expect(xImp2.status).toBe(201);
+      const x2 = (await xImp2.json()) as {
+        item: { post_id: string; summary_meta: { source: string } };
+      };
+      expect(x2.item.summary_meta.source).toBe("manual");
+
+      const reSum = await runtime.app.request(`/v2/ops/feed/posts/${x2.item.post_id}/summarize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ summary_lang: "en-US" }),
+      });
+      expect(reSum.status).toBe(200);
+      const reSumJson = (await reSum.json()) as {
+        summary_meta: { source: string; model_id: string };
+      };
+      expect(reSumJson.summary_meta.source).toBe("llm");
+      expect(reSumJson.summary_meta.model_id).toBe("gemini-2.5-flash");
+
+      // 3. X ad/login shell placeholder must be blocked (422 X_TWEET_FETCH_BLOCKED)
+      const xBlocked = await runtime.app.request("/v2/ops/feed/posts/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "url",
+          source_url: "https://x.com/XBusiness/status/1900000000000000003",
+        }),
+      });
+      expect(xBlocked.status).toBe(422);
+
+      // 4. Delete draft post succeeds; deleting built-in sample is rejected (409)
+      const delRes = await runtime.app.request(`/v2/ops/feed/posts/${x1.item.post_id}`, {
+        method: "DELETE",
+      });
+      expect(delRes.status).toBe(200);
+      const sampleDelRes = await runtime.app.request("/v2/ops/feed/posts/sample_bifl_espresso_01", {
+        method: "DELETE",
+      });
+      expect(sampleDelRes.status).toBe(409);
+
+      // 5. Direct StandardLlmGateway error & malformed JSON branches (high coverage)
+      const unreachableGw = new HttpStandardLlmGateway("http://down.local", async () => {
+        throw new Error("ECONNREFUSED");
+      });
+      const netErr = await unreachableGw.complete(
+        {
+          ephemeral_task_id: "tsk_err_1",
+          region_code: "Global-Region",
+          role_slot: "selector",
+          messages: [{ role: "user", content: "hi" }],
+        },
+        "trc_net_err",
+      );
+      expect(netErr.ok).toBe(false);
+
+      const badJsonGw = new HttpStandardLlmGateway(
+        "http://bad.local",
+        async () =>
+          new Response(JSON.stringify({ content: "not json at all" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+      );
+      const invalidSum = await generateFeedCardSummaryViaLlm({
+        llmGateway: badJsonGw,
+        regionCode: "Global-Region",
+        postId: "p_bad",
+        sourceDomain: "example.org",
+        fallbackTitle: "Fallback",
+        detectedSourceLang: "en-US",
+        units: [
+          {
+            unit_id: "u1",
+            unit_kind: "POST_BODY",
+            author_id: "op",
+            is_anonymous: false,
+            parent_id: null,
+            dom_confidence: 1,
+            lineage_degraded: false,
+            media_only_type: "NONE",
+            upvotes: 0,
+            published_offset_hours: 0,
+            clean_text: "Sample text",
+            text_sha256: "a".repeat(64),
+          },
+        ],
+        traceId: "trc_bad_sum",
+      });
+      expect(invalidSum.ok).toBe(false);
+
+      const err503Gw = new HttpStandardLlmGateway(
+        "http://err503.local",
+        async () =>
+          new Response(
+            JSON.stringify({ error_code: "LLM_NO_AVAILABLE_PROVIDER", message: "none" }),
+            { status: 503, headers: { "Content-Type": "application/json" } },
+          ),
+      );
+      const err503 = await err503Gw.complete(
+        {
+          ephemeral_task_id: "tsk_err_2",
+          region_code: "Global-Region",
+          role_slot: "selector",
+          preferred_vendor_id: "v1",
+          temperature: 0.1,
+          max_tokens: 100,
+          messages: [{ role: "user", content: "hi" }],
+        },
+        "trc_503",
+      );
+      expect(err503.ok).toBe(false);
     } finally {
       removeDirSafe(dataDir);
     }

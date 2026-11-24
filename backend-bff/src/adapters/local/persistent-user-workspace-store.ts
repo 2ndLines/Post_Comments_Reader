@@ -83,6 +83,7 @@ export const UserParsedSummarySchema = z
       "HACKER_NEWS",
       "REDDIT",
       "GITHUB_ISSUE",
+      "X_STATUS",
       "HTML_ARTICLE",
       "SCRIPT_DERIVED",
       "PASTED_TEXT",

@@ -30,6 +30,10 @@ from orchestrator.workbench_models import (
     LlmProtocolKind,
     LlmRoleSlot,
     LlmUsageMetrics,
+    StandardLlmAttempt,
+    StandardLlmCompletionRequest,
+    StandardLlmCompletionResponse,
+    StandardLlmMessage,
 )
 
 AuditionScriptMode = Literal["TRANSLATE_ZH", "TRANSLATE_EN", "PODCAST_HOST", "VERBATIM"]
@@ -590,6 +594,39 @@ async def invoke_llm_completion(
     return res.text
 
 
+class LlmRouterUnavailableError(RuntimeError):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        attempts: tuple[StandardLlmAttempt, ...] = (),
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.attempts = attempts
+
+
+def _compile_standard_messages(
+    messages: Sequence[StandardLlmMessage],
+) -> tuple[str, str]:
+    system_parts: list[str] = []
+    dialogue_parts: list[str] = []
+    for msg in messages:
+        text = msg.content.strip()
+        if not text:
+            continue
+        if msg.role == "system":
+            system_parts.append(text)
+        elif msg.role == "assistant":
+            dialogue_parts.append(f"[Assistant]\n{text}")
+        else:
+            dialogue_parts.append(text)
+    system_prompt = "\n\n".join(system_parts)
+    user_prompt = "\n\n".join(dialogue_parts) or system_prompt
+    return system_prompt, user_prompt
+
+
 class MultiVendorLlmRouter:
     """Region-locked intelligent multi-vendor LLM router with offline fallback."""
 
@@ -733,6 +770,123 @@ class MultiVendorLlmRouter:
             config, system_prompt, user_prompt, expect_json=expect_json
         )
         return res.text
+
+    def resolve_candidate_chain(
+        self,
+        region: RegionCode,
+        role: LlmRoleSlot,
+        *,
+        preferred_vendor_id: str | None = None,
+        allow_cross_role_fallback: bool = True,
+    ) -> list[tuple[LlmVendorConfig, str]]:
+        chain: list[tuple[LlmVendorConfig, str]] = []
+        seen_ids: set[str] = set()
+
+        if preferred_vendor_id:
+            preferred = self.pick_vendor_for_role(
+                region, role, explicit_vendor_id=preferred_vendor_id
+            )
+            if preferred is not None:
+                chain.append((preferred, "preferred_vendor_explicit"))
+                seen_ids.add(preferred.id)
+
+        for vendor in self._eligible_for_role(region, role):
+            if vendor.id not in seen_ids:
+                reason = "primary_role_match" if not chain else "role_failover_candidate"
+                chain.append((vendor, reason))
+                seen_ids.add(vendor.id)
+
+        if allow_cross_role_fallback:
+            regional_any = sorted(
+                (
+                    v
+                    for v in self._vendors
+                    if v.region == region and v.enabled and bool(v.api_key.strip())
+                ),
+                key=lambda item: (item.priority, item.id),
+            )
+            for vendor in regional_any:
+                if vendor.id not in seen_ids:
+                    chain.append((vendor, "cross_role_region_fallback"))
+                    seen_ids.add(vendor.id)
+
+        return chain
+
+    async def route_and_complete(
+        self,
+        req: StandardLlmCompletionRequest,
+    ) -> StandardLlmCompletionResponse:
+        candidates = self.resolve_candidate_chain(
+            req.region_code,
+            req.role_slot,
+            preferred_vendor_id=req.preferred_vendor_id,
+            allow_cross_role_fallback=req.allow_cross_role_fallback,
+        )
+        if not candidates:
+            raise LlmRouterUnavailableError(
+                "LLM_NO_AVAILABLE_PROVIDER",
+                f"No enabled LLM provider with credentials found for region={req.region_code}.",
+            )
+
+        system_prompt, user_prompt = _compile_standard_messages(req.messages)
+        expect_json = req.response_format == "json_object"
+        attempts: list[StandardLlmAttempt] = []
+
+        for idx, (vendor, route_reason) in enumerate(candidates):
+            started = time.perf_counter()
+            try:
+                result = await self.run_completion_with_usage(
+                    vendor,
+                    system_prompt,
+                    user_prompt,
+                    expect_json=expect_json,
+                    inference_params=req.inference_params,
+                )
+                elapsed_ms = max(1, int((time.perf_counter() - started) * 1000))
+                attempts.append(
+                    StandardLlmAttempt(
+                        vendor_id=vendor.id,
+                        vendor_family=vendor.vendor_family,
+                        model_id=vendor.model_id,
+                        protocol=vendor.protocol,
+                        ok=True,
+                        latency_ms=elapsed_ms,
+                    )
+                )
+                return StandardLlmCompletionResponse(
+                    content=result.text,
+                    provider_id=vendor.id,
+                    vendor_family=vendor.vendor_family,
+                    model_id=vendor.model_id,
+                    protocol=vendor.protocol,
+                    region_code=req.region_code,
+                    role_slot=req.role_slot,
+                    route_reason=route_reason,
+                    fallback_used=idx > 0,
+                    latency_ms=elapsed_ms,
+                    usage=result.usage,
+                    attempts=tuple(attempts),
+                )
+            except Exception as exc:
+                elapsed_ms = max(1, int((time.perf_counter() - started) * 1000))
+                err_code, _ = format_probe_exception(exc)
+                attempts.append(
+                    StandardLlmAttempt(
+                        vendor_id=vendor.id,
+                        vendor_family=vendor.vendor_family,
+                        model_id=vendor.model_id,
+                        protocol=vendor.protocol,
+                        ok=False,
+                        error_code=err_code,
+                        latency_ms=elapsed_ms,
+                    )
+                )
+
+        raise LlmRouterUnavailableError(
+            "LLM_ALL_PROVIDERS_FAILED",
+            f"All {len(candidates)} candidate LLM providers failed for region={req.region_code}.",
+            tuple(attempts),
+        )
 
     async def probe_vendor(self, vendor_id: str) -> dict[str, Any]:
         target = next((v for v in self._vendors if v.id == vendor_id), None)

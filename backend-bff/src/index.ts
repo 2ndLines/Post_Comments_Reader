@@ -64,6 +64,7 @@ import { StreamOrchestrationService } from "./pipeline/stream-session";
 import type {
   AnonymousOrchestratorPort,
   OrchestratorStreamEventChunk,
+  StandardLlmGatewayPort,
   TtsProviderPort,
   VerificationDeliveryRouterPort,
 } from "./ports";
@@ -79,6 +80,7 @@ export interface BffAppConfig {
   readonly oidcAuthConfig?: Partial<OidcAuthRuntimeConfig>;
   readonly verificationDeliveryConfig?: Partial<VerificationDeliveryRuntimeConfig>;
   readonly verificationDeliveryRouter?: VerificationDeliveryRouterPort;
+  readonly llmGateway?: StandardLlmGatewayPort;
   readonly storeKitBillingConfig?: Partial<StoreKitBillingRuntimeConfig>;
   readonly enableOpsRoutes?: boolean;
   readonly publicWhitelistDomains?: ReadonlySet<string>;
@@ -905,6 +907,7 @@ function mountPersistentOpsIfConfigured(params: {
   readonly oidcAuthConfig: Partial<OidcAuthRuntimeConfig> | undefined;
   readonly verificationDeliveryConfig: Partial<VerificationDeliveryRuntimeConfig> | undefined;
   readonly verificationDeliveryRouter: VerificationDeliveryRouterPort | undefined;
+  readonly llmGateway: StandardLlmGatewayPort | undefined;
   readonly storeKitBillingConfig: Partial<StoreKitBillingRuntimeConfig> | undefined;
   readonly enableOpsRoutes: boolean | undefined;
   readonly fetchImpl: typeof fetch | undefined;
@@ -953,6 +956,7 @@ function mountPersistentOpsIfConfigured(params: {
     ...(params.verificationDeliveryRouter
       ? { verificationDeliveryRouter: params.verificationDeliveryRouter }
       : {}),
+    ...(params.llmGateway ? { llmGateway: params.llmGateway } : {}),
     ...(params.storeKitBillingConfig
       ? { storeKitBillingConfig: params.storeKitBillingConfig }
       : {}),
@@ -1052,6 +1056,7 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
     oidcAuthConfig: config.oidcAuthConfig,
     verificationDeliveryConfig: config.verificationDeliveryConfig,
     verificationDeliveryRouter: config.verificationDeliveryRouter,
+    llmGateway: config.llmGateway,
     storeKitBillingConfig: config.storeKitBillingConfig,
     enableOpsRoutes: config.enableOpsRoutes,
     fetchImpl: config.fetchImpl,

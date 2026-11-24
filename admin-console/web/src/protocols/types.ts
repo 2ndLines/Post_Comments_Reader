@@ -647,6 +647,15 @@ export interface RecommendedCanonicalUnit {
   readonly published_offset_hours: number;
 }
 
+export interface RecommendedSummaryMeta {
+  readonly source: "llm" | "manual" | "fallback_excerpt";
+  readonly provider_id: string | null;
+  readonly model_id: string | null;
+  readonly route_reason: string | null;
+  readonly fallback_used: boolean;
+  readonly generated_at_ms: number | null;
+}
+
 export interface RecommendedFeedAdminSummary {
   readonly post_id: string;
   readonly region: RegionCode;
@@ -661,6 +670,7 @@ export interface RecommendedFeedAdminSummary {
   readonly post_body_count: number;
   readonly comment_count: number;
   readonly audio_warmup: RecommendedAudioWarmupState;
+  readonly summary_meta?: RecommendedSummaryMeta;
   readonly created_at_ms: number;
   readonly updated_at_ms: number;
   readonly updated_by: string;
@@ -685,6 +695,7 @@ export interface RecommendedFeedRecordDetail {
     readonly units: readonly RecommendedCanonicalUnit[];
   };
   readonly audio_warmup: RecommendedAudioWarmupState;
+  readonly summary_meta?: RecommendedSummaryMeta;
   readonly created_at_ms: number;
   readonly updated_at_ms: number;
   readonly updated_by: string;
@@ -711,6 +722,8 @@ export type RecommendedFeedImportRequest =
       readonly excerpt?: string;
       readonly media_kind?: RecommendedMediaKind;
       readonly detected_source_lang?: string;
+      readonly auto_summarize?: boolean;
+      readonly summary_lang?: string;
       readonly sort_order?: number;
     }
   | {
@@ -722,6 +735,8 @@ export type RecommendedFeedImportRequest =
       readonly excerpt?: string;
       readonly media_kind?: RecommendedMediaKind;
       readonly detected_source_lang?: string;
+      readonly auto_summarize?: boolean;
+      readonly summary_lang?: string;
       readonly sort_order?: number;
       readonly units: readonly {
         readonly unit_kind: UnitKind;
@@ -771,8 +786,12 @@ export const ADMIN_API_ROUTES = {
     `/admin/v1/operations/recommended-feed/${encodeURIComponent(postId)}/update`,
   recommendedFeedWarmup: (postId: string) =>
     `/admin/v1/operations/recommended-feed/${encodeURIComponent(postId)}/warmup`,
+  recommendedFeedSummarize: (postId: string) =>
+    `/admin/v1/operations/recommended-feed/${encodeURIComponent(postId)}/summarize`,
   recommendedFeedTakedown: (postId: string) =>
     `/admin/v1/operations/recommended-feed/${encodeURIComponent(postId)}/takedown`,
+  recommendedFeedDelete: (postId: string) =>
+    `/admin/v1/operations/recommended-feed/${encodeURIComponent(postId)}/delete`,
   recommendedFeedAudio: (cacheKey: string) =>
     `/admin/v1/operations/recommended-feed/audio/${encodeURIComponent(cacheKey)}`,
   behaviorInsights: "/admin/v1/product/behavior-insights",
