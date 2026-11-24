@@ -27,7 +27,7 @@ import {
   UserCog,
   Users,
 } from "lucide-react";
-import { type ReactNode, createContext, useContext, useEffect, useState } from "react";
+import { type ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ClientConnectionMode } from "../protocols/api-client";
 import {
   ADMIN_ROLE_LABELS,
@@ -42,6 +42,7 @@ import type {
   NavRoutePath,
   RegionCode,
 } from "../protocols/types";
+import { useTopLayerDialog } from "./top-layer-dialog";
 import { ModalDialog, RegionLockBadge } from "./ui-primitives";
 
 interface SidebarContextValue {
@@ -250,6 +251,15 @@ export function QuickCommandPalette(props: {
 }): ReactNode {
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useTopLayerDialog({
+    dialogRef,
+    open: props.open,
+    onClose: props.onClose,
+    allowLightDismiss: true,
+  });
 
   const allItems = filterNavGroupsForRoles(props.currentPersona.roles).flatMap((group) =>
     group.items.map((item) => ({
@@ -270,97 +280,90 @@ export function QuickCommandPalette(props: {
     : allItems;
 
   useEffect(() => {
-    if (!props.open) {
+    if (props.open) {
+      inputRef.current?.focus();
+    } else {
       setQuery("");
       setSelectedIdx(0);
     }
   }, [props.open]);
 
-  if (!props.open) return null;
-
   const clampedIdx = Math.min(selectedIdx, Math.max(0, filtered.length - 1));
 
   return (
-    <div
-      className="overlay-backdrop overlay-backdrop--open"
-      role="presentation"
-      onMouseDown={(ev) => {
-        if (ev.target === ev.currentTarget) props.onClose();
-      }}
-    >
-      <dialog
-        open
-        className="cmd-palette-panel cmd-palette-panel--open"
-        aria-modal="true"
-        aria-label="授权模块快速跳转"
-      >
-        <div className="cmd-palette-input-row">
-          <Search size={16} strokeWidth={1.75} aria-hidden="true" />
-          <input
-            type="text"
-            className="cmd-palette-input"
-            placeholder="输入模块名称或路由路径，仅列出当前角色已授权页面"
-            value={query}
-            onChange={(ev) => {
-              setQuery(ev.target.value);
-              setSelectedIdx(0);
-            }}
-            onKeyDown={(ev) => {
-              if (ev.key === "Escape") props.onClose();
-              if (ev.key === "ArrowDown") {
-                ev.preventDefault();
-                setSelectedIdx((i) => Math.min(filtered.length - 1, i + 1));
-              }
-              if (ev.key === "ArrowUp") {
-                ev.preventDefault();
-                setSelectedIdx((i) => Math.max(0, i - 1));
-              }
-              if (ev.key === "Enter" && filtered[clampedIdx]) {
-                props.onNavigate(filtered[clampedIdx].routePath);
+    <dialog ref={dialogRef} className="cmd-palette-dialog" aria-label="授权模块快速跳转">
+      <div className="cmd-palette-input-row">
+        <Search size={16} strokeWidth={1.75} aria-hidden="true" />
+        <input
+          ref={inputRef}
+          type="text"
+          className="cmd-palette-input"
+          placeholder="输入模块名称或路由路径，仅列出当前角色已授权页面"
+          value={query}
+          onChange={(ev) => {
+            setQuery(ev.target.value);
+            setSelectedIdx(0);
+          }}
+          onKeyDown={(ev) => {
+            if (ev.key === "ArrowDown") {
+              ev.preventDefault();
+              setSelectedIdx((i) => Math.min(filtered.length - 1, i + 1));
+            }
+            if (ev.key === "ArrowUp") {
+              ev.preventDefault();
+              setSelectedIdx((i) => Math.max(0, i - 1));
+            }
+            if (ev.key === "Enter" && filtered[clampedIdx]) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              const targetRoute = filtered[clampedIdx].routePath;
+              props.onNavigate(targetRoute);
+              window.requestAnimationFrame(() => {
                 props.onClose();
+                document.getElementById("main-workspace")?.focus();
+              });
+            }
+          }}
+        />
+        <kbd className="kbd-chip">ESC</kbd>
+      </div>
+      <div className="cmd-palette-list">
+        {filtered.length === 0 ? (
+          <div style={{ padding: "20px 12px", fontSize: "13px", color: "var(--text-muted)" }}>
+            未匹配到当前角色有权访问的模块。
+          </div>
+        ) : (
+          filtered.map((item, idx) => (
+            <button
+              key={item.routePath}
+              type="button"
+              className={
+                idx === clampedIdx
+                  ? "cmd-palette-item cmd-palette-item--selected"
+                  : "cmd-palette-item"
               }
-            }}
-          />
-          <kbd className="kbd-chip">ESC</kbd>
-        </div>
-        <div className="cmd-palette-list">
-          {filtered.length === 0 ? (
-            <div style={{ padding: "20px 12px", fontSize: "13px", color: "var(--text-muted)" }}>
-              未匹配到当前角色有权访问的模块。
-            </div>
-          ) : (
-            filtered.map((item, idx) => (
-              <button
-                key={item.routePath}
-                type="button"
-                className={
-                  idx === clampedIdx
-                    ? "cmd-palette-item cmd-palette-item--selected"
-                    : "cmd-palette-item"
-                }
-                onMouseEnter={() => setSelectedIdx(idx)}
-                onClick={() => {
-                  props.onNavigate(item.routePath);
-                  props.onClose();
-                }}
-              >
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
-                  <NavMenuIcon iconName={item.iconName} />
-                  <span>{item.label}</span>
-                </span>
-                <span className="mono-code" style={{ color: "var(--text-muted)" }}>
-                  {item.groupLabel}
-                </span>
-              </button>
-            ))
-          )}
-        </div>
-        <div className="cmd-palette-footer">
-          <span>上下方向键选择，回车跳转</span>
-          <span className="mono-code">{`已授权 ${allItems.length} 项模块`}</span>
-        </div>
-      </dialog>
-    </div>
+              onMouseEnter={() => setSelectedIdx(idx)}
+              onClick={() => {
+                props.onNavigate(item.routePath);
+                props.onClose();
+              }}
+            >
+              <span style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
+                <NavMenuIcon iconName={item.iconName} />
+                <span>{item.label}</span>
+              </span>
+              <span className="mono-code" style={{ color: "var(--text-muted)" }}>
+                {item.groupLabel}
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+      <div className="cmd-palette-footer">
+        <span>上下方向键选择，回车跳转</span>
+        <span className="mono-code">{`已授权 ${allItems.length} 项模块`}</span>
+      </div>
+    </dialog>
   );
 }
 
@@ -464,6 +467,7 @@ export function IdleExpiredModal(props: {
       open={props.open}
       title="会话超时锁定 (ADMIN_SESSION_IDLE_EXPIRED)"
       regionCode={props.regionCode}
+      allowLightDismiss={false}
       onClose={props.onReauthenticate}
       footer={
         <button type="button" className="btn btn-primary" onClick={props.onReauthenticate}>

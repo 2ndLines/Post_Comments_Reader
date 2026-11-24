@@ -10,6 +10,7 @@ import {
   EmptyStateBox,
   MetricCard,
   ReadOnlyRoleBadge,
+  ScrollableTableWrap,
   SideSheet,
   StatusBadge,
   Tabs,
@@ -172,7 +173,7 @@ export function AccountsSubscriptionsView(props: ViewCommonProps): ReactNode {
 
           <div className="surface-card">
             <h2 className="section-title">订阅阶段转化率与渠道净营收 (USD)</h2>
-            <div className="table-scroll-wrap">
+            <ScrollableTableWrap>
               <table className="data-table">
                 <thead>
                   <tr>
@@ -207,7 +208,7 @@ export function AccountsSubscriptionsView(props: ViewCommonProps): ReactNode {
                   </tr>
                 </tbody>
               </table>
-            </div>
+            </ScrollableTableWrap>
           </div>
         </div>
       )}
@@ -326,7 +327,7 @@ function RateCardDrawer(props: {
       </div>
 
       <h3 className="metric-card-title">当前区域生效费率版本记录</h3>
-      <div className="table-scroll-wrap">
+      <ScrollableTableWrap>
         <table className="data-table">
           <thead>
             <tr>
@@ -351,7 +352,7 @@ function RateCardDrawer(props: {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableTableWrap>
     </SideSheet>
   );
 }
@@ -515,7 +516,7 @@ export function ComputeMarginView(props: ViewCommonProps): ReactNode {
       <div className="dual-col-grid">
         <div className="surface-card">
           <h2 className="section-title">LlmPipelineStage 阶段 Token 消耗拆分</h2>
-          <div className="table-scroll-wrap">
+          <ScrollableTableWrap>
             <table className="data-table">
               <thead>
                 <tr>
@@ -545,7 +546,7 @@ export function ComputeMarginView(props: ViewCommonProps): ReactNode {
                 })}
               </tbody>
             </table>
-          </div>
+          </ScrollableTableWrap>
         </div>
 
         <HedgedCostStackedChart
@@ -649,7 +650,7 @@ export function QuotaAnalyticsView(_props: ViewCommonProps): ReactNode {
               subtitle="周期总 429 拦截次数: 194 次 (r_daily_fup = 60 次/day)"
             />
           </div>
-          <div className="table-scroll-wrap">
+          <ScrollableTableWrap>
             <table className="data-table">
               <thead>
                 <tr>
@@ -680,13 +681,13 @@ export function QuotaAnalyticsView(_props: ViewCommonProps): ReactNode {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </ScrollableTableWrap>
         </div>
       </div>
 
       <div className="surface-card">
         <h2 className="section-title">配额耗尽临界点后续升级转化对比表</h2>
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -723,7 +724,7 @@ export function QuotaAnalyticsView(_props: ViewCommonProps): ReactNode {
               </tr>
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       </div>
     </>
   );
@@ -832,7 +833,7 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
         <AlertBanner tone="pending" title="样帖变更已进入待异人复核队列" description={feedback} />
       ) : null}
 
-      <div className="table-scroll-wrap">
+      <ScrollableTableWrap>
         <table className="data-table">
           <thead>
             <tr>
@@ -885,7 +886,7 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableTableWrap>
 
       <SideSheet
         open={sheetOpen}

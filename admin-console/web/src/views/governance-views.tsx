@@ -15,6 +15,7 @@ import {
   MetricCard,
   ModalDialog,
   ReadOnlyRoleBadge,
+  ScrollableTableWrap,
   SideSheet,
   StatusBadge,
   Tabs,
@@ -131,7 +132,7 @@ function AccountResultDetail(props: {
 
       <div className="surface-card">
         <h2 className="section-title">最近周期配额变动脱敏流水 (零帖子标识与零外链)</h2>
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -167,7 +168,7 @@ function AccountResultDetail(props: {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       </div>
     </div>
   );
@@ -514,7 +515,7 @@ function ErasureSubstepDetail(props: {
           </button>
         ) : null}
       </div>
-      <div className="table-scroll-wrap">
+      <ScrollableTableWrap>
         <table className="data-table">
           <thead>
             <tr>
@@ -539,7 +540,7 @@ function ErasureSubstepDetail(props: {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableTableWrap>
     </div>
   );
 }
@@ -638,7 +639,7 @@ export function ErasureTrackingView(props: ViewCommonProps): ReactNode {
           })}
         />
       ) : (
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -688,7 +689,7 @@ export function ErasureTrackingView(props: ViewCommonProps): ReactNode {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       )}
 
       {activeDetailJob ? (
@@ -786,7 +787,7 @@ function ApprovalReviewDrawer(props: {
         />
       ) : null}
 
-      <div className="table-scroll-wrap">
+      <ScrollableTableWrap>
         <table className="data-table">
           <tbody>
             <tr>
@@ -817,7 +818,7 @@ function ApprovalReviewDrawer(props: {
             </tr>
           </tbody>
         </table>
-      </div>
+      </ScrollableTableWrap>
 
       <h3 className="metric-card-title">变更前后结构化字段级 Diff 对比</h3>
       <GenericPayloadDiffTable items={payloadDiffs} />
@@ -918,7 +919,7 @@ export function ApprovalsView(props: ViewCommonProps): ReactNode {
           })}
         />
       ) : (
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -978,7 +979,7 @@ export function ApprovalsView(props: ViewCommonProps): ReactNode {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       )}
 
       <ApprovalReviewDrawer
@@ -1131,7 +1132,7 @@ export function AuditLogsView(props: ViewCommonProps): ReactNode {
         </div>
       </div>
 
-      <div className="table-scroll-wrap">
+      <ScrollableTableWrap>
         <table className="data-table">
           <thead>
             <tr>
@@ -1175,7 +1176,7 @@ export function AuditLogsView(props: ViewCommonProps): ReactNode {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableTableWrap>
 
       <SideSheet
         open={selectedEntry !== null}
@@ -1184,7 +1185,7 @@ export function AuditLogsView(props: ViewCommonProps): ReactNode {
         onClose={() => setSelectedEntry(null)}
       >
         {selectedEntry ? (
-          <div className="table-scroll-wrap">
+          <ScrollableTableWrap>
             <table className="data-table">
               <tbody>
                 <tr>
@@ -1239,7 +1240,7 @@ export function AuditLogsView(props: ViewCommonProps): ReactNode {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </ScrollableTableWrap>
         ) : null}
       </SideSheet>
     </>

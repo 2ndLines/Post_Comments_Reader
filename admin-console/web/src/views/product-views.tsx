@@ -22,6 +22,7 @@ import {
   MetricCard,
   ModalDialog,
   ReadOnlyRoleBadge,
+  ScrollableTableWrap,
   SideSheet,
   StatusBadge,
   Tabs,
@@ -213,7 +214,7 @@ export function ListeningBehaviorView(props: ViewCommonProps): ReactNode {
 
       <div className="surface-card">
         <h2 className="section-title">高频导播偏好封闭枚举组合交叉表现矩阵</h2>
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -248,7 +249,7 @@ export function ListeningBehaviorView(props: ViewCommonProps): ReactNode {
               </tr>
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       </div>
     </>
   );
@@ -649,7 +650,7 @@ export function RuntimeParamsView(props: ViewCommonProps): ReactNode {
         regionCode={props.regionCode}
         onClose={() => setHistorySheetOpen(false)}
       >
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -678,7 +679,7 @@ export function RuntimeParamsView(props: ViewCommonProps): ReactNode {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       </SideSheet>
     </>
   );
@@ -857,7 +858,7 @@ function ExperimentSignificancePanel(props: {
         />
       ) : null}
 
-      <div className="table-scroll-wrap">
+      <ScrollableTableWrap>
         <table className="data-table">
           <thead>
             <tr>
@@ -895,7 +896,7 @@ function ExperimentSignificancePanel(props: {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollableTableWrap>
     </div>
   );
 }
@@ -1032,7 +1033,7 @@ export function AbExperimentsView(props: ViewCommonProps): ReactNode {
           })}
         />
       ) : (
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -1075,7 +1076,7 @@ export function AbExperimentsView(props: ViewCommonProps): ReactNode {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       )}
 
       {activeExp ? (

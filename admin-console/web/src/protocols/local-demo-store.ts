@@ -111,7 +111,7 @@ function hasExactKeys(
 }
 
 function toPlainObject(input: RuntimeParams | Record<string, unknown>): Record<string, unknown> {
-  const parsed: unknown = JSON.parse(JSON.stringify(input));
+  const parsed: unknown = structuredClone(input);
   if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(parsed)) {

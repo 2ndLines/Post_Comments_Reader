@@ -16,12 +16,13 @@ import {
   type ReactNode,
   createContext,
   useContext,
-  useEffect,
   useId,
+  useRef,
   useState,
 } from "react";
 import { SHELL_COPY, interpolateCopy, truncateIdentifier } from "../protocols/copy-dict";
 import type { RegionCode } from "../protocols/types";
+import { useTopLayerDialog } from "./top-layer-dialog";
 
 export type SemanticTone = "healthy" | "warning" | "p0" | "pending" | "primary" | "neutral";
 
@@ -215,94 +216,51 @@ export function TabsContent(props: {
   return <div role="tabpanel">{props.children}</div>;
 }
 
-function useAnimatedPresence(
-  open: boolean,
-  exitDurationMs: number,
-): { readonly mounted: boolean; readonly visible: boolean } {
-  const [mounted, setMounted] = useState(open);
-  const [visible, setVisible] = useState(open);
-
-  useEffect(() => {
-    if (open) {
-      setMounted(true);
-      const rafId = window.requestAnimationFrame(() => {
-        setVisible(true);
-      });
-      return () => window.cancelAnimationFrame(rafId);
-    }
-    setVisible(false);
-    const timer = window.setTimeout(() => {
-      setMounted(false);
-    }, exitDurationMs);
-    return () => window.clearTimeout(timer);
-  }, [open, exitDurationMs]);
-
-  return { mounted, visible };
-}
-
 export function ModalDialog(props: {
   readonly open: boolean;
   readonly title: string;
   readonly regionCode: RegionCode;
   readonly onClose: () => void;
+  readonly allowLightDismiss?: boolean;
   readonly children: ReactNode;
   readonly footer?: ReactNode;
 }): ReactNode {
   const titleId = useId();
-  const { mounted, visible } = useAnimatedPresence(props.open, 240);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => {
-    if (!props.open) return;
-    const handleEsc = (ev: globalThis.KeyboardEvent) => {
-      if (ev.key === "Escape") props.onClose();
-    };
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, [props.open, props.onClose]);
-
-  if (!mounted) return null;
+  useTopLayerDialog({
+    dialogRef,
+    open: props.open,
+    onClose: props.onClose,
+    allowLightDismiss: props.allowLightDismiss ?? true,
+  });
 
   return (
-    <div
-      className={visible ? "overlay-backdrop overlay-backdrop--open" : "overlay-backdrop"}
-      role="presentation"
-      onMouseDown={(ev) => {
-        if (ev.target === ev.currentTarget) props.onClose();
-      }}
-    >
-      <dialog
-        open
-        className={visible ? "dialog-panel dialog-panel--open" : "dialog-panel"}
-        aria-modal="true"
-        aria-labelledby={titleId}
+    <dialog ref={dialogRef} className="modal-dialog" aria-labelledby={titleId}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+        }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-          }}
+        <h2 id={titleId} className="section-title">
+          {props.title}
+        </h2>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="关闭确认弹窗"
+          onClick={props.onClose}
         >
-          <h2 id={titleId} className="section-title">
-            {props.title}
-          </h2>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="关闭确认弹窗"
-            onClick={props.onClose}
-          >
-            <X size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        </div>
-        <DialogRegionLockNotice regionCode={props.regionCode} />
-        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-          {props.children}
-        </div>
-        {props.footer ? <div className="dialog-footer">{props.footer}</div> : null}
-      </dialog>
-    </div>
+          <X size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </div>
+      <DialogRegionLockNotice regionCode={props.regionCode} />
+      <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>{props.children}</div>
+      {props.footer ? <div className="dialog-footer">{props.footer}</div> : null}
+    </dialog>
   );
 }
 
@@ -315,60 +273,43 @@ export function SideSheet(props: {
   readonly footer?: ReactNode;
 }): ReactNode {
   const titleId = useId();
-  const { mounted, visible } = useAnimatedPresence(props.open, 300);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => {
-    if (!props.open) return;
-    const handleEsc = (ev: globalThis.KeyboardEvent) => {
-      if (ev.key === "Escape") props.onClose();
-    };
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, [props.open, props.onClose]);
-
-  if (!mounted) return null;
+  useTopLayerDialog({
+    dialogRef,
+    open: props.open,
+    onClose: props.onClose,
+    allowLightDismiss: true,
+  });
 
   return (
-    <div
-      className={visible ? "sheet-backdrop sheet-backdrop--open" : "sheet-backdrop"}
-      role="presentation"
-      onMouseDown={(ev) => {
-        if (ev.target === ev.currentTarget) props.onClose();
-      }}
-    >
-      <dialog
-        open
-        className={visible ? "sheet-panel sheet-panel--open" : "sheet-panel"}
-        aria-modal="true"
-        aria-labelledby={titleId}
+    <dialog ref={dialogRef} className="side-sheet" aria-labelledby={titleId}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+        }}
       >
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "12px",
-          }}
+        <h2 id={titleId} className="section-title">
+          {props.title}
+        </h2>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="关闭详情抽屉"
+          onClick={props.onClose}
         >
-          <h2 id={titleId} className="section-title">
-            {props.title}
-          </h2>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="关闭详情抽屉"
-            onClick={props.onClose}
-          >
-            <X size={16} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        </div>
-        {props.regionCode ? <DialogRegionLockNotice regionCode={props.regionCode} /> : null}
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "16px" }}>
-          {props.children}
-        </div>
-        {props.footer ? <div className="dialog-footer">{props.footer}</div> : null}
-      </dialog>
-    </div>
+          <X size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+      </div>
+      {props.regionCode ? <DialogRegionLockNotice regionCode={props.regionCode} /> : null}
+      <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: "16px" }}>
+        {props.children}
+      </div>
+      {props.footer ? <div className="dialog-footer">{props.footer}</div> : null}
+    </dialog>
   );
 }
 
@@ -464,6 +405,25 @@ export function CopyableHash(props: {
         )}
       </button>
     </span>
+  );
+}
+
+export function ScrollableTableWrap(props: {
+  readonly label?: string;
+  readonly children: ReactNode;
+}): ReactNode {
+  return (
+    <section
+      ref={(el) => {
+        if (el) {
+          el.tabIndex = 0;
+        }
+      }}
+      className="table-scroll-wrap"
+      aria-label={props.label ?? "可横向滚动数据表"}
+    >
+      {props.children}
+    </section>
   );
 }
 

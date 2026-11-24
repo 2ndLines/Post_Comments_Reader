@@ -26,6 +26,7 @@ import {
   MetricCard,
   ModalDialog,
   ReadOnlyRoleBadge,
+  ScrollableTableWrap,
   SideSheet,
   StatusBadge,
 } from "../components/ui-primitives";
@@ -944,7 +945,7 @@ export function ProvidersCacheView(props: ViewCommonProps): ReactNode {
 
       <div className="surface-card">
         <h2 className="section-title">主备 TTS 合成通道健康度与并发对冲监控</h2>
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -1005,7 +1006,7 @@ export function ProvidersCacheView(props: ViewCommonProps): ReactNode {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       </div>
 
       <div className="dual-col-grid">
@@ -1289,7 +1290,7 @@ export function DomainHealthView(props: ViewCommonProps): ReactNode {
       .getIngestionHealth(60)
       .then((res) => {
         setErrorMsg(null);
-        const sorted = [...res.domains].sort((a, b) => a.grab_success_rate - b.grab_success_rate);
+        const sorted = res.domains.toSorted((a, b) => a.grab_success_rate - b.grab_success_rate);
         setDomains(sorted);
       })
       .catch((err: unknown) => setErrorMsg(toErrorMessage(err)));
@@ -1319,7 +1320,7 @@ export function DomainHealthView(props: ViewCommonProps): ReactNode {
         description="前端与后端双重校验正则 ^[a-z0-9.-]+$，物理拒绝渲染任何包含路径斜杠、查询参数或完整外链的数据行。"
       />
 
-      <div className="table-scroll-wrap">
+      <ScrollableTableWrap>
         <table className="data-table">
           <thead>
             <tr>
@@ -1360,7 +1361,7 @@ export function DomainHealthView(props: ViewCommonProps): ReactNode {
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollableTableWrap>
     </>
   );
 }
@@ -1569,7 +1570,7 @@ export function SanitizedLogsView(props: ViewCommonProps): ReactNode {
           description={EMPTY_STATE_COPY.sanitizedLogsEmpty.description}
         />
       ) : (
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -1606,7 +1607,7 @@ export function SanitizedLogsView(props: ViewCommonProps): ReactNode {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       )}
 
       <SideSheet
@@ -1622,7 +1623,7 @@ export function SanitizedLogsView(props: ViewCommonProps): ReactNode {
               title="白名单物理裁剪已生效"
               description="请求头、请求体、响应体与内存局部变量均已在采集端丢弃，本面板仅展示安全元数据与源码行号。"
             />
-            <div className="table-scroll-wrap">
+            <ScrollableTableWrap>
               <table className="data-table">
                 <tbody>
                   <tr>
@@ -1659,9 +1660,9 @@ export function SanitizedLogsView(props: ViewCommonProps): ReactNode {
                   </tr>
                 </tbody>
               </table>
-            </div>
+            </ScrollableTableWrap>
             <h3 className="metric-card-title">纯源码相对路径调用栈 (stack_frames)</h3>
-            <div className="table-scroll-wrap">
+            <ScrollableTableWrap>
               <table className="data-table">
                 <thead>
                   <tr>
@@ -1680,7 +1681,7 @@ export function SanitizedLogsView(props: ViewCommonProps): ReactNode {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollableTableWrap>
           </>
         ) : null}
       </SideSheet>

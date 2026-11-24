@@ -22,6 +22,12 @@ import {
   type ClientConnectionMode,
   createDemoAdminPersonas,
 } from "./protocols/api-client";
+import {
+  type ResolvedColorScheme,
+  subscribeColorSchemeChanges,
+  syncColorSchemeFromStorage,
+  toggleColorScheme,
+} from "./protocols/color-scheme";
 import { ADMIN_ERROR_CODE_LABELS } from "./protocols/copy-dict";
 import { DEFAULT_GOVERNANCE_THRESHOLDS } from "./protocols/invariants";
 import { canAccessRoute, getVisibleRoutePaths } from "./protocols/rbac-nav";
@@ -136,9 +142,7 @@ export function App(): ReactNode {
   const [activeRoute, setActiveRoute] = useState<string>(() =>
     resolveInitialRoute(getVisibleRoutePaths(defaultPersona.roles)[0] ?? "/ops/slo-gates"),
   );
-  const [themeMode, setThemeMode] = useState<"light" | "dark">(() =>
-    window.localStorage.getItem("pcr_admin_theme") === "dark" ? "dark" : "light",
-  );
+  const [themeMode, setThemeMode] = useState<ResolvedColorScheme>(syncColorSchemeFromStorage);
   const [refreshToken, setRefreshToken] = useState(1);
   const [cmdOpen, setCmdOpen] = useState(false);
 
@@ -161,10 +165,7 @@ export function App(): ReactNode {
     DEFAULT_GOVERNANCE_THRESHOLDS.t_admin_idle_min * 60,
   );
 
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", themeMode);
-    window.localStorage.setItem("pcr_admin_theme", themeMode);
-  }, [themeMode]);
+  useEffect(() => subscribeColorSchemeChanges(setThemeMode), []);
 
   const syncSession = useCallback(async () => {
     try {
@@ -255,7 +256,7 @@ export function App(): ReactNode {
         currentPersona={currentPersona}
         personas={personas}
         onSelectPersona={handleSelectPersona}
-        onToggleTheme={() => setThemeMode((m) => (m === "light" ? "dark" : "light"))}
+        onToggleTheme={() => setThemeMode(toggleColorScheme())}
         onOpenCommandPalette={() => setCmdOpen(true)}
         onManualRefresh={() => {
           setRefreshToken((n) => n + 1);

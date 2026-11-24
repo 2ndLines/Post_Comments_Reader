@@ -1,6 +1,7 @@
 import { BarChart2, Columns2, Rows3, Table2 } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import type { GenericPayloadDiffItem, ParamFieldDiff } from "../protocols/invariants";
+import { ScrollableTableWrap } from "./ui-primitives";
 
 export interface QuantilePoint {
   readonly label: string;
@@ -67,7 +68,7 @@ function QuantileDataTable(props: {
   readonly hasP99: boolean;
 }): ReactNode {
   return (
-    <div className="table-scroll-wrap">
+    <ScrollableTableWrap>
       <table className="data-table">
         <thead>
           <tr>
@@ -90,7 +91,7 @@ function QuantileDataTable(props: {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollableTableWrap>
   );
 }
 
@@ -403,7 +404,7 @@ export function HedgedCostStackedChart(props: {
       </div>
 
       {showTable ? (
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -428,7 +429,7 @@ export function HedgedCostStackedChart(props: {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       ) : (
         <>
           <svg
@@ -631,7 +632,7 @@ export function ParamDiffTable(props: {
       </div>
 
       {inlineMode ? (
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -666,9 +667,9 @@ export function ParamDiffTable(props: {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       ) : (
-        <div className="table-scroll-wrap">
+        <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
@@ -708,7 +709,7 @@ export function ParamDiffTable(props: {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollableTableWrap>
       )}
     </div>
   );
@@ -720,7 +721,7 @@ export function GenericPayloadDiffTable(props: {
   const changedOnly = props.items.filter((i) => i.changed);
   const rows = changedOnly.length > 0 ? changedOnly : props.items;
   return (
-    <div className="table-scroll-wrap">
+    <ScrollableTableWrap>
       <table className="data-table">
         <thead>
           <tr>
@@ -747,7 +748,7 @@ export function GenericPayloadDiffTable(props: {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollableTableWrap>
   );
 }
 
