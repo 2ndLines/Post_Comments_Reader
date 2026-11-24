@@ -746,12 +746,48 @@ def _resolve_anthropic_models_url(base_url: str) -> str:
     return f"{normalized}/v1/models"
 
 
+_TTS_MODEL_RE = re.compile(
+    r"(?:^|[-_/])(tts|cosyvoice|sambert)(?:$|[-_/0-9.])|(?:^|[-_/])speech-[0-9]",
+    re.IGNORECASE,
+)
+_NON_TEXT_MODEL_RE = re.compile(
+    r"(?:^|[-_/])("
+    r"asr|whisper|transcribe|paraformer|sensevoice|realtime|s2s|livetranslate|audio|voice|speech|"
+    r"image|img|wanx|wan[0-9]|flux|dall-?e|imagen|sora|veo|video|t2i|i2i|t2v|i2v|ocr|vl|omni|gui|"
+    r"embedding|embed|rerank|moderation|intent-detect|babbage|davinci"
+    r")(?:$|[-_/0-9.])",
+    re.IGNORECASE,
+)
+
+
+def is_eligible_discovered_model(model_id: str, *, include_tts: bool = False) -> bool:
+    """Filter out non-text models (image/video/ASR/OCR/embedding/rerank/realtime/VL/omni)."""
+    clean = model_id.strip()
+    if not clean:
+        return False
+    if _TTS_MODEL_RE.search(clean):
+        return include_tts
+    return _NON_TEXT_MODEL_RE.search(clean) is None
+
+
+def _filter_discovered(
+    extracted: Sequence[DiscoveredLlmModel],
+    *,
+    include_tts: bool,
+) -> tuple[DiscoveredLlmModel, ...]:
+    return tuple(
+        m for m in extracted if is_eligible_discovered_model(m.model_id, include_tts=include_tts)
+    )
+
+
 async def discover_llm_models(
     client: httpx.AsyncClient,
     protocol: LlmProtocolKind,
     base_url: str,
     api_key: str,
     timeout_sec: float = 15.0,
+    *,
+    include_tts: bool = False,
 ) -> tuple[DiscoveredLlmModel, ...]:
     """Query the upstream provider's models list endpoint without logging credentials."""
     clean_key = api_key.strip()
@@ -768,7 +804,7 @@ async def discover_llm_models(
             if resp.status_code == 404 and idx + 1 < len(urls):
                 continue
             resp.raise_for_status()
-            return tuple(_extract_openai_models(resp.json()))
+            return _filter_discovered(_extract_openai_models(resp.json()), include_tts=include_tts)
         if last_resp is not None:
             last_resp.raise_for_status()
         return ()
@@ -782,7 +818,7 @@ async def discover_llm_models(
             timeout=timeout_sec,
         )
         resp.raise_for_status()
-        return tuple(_extract_gemini_models(resp.json()))
+        return _filter_discovered(_extract_gemini_models(resp.json()), include_tts=include_tts)
 
     url = _resolve_anthropic_models_url(base_url)
     resp = await client.get(
@@ -795,7 +831,7 @@ async def discover_llm_models(
         timeout=timeout_sec,
     )
     resp.raise_for_status()
-    return tuple(_extract_anthropic_models(resp.json()))
+    return _filter_discovered(_extract_anthropic_models(resp.json()), include_tts=include_tts)
 
 
 def format_discovery_exception(exc: Exception) -> tuple[str, str]:

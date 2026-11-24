@@ -315,6 +315,7 @@ async def _execute_vendor_model_discovery(
                 base_url,
                 api_key,
                 timeout_sec=max(0.5, req.timeout_ms / 1000.0),
+                include_tts=req.include_tts,
             )
         latency_ms = max(1, round((time.monotonic() - started_sec) * 1000))
         if not models:

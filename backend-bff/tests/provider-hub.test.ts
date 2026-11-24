@@ -49,6 +49,54 @@ function createMockOrchestratorFetch(
   };
 }
 
+const SAMPLE_QWEN_TTS_HTML = `<table>
+<tr><td>Bellona</td><td>描述 :声音洪亮（女性）</td><td>中文、英语</td><td>千问3-TTS-Flash:qwen3-tts-flash</td></tr>
+<tr><td>Arthur</td><td>描述 :质朴嗓音（男性）</td><td>中文、英语</td><td>千问3-TTS-Flash-Realtime:qwen3-tts-flash-realtime</td></tr>
+</table>`;
+
+const SAMPLE_QWEN_AUDIO_HTML = `<h3>qwen-audio-3.1-tts-flash</h3>
+<table><tr><td>名称 : 于小云 voice 参数 : yuxiaoyun_v3.1</td><td>女</td><td>元气</td></tr></table>`;
+
+function createVoiceDiscoveryMockFetch(): typeof fetch {
+  return async (input, init) => {
+    const url = String(input);
+    if (url.includes("api.elevenlabs.io/v2/voices")) {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("xi-api-key")).toBe("sk-el-key-1234");
+      return Response.json({
+        voices: [
+          {
+            voice_id: "el_voice_01",
+            name: "Rachel",
+            labels: { gender: "female", accent: "american", language: "en-US" },
+          },
+        ],
+      });
+    }
+    if (url.endsWith("/v1/get_voice")) {
+      return Response.json({
+        base_resp: { status_code: 0, status_msg: "success" },
+        system_voice: [{ voice_id: "mm_sys_1", voice_name: "播客女声" }],
+        voice_cloning: [{ voice_id: "mm_clone_1", voice_name: "自建主播" }],
+      });
+    }
+    if (url.includes("/voice-list/qwen-audio-tts")) {
+      return new Response(SAMPLE_QWEN_AUDIO_HTML, { status: 200 });
+    }
+    if (url.includes("/voice-list/qwen-tts")) {
+      return new Response(SAMPLE_QWEN_TTS_HTML, { status: 200 });
+    }
+    if (url.includes("/api/v1/services/audio/tts/customization")) {
+      return Response.json({
+        output: {
+          voice_list: [{ voice: "qwen_clone_host_01", target_model: "qwen3-tts-flash" }],
+        },
+      });
+    }
+    return new Response("not found", { status: 404 });
+  };
+}
+
 describe("Unified Provider Hub & Model Metadata Registry", () => {
   it("persists providers and model metadata across restarts and masks secrets", async () => {
     await withTempDir((dir) => {
@@ -223,40 +271,10 @@ describe("Unified Provider Hub & Model Metadata Registry", () => {
     });
   });
 
-  it("discovers voices via ElevenLabs, MiniMax, and DashScope customization APIs, blocks SSRF, and auto-derives voice_map when omitted", async () => {
+  it("discovers system and custom voices via ElevenLabs, MiniMax, Qwen docs+customization, and static catalogs", async () => {
     await withTempDir(async (dir) => {
       const providerHubStore = new PersistentProviderHubStore(dir);
-      const mockFetch: typeof fetch = async (input, init) => {
-        const url = String(input);
-        if (url.includes("api.elevenlabs.io/v2/voices")) {
-          const headers = new Headers(init?.headers);
-          expect(headers.get("xi-api-key")).toBe("sk-el-key-1234");
-          return Response.json({
-            voices: [
-              {
-                voice_id: "el_voice_01",
-                name: "Rachel",
-                labels: { gender: "female", accent: "american", language: "en-US" },
-              },
-            ],
-          });
-        }
-        if (url.endsWith("/v1/get_voice")) {
-          return Response.json({
-            base_resp: { status_code: 0, status_msg: "success" },
-            system_voice: [{ voice_id: "mm_sys_1", voice_name: "播客女声" }],
-            voice_cloning: [{ voice_id: "mm_clone_1", voice_name: "自建主播" }],
-          });
-        }
-        if (url.includes("/api/v1/services/audio/tts/customization")) {
-          return Response.json({
-            output: {
-              voice_list: [{ voice: "qwen_clone_host_01", target_model: "qwen3-tts-flash" }],
-            },
-          });
-        }
-        return new Response("not found", { status: 404 });
-      };
+      const mockFetch = createVoiceDiscoveryMockFetch();
 
       const ttsVendorStore = new PersistentTtsVendorStore(dir, "http://127.0.0.1:8788", mockFetch);
       const app = new Hono();
@@ -332,22 +350,40 @@ describe("Unified Provider Hub & Model Metadata Registry", () => {
       };
       expect(qwenJson.ok).toBe(true);
       expect(qwenJson.voices.some((v) => v.voice_id === "Cherry")).toBe(true);
+      expect(qwenJson.voices.some((v) => v.voice_id === "Bellona")).toBe(true);
+      expect(qwenJson.voices.some((v) => v.voice_id === "Arthur")).toBe(false);
       expect(qwenJson.voices.some((v) => v.voice_id === "qwen_clone_host_01")).toBe(true);
 
-      const unsupportedResp = await app.request(
-        `/v2/ops/providers/${qwenProv.id}/voices/discover`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ protocol: "openai_speech" }),
-        },
-      );
-      const unsupportedJson = (await unsupportedResp.json()) as {
+      const qwenAudioResp = await app.request(`/v2/ops/providers/${qwenProv.id}/voices/discover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          protocol: "dashscope_http_tts",
+          base_url: "https://maas.qianwenaiapi.com/api/v1/services/audio/tts/SpeechSynthesizer",
+          model_id: "qwen-audio-3.1-tts-flash",
+        }),
+      });
+      const qwenAudioJson = (await qwenAudioResp.json()) as {
+        ok: boolean;
+        voices: Array<{ voice_id: string }>;
+      };
+      expect(qwenAudioJson.ok).toBe(true);
+      expect(qwenAudioJson.voices.some((v) => v.voice_id === "yuxiaoyun_v3.1")).toBe(true);
+
+      const staticResp = await app.request(`/v2/ops/providers/${qwenProv.id}/voices/discover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ protocol: "openai_speech" }),
+      });
+      const staticJson = (await staticResp.json()) as {
         ok: boolean;
         supported: boolean;
+        voices: Array<{ voice_id: string }>;
       };
-      expect(unsupportedJson.ok).toBe(true);
-      expect(unsupportedJson.supported).toBe(false);
+      expect(staticJson.ok).toBe(true);
+      expect(staticJson.supported).toBe(true);
+      expect(staticJson.voices.some((v) => v.voice_id === "alloy")).toBe(true);
+      expect(staticJson.voices.some((v) => v.voice_id === "coral")).toBe(true);
 
       const ssrfResp = await app.request(`/v2/ops/providers/${elProv.id}/voices/discover`, {
         method: "POST",
@@ -384,6 +420,82 @@ describe("Unified Provider Hub & Model Metadata Registry", () => {
       };
       expect(attached.vendor.voice_map.HOST_PRIMARY).toBe("Cherry");
       expect(attached.vendor.voice_map.OP_DEDICATED).toBe("Ethan");
+    });
+  });
+
+  it("filters non-text models during discovery, migrates stale Qwen TTS URLs on reload, and prioritizes native models", async () => {
+    await withTempDir((dir) => {
+      const store1 = new PersistentProviderHubStore(dir);
+      const staleProv = store1.upsertProvider({
+        vendor_key: "qwen",
+        display_name: "千问旧配置",
+        region: "CN-Region",
+        api_key: "sk-qwen-old-1234",
+        default_llm_base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+        default_tts_base_url: "https://cn-beijing.maas.qianwenaiapi.com/api/v1",
+      });
+      store1.upsertModelMetadata({
+        vendor_key: "qwen",
+        model_id: "qwen-image-3.0-pro",
+        capability: "llm",
+        protocol: "openai_compatible",
+        base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+        source: "discovered",
+      });
+      store1.upsertModelMetadata({
+        vendor_key: "qwen",
+        model_id: "fun-asr-flash-2026-06-15",
+        capability: "llm",
+        protocol: "openai_compatible",
+        base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+        source: "discovered",
+      });
+      store1.upsertModelMetadata({
+        vendor_key: "qwen",
+        model_id: "qwen3.7-text-embedding",
+        capability: "llm",
+        protocol: "openai_compatible",
+        base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+        source: "discovered",
+      });
+      store1.upsertModelMetadata({
+        vendor_key: "qwen",
+        model_id: "antdigital/Ling-3.1-flash",
+        capability: "llm",
+        protocol: "openai_compatible",
+        base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+        source: "discovered",
+      });
+      store1.upsertModelMetadata({
+        vendor_key: "qwen",
+        model_id: "qwen3-tts-flash-realtime",
+        capability: "tts",
+        protocol: "dashscope_http_tts",
+        base_url: "https://cn-beijing.maas.qianwenaiapi.com/api/v1",
+        source: "discovered",
+      });
+
+      const store2 = new PersistentProviderHubStore(dir);
+      const migratedProv = store2.getProviderRecord(staleProv.id);
+      expect(migratedProv?.default_tts_base_url).toBe(
+        "https://maas.qianwenaiapi.com/api/v1/services/audio/tts/SpeechSynthesizer",
+      );
+
+      const qwenLlms = store2
+        .getMergedModelsMetadata()
+        .filter((m) => m.vendor_key === "qwen" && m.capability === "llm");
+      const llmIds = qwenLlms.map((m) => m.model_id);
+      expect(llmIds.includes("qwen-image-3.0-pro")).toBe(false);
+      expect(llmIds.includes("fun-asr-flash-2026-06-15")).toBe(false);
+      expect(llmIds.includes("qwen3.7-text-embedding")).toBe(false);
+      expect(llmIds.includes("antdigital/Ling-3.1-flash")).toBe(true);
+      expect(llmIds[0]?.startsWith("qwen")).toBe(true);
+
+      const migratedRealtime = store2
+        .getMergedModelsMetadata()
+        .find((m) => m.vendor_key === "qwen" && m.model_id === "qwen3-tts-flash-realtime");
+      expect(migratedRealtime?.protocol).toBe("dashscope_ws_tts");
+      expect(migratedRealtime?.base_url).toBe("wss://maas.qianwenaiapi.com/api-ws/v1/inference");
     });
   });
 });

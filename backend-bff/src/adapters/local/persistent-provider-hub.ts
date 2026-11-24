@@ -121,7 +121,7 @@ export const UpsertModelMetadataInputSchema = z.object({
   protocol: z.union([LlmProtocolKindSchema, TtsProtocolKindSchema]),
   base_url: z.string().trim().max(512),
   supported_languages: z.array(z.string().trim().min(1).max(32)).max(32).optional(),
-  voices: z.array(VoiceOptionSchema).max(64).optional(),
+  voices: z.array(VoiceOptionSchema).max(300).optional(),
   default_voice_map: z.record(z.string()).optional(),
   llm_billing: LlmBillingConfigSchema.optional(),
   tts_billing: TtsBillingConfigSchema.optional(),
@@ -579,6 +579,130 @@ function toPublicProviderView(rec: ProviderAccountRecord): ProviderAccountPublic
   };
 }
 
+const QWEN_SPEECH_SYNTHESIZER_URL =
+  "https://maas.qianwenaiapi.com/api/v1/services/audio/tts/SpeechSynthesizer";
+const QWEN3_TTS_HTTP_URL =
+  "https://maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation";
+const QWEN_TTS_WS_URL = "wss://maas.qianwenaiapi.com/api-ws/v1/inference";
+
+const TTS_MODEL_PATTERN =
+  /(?:^|[-_/])(tts|cosyvoice|sambert)(?:$|[-_/0-9.])|(?:^|[-_/])speech-[0-9]/i;
+const NON_TEXT_MODEL_PATTERNS: readonly RegExp[] = [
+  /(?:^|[-_/])(asr|whisper|transcribe|paraformer|sensevoice|realtime|s2s|livetranslate|audio|voice|speech)(?:$|[-_/0-9.])/i,
+  /(?:^|[-_/])(image|img|wanx|wan[0-9]|flux|dall-?e|imagen|sora|veo|video|t2i|i2i|t2v|i2v|ocr|vl|omni|gui)(?:$|[-_/0-9.])/i,
+  /(?:^|[-_/])(embedding|embed|rerank|moderation|intent-detect|babbage|davinci)(?:$|[-_/0-9.])/i,
+];
+
+export function classifyDiscoveredModel(
+  vendorKey: string,
+  modelId: string,
+): "llm" | "tts" | "ignore" {
+  const clean = modelId.trim();
+  if (!clean) return "ignore";
+  const lower = clean.toLowerCase();
+  if (TTS_MODEL_PATTERN.test(lower)) {
+    if (vendorKey === "qwen" && lower.includes("minimax/")) {
+      return "ignore";
+    }
+    return "tts";
+  }
+  if (NON_TEXT_MODEL_PATTERNS.some((re) => re.test(lower))) {
+    return "ignore";
+  }
+  return "llm";
+}
+
+export function resolveCanonicalQwenTtsUrl(modelId: string, protocol: string): string {
+  const lower = modelId.trim().toLowerCase();
+  if (
+    protocol === "dashscope_ws_tts" ||
+    lower.includes("realtime") ||
+    lower.startsWith("cosyvoice")
+  ) {
+    return QWEN_TTS_WS_URL;
+  }
+  if (lower.startsWith("qwen-audio")) {
+    return QWEN_SPEECH_SYNTHESIZER_URL;
+  }
+  return QWEN3_TTS_HTTP_URL;
+}
+
+const VENDOR_NATIVE_MODEL_PREFIXES: Readonly<Record<string, readonly string[]>> = {
+  qwen: ["qwen"],
+  deepseek: ["deepseek"],
+  gemini: ["gemini"],
+  openai: ["gpt-", "o1", "o3", "o4", "tts-"],
+  anthropic: ["claude"],
+  zhipu: ["glm"],
+  minimax: ["minimax", "speech-", "abab"],
+  volcengine: ["doubao", "seed-"],
+  elevenlabs: ["eleven"],
+};
+
+function computeModelSortRank(vendorKey: string, model: StoredModelMetadata): number {
+  if (model.source === "builtin") return 0;
+  const lower = model.model_id.toLowerCase();
+  const prefixes = VENDOR_NATIVE_MODEL_PREFIXES[vendorKey] ?? [];
+  if (prefixes.some((p) => lower.startsWith(p))) {
+    return 1;
+  }
+  if (!lower.includes("/")) {
+    return 2;
+  }
+  return 3;
+}
+
+function isStaleQwenTtsUrl(url: string): boolean {
+  const clean = url.trim().replace(/\/+$/, "").toLowerCase();
+  return (
+    clean === "https://cn-beijing.maas.qianwenaiapi.com/api/v1" ||
+    clean ===
+      "https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation" ||
+    clean === "wss://cn-beijing.maas.qianwenaiapi.com/api-ws/v1/inference"
+  );
+}
+
+function normalizePersistedProvider(item: ProviderAccountRecord): {
+  readonly record: ProviderAccountRecord;
+  readonly changed: boolean;
+} {
+  if (item.vendor_key === "qwen" && isStaleQwenTtsUrl(item.default_tts_base_url)) {
+    return {
+      record: { ...item, default_tts_base_url: QWEN_SPEECH_SYNTHESIZER_URL },
+      changed: true,
+    };
+  }
+  return { record: item, changed: false };
+}
+
+function normalizePersistedModel(meta: StoredModelMetadata): {
+  readonly keep: boolean;
+  readonly record: StoredModelMetadata;
+  readonly changed: boolean;
+} {
+  if (
+    meta.capability === "llm" &&
+    meta.source === "discovered" &&
+    classifyDiscoveredModel(meta.vendor_key, meta.model_id) !== "llm"
+  ) {
+    return { keep: false, record: meta, changed: true };
+  }
+  if (meta.vendor_key === "qwen" && meta.capability === "tts" && isStaleQwenTtsUrl(meta.base_url)) {
+    const isRealtime = meta.model_id.toLowerCase().includes("realtime");
+    const nextProtocol = isRealtime ? "dashscope_ws_tts" : meta.protocol;
+    return {
+      keep: true,
+      record: {
+        ...meta,
+        protocol: nextProtocol,
+        base_url: resolveCanonicalQwenTtsUrl(meta.model_id, nextProtocol),
+      },
+      changed: true,
+    };
+  }
+  return { keep: true, record: meta, changed: false };
+}
+
 interface PersistedHubDiskShape {
   readonly providers: ProviderAccountRecord[];
   readonly stored_models: StoredModelMetadata[];
@@ -596,32 +720,45 @@ export class PersistentProviderHubStore {
     this.loadFromDisk();
   }
 
-  private loadProvidersList(items: readonly ProviderAccountRecord[] | undefined): void {
-    if (!Array.isArray(items)) return;
+  private loadProvidersList(items: readonly ProviderAccountRecord[] | undefined): boolean {
+    if (!Array.isArray(items)) return false;
+    let mutated = false;
     for (const item of items) {
       if (item && typeof item.id === "string" && item.id.trim().length > 0) {
-        this.providersById.set(item.id, item);
+        const normalized = normalizePersistedProvider(item);
+        this.providersById.set(item.id, normalized.record);
+        if (normalized.changed) mutated = true;
       }
     }
+    return mutated;
   }
 
-  private loadStoredModelsList(items: readonly StoredModelMetadata[] | undefined): void {
-    if (!Array.isArray(items)) return;
+  private loadStoredModelsList(items: readonly StoredModelMetadata[] | undefined): boolean {
+    if (!Array.isArray(items)) return false;
+    let mutated = false;
     for (const meta of items) {
       if (meta && typeof meta.model_id === "string" && typeof meta.vendor_key === "string") {
-        this.storedModelsByKey.set(
-          makeModelMetaKey(meta.vendor_key, meta.capability, meta.model_id),
-          meta,
-        );
+        const normalized = normalizePersistedModel(meta);
+        if (normalized.changed) mutated = true;
+        if (normalized.keep) {
+          this.storedModelsByKey.set(
+            makeModelMetaKey(meta.vendor_key, meta.capability, meta.model_id),
+            normalized.record,
+          );
+        }
       }
     }
+    return mutated;
   }
 
   private loadFromDisk(): void {
     const parsed = readJsonFileOrNullSync(this.filePath) as Partial<PersistedHubDiskShape> | null;
     if (!parsed) return;
-    this.loadProvidersList(parsed.providers);
-    this.loadStoredModelsList(parsed.stored_models);
+    const providersChanged = this.loadProvidersList(parsed.providers);
+    const modelsChanged = this.loadStoredModelsList(parsed.stored_models);
+    if (providersChanged || modelsChanged) {
+      this.flushToDisk();
+    }
   }
 
   private flushToDisk(): void {
@@ -652,11 +789,24 @@ export class PersistentProviderHubStore {
       merged.set(makeModelMetaKey(item.vendor_key, item.capability, item.model_id), item);
     }
     for (const [key, item] of this.storedModelsByKey.entries()) {
-      merged.set(key, item);
+      const builtin = merged.get(key);
+      if (builtin && item.source === "builtin") {
+        merged.set(key, {
+          ...item,
+          protocol: builtin.protocol,
+          base_url: builtin.base_url,
+          label: builtin.label,
+        });
+      } else {
+        merged.set(key, item);
+      }
     }
     return Array.from(merged.values()).sort((a, b) => {
       if (a.vendor_key !== b.vendor_key) return a.vendor_key.localeCompare(b.vendor_key);
       if (a.capability !== b.capability) return a.capability.localeCompare(b.capability);
+      const rankDiff =
+        computeModelSortRank(a.vendor_key, a) - computeModelSortRank(b.vendor_key, b);
+      if (rankDiff !== 0) return rankDiff;
       return a.model_id.localeCompare(b.model_id);
     });
   }

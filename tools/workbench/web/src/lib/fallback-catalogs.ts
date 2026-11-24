@@ -273,20 +273,19 @@ export const FALLBACK_TTS_PRESETS: readonly TtsCatalogPreset[] = [
     display_name: "阿里云百炼 / 千问 (Qwen)",
     default_region: "CN-Region",
     protocol: "dashscope_http_tts",
-    default_base_url:
-      "https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation",
-    default_model_id: "qwen3-tts-flash",
+    default_base_url: "https://maas.qianwenaiapi.com/api/v1/services/audio/tts/SpeechSynthesizer",
+    default_model_id: "qwen-audio-3.1-tts-plus",
     supports_llm_key_reuse: true,
     default_billing: {
       currency: "CNY",
       billing_mode: "PER_10K_CHARS",
-      price_rate: 0.8,
+      price_rate: 1.4,
     },
     voices: [
-      { voice_id: "Cherry", label: "Cherry (阳光女声 · 默认)" },
-      { voice_id: "Serena", label: "Serena (温和女声)" },
-      { voice_id: "Ethan", label: "Ethan (阳光男声)" },
-      { voice_id: "Chelsie", label: "Chelsie (知性女声)" },
+      { voice_id: "longanhuan_v3.1", label: "longanhuan_v3.1 (欢快女声 · 默认)" },
+      { voice_id: "longanqian_v3.1", label: "longanqian_v3.1 (温和女声)" },
+      { voice_id: "longanyang_v3.1", label: "longanyang_v3.1 (阳光男声)" },
+      { voice_id: "longcheng_v3.1", label: "longcheng_v3.1 (沉稳男声)" },
     ],
   },
   {

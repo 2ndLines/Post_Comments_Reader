@@ -263,6 +263,7 @@ class LlmModelDiscoveryRequest(BaseModel):
     base_url: str | None = Field(default=None, max_length=256)
     api_key: str | None = None
     timeout_ms: int = Field(default=15000, ge=500, le=60000)
+    include_tts: bool = False
 
 
 class LlmModelDiscoveryResponse(BaseModel):

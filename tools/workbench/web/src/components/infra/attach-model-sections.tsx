@@ -29,7 +29,6 @@ import {
   type TtsBillingMode,
   type TtsPresetVoiceOption,
   type TtsProtocolKind,
-  VOICE_DISCOVERY_PROTOCOLS,
 } from "@/types/workbench";
 import { Plus, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
@@ -296,9 +295,7 @@ export function TtsVoiceLibraryEditor(props: {
 }) {
   const [newVoiceId, setNewVoiceId] = useState("");
   const [newVoiceLabel, setNewVoiceLabel] = useState("");
-  const supportsVoiceApi = VOICE_DISCOVERY_PROTOCOLS.includes(props.protocol);
-  const isDashscope =
-    props.protocol === "dashscope_http_tts" || props.protocol === "dashscope_ws_tts";
+  const [filterText, setFilterText] = useState("");
 
   const handleAddVoice = () => {
     const id = newVoiceId.trim();
@@ -319,41 +316,45 @@ export function TtsVoiceLibraryEditor(props: {
     props.onVoicesChange(props.voices.filter((v) => v.voice_id !== voiceId));
   };
 
-  const syncButtonLabel = props.syncingVoices
-    ? "同步音色中..."
-    : isDashscope
-      ? "同步自定义音色"
-      : "从接口同步音色";
+  const needle = filterText.trim().toLowerCase();
+  const visibleVoices = needle
+    ? props.voices.filter(
+        (v) => v.voice_id.toLowerCase().includes(needle) || v.label.toLowerCase().includes(needle),
+      )
+    : props.voices;
 
   return (
     <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium text-ink">可用音色库（{props.voices.length} 个）</span>
-        {supportsVoiceApi ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 gap-1.5 text-xs"
-            disabled={props.syncingVoices || !props.hasApiKey}
-            onClick={props.onSyncVoices}
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={`size-3 ${props.syncingVoices ? "animate-spin" : ""}`}
-            />
-            {syncButtonLabel}
-          </Button>
-        ) : (
-          <span className="text-[11px] text-muted-foreground">
-            当前协议无公开音色查询接口，使用预置库或手动追加
-          </span>
-        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1.5 text-xs"
+          disabled={props.syncingVoices}
+          onClick={props.onSyncVoices}
+        >
+          <RefreshCw
+            aria-hidden="true"
+            className={`size-3 ${props.syncingVoices ? "animate-spin" : ""}`}
+          />
+          {props.syncingVoices ? "同步音色中..." : "同步系统与自定义音色"}
+        </Button>
       </div>
 
-      {props.voices.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {props.voices.map((v) => (
+      {props.voices.length > 10 ? (
+        <Input
+          className="h-8 text-xs"
+          placeholder={`搜索音色（共 ${props.voices.length} 个，可按 ID 或名称筛选）`}
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+        />
+      ) : null}
+
+      {visibleVoices.length > 0 ? (
+        <div className="flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pr-1">
+          {visibleVoices.map((v) => (
             <Badge
               key={v.voice_id}
               variant="secondary"
@@ -376,7 +377,9 @@ export function TtsVoiceLibraryEditor(props: {
         </div>
       ) : (
         <p className="text-[11px] text-muted-foreground">
-          当前模型暂无已存音色，可点击同步或手动添加音色 ID（保存后将持久化至模型库）。
+          {props.voices.length > 0
+            ? "未匹配到符合条件的音色。"
+            : "当前模型暂无已存音色，可点击「同步系统与自定义音色」或手动追加音色 ID。"}
         </p>
       )}
 

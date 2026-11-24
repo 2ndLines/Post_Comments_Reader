@@ -59,6 +59,14 @@ def test_discover_openai_gemini_and_anthropic_models(tmp_path: Path) -> None:
                         {"id": "qwen-plus", "owned_by": "alibaba"},
                         {"id": "qwen-max", "owned_by": "alibaba"},
                         {"id": "qwen-plus", "owned_by": "alibaba"},
+                        {"id": "qwen-image-3.0-pro", "owned_by": "alibaba"},
+                        {"id": "fun-asr-flash-2026-06-15", "owned_by": "alibaba"},
+                        {"id": "qwen3.7-text-embedding", "owned_by": "alibaba"},
+                        {"id": "qwen3.7-text-rerank", "owned_by": "alibaba"},
+                        {"id": "qwen-vl-ocr", "owned_by": "alibaba"},
+                        {"id": "qwen3.5-omni-plus-realtime", "owned_by": "alibaba"},
+                        {"id": "gui-plus", "owned_by": "alibaba"},
+                        {"id": "qwen3-tts-flash", "owned_by": "alibaba"},
                     ],
                 },
             )
@@ -122,6 +130,22 @@ def test_discover_openai_gemini_and_anthropic_models(tmp_path: Path) -> None:
     assert body_qwen["ok"] is True
     assert [m["model_id"] for m in body_qwen["models"]] == ["qwen-max", "qwen-plus"]
 
+    r_qwen_with_tts = client.post(
+        "/internal/v2/vendors/llm/models",
+        json={
+            "protocol": "openai_compatible",
+            "base_url": "https://maas.qianwenaiapi.com/compatible-mode/v1",
+            "api_key": "sk-qwen-secret-123",
+            "include_tts": True,
+        },
+    )
+    assert r_qwen_with_tts.status_code == 200
+    assert [m["model_id"] for m in r_qwen_with_tts.json()["models"]] == [
+        "qwen-max",
+        "qwen-plus",
+        "qwen3-tts-flash",
+    ]
+
     # 2. OpenAI root-only URL falls back to /v1/models when /models returns 404
     r_root = client.post(
         "/internal/v2/vendors/llm/models",
@@ -160,7 +184,7 @@ def test_discover_openai_gemini_and_anthropic_models(tmp_path: Path) -> None:
         "claude-haiku-4-5",
         "claude-sonnet-4-5",
     ]
-    assert len(seen_requests) == 5
+    assert len(seen_requests) == 6
 
 
 def test_discover_models_saved_key_ssrf_and_404_handling(tmp_path: Path) -> None:

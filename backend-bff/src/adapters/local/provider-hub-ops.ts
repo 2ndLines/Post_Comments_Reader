@@ -9,6 +9,8 @@ import {
   UNIFIED_VENDOR_CATALOG,
   UpsertProviderAccountRequestSchema,
   VoiceOptionSchema,
+  classifyDiscoveredModel,
+  resolveCanonicalQwenTtsUrl,
 } from "./persistent-provider-hub";
 import { type PersistentTtsVendorStore, TtsProtocolKindSchema } from "./persistent-tts-store";
 import { discoverProviderVoices, mergeVoiceLists } from "./provider-voice-discovery";
@@ -64,7 +66,7 @@ const AttachTtsModelRequestSchema = z.object({
   timeout_ms: z.number().int().min(500).max(120_000).default(15_000),
   billing: TtsBillingConfigSchema,
   voice_map: z.record(z.string()).default({}),
-  voices: z.array(VoiceOptionSchema).max(64).optional(),
+  voices: z.array(VoiceOptionSchema).max(300).optional(),
   supported_languages: z.array(z.string().trim().min(1).max(32)).max(32).optional(),
 });
 
@@ -100,26 +102,13 @@ async function parseJsonOrNull(c: Context): Promise<unknown | null> {
   }
 }
 
-function classifyDiscoveredCapability(modelId: string): "tts" | "llm" {
-  const lower = modelId.toLowerCase();
-  if (
-    lower.includes("tts") ||
-    lower.startsWith("cosyvoice") ||
-    lower.startsWith("speech-0") ||
-    lower.includes("audio-3.1-tts")
-  ) {
-    return "tts";
-  }
-  return "llm";
-}
-
 function inferDiscoveredTtsProtocol(
   vendorKey: string,
   modelId: string,
 ): z.infer<typeof TtsProtocolKindSchema> {
   const lower = modelId.toLowerCase();
   if (vendorKey === "qwen") {
-    return lower.includes("audio-3.1") || lower.startsWith("cosyvoice")
+    return lower.includes("realtime") || lower.startsWith("cosyvoice")
       ? "dashscope_ws_tts"
       : "dashscope_http_tts";
   }
@@ -135,16 +124,14 @@ function resolveDefaultDiscoveredBaseUrl(
   provider: ProviderAccountRecord,
   capability: "llm" | "tts",
   protocol: string,
+  modelId: string,
   overrideBaseUrl?: string,
 ): string {
   if (capability === "llm") {
     return overrideBaseUrl || provider.default_llm_base_url;
   }
-  if (protocol === "dashscope_ws_tts") {
-    return "wss://cn-beijing.maas.qianwenaiapi.com/api-ws/v1/inference";
-  }
-  if (protocol === "dashscope_http_tts") {
-    return "https://cn-beijing.maas.qianwenaiapi.com/api/v1";
+  if (protocol === "dashscope_ws_tts" || protocol === "dashscope_http_tts") {
+    return resolveCanonicalQwenTtsUrl(modelId, protocol);
   }
   return provider.default_tts_base_url || provider.default_llm_base_url;
 }
@@ -192,10 +179,17 @@ function persistDiscoveredModelsBatch(params: {
   readonly effectiveProtocol: z.infer<typeof LlmProtocolKindSchema>;
   readonly effectiveBaseUrl: string;
   readonly discoveredList: readonly { readonly model_id: string; readonly display_name?: string }[];
-}): void {
+}): { readonly keptCount: number; readonly filteredCount: number } {
   const { deps, provider, effectiveProtocol, effectiveBaseUrl, discoveredList } = params;
+  let keptCount = 0;
+  let filteredCount = 0;
   for (const discovered of discoveredList) {
-    const capability = classifyDiscoveredCapability(discovered.model_id);
+    const capability = classifyDiscoveredModel(provider.vendor_key, discovered.model_id);
+    if (capability === "ignore") {
+      filteredCount += 1;
+      continue;
+    }
+    keptCount += 1;
     const existingMeta = deps.providerHubStore.findModelMetadata(
       provider.vendor_key,
       capability,
@@ -214,10 +208,17 @@ function persistDiscoveredModelsBatch(params: {
       protocol: resolvedProtocol,
       base_url:
         existingMeta?.base_url ||
-        resolveDefaultDiscoveredBaseUrl(provider, capability, resolvedProtocol, effectiveBaseUrl),
+        resolveDefaultDiscoveredBaseUrl(
+          provider,
+          capability,
+          resolvedProtocol,
+          discovered.model_id,
+          effectiveBaseUrl,
+        ),
       source: existingMeta?.source === "builtin" ? "builtin" : "discovered",
     });
   }
+  return { keptCount, filteredCount };
 }
 
 function resolveDiscoverTarget(
@@ -279,6 +280,7 @@ async function handleDiscoverProviderModels(
       base_url: target.baseUrl,
       api_key: provider.api_key,
       timeout_ms: target.timeoutMs,
+      include_tts: true,
     }),
   });
   const body = (await upstream.json()) as {
@@ -300,19 +302,22 @@ async function handleDiscoverProviderModels(
     );
   }
 
-  persistDiscoveredModelsBatch({
+  const stats = persistDiscoveredModelsBatch({
     deps,
     provider,
     effectiveProtocol: target.protocol,
     effectiveBaseUrl: target.baseUrl,
     discoveredList: body.models,
   });
+  const filterNote =
+    stats.filteredCount > 0 ? `，已自动过滤 ${stats.filteredCount} 个非文本/非语音模型` : "";
   return c.json(
     {
       ok: true,
       latency_ms: body.latency_ms ?? 0,
-      discovered_count: body.models.length,
+      discovered_count: stats.keptCount,
       stored_models: deps.providerHubStore.getMergedModelsMetadata(),
+      notice: `已同步 ${stats.keptCount} 个可用文本/语音模型${filterNote}。`,
     },
     200,
   );
@@ -565,6 +570,7 @@ async function handleDiscoverProviderVoices(
     region: provider.region,
     baseUrl: effectiveBaseUrl,
     apiKey: provider.api_key,
+    ...(modelId ? { modelId } : {}),
     timeoutMs: parsed.data.timeout_ms ?? 15_000,
     fetchImpl: deps.fetchImpl,
   });
