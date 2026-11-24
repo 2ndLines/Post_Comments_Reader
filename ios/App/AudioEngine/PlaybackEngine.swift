@@ -22,6 +22,7 @@ public actor PlaybackEngine: PlaybackControlling {
   var playbackRate = 1.0
   var isLockScreenPrivacyEnabled = false
   var activeGeneration: UInt64 = 0
+  var isStreamingActive = false
 
   public init(
     postStore: any EncryptedPostStoring,
@@ -59,7 +60,7 @@ public actor PlaybackEngine: PlaybackControlling {
   public func currentState() async -> PlaybackSessionState {
     let nowMs = await clock.nowEpochMs()
     let elapsed = timeline.liveElapsedMs(nowEpochMs: nowMs, playbackRate: playbackRate)
-    if timeline.clockAnchorEpochMs != nil, timeline.totalDurationMs > 0,
+    if !isStreamingActive, timeline.clockAnchorEpochMs != nil, timeline.totalDurationMs > 0,
       elapsed >= timeline.totalDurationMs
     {
       timeline.currentChapterElapsedMs = timeline.totalDurationMs
@@ -132,10 +133,15 @@ public actor PlaybackEngine: PlaybackControlling {
     timeline.resetForPost(post)
     await mixer.setPlaybackRate(playbackRate)
     await publishNowPlayingMetadata()
+    isStreamingActive = true
+    defer {
+      if generation == activeGeneration { isStreamingActive = false }
+    }
     do {
       try await streamAndVerifyPost(post: post, preferences: preferences, generation: generation)
     } catch let err as AudioEngineError {
       guard generation == activeGeneration else { return }
+      isStreamingActive = false
       try await handleStreamFailure(err, postId: postId)
     } catch is CancellationError {
       return
@@ -143,7 +149,7 @@ public actor PlaybackEngine: PlaybackControlling {
   }
 
   func resolveLocalOrRemotePost(postId: String) async throws -> CanonicalPost {
-    if let cached = try await postStore.loadPost(postId: postId) {
+    if let cached = try? await postStore.loadPost(postId: postId) {
       return cached
     }
     if let fetched = try await remotePostLoader?(postId) {

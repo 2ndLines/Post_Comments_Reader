@@ -34,6 +34,52 @@ struct AudioPayloadDecoderTests {
     #expect(json.contains("\"detected_audio_lang\":null"))
   }
 
+  @Test
+  func `Prepare and start playback recover when brand new EncryptedPostStore has no root key yet`()
+    async throws
+  {
+    let tempDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("pcr_fresh_store_\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+    let vault = InMemoryKeychainVault()
+    let store = try EncryptedPostStore(rootDirectory: tempDir, keychain: vault)
+    let post = CanonicalPost(
+      postId: "p_fresh",
+      sourceUrl: "https://public.samples.internal/posts/p_fresh",
+      sourceDomain: "public.samples.internal",
+      clientCacheDomain: .publicDomain,
+      detectedSourceLang: "zh-CN",
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: false, videoChapterMode: .none, detectedAudioLang: nil),
+      units: [
+        CanonicalUnit(
+          unitId: "u_op", unitKind: .postBody, authorId: "author_1", isAnonymous: false,
+          parentId: nil, rawText: "Fresh post body text.")
+      ]
+    )
+    let router = RegionalEndpointRouter(homeRegion: .cnRegion)
+    let signer = RequestHmacSigner(signingKey: .init(size: .bits256))
+    let sseClient = SseStreamingOrchestrationClient(
+      router: router, signer: signer, transport: LocalLoopbackStreamingTransport(), postStore: store
+    )
+    let mixer = AudioMixerPipeline(
+      renderBackend: InMemoryAudioRenderBackend(),
+      audioTransport: LoopbackAudioDataTransport(accessTokenProvider: StaticAccessTokenProvider()))
+    let gate = IntegrityAssertionGate(postStore: store)
+    let offline = OfflineFallbackCoordinator(
+      postStore: store, integrityGate: gate, speechSynthesizer: await AVSpeechOfflineSynthesizer(),
+      mixer: mixer)
+    let engine = PlaybackEngine(
+      postStore: store, sseClient: sseClient, integrityGate: gate, mixer: mixer,
+      offlineCoordinator: offline, privacyGuard: LockScreenPrivacyGuard(),
+      remotePostLoader: { id in id == "p_fresh" ? post : nil })
+
+    await engine.preparePlayback(postId: "p_fresh")
+    let entries = await engine.transcriptEntries(forPostId: "p_fresh")
+    #expect(entries.count == 1)
+    #expect(entries.first?.speaker == "author_1")
+  }
+
   @Test func `Decodes RIFF PCM16 WAV payloads from BFF cleanly`() throws {
     let wav = Self.makePcm16Wav(sampleRate: 22_050, samples: [0, 16_384, -16_384, 32_767])
     let decoded = try AudioPayloadDecoder.decode(wav)

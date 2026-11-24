@@ -3,7 +3,7 @@ import SharedKit
 
 extension BffPostLibrary {
   func loadOrFetchCanonicalPost(postId: String) async throws -> CanonicalPost? {
-    if let local = try await postStore.loadPost(postId: postId) {
+    if let local = try? await postStore.loadPost(postId: postId) {
       return local
     }
     if let remote = try await fetchRemoteCanonicalPost(
