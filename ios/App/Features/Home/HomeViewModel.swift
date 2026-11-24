@@ -33,6 +33,10 @@ final class HomeViewModel: ObservableObject {
     self.quota = quota
   }
 
+  func title(forPostId postId: String?) -> String {
+    posts.first { $0.postId == postId }?.title ?? ""
+  }
+
   var isEmpty: Bool { phase == .loaded && posts.isEmpty }
 
   func menuActions(for card: PostCardModel) -> [PostMenuAction] {

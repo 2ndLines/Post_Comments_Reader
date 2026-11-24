@@ -10,18 +10,26 @@ final class AppRootModel: ObservableObject {
   let home: HomeViewModel
   let addLink: AddLinkViewModel
   let shareIntents: ShareIntentCoordinator
+  let nowPlaying: NowPlayingViewModel
+  let playlist: PlaylistViewModel
+  @Published var isNowPlayingPresented = false
+  @Published var isPlaylistPresented = false
   @Published var isAddLinkPresented = false
   private let authenticator: any AccountAuthenticating
 
   init(authenticator: any AccountAuthenticating, epochMsProvider: @escaping @Sendable () -> Int64) {
     self.authenticator = authenticator
-    let stubPlayback = StubPostPlayback()
+    let controller = StubPlaybackController()
+    let queue = InMemoryPlaybackQueue(catalog: StubPostLibrary.defaultRecommended)
     home = HomeViewModel(
-      library: StubPostLibrary(), queue: StubPlaybackQueue(), playback: stubPlayback,
-      quota: stubPlayback)
+      library: StubPostLibrary(), queue: queue,
+      playback: ControllerBackedPlayback(controller: controller), quota: StubPostPlayback())
+    nowPlaying = NowPlayingViewModel(
+      controller: controller, resumer: controller, epochMsProvider: epochMsProvider)
+    playlist = PlaylistViewModel(queue: queue)
     let capturer = StubPostCapturer()
     let addLink = AddLinkViewModel(
-      capturer: capturer, queue: StubPlaybackQueue(), clipboard: SystemClipboard())
+      capturer: capturer, queue: queue, clipboard: SystemClipboard())
     self.addLink = addLink
     shareIntents = ShareIntentCoordinator(
       store: InMemoryPendingShareIntentStore(), epochMsProvider: epochMsProvider,
@@ -52,6 +60,16 @@ struct AppRootView: View {
         DSColor.background.ignoresSafeArea()
       case .some(let phase) where phase.isSignedIn:
         HomeView(model: model.home, onAdd: { model.isAddLinkPresented = true })
+          .safeAreaInset(edge: .bottom) { miniBar }
+          .sheet(isPresented: $model.isNowPlayingPresented) {
+            NowPlayingView(
+              model: model.nowPlaying,
+              postTitle: model.home.title(forPostId: model.nowPlaying.display.postId),
+              onClose: { model.isNowPlayingPresented = false })
+          }
+          .sheet(isPresented: $model.isPlaylistPresented) {
+            PlaylistView(model: model.playlist, onClose: { model.isPlaylistPresented = false })
+          }
           .sheet(isPresented: $model.isAddLinkPresented) {
             AddLinkView(model: model.addLink, onClose: { model.isAddLinkPresented = false })
           }
@@ -60,5 +78,34 @@ struct AppRootView: View {
       }
     }
     .task { await model.start() }
+  }
+
+  private var miniBar: some View {
+    HStack(spacing: 12) {
+      Button {
+        model.isNowPlayingPresented = true
+      } label: {
+        Text(model.nowPlaying.display.statusText).dsText(.listRow).foregroundStyle(
+          DSColor.foreground
+        )
+        .frame(maxWidth: .infinity, minHeight: DSButtonStyle.minHeightPt, alignment: .leading)
+      }
+      .accessibilityLabel(NowPlayingCopy.miniBarOpen)
+      Button {
+        model.isPlaylistPresented = true
+      } label: {
+        Image(systemName: "list.bullet").frame(width: 44, height: 44)
+      }
+      .accessibilityLabel(NowPlayingCopy.playlistTitle)
+    }
+    .foregroundStyle(DSColor.foreground)
+    .padding(.horizontal, 20)
+    .background(DSColor.card)
+    .task {
+      while !Task.isCancelled {
+        await model.nowPlaying.refresh()
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+      }
+    }
   }
 }

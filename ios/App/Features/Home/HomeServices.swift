@@ -68,12 +68,3 @@ struct StubPostPlayback: PostPlaybackStarting, QuotaReserving {
   func startPlayback(postId: String) async {}
   func reserveQuota(forPostId postId: String) async {}
 }
-
-actor StubPlaybackQueue: PlaybackQueueManaging {
-  func queue() async -> [PostCardModel] { [] }
-  nonisolated func queueUpdates() -> AsyncStream<[PostCardModel]> { AsyncStream { $0.finish() } }
-  func appendToQueue(postId: String) async {}
-  func insertNext(postId: String) async {}
-  func removeFromQueue(postId: String) async {}
-  func moveInQueue(postId: String, toIndex: Int) async {}
-}

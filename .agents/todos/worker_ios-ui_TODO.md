@@ -23,3 +23,10 @@
 - [x] 分享意图登录前不入队、登录后才处理、放弃即丢弃、过期丢弃 — `ShareIntentCoordinator.swift`；`ShareIntentCoordinatorTests`（4 条）
 - [x] 扫码仅识别二维码，不做文字识别 — `QRScannerView.swift`（DataScanner，仅 barcode），`project.yml` 增加相机用途说明
 - [ ] 未做：扫码页真机验证（模拟器无相机）；分享扩展到主 App 的真实收件箱对接；捕获服务仍为桩
+
+## 票 05 正在播放页与播放列表
+- [x] 每个按钮对应一次核心调用 — `ios/App/Features/NowPlaying/NowPlayingViewModel.swift`；`NowPlayingViewModelTests.testEachButtonCallsCoreOnce`
+- [x] 六种播放状态映射、完整性中止停播并提示、配额中途用尽显示离线接管 — `NowPlayingDisplay.swift`；`testSixStatesMapToScreens`、`testIntegrityHaltStopsPlayingAndDisablesControls`、`testMidPostQuotaExhaustionShowsOfflineHandover`
+- [x] 播放列表排序与移除；半屏/全屏/下拉收起用系统 detents — `PlaylistView.swift`、`PlaylistViewModel.swift`；`PlaylistViewModelTests.testQueueOrderingAndRemoval`
+- [x] 锁屏信息内容断言（核心层过滤函数）— `testLockScreenMetadataHidesTitleWhenPrivate`；播报偏好仅开关 — `testPreferenceChangeRestartsCurrentPostWithClosedValues`
+- [ ] 缺口：核心 `PlaybackControlling` 无 resume/倍速，暂以界面层 `PlaybackResuming` 对接 PlaybackEngine（需 contract-request 才能入共享协议）；章节/进度条、播报模式与密度选择未做；播放控制目前接桩
