@@ -88,6 +88,13 @@ public struct VideoChapterWire: Codable, Sendable, Equatable {
     case videoChapterMode = "video_chapter_mode"
     case detectedAudioLang = "detected_audio_lang"
   }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(hasVideo, forKey: .hasVideo)
+    try container.encode(videoChapterMode, forKey: .videoChapterMode)
+    try container.encode(detectedAudioLang, forKey: .detectedAudioLang)
+  }
 }
 
 public struct CanonicalUnitWire: Codable, Sendable, Equatable {
@@ -156,6 +163,21 @@ public struct CanonicalUnitWire: Codable, Sendable, Equatable {
     case cleanText = "clean_text"
     case textSha256 = "text_sha256"
   }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(unitId, forKey: .unitId)
+    try container.encode(unitKind, forKey: .unitKind)
+    try container.encode(authorId, forKey: .authorId)
+    try container.encode(isAnonymous, forKey: .isAnonymous)
+    try container.encode(parentId, forKey: .parentId)
+    try container.encode(lineageDegraded, forKey: .lineageDegraded)
+    try container.encode(mediaOnlyType, forKey: .mediaOnlyType)
+    try container.encode(upvotes, forKey: .upvotes)
+    try container.encode(publishedOffsetHours, forKey: .publishedOffsetHours)
+    try container.encode(cleanText, forKey: .cleanText)
+    try container.encode(textSha256, forKey: .textSha256)
+  }
 }
 
 public struct ResumeCursorWire: Codable, Sendable, Equatable {
@@ -170,6 +192,12 @@ public struct ResumeCursorWire: Codable, Sendable, Equatable {
   enum CodingKeys: String, CodingKey {
     case ephemeralTaskId = "ephemeral_task_id"
     case lastAckUtteranceSeq = "last_ack_utterance_seq"
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(ephemeralTaskId, forKey: .ephemeralTaskId)
+    try container.encode(lastAckUtteranceSeq, forKey: .lastAckUtteranceSeq)
   }
 }
 

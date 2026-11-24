@@ -138,8 +138,10 @@ final class NowPlayingViewModel: ObservableObject {
     if let postId = next.postId {
       await syncPostMetadataAndTranscript(forPostId: postId)
     }
-    if clock.elapsedMs != next.elapsedMs { clock.elapsedMs = next.elapsedMs }
-    let line = transcript.last { $0.startMs <= next.elapsedMs }?.id ?? 0
+    let rawElapsed = await controller.currentElapsedMs() ?? next.elapsedMs
+    let effectiveElapsed = totalDurationMs > 0 ? min(rawElapsed, totalDurationMs) : rawElapsed
+    if clock.elapsedMs != effectiveElapsed { clock.elapsedMs = effectiveElapsed }
+    let line = transcript.last { $0.startMs <= effectiveElapsed }?.id ?? 0
     if line != activeLineIndex { activeLineIndex = line }
     if !next.isEqualIgnoringElapsed(to: display) { display = next }
     if let postId = display.postId, postId != previousPostId {

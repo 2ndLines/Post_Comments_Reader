@@ -47,8 +47,13 @@ extension BffPostLibrary {
     else {
       return accountOrder.compactMap { accountCardsById[$0] }
     }
-    let cards = response.items.map { item in
-      item.toPostCardModel(isFavoriteOverride: favoritePostIds.contains(item.postId))
+    let cards = response.items.map { item -> PostCardModel in
+      if item.title == item.postId,
+        let rec = recommendedCards.first(where: { $0.postId == item.postId })
+      {
+        return withFavoriteFlag(rec)
+      }
+      return item.toPostCardModel(isFavoriteOverride: favoritePostIds.contains(item.postId))
     }
     accountCardsById = Dictionary(uniqueKeysWithValues: cards.map { ($0.postId, $0) })
     accountOrder = cards.map(\.postId)

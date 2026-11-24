@@ -1,9 +1,39 @@
 import Foundation
+import SharedKit
 import Testing
 
 @testable import PostCommentsReader
 
 struct AudioPayloadDecoderTests {
+  @Test func `OrchestrateRequestWire encodes explicit JSON null for nullable contract fields`()
+    throws
+  {
+    let post = CanonicalPost(
+      postId: "p_null_test",
+      sourceUrl: "https://news.ycombinator.com/item?id=1",
+      sourceDomain: "news.ycombinator.com",
+      clientCacheDomain: .publicDomain,
+      detectedSourceLang: "en-US",
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: false, videoChapterMode: .none, detectedAudioLang: nil),
+      units: [
+        CanonicalUnit(
+          unitId: "u_1", unitKind: .postBody, authorId: "op", isAnonymous: false, parentId: nil,
+          rawText: "Hello")
+      ]
+    )
+    let wire = OrchestrateRequestWire(
+      post: post,
+      languagePrefs: LanguagePreferences(),
+      directorPrefs: DirectorPreferences(),
+      resumeCursor: nil
+    )
+    let encoded = try JSONEncoder().encode(wire)
+    let json = String(decoding: encoded, as: UTF8.self)
+    #expect(json.contains("\"parent_id\":null"))
+    #expect(json.contains("\"detected_audio_lang\":null"))
+  }
+
   @Test func `Decodes RIFF PCM16 WAV payloads from BFF cleanly`() throws {
     let wav = Self.makePcm16Wav(sampleRate: 22_050, samples: [0, 16_384, -16_384, 32_767])
     let decoded = try AudioPayloadDecoder.decode(wav)

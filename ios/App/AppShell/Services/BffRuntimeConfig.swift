@@ -90,7 +90,8 @@ actor LocalLoopbackStreamingTransport: StreamingHttpTransport {
   init() {
     let config = URLSessionConfiguration.ephemeral
     config.waitsForConnectivity = false
-    config.timeoutIntervalForRequest = 15
+    config.timeoutIntervalForRequest = 120
+    config.timeoutIntervalForResource = 600
     self.session = URLSession(configuration: config)
   }
 

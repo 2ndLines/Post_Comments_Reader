@@ -119,7 +119,14 @@ actor BffPostLibrary: PostLibraryProviding {
 
   func resolveCard(postId: String) -> PostCardModel? {
     if let captured = capturedCardsById[postId] { return withFavoriteFlag(captured) }
-    if let accountCard = accountCardsById[postId] { return withFavoriteFlag(accountCard) }
+    if let accountCard = accountCardsById[postId] {
+      if accountCard.title == postId,
+        let rec = recommendedCards.first(where: { $0.postId == postId })
+      {
+        return withFavoriteFlag(rec)
+      }
+      return withFavoriteFlag(accountCard)
+    }
     if let rec = recommendedCards.first(where: { $0.postId == postId }) {
       return withFavoriteFlag(rec)
     }
@@ -152,7 +159,7 @@ actor BffPostLibrary: PostLibraryProviding {
     return result
   }
 
-  private func withFavoriteFlag(_ card: PostCardModel) -> PostCardModel {
+  func withFavoriteFlag(_ card: PostCardModel) -> PostCardModel {
     let isFav = favoritePostIds.contains(card.postId)
     guard isFav != card.isFavorite else { return card }
     return PostCardModel(

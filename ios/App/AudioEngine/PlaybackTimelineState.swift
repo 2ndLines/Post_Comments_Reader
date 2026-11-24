@@ -27,6 +27,7 @@ struct PlaybackTimelineTracker: Sendable {
   var announcedChapterIds: Set<String> = []
   var currentChapterIndex = 0
   var currentChapterElapsedMs = 0
+  var estimatedPostDurationMs = 0
   var clockAnchorEpochMs: Int64?
   var pausedOfflineReason: OfflineFallbackReason?
   var isUsingHedgedSecondary = false
@@ -49,6 +50,9 @@ struct PlaybackTimelineTracker: Sendable {
     announcedChapterIds = []
     currentChapterIndex = 0
     currentChapterElapsedMs = 0
+    let fallbackEntries = PlaybackEngineTranscriptMapper.buildEntries(
+      cards: [], timings: [], post: post)
+    estimatedPostDurationMs = fallbackEntries.map { $0.startMs + $0.durationMs }.max() ?? 0
     clockAnchorEpochMs = nil
     pausedOfflineReason = nil
     isUsingHedgedSecondary = false
@@ -58,7 +62,8 @@ struct PlaybackTimelineTracker: Sendable {
   var totalDurationMs: Int {
     let fromTimings = utteranceTimings.map { $0.startMs + $0.durationMs }.max() ?? 0
     let fromChapters = chapters.reduce(0) { $0 + $1.totalDurationMs }
-    return max(fromTimings, fromChapters)
+    let streamed = max(fromTimings, fromChapters)
+    return streamed > 0 ? streamed : estimatedPostDurationMs
   }
 
   func liveElapsedMs(nowEpochMs: Int64, playbackRate: Double) -> Int {

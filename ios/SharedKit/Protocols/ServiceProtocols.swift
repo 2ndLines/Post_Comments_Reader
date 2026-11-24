@@ -154,6 +154,7 @@ public protocol PlaybackControlling: Sendable {
   func currentChapterTitle() async -> String?
   func currentPostSourceDomain() async -> String?
   func currentPostSourceLang() async -> String?
+  func currentElapsedMs() async -> Int?
   func startOfflineReading(postId: String) async throws
 }
 
@@ -167,6 +168,7 @@ extension PlaybackControlling {
   public func currentChapterTitle() async -> String? { nil }
   public func currentPostSourceDomain() async -> String? { nil }
   public func currentPostSourceLang() async -> String? { nil }
+  public func currentElapsedMs() async -> Int? { nil }
 
   public func startOfflineReading(postId: String) async throws {}
 }

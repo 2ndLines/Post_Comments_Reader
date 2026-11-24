@@ -58,6 +58,18 @@ public actor PlaybackEngine: PlaybackControlling {
 
   public func currentState() async -> PlaybackSessionState {
     let nowMs = await clock.nowEpochMs()
+    let elapsed = timeline.liveElapsedMs(nowEpochMs: nowMs, playbackRate: playbackRate)
+    if timeline.clockAnchorEpochMs != nil, timeline.totalDurationMs > 0,
+      elapsed >= timeline.totalDurationMs
+    {
+      timeline.currentChapterElapsedMs = timeline.totalDurationMs
+      timeline.clockAnchorEpochMs = nil
+      if let postId = timeline.activePostId {
+        let chapterId = timeline.activeChapter?.chapterId ?? "ch_01"
+        state = .paused(postId: postId, chapterId: chapterId, elapsedMs: timeline.totalDurationMs)
+        return state
+      }
+    }
     return timeline.resolvedState(current: state, nowEpochMs: nowMs, playbackRate: playbackRate)
   }
 
@@ -153,6 +165,11 @@ public actor PlaybackEngine: PlaybackControlling {
 
   public func resumePlayback() async {
     let nowMs = await clock.nowEpochMs()
+    if case .paused(let postId, let chapterId, let elapsedMs) = state,
+      timeline.totalDurationMs > 0, elapsedMs >= timeline.totalDurationMs
+    {
+      state = .paused(postId: postId, chapterId: chapterId, elapsedMs: 0)
+    }
     let resumed = timeline.applyResume(current: state, nowEpochMs: nowMs)
     guard resumed != state else { return }
     await mixer.resumeRendering()

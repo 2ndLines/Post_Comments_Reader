@@ -49,6 +49,12 @@ extension PlaybackEngine {
     timeline.activeSourceLang
   }
 
+  public func currentElapsedMs() async -> Int? {
+    guard timeline.activePostId != nil else { return nil }
+    let nowMs = await clock.nowEpochMs()
+    return timeline.liveElapsedMs(nowEpochMs: nowMs, playbackRate: playbackRate)
+  }
+
   public func startOfflineReading(postId: String) async throws {
     activeGeneration &+= 1
     await mixer.stopRendering()
