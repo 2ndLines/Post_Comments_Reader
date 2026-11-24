@@ -40,7 +40,6 @@ import {
   GATE_AND_SECURITY_COPY,
   METRIC_TITLES,
   NAV_ITEM_LABELS,
-  PER_POST_OVERRIDE_LABELS,
   RUNTIME_PARAM_LABELS,
   formatEpochTimestamp,
   formatMs,
@@ -48,6 +47,7 @@ import {
   formatSec,
   interpolateCopy,
 } from "../protocols/copy-dict";
+import { buildRecentDateRange } from "../protocols/date-range";
 import {
   DEFAULT_GOVERNANCE_THRESHOLDS,
   DEFAULT_RUNTIME_PARAMS,
@@ -78,8 +78,9 @@ export function ListeningBehaviorView(props: ViewCommonProps): ReactNode {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    const range = buildRecentDateRange(30);
     props.client
-      .getBehaviorInsights("2026-11-01", "2026-11-20")
+      .getBehaviorInsights(range.startDate, range.endDate)
       .then((res) => {
         setErrorMsg(null);
         setInsights(res);
@@ -87,26 +88,12 @@ export function ListeningBehaviorView(props: ViewCommonProps): ReactNode {
       .catch((err: unknown) => setErrorMsg(toProdErrorMessage(err)));
   }, [props.client]);
 
-  const data = insights ?? {
-    overall_completion_rate_pct: 71.4,
-    target_completion_rate_pct: 68.0,
-    post_body_early_skip_pct: 11.8,
-    comment_mid_skip_pct: 16.8,
-    rewind_trigger_rate_pct: 22.5,
-    offline_fallback_play_pct: 3.4,
-    density_distribution: { brief_pct: 24.0, standard_pct: 58.5, deep_pct: 17.5 },
-    director_mode_distribution: [
-      { director_mode: "ROUNDTABLE", share_pct: 41.2, completion_rate_pct: 74.8 },
-      { director_mode: "SOLO_RADIO", share_pct: 26.4, completion_rate_pct: 69.5 },
-      { director_mode: "FIRESIDE", share_pct: 16.1, completion_rate_pct: 73.1 },
-      { director_mode: "RAPID_FIRE", share_pct: 10.8, completion_rate_pct: 66.2 },
-      { director_mode: "CROWDSOURCED_LIST", share_pct: 5.5, completion_rate_pct: 70.9 },
-    ],
-  };
-
-  const deltaVsTarget = (
-    data.overall_completion_rate_pct - data.target_completion_rate_pct
-  ).toFixed(1);
+  const deltaVsTarget = insights
+    ? (insights.overall_completion_rate_pct - insights.target_completion_rate_pct).toFixed(1)
+    : "0.0";
+  const afterPostBodyPct = insights
+    ? Math.max(0, Number((100 - insights.post_body_early_skip_pct).toFixed(1)))
+    : 0;
 
   return (
     <>
@@ -114,7 +101,7 @@ export function ListeningBehaviorView(props: ViewCommonProps): ReactNode {
         <div>
           <h1 className="page-title">{NAV_ITEM_LABELS["nav.product.listening"]}</h1>
           <p className="page-subtitle">
-            基于不含正文的脱敏事件，统计分段完播率与导播偏好枚举分布。
+            基于不含正文的脱敏事件与用户配置，统计完播率基准与导播偏好枚举分布。
           </p>
         </div>
         <ReadOnlyRoleBadge />
@@ -124,133 +111,100 @@ export function ListeningBehaviorView(props: ViewCommonProps): ReactNode {
         <AlertBanner tone="p0" title="收听行为洞察加载失败" description={errorMsg} />
       ) : null}
 
-      <div className="kpi-grid-5">
-        <MetricCard
-          title={METRIC_TITLES.prodSessionCompletionRate}
-          valueText={formatPct(data.overall_completion_rate_pct)}
-          subtitle={`目标完播率基准: ${formatPct(data.target_completion_rate_pct)} (差值 +${deltaVsTarget}%)`}
-        />
-        <MetricCard
-          title={METRIC_TITLES.prodPostBodySkipRate}
-          valueText={formatPct(data.post_body_early_skip_pct)}
-          subtitle="含 VIDEO_TRANSCRIPT 阶段离开比例"
-        />
-        <MetricCard
-          title="COMMENT 序列中段跳过率 (%)"
-          valueText={formatPct(data.comment_mid_skip_pct)}
-          subtitle="网友评论播报中段主动切帖率"
-        />
-        <MetricCard
-          title={METRIC_TITLES.prodRewindTriggerFreq}
-          valueText="0.42"
-          unit="次/会话"
-          subtitle={`触发会话占比: ${formatPct(data.rewind_trigger_rate_pct)} (步进 15 sec)`}
-        />
-        <MetricCard
-          title="弱网或离线本机语音接力占比 (%)"
-          valueText={formatPct(data.offline_fallback_play_pct)}
-          subtitle="无网或中途切换本机合成比例"
-        />
-      </div>
+      {insights === null ? (
+        errorMsg ? null : (
+          <EmptyStateBox
+            icon={<Play size={20} strokeWidth={1.75} aria-hidden="true" />}
+            title="正在加载收听行为洞察"
+            description="正在拉取区域导播偏好枚举分布、密度档位与完播率基准..."
+          />
+        )
+      ) : (
+        <>
+          <div className="kpi-grid-5">
+            <MetricCard
+              title={METRIC_TITLES.prodSessionCompletionRate}
+              valueText={formatPct(insights.overall_completion_rate_pct)}
+              subtitle={`目标完播率基准: ${formatPct(insights.target_completion_rate_pct)} (差值 ${Number(deltaVsTarget) >= 0 ? "+" : ""}${deltaVsTarget}%)`}
+            />
+            <MetricCard
+              title={METRIC_TITLES.prodPostBodySkipRate}
+              valueText={formatPct(insights.post_body_early_skip_pct)}
+              subtitle="含 VIDEO_TRANSCRIPT 阶段离开比例"
+            />
+            <MetricCard
+              title="COMMENT 序列中段跳过率 (%)"
+              valueText={formatPct(insights.comment_mid_skip_pct)}
+              subtitle="网友评论播报中段主动切帖率"
+            />
+            <MetricCard
+              title={METRIC_TITLES.prodRewindTriggerFreq}
+              valueText={formatPct(insights.rewind_trigger_rate_pct)}
+              subtitle="触发回退重听会话占总会话比例"
+            />
+            <MetricCard
+              title="弱网或离线本机语音接力占比 (%)"
+              valueText={formatPct(insights.offline_fallback_play_pct)}
+              subtitle="FREE 档位优先本机语音或离线切换占比"
+            />
+          </div>
 
-      <LinearQuantileChart
-        title="播报序列归一化进度在线留存曲线 (%)"
-        subtitle="进度 25% 处为 POST_BODY 转入 COMMENT 阶段平均边界，红线为目标完播率基准"
-        unit="%"
-        thresholdValue={data.target_completion_rate_pct}
-        points={[
-          { label: "0% 起播", p50: 100, p95: 100 },
-          { label: "25% 转评论", p50: 88.2, p95: 90.4 },
-          { label: "50% 中段", p50: 79.5, p95: 82.1 },
-          { label: "75% 后段", p50: 74.0, p95: 76.8 },
-          { label: "100% 完播", p50: 69.8, p95: data.overall_completion_rate_pct },
-        ]}
-      />
+          <LinearQuantileChart
+            title="播报序列归一化进度在线留存基线 (%)"
+            subtitle="由 POST_BODY 前段跳过率与整帖完播率实测推算，红线为目标完播率基准"
+            unit="%"
+            thresholdValue={insights.target_completion_rate_pct}
+            points={[
+              { label: "0% 起播", p50: 100, p95: 100 },
+              {
+                label: "POST_BODY 末段",
+                p50: afterPostBodyPct,
+                p95: afterPostBodyPct,
+              },
+              {
+                label: "100% 完播",
+                p50: insights.overall_completion_rate_pct,
+                p95: insights.overall_completion_rate_pct,
+              },
+            ]}
+          />
 
-      <div className="dual-col-grid">
-        <HorizontalDistributionCard
-          title="DirectorMode 导播模式选配占比与完播率 (%)"
-          subtitle="纯封闭枚举选配，零自由文本提示词输入"
-          items={data.director_mode_distribution.map((m) => ({
-            code: m.director_mode,
-            label: DIRECTOR_MODE_LABELS[m.director_mode],
-            sharePct: m.share_pct,
-            secondaryText: `完播率 ${formatPct(m.completion_rate_pct)}`,
-          }))}
-        />
+          <div className="dual-col-grid">
+            <HorizontalDistributionCard
+              title="DirectorMode 导播模式选配占比与完播率 (%)"
+              subtitle="纯封闭枚举选配，统计当前区域在册账户实际 prefs.mode"
+              items={insights.director_mode_distribution.map((m) => ({
+                code: m.director_mode,
+                label: DIRECTOR_MODE_LABELS[m.director_mode],
+                sharePct: m.share_pct,
+                secondaryText: `完播率 ${formatPct(m.completion_rate_pct)}`,
+              }))}
+            />
 
-        <HorizontalDistributionCard
-          title="DensityTier 与 PerPostOverride 封闭策略分布 (%)"
-          subtitle="倍速 1.25x 占比 44.2% | 观点反转加权开关开启率 31.6%"
-          items={[
-            {
-              code: "BRIEF",
-              label: DENSITY_TIER_LABELS.BRIEF,
-              sharePct: data.density_distribution.brief_pct,
-            },
-            {
-              code: "STANDARD",
-              label: DENSITY_TIER_LABELS.STANDARD,
-              sharePct: data.density_distribution.standard_pct,
-            },
-            {
-              code: "DEEP",
-              label: DENSITY_TIER_LABELS.DEEP,
-              sharePct: data.density_distribution.deep_pct,
-            },
-            {
-              code: "AUTO",
-              label: PER_POST_OVERRIDE_LABELS.AUTO,
-              sharePct: 79.4,
-            },
-            {
-              code: "ORIGINAL_AUDIO",
-              label: PER_POST_OVERRIDE_LABELS.ORIGINAL_AUDIO,
-              sharePct: 12.1,
-            },
-          ]}
-        />
-      </div>
-
-      <div className="surface-card">
-        <h2 className="section-title">高频导播偏好封闭枚举组合交叉表现矩阵</h2>
-        <ScrollableTableWrap>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>导播枚举组合 (DirectorMode + DensityTier + PerPostOverride)</th>
-                <th className="col-num">有效会话占比 (%)</th>
-                <th className="col-num">平均收听时长 (sec)</th>
-                <th className="col-num">整体完播率 (%)</th>
-                <th className="col-num">次周留存率 (%)</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td className="mono-code">ROUNDTABLE + STANDARD + AUTO</td>
-                <td className="col-num">28.6%</td>
-                <td className="col-num">{formatSec(214)}</td>
-                <td className="col-num">75.4%</td>
-                <td className="col-num">63.2%</td>
-              </tr>
-              <tr>
-                <td className="mono-code">SOLO_RADIO + BRIEF + AUTO</td>
-                <td className="col-num">15.2%</td>
-                <td className="col-num">{formatSec(98)}</td>
-                <td className="col-num">81.1%</td>
-                <td className="col-num">58.9%</td>
-              </tr>
-              <tr>
-                <td className="mono-code">FIRESIDE + DEEP + TRANSLATED_ONLY</td>
-                <td className="col-num">9.4%</td>
-                <td className="col-num">{formatSec(362)}</td>
-                <td className="col-num">72.8%</td>
-                <td className="col-num">67.5%</td>
-              </tr>
-            </tbody>
-          </table>
-        </ScrollableTableWrap>
-      </div>
+            <HorizontalDistributionCard
+              title="DensityTier 评论密度档位封闭策略分布 (%)"
+              subtitle="统计当前区域在册账户实际 ios_prefs.director_prefs.density_tier"
+              items={[
+                {
+                  code: "BRIEF",
+                  label: DENSITY_TIER_LABELS.BRIEF,
+                  sharePct: insights.density_distribution.brief_pct,
+                },
+                {
+                  code: "STANDARD",
+                  label: DENSITY_TIER_LABELS.STANDARD,
+                  sharePct: insights.density_distribution.standard_pct,
+                },
+                {
+                  code: "DEEP",
+                  label: DENSITY_TIER_LABELS.DEEP,
+                  sharePct: insights.density_distribution.deep_pct,
+                },
+              ]}
+            />
+          </div>
+        </>
+      )}
     </>
   );
 }

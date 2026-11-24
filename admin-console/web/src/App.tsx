@@ -16,7 +16,7 @@ import {
   RbacSidebar,
   SidebarProvider,
 } from "./components/app-shell";
-import { EmptyStateBox } from "./components/ui-primitives";
+import { AlertBanner, EmptyStateBox } from "./components/ui-primitives";
 import {
   AdminApiClient,
   type ClientConnectionMode,
@@ -75,7 +75,12 @@ const ROUTE_COMPONENTS: Record<NavRoutePath, ComponentType<ViewCommonProps>> = {
 
 function resolveInstanceRegion(): RegionCode {
   const params = new URLSearchParams(window.location.search);
-  return params.get("instance_region") === "CN-Region" ? "CN-Region" : "Global-Region";
+  const paramRegion = params.get("instance_region");
+  if (paramRegion === "CN-Region" || paramRegion === "Global-Region") {
+    return paramRegion;
+  }
+  const metaEnv = (import.meta as { readonly env?: Record<string, string | undefined> }).env;
+  return metaEnv?.VITE_ADMIN_REGION === "CN-Region" ? "CN-Region" : "Global-Region";
 }
 
 function resolveInitialRoute(defaultRoute: NavRoutePath): string {
@@ -134,6 +139,7 @@ export function App(): ReactNode {
       new AdminApiClient({
         deploymentRegion: instanceRegion,
         initialPersona: defaultPersona,
+        disableLocalFallback: true,
       }),
     [instanceRegion, defaultPersona],
   );
@@ -158,6 +164,7 @@ export function App(): ReactNode {
   }, []);
   const [lastRefreshText, setLastRefreshText] = useState(formatCurrentClock);
   const [connMode, setConnMode] = useState<ClientConnectionMode>("LIVE_BACKEND");
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [idleTimeoutMin, setIdleTimeoutMin] = useState(
     DEFAULT_GOVERNANCE_THRESHOLDS.t_admin_idle_min,
   );
@@ -172,8 +179,10 @@ export function App(): ReactNode {
       const me = await client.getSessionMe();
       setIdleTimeoutMin(me.idle_timeout_min);
       setConnMode(client.getConnectionMode());
-    } catch {
+      setSessionError(null);
+    } catch (err: unknown) {
       setConnMode(client.getConnectionMode());
+      setSessionError(err instanceof Error ? err.message : "区域治理后端服务暂时不可达");
     }
   }, [client]);
 
@@ -285,6 +294,13 @@ export function App(): ReactNode {
         />
         <main id="main-workspace" tabIndex={-1} className="console-main-inset">
           <div className="workspace-container">
+            {sessionError ? (
+              <AlertBanner
+                tone="p0"
+                title="区域治理后端连接失败"
+                description={`${sessionError}。已禁用本地虚假兜底数据，请检查 admin-server (8791) 运行状态。`}
+              />
+            ) : null}
             {ActiveViewComponent ? (
               <ActiveViewComponent
                 key={`${activeRoute}-${currentPersona.admin_id}-${refreshToken}`}

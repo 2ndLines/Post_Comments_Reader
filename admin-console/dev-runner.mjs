@@ -8,15 +8,21 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const adminRegion = process.env.ADMIN_REGION ?? "Global-Region";
+const childEnv = {
+  ...process.env,
+  ADMIN_REGION: adminRegion,
+  VITE_ADMIN_REGION: process.env.VITE_ADMIN_REGION ?? adminRegion,
+};
 
 const children = [
   spawn("pnpm", ["--dir", path.join(ROOT, "server"), "run", "dev"], {
     stdio: ["pipe", "inherit", "inherit"],
-    env: process.env,
+    env: childEnv,
   }),
   spawn("pnpm", ["--dir", path.join(ROOT, "web"), "run", "dev"], {
     stdio: ["pipe", "inherit", "inherit"],
-    env: process.env,
+    env: childEnv,
   }),
 ];
 

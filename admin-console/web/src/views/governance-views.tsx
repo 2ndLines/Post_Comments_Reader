@@ -188,9 +188,12 @@ export function AccountLookupView(props: ViewCommonProps): ReactNode {
   const [receiptMsg, setReceiptMsg] = useState<string | null>(null);
 
   const isSupport = props.roles.includes("SUPPORT");
-  const demoAccountId =
+  const sampleAccountPlaceholder =
     props.regionCode === "CN-Region" ? "acc_cn_masked_8801" : "acc_gl_masked_7701";
-  const demoTxId = props.regionCode === "CN-Region" ? "txn_apple_cn_90001" : "txn_stripe_gl_80001";
+  const sampleTxPlaceholder =
+    props.regionCode === "CN-Region" ? "txn_apple_cn_90001" : "txn_stripe_gl_80001";
+  const realLocalAccountId =
+    props.regionCode === "CN-Region" ? "usr_4d9d8619a0ec" : "usr_test_bench";
 
   const handleLookup = async () => {
     setFormError(null);
@@ -305,7 +308,7 @@ export function AccountLookupView(props: ViewCommonProps): ReactNode {
             className="input-control mono-code"
             value={credValue}
             onChange={(ev) => setCredValue(ev.target.value)}
-            placeholder={credKind === "ACCOUNT_ID" ? demoAccountId : demoTxId}
+            placeholder={credKind === "ACCOUNT_ID" ? sampleAccountPlaceholder : sampleTxPlaceholder}
           />
           <span className="field-hint">{GATE_AND_SECURITY_COPY.exactCredentialHelper}</span>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "4px" }}>
@@ -315,23 +318,11 @@ export function AccountLookupView(props: ViewCommonProps): ReactNode {
               style={{ minHeight: "26px", padding: "2px 8px", fontSize: "12px" }}
               onClick={() => {
                 setCredKind("ACCOUNT_ID");
-                setCredValue(demoAccountId);
+                setCredValue(realLocalAccountId);
                 setTicketRef("CS-2026-88412");
               }}
             >
-              快捷填入本区域演练账户 ({demoAccountId})
-            </button>
-            <button
-              type="button"
-              className="btn"
-              style={{ minHeight: "26px", padding: "2px 8px", fontSize: "12px" }}
-              onClick={() => {
-                setCredKind("STORE_TX");
-                setCredValue(demoTxId);
-                setTicketRef("CS-2026-88419");
-              }}
-            >
-              快捷填入演练交易单号 ({demoTxId})
+              快捷填入本区域真实测试账户 ({realLocalAccountId})
             </button>
           </div>
         </div>

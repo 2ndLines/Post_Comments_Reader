@@ -169,23 +169,115 @@ function mapErasureJobRow(
   };
 }
 
+export interface InitialRateCardSeed extends UpsertRateCardRequest {
+  readonly regionCode: RegionCode;
+}
+
 export interface SqliteGovernanceStoreOptions {
   seedAnchorEpochMs?: number | undefined;
+  dbPath?: string | undefined;
+  seedDemoData?: boolean | undefined;
+  initialRuntimeParams?: RuntimeParams | undefined;
+  initialRateCards?: readonly InitialRateCardSeed[] | undefined;
+}
+
+function initializeCleanGovernanceBaseline(
+  db: DatabaseSync,
+  baseParams: RuntimeParams,
+  anchorEpochMs: number,
+  initialRateCards: readonly InitialRateCardSeed[],
+): void {
+  const paramsJson = JSON.stringify(baseParams);
+  const paramsSha256 = computeSha256Hex(paramsJson);
+  const regions: readonly RegionCode[] = ["CN-Region", "Global-Region"];
+
+  const countSnapStmt = db.prepare(
+    "SELECT COUNT(1) AS cnt FROM admin_runtime_param_snapshots WHERE region_code = ?",
+  );
+  const insertSnapStmt = db.prepare(`
+    INSERT INTO admin_runtime_param_snapshots (
+      snapshot_id, region_code, version_seq, params_json, params_sha256,
+      golden_eval_passed, source_request_id, activated_at_epoch_ms
+    ) VALUES (?, ?, 1, ?, ?, 1, 'cr_live_bootstrap_v1', ?)
+  `);
+
+  for (const region of regions) {
+    const existingRow = countSnapStmt.get(region);
+    const existingCnt = existingRow ? readNumberCol(existingRow, "cnt") : 0;
+    if (existingCnt === 0) {
+      const suffix = region === "CN-Region" ? "cn" : "gl";
+      insertSnapStmt.run(
+        `snap_${suffix}_live_bootstrap_v1`,
+        region,
+        paramsJson,
+        paramsSha256,
+        anchorEpochMs,
+      );
+    }
+  }
+
+  const countCardStmt = db.prepare(
+    `SELECT COUNT(1) AS cnt FROM admin_provider_rate_cards
+     WHERE region_code = ? AND provider_kind = ? AND provider_name = ?`,
+  );
+  const insertCardStmt = db.prepare(`
+    INSERT INTO admin_provider_rate_cards (
+      rate_card_id, region_code, provider_kind, provider_name, currency_code,
+      input_per_1k_tokens_cost, output_per_1k_tokens_cost, synth_per_10k_chars_cost,
+      effective_from_epoch_ms, updated_by_admin_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'system_runtime_sync')
+  `);
+
+  for (const card of initialRateCards) {
+    const existingCard = countCardStmt.get(card.regionCode, card.provider_kind, card.provider_name);
+    const existingCnt = existingCard ? readNumberCol(existingCard, "cnt") : 0;
+    if (existingCnt === 0) {
+      const cardId = `rc_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      insertCardStmt.run(
+        cardId,
+        card.regionCode,
+        card.provider_kind,
+        card.provider_name,
+        card.currency_code,
+        card.input_per_1k_tokens_cost,
+        card.output_per_1k_tokens_cost,
+        card.synth_per_10k_chars_cost,
+        anchorEpochMs,
+      );
+    }
+  }
 }
 
 export class SqliteGovernanceStore implements GovernanceStorePort {
   private readonly db: DatabaseSync;
 
   public constructor(options?: SqliteGovernanceStoreOptions) {
-    this.db = new DatabaseSync(":memory:");
+    const dbPath = options?.dbPath ?? ":memory:";
+    if (dbPath !== ":memory:") {
+      fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    }
+    this.db = new DatabaseSync(dbPath);
     const ddlSql = fs.readFileSync(ADMIN_DDL_SQL_PATH, "utf8");
     const rawDefaultParams: unknown = JSON.parse(
       fs.readFileSync(DEFAULT_RUNTIME_PARAMS_PATH, "utf8"),
     );
     const defaultParams = RuntimeParamsSchema.parse(rawDefaultParams);
+    const baseParams = options?.initialRuntimeParams
+      ? RuntimeParamsSchema.parse(options.initialRuntimeParams)
+      : defaultParams;
     this.db.exec(ddlSql);
     const anchorEpochMs = options?.seedAnchorEpochMs ?? Date.now();
-    seedAdminGovernanceDatabase(this.db, defaultParams, anchorEpochMs);
+    const shouldSeedDemo = options?.seedDemoData ?? dbPath === ":memory:";
+    if (shouldSeedDemo) {
+      seedAdminGovernanceDatabase(this.db, baseParams, anchorEpochMs);
+    } else {
+      initializeCleanGovernanceBaseline(
+        this.db,
+        baseParams,
+        anchorEpochMs,
+        options?.initialRateCards ?? [],
+      );
+    }
   }
 
   public getRawDatabase(): DatabaseSync {

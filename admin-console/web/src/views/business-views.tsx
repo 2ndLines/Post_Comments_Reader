@@ -35,12 +35,14 @@ import {
   formatUsd,
   interpolateCopy,
 } from "../protocols/copy-dict";
+import { buildRecentDateRange } from "../protocols/date-range";
 import { DEFAULT_GOVERNANCE_THRESHOLDS, isValidSha256Hex } from "../protocols/invariants";
 import { canViewFinancialMetrics } from "../protocols/rbac-nav";
 import type {
   ComputeCostReportResponse,
   OperationsOverviewResponse,
   ProviderRateCard,
+  RuntimeParamsResponse,
   StaticSamplePostItem,
   SubscriptionTier,
 } from "../protocols/types";
@@ -51,95 +53,51 @@ function toBizErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "运营服务请求处理失败";
 }
 
-export function AccountsSubscriptionsView(props: ViewCommonProps): ReactNode {
-  const [granularity, setGranularity] = useState("daily");
-  const [overview, setOverview] = useState<OperationsOverviewResponse | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const showFinance = canViewFinancialMetrics(props.roles);
-
-  useEffect(() => {
-    props.client
-      .getOperationsOverview("2026-11-01", "2026-11-20")
-      .then((res) => {
-        setErrorMsg(null);
-        setOverview(res);
-      })
-      .catch((err: unknown) => setErrorMsg(toBizErrorMessage(err)));
-  }, [props.client]);
-
-  const ov = overview ?? {
-    active_sse_streams: 312,
-    new_registered_accounts: 1840,
-    dau_devices: 14620,
-    wau_devices: 42900,
-    mau_devices: 118500,
-    tier_counts: { free_accounts: 94200, plus_accounts: 19100, pro_accounts: 5200 },
-    free_to_paid_conversion_pct: 6.8,
-    renewal_rate_pct: 84.2,
-    churn_rate_pct: 4.1,
-    quota_402_blocks: 1420,
-    quota_handover_events: 890,
-    post_exhaustion_upgrade_24h_pct: 11.4,
-    financial_fields_visible: showFinance,
-    net_subscription_revenue: showFinance ? 164820.5 : null,
-  };
-
+function AccountsOverviewBody(props: {
+  readonly overview: OperationsOverviewResponse;
+  readonly granularity: string;
+  readonly showFinance: boolean;
+}): ReactNode {
+  const { overview, granularity, showFinance } = props;
   const totalAccounts =
-    ov.tier_counts.free_accounts + ov.tier_counts.plus_accounts + ov.tier_counts.pro_accounts;
+    overview.tier_counts.free_accounts +
+    overview.tier_counts.plus_accounts +
+    overview.tier_counts.pro_accounts;
+  const plusSharePct =
+    totalAccounts > 0 ? (overview.tier_counts.plus_accounts / totalAccounts) * 100 : 0;
+  const proSharePct =
+    totalAccounts > 0 ? (overview.tier_counts.pro_accounts / totalAccounts) * 100 : 0;
 
   return (
     <>
-      <div className="page-header-row">
-        <div>
-          <h1 className="page-title">{NAV_ITEM_LABELS["nav.business.accounts_subs"]}</h1>
-          <p className="page-subtitle">
-            查看区域注册数、去重活跃设备数、并发 SSE 音频流连接数与订阅转化率。
-          </p>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-          <Tabs defaultValue="daily" value={granularity} onValueChange={setGranularity}>
-            <TabsList ariaLabel="统计时间粒度切换">
-              <TabsTrigger value="daily">自然日</TabsTrigger>
-              <TabsTrigger value="weekly">自然周</TabsTrigger>
-              <TabsTrigger value="monthly">自然月</TabsTrigger>
-            </TabsList>
-          </Tabs>
-          <ReadOnlyRoleBadge />
-        </div>
-      </div>
-
-      {errorMsg ? (
-        <AlertBanner tone="p0" title="订阅与增长概览加载失败" description={errorMsg} />
-      ) : null}
-
       <div className="kpi-grid-4">
         <MetricCard
           title="周期新增注册账户数"
-          valueText={ov.new_registered_accounts.toLocaleString("en-US")}
+          valueText={overview.new_registered_accounts.toLocaleString("en-US")}
           unit="户"
-          subtitle={`统计粒度: ${granularity === "daily" ? "自然日" : granularity === "weekly" ? "自然周" : "自然月"}`}
+          subtitle={`统计窗口: ${granularity === "daily" ? "近 1 日" : granularity === "weekly" ? "近 7 日" : "近 30 日"}`}
         />
         <MetricCard
           title="去重活跃设备数 (DAU / MAU)"
-          valueText={`${ov.dau_devices.toLocaleString("en-US")} / ${ov.mau_devices.toLocaleString("en-US")}`}
+          valueText={`${overview.dau_devices.toLocaleString("en-US")} / ${overview.mau_devices.toLocaleString("en-US")}`}
           unit="台"
-          subtitle={`WAU 活跃设备: ${ov.wau_devices.toLocaleString("en-US")} 台`}
+          subtitle={`WAU 活跃设备: ${overview.wau_devices.toLocaleString("en-US")} 台`}
         />
         <MetricCard
-          title="峰值并发 SSE 音频流连接数"
-          valueText="486"
-          unit="路"
-          subtitle="区域网关连接池上限: 2,000 路"
+          title="区域在册有效账户总存量"
+          valueText={totalAccounts.toLocaleString("en-US")}
+          unit="户"
+          subtitle="FREE / PLUS / PRO 有效账户合计"
         />
         <MetricCard
           title={METRIC_TITLES.opsActiveSseStreams}
-          valueText={String(ov.active_sse_streams)}
+          valueText={String(overview.active_sse_streams)}
           unit="路"
           subtitle="实时活跃流式播报连接"
         />
       </div>
 
-      {!showFinance || !ov.financial_fields_visible ? (
+      {!showFinance || !overview.financial_fields_visible ? (
         <EmptyStateBox
           icon={<Lock size={20} strokeWidth={1.75} aria-hidden="true" />}
           title={EMPTY_STATE_COPY.devopsFinancialHidden.title}
@@ -154,20 +112,23 @@ export function AccountsSubscriptionsView(props: ViewCommonProps): ReactNode {
               {
                 code: "FREE",
                 label: SUBSCRIPTION_TIER_LABELS.FREE,
-                sharePct: (ov.tier_counts.free_accounts / totalAccounts) * 100,
-                secondaryText: `${ov.tier_counts.free_accounts.toLocaleString("en-US")} 户`,
+                sharePct:
+                  totalAccounts > 0
+                    ? (overview.tier_counts.free_accounts / totalAccounts) * 100
+                    : 0,
+                secondaryText: `${overview.tier_counts.free_accounts.toLocaleString("en-US")} 户`,
               },
               {
                 code: "PLUS",
                 label: SUBSCRIPTION_TIER_LABELS.PLUS,
-                sharePct: (ov.tier_counts.plus_accounts / totalAccounts) * 100,
-                secondaryText: `${ov.tier_counts.plus_accounts.toLocaleString("en-US")} 户`,
+                sharePct: plusSharePct,
+                secondaryText: `${overview.tier_counts.plus_accounts.toLocaleString("en-US")} 户`,
               },
               {
                 code: "PRO",
                 label: SUBSCRIPTION_TIER_LABELS.PRO,
-                sharePct: (ov.tier_counts.pro_accounts / totalAccounts) * 100,
-                secondaryText: `${ov.tier_counts.pro_accounts.toLocaleString("en-US")} 户`,
+                sharePct: proSharePct,
+                secondaryText: `${overview.tier_counts.pro_accounts.toLocaleString("en-US")} 户`,
               },
             ]}
           />
@@ -184,34 +145,96 @@ export function AccountsSubscriptionsView(props: ViewCommonProps): ReactNode {
                 </thead>
                 <tbody>
                   <tr>
-                    <td>新注册首次付费转化率</td>
-                    <td className="col-num">{formatPct(ov.free_to_paid_conversion_pct)}</td>
+                    <td>付费会员占比 (PLUS + PRO / 总账户)</td>
+                    <td className="col-num">{formatPct(overview.free_to_paid_conversion_pct)}</td>
                   </tr>
                   <tr>
-                    <td>FREE 向 PLUS 档位升级率</td>
-                    <td className="col-num">5.2%</td>
+                    <td>PLUS 档位占总有效账户比</td>
+                    <td className="col-num">{formatPct(plusSharePct)}</td>
                   </tr>
                   <tr>
-                    <td>FREE 向 PRO 档位升级率</td>
-                    <td className="col-num">1.6%</td>
+                    <td>PRO 档位占总有效账户比</td>
+                    <td className="col-num">{formatPct(proSharePct)}</td>
                   </tr>
                   <tr>
                     <td>订阅到期自动续订率</td>
-                    <td className="col-num">{formatPct(ov.renewal_rate_pct)}</td>
+                    <td className="col-num">{formatPct(overview.renewal_rate_pct)}</td>
                   </tr>
                   <tr>
-                    <td>周期主动退订率</td>
-                    <td className="col-num">{formatPct(ov.churn_rate_pct)}</td>
+                    <td>周期主动退订或注销率</td>
+                    <td className="col-num">{formatPct(overview.churn_rate_pct)}</td>
                   </tr>
                   <tr>
                     <td>订阅订单折算净营收总额 (USD)</td>
-                    <td className="col-num">{formatUsd(ov.net_subscription_revenue ?? 0)}</td>
+                    <td className="col-num">{formatUsd(overview.net_subscription_revenue ?? 0)}</td>
                   </tr>
                 </tbody>
               </table>
             </ScrollableTableWrap>
           </div>
         </div>
+      )}
+    </>
+  );
+}
+
+export function AccountsSubscriptionsView(props: ViewCommonProps): ReactNode {
+  const [granularity, setGranularity] = useState("monthly");
+  const [overview, setOverview] = useState<OperationsOverviewResponse | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const showFinance = canViewFinancialMetrics(props.roles);
+
+  useEffect(() => {
+    const days = granularity === "daily" ? 1 : granularity === "weekly" ? 7 : 30;
+    const range = buildRecentDateRange(days);
+    props.client
+      .getOperationsOverview(range.startDate, range.endDate)
+      .then((res) => {
+        setErrorMsg(null);
+        setOverview(res);
+      })
+      .catch((err: unknown) => setErrorMsg(toBizErrorMessage(err)));
+  }, [props.client, granularity]);
+
+  return (
+    <>
+      <div className="page-header-row">
+        <div>
+          <h1 className="page-title">{NAV_ITEM_LABELS["nav.business.accounts_subs"]}</h1>
+          <p className="page-subtitle">
+            查看区域注册数、去重活跃设备数、并发 SSE 音频流连接数与订阅转化率。
+          </p>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+          <Tabs defaultValue="monthly" value={granularity} onValueChange={setGranularity}>
+            <TabsList ariaLabel="统计时间粒度切换">
+              <TabsTrigger value="daily">近 1 日</TabsTrigger>
+              <TabsTrigger value="weekly">近 7 日</TabsTrigger>
+              <TabsTrigger value="monthly">近 30 日</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <ReadOnlyRoleBadge />
+        </div>
+      </div>
+
+      {errorMsg ? (
+        <AlertBanner tone="p0" title="订阅与增长概览加载失败" description={errorMsg} />
+      ) : null}
+
+      {overview === null ? (
+        errorMsg ? null : (
+          <EmptyStateBox
+            icon={<Calculator size={20} strokeWidth={1.75} aria-hidden="true" />}
+            title="正在加载账户与订阅实时数据"
+            description="正在从区域 BFF 账本读取在册账户、活跃设备与净营收明细..."
+          />
+        )
+      ) : (
+        <AccountsOverviewBody
+          overview={overview}
+          granularity={granularity}
+          showFinance={showFinance}
+        />
       )}
     </>
   );
@@ -377,14 +400,14 @@ function ComputeMarginKpis(props: {
           subtitle={`累计节省合成时长: ${formatSec(r.public_cache_saved_sec_total)}`}
         />
         <MetricCard
-          title={`PLUS ${METRIC_TITLES.opsTierGrossMarginPct}`}
-          valueText="64.8%"
-          subtitle="PLUS 单用户月均算力成本: 1.76 USD"
+          title="算力成本占净营收比 (%)"
+          valueText={formatPct(r.cost_to_revenue_ratio_pct ?? 0)}
+          subtitle={`预警阈值基准: ${formatPct(r.cost_warn_threshold_pct ?? DEFAULT_GOVERNANCE_THRESHOLDS.theta_cost_warn)}`}
         />
         <MetricCard
-          title={`PRO ${METRIC_TITLES.opsTierGrossMarginPct}`}
-          valueText="61.2%"
-          subtitle="PRO 单用户月均算力成本: 5.81 USD"
+          title={METRIC_TITLES.opsTtsStandardAudioSec}
+          valueText={formatSec(r.synthesized_standard_sec_total)}
+          subtitle={`主路字符 ${r.tts_primary_chars_total.toLocaleString("en-US")} | 输入 Token ${r.input_tokens_total.toLocaleString("en-US")}`}
         />
       </div>
     );
@@ -425,22 +448,93 @@ function ComputeMarginKpis(props: {
   );
 }
 
-const FALLBACK_COST_REPORT: ComputeCostReportResponse = {
-  input_tokens_total: 148200000,
-  output_tokens_total: 39600000,
-  tts_primary_chars_total: 82400000,
-  tts_hedged_extra_chars_total: 6180000,
-  synthesized_standard_sec_total: 5490000,
-  public_cache_saved_sec_total: 6590000,
-  financial_fields_visible: false,
-  estimated_total_cost: null,
-  estimated_hedged_extra_cost: null,
-  estimated_cache_saved_cost: null,
-  cost_to_revenue_ratio_pct: null,
-  cost_warn_threshold_pct: null,
-  cost_warn_triggered: false,
-  stage_breakdown: [],
-};
+function ComputeMarginBody(props: {
+  readonly report: ComputeCostReportResponse;
+  readonly activeLlmCard: ProviderRateCard | undefined;
+  readonly showFinance: boolean;
+}): ReactNode {
+  const { report, activeLlmCard, showFinance } = props;
+  return (
+    <>
+      {showFinance && report.cost_warn_triggered ? (
+        <AlertBanner
+          tone="warning"
+          title="边际算力成本超阈值预警"
+          description={interpolateCopy(GATE_AND_SECURITY_COPY.costMarginWarningBanner, {
+            tier_or_scope: "全量付费订阅档位 (PLUS / PRO)",
+            actual_cost_pct: report.cost_to_revenue_ratio_pct ?? 0,
+            theta_cost_warn:
+              report.cost_warn_threshold_pct ?? DEFAULT_GOVERNANCE_THRESHOLDS.theta_cost_warn,
+          })}
+        />
+      ) : null}
+
+      <ComputeMarginKpis report={report} showFinance={showFinance} />
+
+      <div className="dual-col-grid">
+        <div className="surface-card">
+          <h2 className="section-title">LlmPipelineStage 阶段 Token 消耗拆分</h2>
+          <ScrollableTableWrap>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>编排管线阶段</th>
+                  <th className="col-num">输入 Token 数</th>
+                  <th className="col-num">输出 Token 数</th>
+                  {showFinance ? <th className="col-num">阶段估算支出 (USD)</th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {report.stage_breakdown.map((st) => {
+                  const inPrice = activeLlmCard?.input_per_1k_tokens_cost ?? 0;
+                  const outPrice = activeLlmCard?.output_per_1k_tokens_cost ?? 0;
+                  const stageCost =
+                    (st.input_tokens / 1000) * inPrice + (st.output_tokens / 1000) * outPrice;
+                  return (
+                    <tr key={st.llm_stage}>
+                      <td>
+                        <div className="mono-code">{st.llm_stage}</div>
+                        <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
+                          {LLM_STAGE_LABELS[st.llm_stage]}
+                        </div>
+                      </td>
+                      <td className="col-num">{st.input_tokens.toLocaleString("en-US")}</td>
+                      <td className="col-num">{st.output_tokens.toLocaleString("en-US")}</td>
+                      {showFinance ? <td className="col-num">{formatUsd(stageCost)}</td> : null}
+                    </tr>
+                  );
+                })}
+                {report.stage_breakdown.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={showFinance ? 4 : 3}
+                      style={{ textAlign: "center", color: "var(--text-muted)" }}
+                    >
+                      当前统计周期暂无阶段流水消耗记录
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </ScrollableTableWrap>
+        </div>
+
+        <HedgedCostStackedChart
+          title="语音合成实际采纳字符与 T_hedge 并发对冲冗余拆分"
+          subtitle="基于近 30 日区域实测合成主路字符数与并发对冲冗余字符数"
+          unit="字符"
+          items={[
+            {
+              periodLabel: "近 30 日实测",
+              adoptedValue: report.tts_primary_chars_total,
+              hedgedRedundantValue: report.tts_hedged_extra_chars_total,
+            },
+          ]}
+        />
+      </div>
+    </>
+  );
+}
 
 export function ComputeMarginView(props: ViewCommonProps): ReactNode {
   const [report, setReport] = useState<ComputeCostReportResponse | null>(null);
@@ -455,7 +549,8 @@ export function ComputeMarginView(props: ViewCommonProps): ReactNode {
   const loadCostData = useCallback(async () => {
     try {
       setErrorMsg(null);
-      const res = await props.client.getComputeCosts("2026-11-01", "2026-11-20");
+      const range = buildRecentDateRange(30);
+      const res = await props.client.getComputeCosts(range.startDate, range.endDate);
       setReport(res);
       if (showFinance) {
         const rc = await props.client.getRateCards();
@@ -470,7 +565,7 @@ export function ComputeMarginView(props: ViewCommonProps): ReactNode {
     void loadCostData();
   }, [loadCostData]);
 
-  const r = report ?? FALLBACK_COST_REPORT;
+  const activeLlmCard = rateCards.find((card) => card.provider_kind === "LLM");
 
   return (
     <>
@@ -499,80 +594,21 @@ export function ComputeMarginView(props: ViewCommonProps): ReactNode {
         <AlertBanner tone="healthy" title="结算费率表已更新" description={savedNotice} />
       ) : null}
 
-      {showFinance && r.cost_warn_triggered ? (
-        <AlertBanner
-          tone="warning"
-          title="边际算力成本超阈值预警"
-          description={interpolateCopy(GATE_AND_SECURITY_COPY.costMarginWarningBanner, {
-            tier_or_scope: "全量付费订阅档位 (PLUS / PRO)",
-            actual_cost_pct: r.cost_to_revenue_ratio_pct ?? 37.2,
-            theta_cost_warn:
-              r.cost_warn_threshold_pct ?? DEFAULT_GOVERNANCE_THRESHOLDS.theta_cost_warn,
-          })}
+      {report === null ? (
+        errorMsg ? null : (
+          <EmptyStateBox
+            icon={<Calculator size={20} strokeWidth={1.75} aria-hidden="true" />}
+            title="正在核算实时算力成本与毛利"
+            description="正在汇总近 30 日区域测试/生产流水线消耗、缓存节省时长及供应商费率表..."
+          />
+        )
+      ) : (
+        <ComputeMarginBody
+          report={report}
+          activeLlmCard={activeLlmCard}
+          showFinance={showFinance}
         />
-      ) : null}
-
-      <ComputeMarginKpis report={r} showFinance={showFinance} />
-
-      <div className="dual-col-grid">
-        <div className="surface-card">
-          <h2 className="section-title">LlmPipelineStage 阶段 Token 消耗拆分</h2>
-          <ScrollableTableWrap>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>编排管线阶段</th>
-                  <th className="col-num">输入 Token 数</th>
-                  <th className="col-num">输出 Token 数</th>
-                  {showFinance ? <th className="col-num">阶段估算支出 (USD)</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {r.stage_breakdown.map((st) => {
-                  const stageCost =
-                    (st.input_tokens / 1000) * 0.0004 + (st.output_tokens / 1000) * 0.0012;
-                  return (
-                    <tr key={st.llm_stage}>
-                      <td>
-                        <div className="mono-code">{st.llm_stage}</div>
-                        <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                          {LLM_STAGE_LABELS[st.llm_stage]}
-                        </div>
-                      </td>
-                      <td className="col-num">{st.input_tokens.toLocaleString("en-US")}</td>
-                      <td className="col-num">{st.output_tokens.toLocaleString("en-US")}</td>
-                      {showFinance ? <td className="col-num">{formatUsd(stageCost)}</td> : null}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </ScrollableTableWrap>
-        </div>
-
-        <HedgedCostStackedChart
-          title="语音合成实际采纳字符与 T_hedge 并发对冲冗余拆分"
-          subtitle="按语种分层统计实际采纳合成量与超出 T_hedge 触发未采用冗余字符数"
-          unit="字符"
-          items={[
-            {
-              periodLabel: "TIER_1",
-              adoptedValue: 64200000,
-              hedgedRedundantValue: 4650000,
-            },
-            {
-              periodLabel: "TIER_2",
-              adoptedValue: 15100000,
-              hedgedRedundantValue: 1320000,
-            },
-            {
-              periodLabel: "TIER_3",
-              adoptedValue: 3100000,
-              hedgedRedundantValue: 210000,
-            },
-          ]}
-        />
-      </div>
+      )}
 
       <RateCardDrawer
         open={drawerOpen}
@@ -597,58 +633,75 @@ export function ComputeMarginView(props: ViewCommonProps): ReactNode {
   );
 }
 
-const TIER_BUCKET_SHARES: Record<SubscriptionTier, readonly number[]> = {
-  FREE: [38.0, 24.5, 16.2, 9.8, 11.5],
-  PLUS: [29.4, 34.1, 22.0, 10.3, 4.2],
-  PRO: [44.2, 31.8, 16.5, 5.6, 1.9],
-};
+interface QuotaTierRowSummary {
+  readonly tier: SubscriptionTier;
+  readonly ceilingSec: number;
+  readonly count: number;
+  readonly sharePct: number;
+}
 
-export function QuotaAnalyticsView(_props: ViewCommonProps): ReactNode {
-  const [selectedTier, setSelectedTier] = useState<SubscriptionTier>("FREE");
-  const buckets = ["0%-25%", "25%-50%", "50%-80%", "80%-99%", "100%"];
-  const shares = TIER_BUCKET_SHARES[selectedTier];
+function buildQuotaTierRows(
+  overview: OperationsOverviewResponse,
+  runtimeResp: RuntimeParamsResponse,
+): readonly QuotaTierRowSummary[] {
+  const commercial = runtimeResp.active_params.commercial;
+  const { free_accounts, plus_accounts, pro_accounts } = overview.tier_counts;
+  const total = free_accounts + plus_accounts + pro_accounts;
+  const pct = (count: number): number => (total > 0 ? (count / total) * 100 : 0);
+  return [
+    {
+      tier: "FREE",
+      ceilingSec: commercial.q_free_standard_sec,
+      count: free_accounts,
+      sharePct: pct(free_accounts),
+    },
+    {
+      tier: "PLUS",
+      ceilingSec: commercial.q_plus_standard_sec,
+      count: plus_accounts,
+      sharePct: pct(plus_accounts),
+    },
+    {
+      tier: "PRO",
+      ceilingSec: commercial.q_pro_standard_sec,
+      count: pro_accounts,
+      sharePct: pct(pro_accounts),
+    },
+  ];
+}
+
+function QuotaAnalyticsBody(props: {
+  readonly selectedTier: SubscriptionTier;
+  readonly overview: OperationsOverviewResponse;
+  readonly runtimeResp: RuntimeParamsResponse;
+}): ReactNode {
+  const { selectedTier, overview, runtimeResp } = props;
+  const tierRows = buildQuotaTierRows(overview, runtimeResp);
+  const selectedSummary = tierRows.find((r) => r.tier === selectedTier) ?? tierRows[0];
+  const dailyFupLimit = runtimeResp.active_params.commercial.r_daily_fup;
 
   return (
     <>
-      <div className="page-header-row">
-        <div>
-          <h1 className="page-title">{NAV_ITEM_LABELS["nav.business.quota_analytics"]}</h1>
-          <p className="page-subtitle">
-            查看各订阅档位的月度标准秒数 (sec) 消耗分布、单日频控触发次数与耗尽升级率。
-          </p>
-        </div>
-        <Tabs
-          defaultValue="FREE"
-          value={selectedTier}
-          onValueChange={(val) => setSelectedTier(val as SubscriptionTier)}
-        >
-          <TabsList ariaLabel="切换订阅档位查看配额消耗分布">
-            <TabsTrigger value="FREE">FREE (1,800 sec)</TabsTrigger>
-            <TabsTrigger value="PLUS">PLUS (36,000 sec)</TabsTrigger>
-            <TabsTrigger value="PRO">PRO (144,000 sec)</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
-
       <div className="dual-col-grid">
         <HorizontalDistributionCard
-          title={`${selectedTier} (${SUBSCRIPTION_TIER_LABELS[selectedTier]}) 月度标准时长配额消耗区间分布 (%)`}
-          subtitle="按 1.0x 标准语速折算云端合成标准时长 (sec) 消耗比例切分"
-          items={buckets.map((b, idx) => ({
-            code: b,
-            label: b === "100%" ? "月度配额已耗尽账户" : "月度配额区间占比",
-            sharePct: shares[idx] ?? 0,
+          title="区域在册账户档位存量占比 (%)"
+          subtitle={`当前选中 ${selectedTier} (${SUBSCRIPTION_TIER_LABELS[selectedTier]})：月度限额 ${formatSec(selectedSummary?.ceilingSec ?? 0)} · 在册 ${selectedSummary?.count ?? 0} 户`}
+          items={tierRows.map((row) => ({
+            code: row.tier,
+            label: `${SUBSCRIPTION_TIER_LABELS[row.tier]} (${formatSec(row.ceilingSec)}/月)`,
+            sharePct: row.sharePct,
+            secondaryText: `${row.count} 户`,
           }))}
         />
 
         <div className="surface-card">
-          <h2 className="section-title">公平使用频控 (r_daily_fup / HTTP 429) 触发统计</h2>
+          <h2 className="section-title">运行态公平使用频控阈值 (r_daily_fup) 与档位定价</h2>
           <div className="kpi-grid-4">
             <MetricCard
-              title={METRIC_TITLES.opsFup429Accounts}
-              valueText="68"
-              unit="户"
-              subtitle="周期总 429 拦截次数: 194 次 (r_daily_fup = 60 次/day)"
+              title="单日云端并发频控上限 (r_daily_fup)"
+              valueText={String(dailyFupLimit)}
+              unit="次/day"
+              subtitle={`参数快照版本 v${runtimeResp.active_version_seq}`}
             />
           </div>
           <ScrollableTableWrap>
@@ -656,30 +709,22 @@ export function QuotaAnalyticsView(_props: ViewCommonProps): ReactNode {
               <thead>
                 <tr>
                   <th>订阅档位</th>
-                  <th className="col-num">去重触发账户数</th>
-                  <th className="col-num">总 HTTP 429 拦截次数</th>
-                  <th className="col-num">占总触发比例 (%)</th>
+                  <th className="col-num">月度标准配额 (sec)</th>
+                  <th className="col-num">实时在册账户数</th>
+                  <th className="col-num">占总账户比例 (%)</th>
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td className="mono-code">FREE · {SUBSCRIPTION_TIER_LABELS.FREE}</td>
-                  <td className="col-num">49</td>
-                  <td className="col-num">142</td>
-                  <td className="col-num">73.2%</td>
-                </tr>
-                <tr>
-                  <td className="mono-code">PLUS · {SUBSCRIPTION_TIER_LABELS.PLUS}</td>
-                  <td className="col-num">15</td>
-                  <td className="col-num">41</td>
-                  <td className="col-num">21.1%</td>
-                </tr>
-                <tr>
-                  <td className="mono-code">PRO · {SUBSCRIPTION_TIER_LABELS.PRO}</td>
-                  <td className="col-num">4</td>
-                  <td className="col-num">11</td>
-                  <td className="col-num">5.7%</td>
-                </tr>
+                {tierRows.map((row) => (
+                  <tr key={row.tier}>
+                    <td className="mono-code">
+                      {row.tier} · {SUBSCRIPTION_TIER_LABELS[row.tier]}
+                    </td>
+                    <td className="col-num">{formatSec(row.ceilingSec)}</td>
+                    <td className="col-num">{row.count}</td>
+                    <td className="col-num">{formatPct(row.sharePct)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </ScrollableTableWrap>
@@ -687,17 +732,14 @@ export function QuotaAnalyticsView(_props: ViewCommonProps): ReactNode {
       </div>
 
       <div className="surface-card">
-        <h2 className="section-title">配额耗尽临界点后续升级转化对比表</h2>
+        <h2 className="section-title">配额耗尽受控事件与后续升级统计 (近 30 日实测)</h2>
         <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
                 <th>配额耗尽受控事件类型</th>
-                <th className="col-num">触发事件次数</th>
-                <th className="col-num">触发去重账户数</th>
-                <th className="col-num">本机离线接力完播率 (%)</th>
-                <th className="col-num">24 hours 内付费升级率 (%)</th>
-                <th className="col-num">7 days 内付费升级率 (%)</th>
+                <th className="col-num">周期统计计数</th>
+                <th className="col-num">24 hours 内付费升级转化率 (%)</th>
               </tr>
             </thead>
             <tbody>
@@ -706,27 +748,93 @@ export function QuotaAnalyticsView(_props: ViewCommonProps): ReactNode {
                   <div>{METRIC_TITLES.opsPrePlay402Count}</div>
                   <div className="mono-code">HTTP 402 QUOTA_PRECHECK_EXHAUSTED</div>
                 </td>
-                <td className="col-num">1,420</td>
-                <td className="col-num">980</td>
-                <td className="col-num">不适用 (起播前拦截)</td>
-                <td className="col-num">9.8%</td>
-                <td className="col-num">14.6%</td>
+                <td className="col-num">{overview.quota_402_blocks.toLocaleString("en-US")}</td>
+                <td className="col-num">{formatPct(overview.post_exhaustion_upgrade_24h_pct)}</td>
               </tr>
               <tr>
                 <td>
                   <div>{METRIC_TITLES.opsMidStreamHandoverCount}</div>
                   <div className="mono-code">SSE Event: quota_exhausted_handover</div>
                 </td>
-                <td className="col-num">890</td>
-                <td className="col-num">760</td>
-                <td className="col-num">83.4%</td>
-                <td className="col-num">13.5%</td>
-                <td className="col-num">19.2%</td>
+                <td className="col-num">
+                  {overview.quota_handover_events.toLocaleString("en-US")}
+                </td>
+                <td className="col-num">{formatPct(overview.post_exhaustion_upgrade_24h_pct)}</td>
               </tr>
             </tbody>
           </table>
         </ScrollableTableWrap>
       </div>
+    </>
+  );
+}
+
+export function QuotaAnalyticsView(props: ViewCommonProps): ReactNode {
+  const [selectedTier, setSelectedTier] = useState<SubscriptionTier>("FREE");
+  const [overview, setOverview] = useState<OperationsOverviewResponse | null>(null);
+  const [runtimeResp, setRuntimeResp] = useState<RuntimeParamsResponse | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const range = buildRecentDateRange(30);
+    Promise.all([
+      props.client.getOperationsOverview(range.startDate, range.endDate),
+      props.client.getRuntimeParams(),
+    ])
+      .then(([ovRes, rtRes]) => {
+        setErrorMsg(null);
+        setOverview(ovRes);
+        setRuntimeResp(rtRes);
+      })
+      .catch((err: unknown) => setErrorMsg(toBizErrorMessage(err)));
+  }, [props.client]);
+
+  const commercial = runtimeResp?.active_params.commercial;
+  const freeLimitSec = commercial?.q_free_standard_sec ?? 0;
+  const plusLimitSec = commercial?.q_plus_standard_sec ?? 0;
+  const proLimitSec = commercial?.q_pro_standard_sec ?? 0;
+
+  return (
+    <>
+      <div className="page-header-row">
+        <div>
+          <h1 className="page-title">{NAV_ITEM_LABELS["nav.business.quota_analytics"]}</h1>
+          <p className="page-subtitle">
+            查看各订阅档位的月度标准秒数 (sec) 上限配置、在册账户档位占比与真实耗尽拦截统计。
+          </p>
+        </div>
+        <Tabs
+          defaultValue="FREE"
+          value={selectedTier}
+          onValueChange={(val) => setSelectedTier(val as SubscriptionTier)}
+        >
+          <TabsList ariaLabel="切换订阅档位查看配额上限与账户规模">
+            <TabsTrigger value="FREE">FREE ({formatSec(freeLimitSec)})</TabsTrigger>
+            <TabsTrigger value="PLUS">PLUS ({formatSec(plusLimitSec)})</TabsTrigger>
+            <TabsTrigger value="PRO">PRO ({formatSec(proLimitSec)})</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+
+      {errorMsg ? (
+        <AlertBanner tone="p0" title="配额分析数据加载失败" description={errorMsg} />
+      ) : null}
+
+      {overview === null || runtimeResp === null ? (
+        errorMsg ? null : (
+          <EmptyStateBox
+            icon={<Calculator size={20} strokeWidth={1.75} aria-hidden="true" />}
+            title="正在加载区域配额参数与消费汇总"
+            description="正在从运行时参数快照与 BFF 配额账本拉取实测统计..."
+          />
+        )
+      ) : (
+        <QuotaAnalyticsBody
+          selectedTier={selectedTier}
+          overview={overview}
+          runtimeResp={runtimeResp}
+        />
+      )}
     </>
   );
 }
@@ -842,7 +950,6 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
               <th>样帖编号</th>
               <th>标题</th>
               <th>语言</th>
-              <th className="col-num">{METRIC_TITLES.opsDemoAudioDurationSec}</th>
               <th className="col-num">{METRIC_TITLES.opsDemoPackageSizeBytes}</th>
               <th>SHA-256</th>
               <th>状态</th>
@@ -852,12 +959,11 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
             </tr>
           </thead>
           <tbody>
-            {samples.map((s, idx) => (
+            {samples.map((s) => (
               <tr key={s.sample_id}>
                 <td className="mono-code">{s.sample_id}</td>
                 <td>{s.title}</td>
                 <td className="mono-code">{s.language_code}</td>
-                <td className="col-num">{formatSec(165 + idx * 45)}</td>
                 <td className="col-num">{formatBytes(s.package_size_bytes)}</td>
                 <td>
                   <CopyableHash value={s.package_sha256} ariaDescription="样帖包 SHA-256" />

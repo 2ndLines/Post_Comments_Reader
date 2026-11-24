@@ -44,7 +44,6 @@ import {
   P0_COUNTER_META,
   PURGE_REASON_LABELS,
   TTS_ROUTE_ROLE_LABELS,
-  UTTERANCE_KIND_LABELS,
   formatBytes,
   formatEpochTimestamp,
   formatMs,
@@ -102,7 +101,7 @@ interface SloMetricSpec {
   readonly unit: string;
   readonly thresholdValue: number;
   readonly currentP95: number;
-  readonly currentP50: number;
+  readonly currentP50?: number;
   readonly currentP99?: number;
   readonly usagePct: number;
   readonly headroomText: string;
@@ -114,6 +113,10 @@ interface P0GateRowItem {
   readonly title: string;
   readonly gateHint: string;
   readonly value: number;
+}
+
+function formatUtcHhMm(epochMs: number): string {
+  return `${new Date(epochMs).toISOString().slice(11, 16)} UTC`;
 }
 
 function formatHeadroomLabel(currentP95: number, thresholdValue: number, unit: string): string {
@@ -130,7 +133,7 @@ function createMetricSpec(raw: {
   readonly unit: string;
   readonly thresholdValue: number;
   readonly currentP95: number;
-  readonly currentP50: number;
+  readonly currentP50?: number;
   readonly currentP99?: number;
   readonly points: readonly QuantilePoint[];
 }): SloMetricSpec {
@@ -145,6 +148,7 @@ function createMetricSpec(raw: {
 function P0EmergencyBanner(props: {
   readonly tripped: readonly P0GateRowItem[];
   readonly regionCode: RegionCode;
+  readonly windowMin: number;
   readonly isDevops: boolean;
   readonly acknowledged: boolean;
   readonly onToggleAck: () => void;
@@ -155,6 +159,8 @@ function P0EmergencyBanner(props: {
   if (!firstTripped) {
     return null;
   }
+  const endMs = Date.now();
+  const startMs = endMs - props.windowMin * 60_000;
 
   return (
     <div
@@ -178,9 +184,9 @@ function P0EmergencyBanner(props: {
               region_code: props.regionCode,
               counter_name: firstTripped.title,
               delta_count: firstTripped.value,
-              window_start: "15:25 UTC",
-              window_end: "15:40 UTC",
-              service_version: "2.6.1",
+              window_start: formatUtcHhMm(startMs),
+              window_end: formatUtcHhMm(endMs),
+              service_version: "live",
             })}
           </div>
         </div>
@@ -205,13 +211,15 @@ function P0EmergencyBanner(props: {
   );
 }
 
-function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMetricSpec[] {
-  const sameLangP95 = summary?.ttfa_same_lang_cold_p95_ms ?? 1185;
-  const crossLangP95 = summary?.ttfa_cross_lang_cold_p95_ms ?? 2340;
-  const cacheHitP95 = summary?.ttfa_cache_hit_p95_ms ?? 192;
-  const hedgeSwitchP95 = summary?.hedged_failover_switch_p95_ms ?? 34;
-  const stallPct = Number(((summary?.audio_playback_stall_ratio ?? 0.0004) * 100).toFixed(3));
-  const qps = summary?.current_qps ?? 84.6;
+function buildSloMetricsList(summary: SloSummaryResponse): readonly SloMetricSpec[] {
+  const startLabel = `T-${summary.window_min}m`;
+  const endLabel = "当前窗口";
+  const sameLangP95 = summary.ttfa_same_lang_cold_p95_ms;
+  const crossLangP95 = summary.ttfa_cross_lang_cold_p95_ms;
+  const cacheHitP95 = summary.ttfa_cache_hit_p95_ms;
+  const hedgeSwitchP95 = summary.hedged_failover_switch_p95_ms;
+  const stallPct = Number((summary.audio_playback_stall_ratio * 100).toFixed(3));
+  const qps = summary.current_qps;
 
   return [
     createMetricSpec({
@@ -221,14 +229,10 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
       category: "同语种冷启动",
       unit: "ms",
       thresholdValue: 1500,
-      currentP50: 775,
       currentP95: sameLangP95,
-      currentP99: 1390,
       points: [
-        { label: "T-40m", p50: 760, p95: 1140, p99: 1360 },
-        { label: "T-30m", p50: 790, p95: 1210, p99: 1420 },
-        { label: "T-20m", p50: 750, p95: 1160, p99: 1350 },
-        { label: "T-10m", p50: 775, p95: sameLangP95, p99: 1390 },
+        { label: startLabel, p50: sameLangP95, p95: sameLangP95 },
+        { label: endLabel, p50: sameLangP95, p95: sameLangP95 },
       ],
     }),
     createMetricSpec({
@@ -238,14 +242,10 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
       category: "跨语种冷启动",
       unit: "ms",
       thresholdValue: 2800,
-      currentP50: 1605,
       currentP95: crossLangP95,
-      currentP99: 2630,
       points: [
-        { label: "T-40m", p50: 1580, p95: 2290, p99: 2610 },
-        { label: "T-30m", p50: 1620, p95: 2380, p99: 2680 },
-        { label: "T-20m", p50: 1590, p95: 2310, p99: 2590 },
-        { label: "T-10m", p50: 1605, p95: crossLangP95, p99: 2630 },
+        { label: startLabel, p50: crossLangP95, p95: crossLangP95 },
+        { label: endLabel, p50: crossLangP95, p95: crossLangP95 },
       ],
     }),
     createMetricSpec({
@@ -255,48 +255,10 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
       category: "缓存命中",
       unit: "ms",
       thresholdValue: 300,
-      currentP50: 115,
       currentP95: cacheHitP95,
-      currentP99: 242,
       points: [
-        { label: "T-40m", p50: 110, p95: 185, p99: 240 },
-        { label: "T-30m", p50: 118, p95: 196, p99: 248 },
-        { label: "T-20m", p50: 114, p95: 188, p99: 235 },
-        { label: "T-10m", p50: 115, p95: cacheHitP95, p99: 242 },
-      ],
-    }),
-    createMetricSpec({
-      id: "ttfa_tuning_earcon_max_ms",
-      title: METRIC_TITLES.ttfa_tuning_earcon_max_ms.title,
-      subtitle: METRIC_TITLES.ttfa_tuning_earcon_max_ms.subtitle,
-      category: "端侧音频",
-      unit: "ms",
-      thresholdValue: 500,
-      currentP50: 96,
-      currentP95: 218,
-      currentP99: 330,
-      points: [
-        { label: "T-40m", p50: 95, p95: 210, p99: 320 },
-        { label: "T-30m", p50: 98, p95: 224, p99: 345 },
-        { label: "T-20m", p50: 92, p95: 205, p99: 315 },
-        { label: "T-10m", p50: 96, p95: 218, p99: 330 },
-      ],
-    }),
-    createMetricSpec({
-      id: "client_dom_clean_p95_ms",
-      title: METRIC_TITLES.client_dom_clean_p95_ms.title,
-      subtitle: METRIC_TITLES.client_dom_clean_p95_ms.subtitle,
-      category: "端侧清洗",
-      unit: "ms",
-      thresholdValue: 120,
-      currentP50: 44,
-      currentP95: 82,
-      currentP99: 102,
-      points: [
-        { label: "T-40m", p50: 42, p95: 78, p99: 98 },
-        { label: "T-30m", p50: 45, p95: 84, p99: 104 },
-        { label: "T-20m", p50: 43, p95: 80, p99: 99 },
-        { label: "T-10m", p50: 44, p95: 82, p99: 102 },
+        { label: startLabel, p50: cacheHitP95, p95: cacheHitP95 },
+        { label: endLabel, p50: cacheHitP95, p95: cacheHitP95 },
       ],
     }),
     createMetricSpec({
@@ -306,14 +268,10 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
       category: "容灾切流",
       unit: "ms",
       thresholdValue: 50,
-      currentP50: 18,
       currentP95: hedgeSwitchP95,
-      currentP99: 44,
       points: [
-        { label: "T-40m", p50: 18, p95: 32, p99: 43 },
-        { label: "T-30m", p50: 19, p95: 36, p99: 46 },
-        { label: "T-20m", p50: 17, p95: 33, p99: 42 },
-        { label: "T-10m", p50: 18, p95: hedgeSwitchP95, p99: 44 },
+        { label: startLabel, p50: hedgeSwitchP95, p95: hedgeSwitchP95 },
+        { label: endLabel, p50: hedgeSwitchP95, p95: hedgeSwitchP95 },
       ],
     }),
     createMetricSpec({
@@ -323,13 +281,10 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
       category: "播放稳定性",
       unit: "%",
       thresholdValue: 0.1,
-      currentP50: 0.02,
       currentP95: stallPct,
       points: [
-        { label: "T-40m", p50: 0.02, p95: 0.04 },
-        { label: "T-30m", p50: 0.02, p95: 0.05 },
-        { label: "T-20m", p50: 0.02, p95: 0.04 },
-        { label: "T-10m", p50: 0.02, p95: stallPct },
+        { label: startLabel, p50: stallPct, p95: stallPct },
+        { label: endLabel, p50: stallPct, p95: stallPct },
       ],
     }),
     createMetricSpec({
@@ -339,13 +294,10 @@ function buildSloMetricsList(summary: SloSummaryResponse | null): readonly SloMe
       category: "吞吐基线",
       unit: "QPS",
       thresholdValue: 100,
-      currentP50: 74,
       currentP95: qps,
       points: [
-        { label: "T-40m", p50: 68, p95: 81 },
-        { label: "T-30m", p50: 72, p95: 86 },
-        { label: "T-20m", p50: 70, p95: 83 },
-        { label: "T-10m", p50: 74, p95: qps },
+        { label: startLabel, p50: qps, p95: qps },
+        { label: endLabel, p50: qps, p95: qps },
       ],
     }),
   ];
@@ -435,7 +387,9 @@ function SloUnifiedTable(props: {
                     {`${m.category} · ${m.id}`}
                   </div>
                 </td>
-                <td className="col-num">{`${m.currentP50} ${m.unit}`}</td>
+                <td className="col-num">
+                  {m.currentP50 !== undefined ? `${m.currentP50} ${m.unit}` : "—"}
+                </td>
                 <td className="col-num">{`${m.currentP95} ${m.unit}`}</td>
                 <td className="col-num">{`${m.thresholdValue} ${m.unit}`}</td>
                 <td>
@@ -514,7 +468,7 @@ function SloMetricInspectorPane(props: {
           <span className="metric-card-unit">{`${props.metric.unit} (P95)`}</span>
         </div>
         <div className="mono-code" style={{ color: "var(--text-secondary)" }}>
-          {`P50 ${props.metric.currentP50}${props.metric.currentP99 !== undefined ? ` | P99 ${props.metric.currentP99}` : ""} | 上限 ${props.metric.thresholdValue} ${props.metric.unit} (${props.metric.usagePct}%)`}
+          {`${props.metric.currentP50 !== undefined ? `P50 ${props.metric.currentP50} | ` : ""}${props.metric.currentP99 !== undefined ? `P99 ${props.metric.currentP99} | ` : ""}上限 ${props.metric.thresholdValue} ${props.metric.unit} (${props.metric.usagePct}%)`}
         </div>
       </div>
 
@@ -606,6 +560,33 @@ function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "服务端请求处理异常";
 }
 
+function filterSloGateRows(
+  keyword: string,
+  p0Items: readonly P0GateRowItem[],
+  metricsList: readonly SloMetricSpec[],
+): {
+  readonly visibleP0: readonly P0GateRowItem[];
+  readonly visibleMetrics: readonly SloMetricSpec[];
+} {
+  if (!keyword) {
+    return { visibleP0: p0Items, visibleMetrics: metricsList };
+  }
+  return {
+    visibleP0: p0Items.filter(
+      (it) =>
+        it.title.toLowerCase().includes(keyword) ||
+        it.key.toLowerCase().includes(keyword) ||
+        it.gateHint.toLowerCase().includes(keyword),
+    ),
+    visibleMetrics: metricsList.filter(
+      (m) =>
+        m.title.toLowerCase().includes(keyword) ||
+        m.category.toLowerCase().includes(keyword) ||
+        m.id.toLowerCase().includes(keyword),
+    ),
+  };
+}
+
 export function SloGatesView(props: ViewCommonProps): ReactNode {
   const [windowMin, setWindowMin] = useState<number>(60);
   const [autoRefresh, setAutoRefresh] = useState(true);
@@ -670,7 +651,7 @@ export function SloGatesView(props: ViewCommonProps): ReactNode {
     return () => window.removeEventListener("keydown", onShortcut);
   }, [inspectorMode, isDevops, handleSaveAlertRule]);
 
-  const metricsList = buildSloMetricsList(summary);
+  const metricsList = summary ? buildSloMetricsList(summary) : [];
   const p0Items: readonly P0GateRowItem[] = P0_KEYS.map((key) => ({
     key,
     title: P0_COUNTER_META[key].title,
@@ -678,23 +659,11 @@ export function SloGatesView(props: ViewCommonProps): ReactNode {
     value: drillP0 === key ? 1 : (summary?.p0_counters[key] ?? 0),
   }));
   const trippedP0 = p0Items.filter((item) => item.value > 0);
-  const keyword = queryText.trim().toLowerCase();
-  const visibleP0 = keyword
-    ? p0Items.filter(
-        (it) =>
-          it.title.toLowerCase().includes(keyword) ||
-          it.key.toLowerCase().includes(keyword) ||
-          it.gateHint.toLowerCase().includes(keyword),
-      )
-    : p0Items;
-  const visibleMetrics = keyword
-    ? metricsList.filter(
-        (m) =>
-          m.title.toLowerCase().includes(keyword) ||
-          m.category.toLowerCase().includes(keyword) ||
-          m.id.toLowerCase().includes(keyword),
-      )
-    : metricsList;
+  const { visibleP0, visibleMetrics } = filterSloGateRows(
+    queryText.trim().toLowerCase(),
+    p0Items,
+    metricsList,
+  );
   const activeMetric = metricsList.find((m) => m.id === selectedMetricId) ?? metricsList[0];
 
   return (
@@ -778,6 +747,7 @@ export function SloGatesView(props: ViewCommonProps): ReactNode {
       <P0EmergencyBanner
         tripped={trippedP0}
         regionCode={props.regionCode}
+        windowMin={windowMin}
         isDevops={isDevops}
         acknowledged={acknowledgedP0}
         onToggleAck={() => setAcknowledgedP0((prev) => !prev)}
@@ -785,17 +755,27 @@ export function SloGatesView(props: ViewCommonProps): ReactNode {
         onJumpProviders={() => props.onNavigate("/ops/providers-cache")}
       />
 
-      <SloUnifiedTable
-        p0Rows={visibleP0}
-        metrics={visibleMetrics}
-        selectedMetricId={selectedMetricId}
-        inspectorMetricOpen={inspectorMode === "metric"}
-        onInspectMetric={(id) => {
-          setSelectedMetricId(id);
-          setInspectorMode("metric");
-        }}
-        onJumpLogs={() => props.onNavigate("/ops/sanitized-logs")}
-      />
+      {summary === null ? (
+        errorMsg ? null : (
+          <EmptyStateBox
+            icon={<FileSearch size={20} strokeWidth={1.75} aria-hidden="true" />}
+            title="正在加载实时 SLO 遥测指标"
+            description="正在从区域后台读取最近运行记录的延迟分位数与 P0 零容忍计数..."
+          />
+        )
+      ) : (
+        <SloUnifiedTable
+          p0Rows={visibleP0}
+          metrics={visibleMetrics}
+          selectedMetricId={selectedMetricId}
+          inspectorMetricOpen={inspectorMode === "metric"}
+          onInspectMetric={(id) => {
+            setSelectedMetricId(id);
+            setInspectorMode("metric");
+          }}
+          onJumpLogs={() => props.onNavigate("/ops/sanitized-logs")}
+        />
+      )}
 
       <InspectorDrawer
         open={inspectorMode !== "closed"}
@@ -831,20 +811,6 @@ export function SloGatesView(props: ViewCommonProps): ReactNode {
   );
 }
 
-const FALLBACK_AI_GUARD_METRICS: AiGuardMetricsResponse = {
-  window_min: 60,
-  tier_1_share_pct: 84.5,
-  tier_2_share_pct: 14.2,
-  tier_3_share_pct: 1.3,
-  tier_3_original_audio_block_rate: 1.0,
-  hallucinated_unit_drop_rate: 0.0012,
-  lineage_degraded_flatten_rate: 0.048,
-  polarity_check_retry_rate: 0.014,
-  polarity_check_block_rate: 0.0018,
-  transition_template_fallback_rate: 0.0065,
-  compliance_audit_abort_rate: 0.0009,
-};
-
 export function AiSanityView(props: ViewCommonProps): ReactNode {
   const [metrics, setMetrics] = useState<AiGuardMetricsResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -859,9 +825,10 @@ export function AiSanityView(props: ViewCommonProps): ReactNode {
       .catch((err: unknown) => setErrorMsg(toErrorMessage(err)));
   }, [props.client]);
 
-  const m = metrics ?? FALLBACK_AI_GUARD_METRICS;
-  const fallbackPct = Number((m.transition_template_fallback_rate * 100).toFixed(2));
-  const retryPct = Number((m.polarity_check_retry_rate * 100).toFixed(2));
+  const fallbackPct = metrics
+    ? Number((metrics.transition_template_fallback_rate * 100).toFixed(2))
+    : 0;
+  const retryPct = metrics ? Number((metrics.polarity_check_retry_rate * 100).toFixed(2)) : 0;
 
   return (
     <>
@@ -869,8 +836,7 @@ export function AiSanityView(props: ViewCommonProps): ReactNode {
         <div>
           <h1 className="page-title">{NAV_ITEM_LABELS["nav.ops.ai_sanity"]}</h1>
           <p className="page-subtitle">
-            查看语种分层占比、播报片段结构与 OnlineStreamingSanityGuard
-            拦截率。请求与响应不记录正文。
+            查看语种分层占比与 OnlineStreamingSanityGuard 拦截率。请求与响应不记录正文。
           </p>
         </div>
         <ReadOnlyRoleBadge />
@@ -880,85 +846,115 @@ export function AiSanityView(props: ViewCommonProps): ReactNode {
         <AlertBanner tone="p0" title="AI 质量门禁指标加载失败" description={errorMsg} />
       ) : null}
 
-      <div className="dual-col-grid">
-        <HorizontalDistributionCard
-          title="LanguageTier 语种分层请求占比 (%)"
-          subtitle={`TIER_3 原音直出拦截率: ${formatPct(m.tier_3_original_audio_block_rate * 100)} | TIER_2 情绪标签收敛占比: 94.2%`}
-          items={[
-            { code: "TIER_1", label: LANGUAGE_TIER_LABELS.TIER_1, sharePct: m.tier_1_share_pct },
-            { code: "TIER_2", label: LANGUAGE_TIER_LABELS.TIER_2, sharePct: m.tier_2_share_pct },
-            { code: "TIER_3", label: LANGUAGE_TIER_LABELS.TIER_3, sharePct: m.tier_3_share_pct },
-          ]}
-        />
-        <HorizontalDistributionCard
-          title="UtteranceKind 生成播报片段结构占比 (%)"
-          subtitle="同语种免译路径严格保持原文直读，零大模型改写正文"
-          items={[
-            {
-              code: "SAME_LANG_VERBATIM",
-              label: UTTERANCE_KIND_LABELS.SAME_LANG_VERBATIM,
-              sharePct: 52.4,
-            },
-            {
-              code: "CROSS_LANG_TRANSLATED",
-              label: UTTERANCE_KIND_LABELS.CROSS_LANG_TRANSLATED,
-              sharePct: 28.1,
-            },
-            {
-              code: "HOST_TRANSITION",
-              label: UTTERANCE_KIND_LABELS.HOST_TRANSITION,
-              sharePct: 16.3,
-            },
-            { code: "MEDIA_NOTICE", label: UTTERANCE_KIND_LABELS.MEDIA_NOTICE, sharePct: 3.2 },
-          ]}
-        />
-      </div>
+      {metrics === null ? (
+        errorMsg ? null : (
+          <EmptyStateBox
+            icon={<ShieldAlert size={20} strokeWidth={1.75} aria-hidden="true" />}
+            title="正在加载 AI 质量门禁指标"
+            description="正在读取区域语种分层会话统计与安全门禁实时拦截比率..."
+          />
+        )
+      ) : (
+        <>
+          <div className="dual-col-grid">
+            <HorizontalDistributionCard
+              title="LanguageTier 语种分层请求占比 (%)"
+              subtitle={`TIER_3 原音直出拦截率: ${formatPct(metrics.tier_3_original_audio_block_rate * 100)}`}
+              items={[
+                {
+                  code: "TIER_1",
+                  label: LANGUAGE_TIER_LABELS.TIER_1,
+                  sharePct: metrics.tier_1_share_pct,
+                },
+                {
+                  code: "TIER_2",
+                  label: LANGUAGE_TIER_LABELS.TIER_2,
+                  sharePct: metrics.tier_2_share_pct,
+                },
+                {
+                  code: "TIER_3",
+                  label: LANGUAGE_TIER_LABELS.TIER_3,
+                  sharePct: metrics.tier_3_share_pct,
+                },
+              ]}
+            />
+            <HorizontalDistributionCard
+              title="OnlineStreamingSanityGuard 实时门禁占比 (%)"
+              subtitle="基于区域测试报告与在线校验流水线实测均值"
+              items={[
+                {
+                  code: "HALLUCINATION_DROP",
+                  label: "幻觉 unit_id 丢弃率",
+                  sharePct: Number((metrics.hallucinated_unit_drop_rate * 100).toFixed(2)),
+                },
+                {
+                  code: "LINEAGE_FLATTEN",
+                  label: "低置信度结构平铺降级率",
+                  sharePct: Number((metrics.lineage_degraded_flatten_rate * 100).toFixed(2)),
+                },
+                {
+                  code: "POLARITY_RETRY",
+                  label: "跨语种极性或数值回检重试率",
+                  sharePct: retryPct,
+                },
+                {
+                  code: "TEMPLATE_FALLBACK",
+                  label: "串场词模板安全回退率",
+                  sharePct: fallbackPct,
+                },
+              ]}
+            />
+          </div>
 
-      <h2 className="section-title">OnlineStreamingSanityGuard 在线安全门禁拦截比率</h2>
-      <div className="kpi-grid-5">
-        <MetricCard
-          title="幻觉 unit_id 丢弃率"
-          valueText={formatPct(m.hallucinated_unit_drop_rate * 100, 2)}
-          subtitle="拦截未出现在输入 CanonicalUnit 集合的引用"
-        />
-        <MetricCard
-          title="低结构置信度平铺降级率"
-          valueText={formatPct(m.lineage_degraded_flatten_rate * 100, 2)}
-          subtitle="lineage_degraded 触发平铺对话播报比例"
-        />
-        <MetricCard
-          title="跨语种极性或数值回检重试率"
-          valueText={formatPct(m.polarity_check_retry_rate * 100, 2)}
-          subtitle={`最终阻断率: ${formatPct(m.polarity_check_block_rate * 100, 2)}`}
-        />
-        <MetricCard
-          title="串场词未授权实体回退模板率"
-          valueText={formatPct(m.transition_template_fallback_rate * 100, 2)}
-          subtitle="自动回退至静态安全过渡词模板"
-        />
-        <MetricCard
-          title="出声前合规机审整帖中止率"
-          valueText={formatPct(m.compliance_audit_abort_rate * 100, 2)}
-          subtitle="单条评论剔除率: 0.19%"
-        />
-      </div>
+          <h2 className="section-title">OnlineStreamingSanityGuard 在线安全门禁拦截比率</h2>
+          <div className="kpi-grid-5">
+            <MetricCard
+              title="幻觉 unit_id 丢弃率"
+              valueText={formatPct(metrics.hallucinated_unit_drop_rate * 100, 2)}
+              subtitle="拦截未出现在输入 CanonicalUnit 集合的引用"
+            />
+            <MetricCard
+              title="低结构置信度平铺降级率"
+              valueText={formatPct(metrics.lineage_degraded_flatten_rate * 100, 2)}
+              subtitle="lineage_degraded 触发平铺对话播报比例"
+            />
+            <MetricCard
+              title="跨语种极性或数值回检重试率"
+              valueText={formatPct(metrics.polarity_check_retry_rate * 100, 2)}
+              subtitle={`最终阻断率: ${formatPct(metrics.polarity_check_block_rate * 100, 2)}`}
+            />
+            <MetricCard
+              title="串场词未授权实体回退模板率"
+              valueText={formatPct(metrics.transition_template_fallback_rate * 100, 2)}
+              subtitle="自动回退至静态安全过渡词模板"
+            />
+            <MetricCard
+              title="出声前合规机审整帖中止率"
+              valueText={formatPct(metrics.compliance_audit_abort_rate * 100, 2)}
+              subtitle="出声前合规机审触发整帖中止比例"
+            />
+          </div>
 
-      <LinearQuantileChart
-        title="跨语种极性回检重试率与模板回退率时序趋势 (%)"
-        subtitle="监控周期 60 min 内在线安全门禁触发平稳性"
-        unit="%"
-        thresholdValue={5.0}
-        points={[
-          { label: "T-45m", p50: 0.62, p95: 1.38 },
-          { label: "T-30m", p50: 0.65, p95: 1.51 },
-          { label: "T-15m", p50: 0.61, p95: 1.42 },
-          {
-            label: "当前",
-            p50: fallbackPct,
-            p95: retryPct,
-          },
-        ]}
-      />
+          <LinearQuantileChart
+            title="跨语种极性回检重试率与模板回退率实测窗口 (%)"
+            subtitle="统计窗口 60 min 内实测模板回退率与极性回检重试率对照"
+            unit="%"
+            thresholdValue={5.0}
+            points={[
+              {
+                label: `T-${metrics.window_min}m`,
+                p50: fallbackPct,
+                p95: retryPct,
+              },
+              {
+                label: "当前",
+                p50: fallbackPct,
+                p95: retryPct,
+              },
+            ]}
+          />
+        </>
+      )}
     </>
   );
 }
@@ -1551,7 +1547,6 @@ export function DomainHealthView(props: ViewCommonProps): ReactNode {
           <thead>
             <tr>
               <th>源站泛化主域名 (source_domain)</th>
-              <th className="col-num">周期上报总次数</th>
               <th className="col-num">采集成功率 (%)</th>
               <th className="col-num">采集超时率 (%)</th>
               <th className="col-num">lineage_degraded 降级率 (%)</th>
@@ -1560,7 +1555,7 @@ export function DomainHealthView(props: ViewCommonProps): ReactNode {
             </tr>
           </thead>
           <tbody>
-            {sanitizedDomains.map((item, idx) => {
+            {sanitizedDomains.map((item) => {
               const grabPct = item.grab_success_rate * 100;
               const timeoutPct = item.timeout_rate * 100;
               const lineagePct = item.lineage_degraded_rate * 100;
@@ -1568,7 +1563,6 @@ export function DomainHealthView(props: ViewCommonProps): ReactNode {
               return (
                 <tr key={item.source_domain}>
                   <td className="mono-code">{item.source_domain}</td>
-                  <td className="col-num">{(12400 - idx * 1950).toLocaleString("en-US")}</td>
                   <td className="col-num">{formatPct(grabPct, 1)}</td>
                   <td className="col-num">{formatPct(timeoutPct, 1)}</td>
                   <td className="col-num">{formatPct(lineagePct, 1)}</td>
@@ -1597,7 +1591,7 @@ export function SanitizedLogsView(props: ViewCommonProps): ReactNode {
   const [errorCodeFilter, setErrorCodeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [taskIdFilter, setTaskIdFilter] = useState("");
-  const [windowHours, setWindowHours] = useState(24);
+  const [windowHours, setWindowHours] = useState(168);
   const [records, setRecords] = useState<readonly SanitizedExceptionRecord[]>([]);
   const [selectedRecord, setSelectedRecord] = useState<SanitizedExceptionRecord | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);

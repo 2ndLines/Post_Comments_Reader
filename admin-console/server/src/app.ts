@@ -21,6 +21,7 @@ import {
   type OperationsOverviewResponse,
   PublicCachePurgeRequestSchema,
   ReviewChangeRequestPayloadSchema,
+  type StaticSamplePostItem,
   SubmitChangeRequestPayloadSchema,
   UpsertRateCardRequestSchema,
   WindowMinutesQuerySchema,
@@ -50,6 +51,7 @@ import type {
   DailyGrowthRollupRow,
   GoldenEvalGatePort,
   GovernanceStorePort,
+  LiveOperationsDataProvider,
   RegionalTelemetryPort,
 } from "./ports/index.ts";
 
@@ -58,6 +60,7 @@ export interface CreateAdminAppOptions {
   store?: GovernanceStorePort;
   telemetry?: RegionalTelemetryPort;
   goldenGate?: GoldenEvalGatePort;
+  liveDataProvider?: LiveOperationsDataProvider;
   clockEpochMs?: () => number;
   bffOrigin?: string;
   bffFetchImpl?: typeof fetch;
@@ -68,6 +71,7 @@ interface AppDependencies {
   store: GovernanceStorePort;
   telemetry: RegionalTelemetryPort;
   goldenGate: GoldenEvalGatePort;
+  liveDataProvider?: LiveOperationsDataProvider | undefined;
   clockEpochMs: () => number;
   idempotency: IdempotencyRegistry;
 }
@@ -339,12 +343,21 @@ function registerOperationsAndProductRoutes(app: Hono<AdminAppEnv>, deps: AppDep
 
       const claims = c.get("adminClaims");
       const slo = deps.telemetry.getSloSummary(deps.config.serverRegion, 60);
-      const growthRows = deps.store.listGrowthRollups(
-        deps.config.serverRegion,
-        query.data.start_date,
-        query.data.end_date,
-      );
-      const rawOverview = aggregateGrowthOverview(growthRows, slo.active_sse_streams);
+      const rawOverview = deps.liveDataProvider
+        ? deps.liveDataProvider.getOperationsOverview(
+            deps.config.serverRegion,
+            query.data.start_date,
+            query.data.end_date,
+            slo.active_sse_streams,
+          )
+        : aggregateGrowthOverview(
+            deps.store.listGrowthRollups(
+              deps.config.serverRegion,
+              query.data.start_date,
+              query.data.end_date,
+            ),
+            slo.active_sse_streams,
+          );
       const masked = maskOperationsOverviewForRoles(rawOverview, claims.roles);
       return c.json(masked, 200);
     },
@@ -358,18 +371,28 @@ function registerOperationsAndProductRoutes(app: Hono<AdminAppEnv>, deps: AppDep
       if (!query.ok) return query.response;
 
       const claims = c.get("adminClaims");
-      const rollups = deps.store.listComputeRollups(
-        deps.config.serverRegion,
-        query.data.start_date,
-        query.data.end_date,
-      );
+      const rollups = deps.liveDataProvider
+        ? deps.liveDataProvider.listComputeRollups(
+            deps.config.serverRegion,
+            query.data.start_date,
+            query.data.end_date,
+          )
+        : deps.store.listComputeRollups(
+            deps.config.serverRegion,
+            query.data.start_date,
+            query.data.end_date,
+          );
       const rateCards = deps.store.listRateCards(deps.config.serverRegion);
-      const growthRows = deps.store.listGrowthRollups(
-        deps.config.serverRegion,
-        query.data.start_date,
-        query.data.end_date,
-      );
-      const netRevenue = growthRows.reduce((acc, row) => acc + row.net_subscription_revenue, 0);
+      const netRevenue = deps.liveDataProvider
+        ? (deps.liveDataProvider.getOperationsOverview(
+            deps.config.serverRegion,
+            query.data.start_date,
+            query.data.end_date,
+            0,
+          ).net_subscription_revenue ?? 0)
+        : deps.store
+            .listGrowthRollups(deps.config.serverRegion, query.data.start_date, query.data.end_date)
+            .reduce((acc, row) => acc + row.net_subscription_revenue, 0);
 
       const report = calculateComputeCostReport({
         rollups,
@@ -427,8 +450,17 @@ function registerOperationsAndProductRoutes(app: Hono<AdminAppEnv>, deps: AppDep
     "/admin/v1/operations/sample-posts",
     requireAdminRoles(["PM", "OPERATIONS", "APPROVER"]),
     (c) => {
-      const samples = deps.store.listStaticSamplePosts(deps.config.serverRegion);
-      return c.json({ samples }, 200);
+      const liveSamples =
+        deps.liveDataProvider?.listStaticSamplePosts(deps.config.serverRegion) ?? [];
+      const storeSamples = deps.store.listStaticSamplePosts(deps.config.serverRegion);
+      const mergedById = new Map<string, StaticSamplePostItem>();
+      for (const item of liveSamples) {
+        mergedById.set(item.sample_id, item);
+      }
+      for (const item of storeSamples) {
+        mergedById.set(item.sample_id, item);
+      }
+      return c.json({ samples: [...mergedById.values()] }, 200);
     },
   );
 
@@ -500,6 +532,15 @@ function applyApprovedTelemetrySideEffects(
       deps.config.serverRegion,
       "CLOUD_FULL_DEGRADE_MODE",
       afterPayload.cloud_degrade_active === true,
+    );
+    return;
+  }
+
+  if (requestKind === "RUNTIME_PARAMS" && deps.liveDataProvider?.syncApprovedRuntimeParams) {
+    const latestView = deps.store.getActiveRuntimeParamsView(deps.config.serverRegion);
+    deps.liveDataProvider.syncApprovedRuntimeParams(
+      deps.config.serverRegion,
+      latestView.activeParams,
     );
   }
 }
@@ -770,13 +811,23 @@ function registerSupportComplianceAndAuditRoutes(
       const query = parseStrictQuery(c, ErasureJobListQuerySchema);
       if (!query.ok) return query.response;
 
-      const jobs = deps.store.listErasureJobs(
+      const nowMs = deps.clockEpochMs();
+      const storeJobs = deps.store.listErasureJobs(
         deps.config.serverRegion,
-        deps.clockEpochMs(),
+        nowMs,
         deps.config.erasureSlaBreachWarnMin,
         query.data.job_status,
       );
-      return c.json({ jobs }, 200);
+      const liveJobs =
+        deps.liveDataProvider?.listErasureJobs(
+          deps.config.serverRegion,
+          nowMs,
+          deps.config.erasureSlaBreachWarnMin,
+          query.data.job_status,
+        ) ?? [];
+      const seenIds = new Set(storeJobs.map((item) => item.job_id));
+      const merged = [...storeJobs, ...liveJobs.filter((item) => !seenIds.has(item.job_id))];
+      return c.json({ jobs: merged }, 200);
     },
   );
 
@@ -858,6 +909,7 @@ export function createAdminServerBundle(options?: CreateAdminAppOptions): AdminS
     store,
     telemetry,
     goldenGate,
+    liveDataProvider: options?.liveDataProvider,
     clockEpochMs,
     idempotency,
   };

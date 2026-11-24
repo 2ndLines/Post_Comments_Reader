@@ -11,6 +11,7 @@ import type {
   ErasureTrackingJobItem,
   IngestionHealthResponse,
   LlmPipelineStage,
+  OperationsOverviewResponse,
   ProductBehaviorInsightsResponse,
   ProviderAndCacheStatusResponse,
   ProviderRateCard,
@@ -229,4 +230,26 @@ export interface GoldenEvalGatePort {
     regionCode: RegionCode,
     candidateParams: RuntimeParams,
   ): GoldenGateEvaluationResult;
+}
+
+export interface LiveOperationsDataProvider {
+  getOperationsOverview(
+    regionCode: RegionCode,
+    startDate: string,
+    endDate: string,
+    activeSseStreams: number,
+  ): OperationsOverviewResponse;
+  listComputeRollups(
+    regionCode: RegionCode,
+    startDate: string,
+    endDate: string,
+  ): DailyComputeRollupRow[];
+  listStaticSamplePosts(regionCode: RegionCode): StaticSamplePostItem[];
+  listErasureJobs(
+    regionCode: RegionCode,
+    nowEpochMs: number,
+    warnWindowMin: number,
+    jobStatusFilter?: ErasureJobStatus | undefined,
+  ): ErasureTrackingJobItem[];
+  syncApprovedRuntimeParams?(regionCode: RegionCode, params: RuntimeParams): void;
 }
