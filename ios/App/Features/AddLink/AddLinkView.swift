@@ -16,14 +16,15 @@ struct AddLinkView: View {
   var body: some View {
     VStack(spacing: 0) {
       if case .ready(let entry, _) = model.phase {
-        DSSheetHeader(title: AddLinkCopy.confirmTitle, onClose: onClose)
+        DSSheetHeader(title: AddLinkCopy.confirmTitle, onClose: handleClose)
         confirmBody(entry)
       } else {
-        DSSheetHeader(title: AddLinkCopy.title, onClose: onClose)
+        DSSheetHeader(title: AddLinkCopy.title, onClose: handleClose)
         inputBody
       }
     }
     .background(DSColor.background.ignoresSafeArea())
+    .onDisappear { model.reset() }
     // Fixed heights fit the default text size only; accessibility sizes get the full sheet.
     .presentationDetents(
       dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(isConfirming ? 372 : 313)]
@@ -67,6 +68,9 @@ struct AddLinkView: View {
         if let message = model.failureMessage {
           Text(message).dsText(.secondary).foregroundStyle(DSColor.destructive).padding(
             .horizontal, 4)
+        } else if let notice = model.statusNotice {
+          Text(notice).dsText(.secondary).foregroundStyle(DSColor.mutedForeground).padding(
+            .horizontal, 4)
         }
       }
       Spacer(minLength: 48)
@@ -108,13 +112,28 @@ struct AddLinkView: View {
       .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
       Spacer(minLength: 40)
       HStack(spacing: 10) {
-        Button(AddLinkCopy.addToPlaylist) { Task { await model.confirmAdd() } }
-          .buttonStyle(DSTextActionStyle(isPrimary: false))
-        Button(AddLinkCopy.playNow) { Task { await model.confirmAdd(playNow: true) } }
-          .buttonStyle(DSTextActionStyle(isPrimary: true))
+        Button(AddLinkCopy.addToPlaylist) {
+          Task {
+            await model.confirmAdd()
+            onClose()
+          }
+        }
+        .buttonStyle(DSTextActionStyle(isPrimary: false))
+        Button(AddLinkCopy.playNow) {
+          Task {
+            await model.confirmAdd(playNow: true)
+            onClose()
+          }
+        }
+        .buttonStyle(DSTextActionStyle(isPrimary: true))
       }
     }
     .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 6)
     .frame(maxHeight: .infinity)
+  }
+
+  private func handleClose() {
+    model.reset()
+    onClose()
   }
 }

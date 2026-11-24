@@ -12,7 +12,12 @@ final class AddLinkViewModel: ObservableObject {
     case ready(PostCaptureEntry, postId: String)
   }
 
-  @Published var input = ""
+  @Published var input = "" {
+    didSet {
+      guard input != oldValue else { return }
+      clearFailureOnEdit()
+    }
+  }
   var onPlayNow: (String) async -> Void = { _ in }
   @Published private(set) var phase: Phase = .idle
 
@@ -75,10 +80,25 @@ final class AddLinkViewModel: ObservableObject {
     }
   }
 
+  /// Non-error status prompt (e.g. awaiting site login or foreground capture).
+  var statusNotice: String? {
+    if case .awaitingUser(let text) = phase { return text }
+    return nil
+  }
+
   func reset() {
     watchTask?.cancel()
     input = ""
     phase = .idle
+  }
+
+  private func clearFailureOnEdit() {
+    switch phase {
+    case .invalid, .failed, .awaitingUser:
+      phase = .idle
+    default:
+      break
+    }
   }
 
   private func watch(entryId: String) {

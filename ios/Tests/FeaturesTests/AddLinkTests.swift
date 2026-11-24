@@ -143,6 +143,21 @@ struct AddLinkViewModelTests {
     }
     for text in AddLinkCopy.allStrings { #expect(!text.contains("http")) }
   }
+
+  @Test func `Editing input clears stale failure and reset clears form`() async {
+    let (model, _, _, _) = make(.failure(.blockedAddress))
+    model.input = "not-a-valid-url"
+    await model.submit()
+    #expect(model.failureMessage == AddLinkCopy.invalidLink)
+
+    model.input = "https://news.ycombinator.com/item?id=1"
+    #expect(model.phase == .idle)
+    #expect(model.failureMessage == nil)
+
+    model.reset()
+    #expect(model.input.isEmpty)
+    #expect(model.phase == .idle)
+  }
 }
 
 @MainActor

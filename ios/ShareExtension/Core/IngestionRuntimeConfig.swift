@@ -112,6 +112,9 @@ public struct PublicSourcePolicy: Sendable, Equatable {
       "old.reddit.com",
       "reddit.com",
       "news.ycombinator.com",
+      "www.v2ex.com",
+      "v2ex.com",
+      "lobste.rs",
       "discuss.huggingface.co",
     ],
     explicitHttpPublicDomains: []

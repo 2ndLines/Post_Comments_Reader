@@ -375,4 +375,34 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
     XCTAssertTrue(decoder.isFinished)
     XCTAssertEqual(String(decoding: body, as: UTF8.self), "Hello World")
   }
+
+  func testAllowsTunFakeIpForPublicDomainsWhileBlockingLiteralPrivateAndLocalHosts() async throws {
+    let fakeIpDns = ScriptedDNSResolver(queuesByHost: [
+      "news.ycombinator.com": [["198.18.4.136"]],
+      "www.v2ex.com": [["198.18.4.249"]],
+      "printer.local": [["198.18.4.55"]],
+    ])
+    let validator = OutboundURLSecurityValidator(dnsResolver: fakeIpDns)
+
+    let hnUrl = try XCTUnwrap(URL(string: "https://news.ycombinator.com/item?id=42000000"))
+    let hnTicket = try await validator.validateAndIssueTicket(for: hnUrl)
+    XCTAssertEqual(hnTicket.originalHost, "news.ycombinator.com")
+    XCTAssertEqual(hnTicket.pinnedIPAddress, "198.18.4.136")
+
+    // Literal 198.18.x.x, HTTP loopback 127.0.0.1, and .local hostnames MUST stay blocked.
+    for raw in [
+      "https://198.18.4.136/item",
+      "http://127.0.0.1/test",
+      "https://printer.local/post",
+      "https://localhost/admin",
+    ] {
+      let url = try XCTUnwrap(URL(string: raw))
+      do {
+        _ = try await validator.validateAndIssueTicket(for: url)
+        XCTFail("Expected non-public block for \(raw)")
+      } catch OutboundSecurityError.blockedNonPublicAddress {
+        // expected
+      }
+    }
+  }
 }
