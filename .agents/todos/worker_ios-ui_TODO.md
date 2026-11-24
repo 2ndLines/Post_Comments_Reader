@@ -44,3 +44,10 @@
 - [x] 搜索结果复用首页卡片，卡片模型无计数/排名字段 — `SearchViewModelTests.testResultsAreOrdinaryCardsWithNoCounters`
 - [x] 空结果、未输入、无通知三种空状态 — `testIdleResultsAndEmptyStates`、`testNoticesEmptyThenListedAndMarkedRead`
 - [ ] 缺口：首页滚动位置未做界面级自动化验证（留给票 10 的 simctl 回归）；搜索与通知接桩数据
+
+## 票 08 订阅页与配额拦截层
+- [x] 拦截触发范围与例外（样帖、仅入队、已缓存、配额大于零）— `ios/App/Features/Quota/QuotaGate.swift`；`QuotaGateDeciderTests.testGateAppearsOnlyForNewNonSampleLaunchesWithZeroQuota`、`testExceptionsNeverGate`
+- [x] 升级/本机朗读/取消三项（PRD 11.3，票面写两项，以 PRD 为准）；本机朗读不扣配额；升级失败回到拦截层 — `QuotaGateSheet.swift`、`HomeViewModel.swift`；`QuotaGateHomeTests`
+- [x] 无语言包时本机朗读置灰并说明 — `testForeignPostWithoutPackDisablesLocalReading`
+- [x] 订阅页价格与额度全部标“待确认”、界面标注占位，文案无数值 — `SubscriptionView`；`testCopyMarksPlaceholderAndHasNoNumbers`
+- [ ] 缺口：外语帖在队列连播时的“跳过或顺延”未做（只在拦截层里置灰）；配额状态与升级为占位服务；订阅页载体待确认

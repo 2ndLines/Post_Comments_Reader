@@ -17,6 +17,15 @@ struct HomeView: View {
       }
     }
     .task { await model.load() }
+    .sheet(
+      isPresented: Binding(
+        get: { model.pendingGate != nil },
+        set: { if !$0 { Task { await model.resolveGate(.cancel) } } })
+    ) {
+      if let options = model.pendingGate?.options {
+        QuotaGateSheet(options: options) { choice in Task { await model.resolveGate(choice) } }
+      }
+    }
     .confirmationDialog(
       HomeCopy.deleteTitle,
       isPresented: Binding(

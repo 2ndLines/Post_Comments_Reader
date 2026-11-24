@@ -13,6 +13,8 @@ final class HomeViewModel: ObservableObject {
   @Published private(set) var posts: [PostCardModel] = []
   @Published private(set) var phase: LoadPhase = .loading
   @Published private(set) var pendingDelete: PostCardModel?
+  /// Set while the quota gate is showing for a post the user tried to start.
+  @Published private(set) var pendingGate: (card: PostCardModel, options: QuotaGateOptions)?
   /// Display only: expanding a card never changes the text handed to playback.
   @Published private(set) var expandedPostIds: Set<String> = []
 
@@ -22,15 +24,18 @@ final class HomeViewModel: ObservableObject {
   private let queue: any PlaybackQueueManaging
   private let playback: any PostPlaybackStarting
   private let quota: any QuotaReserving
+  private let gate: any QuotaGateServicing
 
   init(
     library: any PostLibraryProviding, queue: any PlaybackQueueManaging,
-    playback: any PostPlaybackStarting, quota: any QuotaReserving
+    playback: any PostPlaybackStarting, quota: any QuotaReserving,
+    gate: any QuotaGateServicing = PlaceholderQuotaServices()
   ) {
     self.library = library
     self.queue = queue
     self.playback = playback
     self.quota = quota
+    self.gate = gate
   }
 
   func title(forPostId postId: String?) -> String {
@@ -87,7 +92,32 @@ final class HomeViewModel: ObservableObject {
   }
 
   private func play(_ card: PostCardModel) async {
-    if !card.isSample { await quota.reserveQuota(forPostId: card.postId) }
-    await playback.startPlayback(postId: card.postId)
+    let status = await gate.status(forPostId: card.postId)
+    switch QuotaGateDecider.decide(isSample: card.isSample, source: .queueCard, status: status) {
+    case .gate(let options):
+      pendingGate = (card, options)
+    case .proceed:
+      if !card.isSample { await quota.reserveQuota(forPostId: card.postId) }
+      await playback.startPlayback(postId: card.postId)
+    }
+  }
+
+  func resolveGate(_ choice: QuotaGateChoice) async {
+    guard let pending = pendingGate else { return }
+    pendingGate = nil
+    switch choice {
+    case .cancel:
+      return
+    case .localReading:
+      await gate.startLocalReading(postId: pending.card.postId)
+    case .upgrade:
+      guard let target = pending.options.upgradeTarget else { return }
+      if await gate.upgrade(to: target) {
+        await quota.reserveQuota(forPostId: pending.card.postId)
+        await playback.startPlayback(postId: pending.card.postId)
+      } else {
+        pendingGate = pending
+      }
+    }
   }
 }

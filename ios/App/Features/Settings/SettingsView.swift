@@ -27,6 +27,7 @@ struct SettingsView: View {
     switch section {
     case .account: AccountSettingsView(model: model)
     case .siteLogins: SiteLoginsView(model: model)
+    case .subscription: SubscriptionView()
     default:
       Text(SettingsCopy.notAvailableYet).dsText(.body).foregroundStyle(DSColor.mutedForeground)
         .navigationTitle(section.title)
