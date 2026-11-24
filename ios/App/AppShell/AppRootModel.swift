@@ -12,9 +12,13 @@ final class AppRootModel: ObservableObject {
   let shareIntents: ShareIntentCoordinator
   let nowPlaying: NowPlayingViewModel
   let settings: SettingsViewModel
+  let search: SearchViewModel
+  let notices: NoticesViewModel
   let playlist: PlaylistViewModel
   @Published var isNowPlayingPresented = false
   @Published var isSettingsPresented = false
+  @Published var isSearchPresented = false
+  @Published var isNoticesPresented = false
   @Published var isPlaylistPresented = false
   @Published var isAddLinkPresented = false
   private let authenticator: any AccountAuthenticating
@@ -29,6 +33,8 @@ final class AppRootModel: ObservableObject {
     nowPlaying = NowPlayingViewModel(
       controller: controller, resumer: controller, epochMsProvider: epochMsProvider)
     playlist = PlaylistViewModel(queue: queue)
+    search = SearchViewModel(library: StubPostLibrary())
+    notices = NoticesViewModel(provider: StubNoticeProvider())
     settings = SettingsViewModel(
       account: authenticator,
       siteSessions: KeychainSiteSessionManager(keychain: SystemKeychainVault()))
@@ -66,8 +72,17 @@ struct AppRootView: View {
       case .some(let phase) where phase.isSignedIn:
         HomeView(
           model: model.home, onAdd: { model.isAddLinkPresented = true },
-          onSettings: { model.isSettingsPresented = true }
+          onSettings: { model.isSettingsPresented = true },
+          onSearch: { model.isSearchPresented = true },
+          onNotices: { model.isNoticesPresented = true }
         )
+        .sheet(isPresented: $model.isSearchPresented) {
+          SearchSheet(
+            model: model.search, home: model.home, onClose: { model.isSearchPresented = false })
+        }
+        .sheet(isPresented: $model.isNoticesPresented) {
+          NoticesSheet(model: model.notices, onClose: { model.isNoticesPresented = false })
+        }
         .sheet(isPresented: $model.isSettingsPresented) {
           SettingsView(model: model.settings, onClose: { model.isSettingsPresented = false })
         }

@@ -38,3 +38,9 @@
 - [x] 注销账号二次确认后才调用清除接口 — `SettingsViewModel.swift`；`testEraseNeedsConfirmation`
 - [x] 无站点时空状态 — `SiteLoginsView`（`SettingsView.swift`）；`testEmptySiteListWhenNoneSignedIn`
 - [ ] 缺口：除账号与站点登录外的分区页仅显示“即将提供”；站点登录的写入入口（应用内浏览器登录）属票 12
+
+## 票 07 搜索与通知全局弹层
+- [x] 搜索与通知为首页之上的 sheet，不替换首页（首页视图保持存活，标签与滚动位置不变）— `ios/App/Features/Search/SearchSheets.swift`、`ios/App/AppShell/AppRootModel.swift`
+- [x] 搜索结果复用首页卡片，卡片模型无计数/排名字段 — `SearchViewModelTests.testResultsAreOrdinaryCardsWithNoCounters`
+- [x] 空结果、未输入、无通知三种空状态 — `testIdleResultsAndEmptyStates`、`testNoticesEmptyThenListedAndMarkedRead`
+- [ ] 缺口：首页滚动位置未做界面级自动化验证（留给票 10 的 simctl 回归）；搜索与通知接桩数据

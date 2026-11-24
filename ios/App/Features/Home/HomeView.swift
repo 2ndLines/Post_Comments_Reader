@@ -5,6 +5,8 @@ struct HomeView: View {
   @ObservedObject var model: HomeViewModel
   var onAdd: () -> Void = {}
   var onSettings: () -> Void = {}
+  var onSearch: () -> Void = {}
+  var onNotices: () -> Void = {}
 
   var body: some View {
     ZStack {
@@ -31,6 +33,12 @@ struct HomeView: View {
       tabButton(.recommended, HomeCopy.recommendedTab)
       tabButton(.favorites, HomeCopy.favoritesTab)
       Spacer()
+      Button(action: onSearch) { Image(systemName: "magnifyingglass").frame(width: 44, height: 44) }
+        .buttonStyle(.plain).background(DSColor.card, in: Circle())
+        .accessibilityLabel(SearchCopy.searchLabel)
+      Button(action: onNotices) { Image(systemName: "bell").frame(width: 44, height: 44) }
+        .buttonStyle(.plain).background(DSColor.card, in: Circle())
+        .accessibilityLabel(SearchCopy.noticesLabel)
       Button(action: onSettings) { Image(systemName: "gearshape").frame(width: 44, height: 44) }
         .buttonStyle(.plain).background(DSColor.card, in: Circle())
         .accessibilityLabel(SettingsCopy.title)
