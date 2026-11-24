@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import time
 from collections.abc import Sequence
 from typing import Any, Literal, cast
+from urllib.parse import urlparse
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -25,6 +27,7 @@ from orchestrator.sanity_guard import HOST_SAFE_TEMPLATES
 from orchestrator.security_boundary import build_isolated_prompt_envelope
 from orchestrator.workbench_models import (
     ALL_LLM_ROLES,
+    DiscoveredLlmModel,
     LlmBillingConfig,
     LlmInferenceParams,
     LlmProtocolKind,
@@ -592,6 +595,217 @@ async def invoke_llm_completion(
         client, config, system_prompt, user_prompt, expect_json=expect_json
     )
     return res.text
+
+
+def _is_private_or_blocked_host(hostname: str) -> bool:
+    host = hostname.strip().lower().rstrip(".")
+    if not host:
+        return True
+    if host in {"localhost", "0.0.0.0", "::1"} or host.endswith((".local", ".internal")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+        return (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        )
+    except ValueError:
+        return False
+
+
+def validate_public_llm_base_url(base_url: str) -> str | None:
+    """Return an error diagnostic if base_url is malformed or targets a private/loopback host."""
+    trimmed = _normalize_base_url(base_url)
+    parsed = urlparse(trimmed)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return "服务接口地址格式无效，须以 http:// 或 https:// 开头"
+    if _is_private_or_blocked_host(parsed.hostname or ""):
+        return "出于安全限制，不允许探测本机回环或内网地址"
+    return None
+
+
+def _extract_openai_models(payload: Any) -> list[DiscoveredLlmModel]:
+    raw_items: list[Any] = []
+    if isinstance(payload, dict):
+        data = payload.get("data")
+        models = payload.get("models")
+        if isinstance(data, list):
+            raw_items = data
+        elif isinstance(models, list):
+            raw_items = models
+    elif isinstance(payload, list):
+        raw_items = payload
+
+    discovered: dict[str, DiscoveredLlmModel] = {}
+    for entry in raw_items:
+        if isinstance(entry, str) and entry.strip():
+            mid = entry.strip()[:200]
+            discovered.setdefault(mid, DiscoveredLlmModel(model_id=mid))
+            continue
+        if not isinstance(entry, dict):
+            continue
+        raw_id = entry.get("id") or entry.get("model") or entry.get("name")
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            continue
+        mid = raw_id.strip().removeprefix("models/")[:200]
+        display = str(entry.get("display_name") or entry.get("displayName") or "").strip()[:200]
+        owner = str(entry.get("owned_by") or "").strip()[:120]
+        discovered.setdefault(
+            mid,
+            DiscoveredLlmModel(model_id=mid, display_name=display, owned_by=owner),
+        )
+    return sorted(discovered.values(), key=lambda m: m.model_id.lower())
+
+
+def _extract_gemini_models(payload: Any) -> list[DiscoveredLlmModel]:
+    if not isinstance(payload, dict):
+        return []
+    raw_items = payload.get("models")
+    if not isinstance(raw_items, list):
+        return []
+    discovered: dict[str, DiscoveredLlmModel] = {}
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            continue
+        methods = entry.get("supportedGenerationMethods")
+        if isinstance(methods, list) and methods and "generateContent" not in methods:
+            continue
+        raw_name = entry.get("name") or entry.get("id")
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            continue
+        mid = raw_name.strip().removeprefix("models/")[:200]
+        display = str(entry.get("displayName") or entry.get("display_name") or "").strip()[:200]
+        discovered.setdefault(
+            mid,
+            DiscoveredLlmModel(model_id=mid, display_name=display, owned_by="google"),
+        )
+    return sorted(discovered.values(), key=lambda m: m.model_id.lower())
+
+
+def _extract_anthropic_models(payload: Any) -> list[DiscoveredLlmModel]:
+    if not isinstance(payload, dict):
+        return []
+    raw_items = payload.get("data")
+    if not isinstance(raw_items, list):
+        return []
+    discovered: dict[str, DiscoveredLlmModel] = {}
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            continue
+        raw_id = entry.get("id")
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            continue
+        mid = raw_id.strip()[:200]
+        display = str(entry.get("display_name") or "").strip()[:200]
+        discovered.setdefault(
+            mid,
+            DiscoveredLlmModel(model_id=mid, display_name=display, owned_by="anthropic"),
+        )
+    return sorted(discovered.values(), key=lambda m: m.model_id.lower())
+
+
+def _resolve_openai_models_urls(base_url: str) -> list[str]:
+    normalized = _normalize_base_url(base_url)
+    for suffix in ("/chat/completions", "/completions", "/models"):
+        if normalized.endswith(suffix):
+            normalized = normalized[: -len(suffix)]
+            break
+    urls = [f"{normalized}/models"]
+    parsed = urlparse(normalized)
+    if not parsed.path or parsed.path == "/":
+        urls.append(f"{normalized}/v1/models")
+    return urls
+
+
+def _resolve_gemini_models_url(base_url: str) -> str:
+    normalized = _normalize_base_url(base_url)
+    for suffix in (
+        "/v1beta/interactions",
+        "/v1/interactions",
+        "/v1beta/models",
+        "/v1/models",
+        "/v1beta",
+        "/v1",
+    ):
+        if normalized.endswith(suffix):
+            normalized = normalized[: -len(suffix)]
+            break
+    return f"{normalized}/v1beta/models"
+
+
+def _resolve_anthropic_models_url(base_url: str) -> str:
+    normalized = _normalize_base_url(base_url)
+    for suffix in ("/v1/messages", "/v1/models", "/v1"):
+        if normalized.endswith(suffix):
+            normalized = normalized[: -len(suffix)]
+            break
+    return f"{normalized}/v1/models"
+
+
+async def discover_llm_models(
+    client: httpx.AsyncClient,
+    protocol: LlmProtocolKind,
+    base_url: str,
+    api_key: str,
+    timeout_sec: float = 15.0,
+) -> tuple[DiscoveredLlmModel, ...]:
+    """Query the upstream provider's models list endpoint without logging credentials."""
+    clean_key = api_key.strip()
+    if not clean_key:
+        raise ValueError("missing API key")
+
+    if protocol == "openai_compatible":
+        headers = {"Authorization": f"Bearer {clean_key}"}
+        urls = _resolve_openai_models_urls(base_url)
+        last_resp: httpx.Response | None = None
+        for idx, url in enumerate(urls):
+            resp = await client.get(url, headers=headers, timeout=timeout_sec)
+            last_resp = resp
+            if resp.status_code == 404 and idx + 1 < len(urls):
+                continue
+            resp.raise_for_status()
+            return tuple(_extract_openai_models(resp.json()))
+        if last_resp is not None:
+            last_resp.raise_for_status()
+        return ()
+
+    if protocol == "gemini_native":
+        url = _resolve_gemini_models_url(base_url)
+        resp = await client.get(
+            url,
+            headers={"x-goog-api-key": clean_key},
+            params={"pageSize": 200},
+            timeout=timeout_sec,
+        )
+        resp.raise_for_status()
+        return tuple(_extract_gemini_models(resp.json()))
+
+    url = _resolve_anthropic_models_url(base_url)
+    resp = await client.get(
+        url,
+        headers={
+            "x-api-key": clean_key,
+            "anthropic-version": "2023-06-01",
+        },
+        params={"limit": 100},
+        timeout=timeout_sec,
+    )
+    resp.raise_for_status()
+    return tuple(_extract_anthropic_models(resp.json()))
+
+
+def format_discovery_exception(exc: Exception) -> tuple[str, str]:
+    """Format model discovery failures into credential-scrubbed Chinese diagnostics."""
+    if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
+        return (
+            "HTTP_404_MODELS_UNSUPPORTED",
+            "HTTP 404：该接口地址未开放 /models 模型列表端点，请改用预设候选或手动输入模型名称",
+        )
+    return format_probe_exception(exc)
 
 
 class LlmRouterUnavailableError(RuntimeError):

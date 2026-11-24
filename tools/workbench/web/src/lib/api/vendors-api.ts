@@ -1,9 +1,11 @@
 import { asBoolean, asNumber, asRecord } from "@/lib/api-normalizers";
 import { requestJson } from "@/lib/api/core";
 import type {
+  DiscoveredLlmModel,
   LlmBillingConfig,
   LlmCatalogPreset,
   LlmInferenceParams,
+  LlmModelDiscoveryResult,
   LlmProbeResult,
   LlmVendorInstance,
   MacosNativeStatus,
@@ -75,6 +77,24 @@ export async function apiProbeLlmVendor(payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export async function apiDiscoverLlmModels(payload: {
+  vendor_id?: string;
+  protocol?: string;
+  base_url?: string;
+  api_key?: string;
+  timeout_ms?: number;
+}): Promise<LlmModelDiscoveryResult> {
+  const raw = await requestJson<LlmModelDiscoveryResult>(
+    "/v2/ops/orchestrator/vendors/llm/models",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  const models: DiscoveredLlmModel[] = Array.isArray(raw.models) ? raw.models : [];
+  return { ...raw, models };
 }
 
 export async function apiFetchTtsCatalog(): Promise<{

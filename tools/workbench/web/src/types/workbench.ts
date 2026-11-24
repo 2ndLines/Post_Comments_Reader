@@ -289,6 +289,21 @@ export interface LlmProbeResult {
   error_detail: string;
 }
 
+export interface DiscoveredLlmModel {
+  model_id: string;
+  display_name: string;
+  owned_by: string;
+}
+
+export interface LlmModelDiscoveryResult {
+  ok: boolean;
+  latency_ms: number;
+  protocol: LlmProtocolKind;
+  models: DiscoveredLlmModel[];
+  error: string;
+  error_detail: string;
+}
+
 export interface TtsBillingConfig {
   currency: CurrencyCode;
   billing_mode: TtsBillingMode;

@@ -21,7 +21,12 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
-import { WorkbenchApiError, apiProbeLlmVendor, apiSaveLlmVendor } from "@/lib/api-client";
+import {
+  WorkbenchApiError,
+  apiDiscoverLlmModels,
+  apiProbeLlmVendor,
+  apiSaveLlmVendor,
+} from "@/lib/api-client";
 import {
   LLM_BILLING_MODE_LABELS,
   LLM_PROTOCOL_LABELS,
@@ -32,6 +37,7 @@ import {
 import {
   CURRENCY_CODES,
   type CurrencyCode,
+  type DiscoveredLlmModel,
   LLM_BILLING_MODES,
   LLM_PROTOCOLS,
   LLM_ROLES,
@@ -46,8 +52,8 @@ import {
   REGION_CODES,
   type RegionCode,
 } from "@/types/workbench";
-import { Activity, CheckCircle2, Cpu } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Activity, CheckCircle2, Cpu, RefreshCw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface BillingDraftStrings {
   currency: CurrencyCode;
@@ -118,6 +124,132 @@ function formatVendorError(err: unknown): string {
   return err instanceof Error ? err.message : "供应商请求失败";
 }
 
+function buildDiscoveryValidationError(
+  trimmedUrl: string,
+  trimmedKey: string,
+  hasSavedKey: boolean,
+): string | null {
+  if (!trimmedUrl) {
+    return "请先填写服务接口地址。";
+  }
+  if (!trimmedKey && !hasSavedKey) {
+    return "请先输入访问密钥后再获取可用模型。";
+  }
+  return null;
+}
+
+function filterDiscoveredModels(models: DiscoveredLlmModel[], query: string): DiscoveredLlmModel[] {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    return models;
+  }
+  return models.filter(
+    (m) =>
+      m.model_id.toLowerCase().includes(q) ||
+      m.display_name.toLowerCase().includes(q) ||
+      m.owned_by.toLowerCase().includes(q),
+  );
+}
+
+function formatDiscoveredOptionLabel(m: DiscoveredLlmModel): string {
+  return m.display_name && m.display_name !== m.model_id
+    ? `${m.model_id} (${m.display_name})`
+    : m.model_id;
+}
+
+function DiscoveredModelsSelect(props: {
+  models: DiscoveredLlmModel[];
+  selectedModelId: string;
+  onPickModel: (modelId: string) => void;
+}) {
+  const [filterText, setFilterText] = useState("");
+  const filteredModels = useMemo(
+    () => filterDiscoveredModels(props.models, filterText),
+    [props.models, filterText],
+  );
+  const currentInFiltered = filteredModels.some((m) => m.model_id === props.selectedModelId);
+  const placeholder =
+    filteredModels.length > 0
+      ? `从接口返回的 ${filteredModels.length} 个模型中选择`
+      : "无匹配模型，请调整筛选词";
+
+  return (
+    <div className="space-y-2">
+      {props.models.length > 10 ? (
+        <Input
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+          placeholder={`筛选模型名称（共 ${props.models.length} 个）...`}
+          className="h-8 text-xs"
+        />
+      ) : null}
+      <Select
+        value={currentInFiltered ? props.selectedModelId : ""}
+        onValueChange={props.onPickModel}
+      >
+        <SelectTrigger className="w-full font-mono text-xs">
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        <SelectContent position="popper" className="max-h-72">
+          {filteredModels.map((m) => (
+            <SelectItem key={m.model_id} value={m.model_id} className="font-mono text-xs">
+              {formatDiscoveredOptionLabel(m)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function ModelDiscoverySection(props: {
+  models: DiscoveredLlmModel[];
+  selectedModelId: string;
+  notice: string | null;
+  error: string | null;
+  discovering: boolean;
+  canDiscover: boolean;
+  onDiscover: () => void;
+  onPickModel: (modelId: string) => void;
+}) {
+  const showPanel = props.models.length > 0 || Boolean(props.notice) || Boolean(props.error);
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-muted-foreground">
+          可用模型列表（基于当前接口地址与访问密钥实时查询）
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1.5 text-xs"
+          disabled={!props.canDiscover}
+          onClick={props.onDiscover}
+        >
+          <RefreshCw className={props.discovering ? "size-3.5 animate-spin" : "size-3.5"} />
+          {props.discovering ? "获取中..." : "获取可用模型"}
+        </Button>
+      </div>
+
+      {showPanel ? (
+        <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+          {props.error ? <p className="text-xs text-destructive">{props.error}</p> : null}
+          {props.notice ? <p className="text-xs text-muted-foreground">{props.notice}</p> : null}
+          {props.models.length > 0 ? (
+            <DiscoveredModelsSelect
+              models={props.models}
+              selectedModelId={props.selectedModelId}
+              onPickModel={props.onPickModel}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 export interface LlmVendorDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -166,17 +298,27 @@ export function LlmVendorDialog({
     seed: null,
   });
 
-  const [busyMode, setBusyMode] = useState<"probe" | "save" | null>(null);
+  const [busyMode, setBusyMode] = useState<"probe" | "discover" | "save" | null>(null);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
   const [probeResult, setProbeResult] = useState<LlmProbeResult | null>(null);
+  const [discoveredModels, setDiscoveredModels] = useState<DiscoveredLlmModel[]>([]);
+  const [discoveryNotice, setDiscoveryNotice] = useState<string | null>(null);
+  const [discoveryError, setDiscoveryError] = useState<string | null>(null);
 
   const selectedPreset = catalog.find((c) => c.vendor_key === presetKey) ?? null;
+
+  const resetDiscovery = useCallback(() => {
+    setDiscoveredModels([]);
+    setDiscoveryNotice(null);
+    setDiscoveryError(null);
+  }, []);
 
   const applyPresetSelection = useCallback(
     (nextKey: string) => {
       setPresetKey(nextKey);
       setErrorAlert(null);
       setProbeResult(null);
+      resetDiscovery();
       const preset = catalog.find((c) => c.vendor_key === nextKey);
       if (!preset) {
         return;
@@ -209,7 +351,7 @@ export function LlmVendorDialog({
         });
       }
     },
-    [catalog],
+    [catalog, resetDiscovery],
   );
 
   useEffect(() => {
@@ -218,6 +360,7 @@ export function LlmVendorDialog({
     }
     setErrorAlert(null);
     setProbeResult(null);
+    resetDiscovery();
     setApiKey("");
     if (editingVendor) {
       setPresetKey(editingVendor.preset_vendor_key || "custom");
@@ -243,11 +386,13 @@ export function LlmVendorDialog({
     }
     const initialKey = catalog[0]?.vendor_key ?? "deepseek";
     applyPresetSelection(initialKey);
-  }, [open, editingVendor, catalog, applyPresetSelection]);
+  }, [open, editingVendor, catalog, applyPresetSelection, resetDiscovery]);
 
   const handleModelCandidatePick = (candidateId: string) => {
     setModelId(candidateId);
-    const matched = selectedPreset?.models.find((m) => m.model_id === candidateId);
+    const matched =
+      selectedPreset?.models.find((m) => m.model_id === candidateId) ??
+      catalog.flatMap((c) => c.models).find((m) => m.model_id === candidateId);
     if (matched) {
       const b = matched.default_billing;
       setBillingDraft({
@@ -258,6 +403,48 @@ export function LlmVendorDialog({
         outputPriceText: String(b.output_price_per_1m_tokens),
         pricePerCallText: String(b.price_per_call),
       });
+    }
+  };
+
+  const handleDiscoverModels = async () => {
+    setDiscoveryError(null);
+    setDiscoveryNotice(null);
+    const trimmedUrl = baseUrl.trim();
+    const trimmedKey = apiKey.trim();
+    const validationErr = buildDiscoveryValidationError(
+      trimmedUrl,
+      trimmedKey,
+      Boolean(editingVendor?.has_api_key),
+    );
+    if (validationErr) {
+      setDiscoveryError(validationErr);
+      return;
+    }
+    setBusyMode("discover");
+    try {
+      const payload = {
+        protocol,
+        base_url: trimmedUrl,
+        timeout_ms: Math.min(Math.max(timeoutMs, 1000), 30_000),
+        ...(trimmedKey ? { api_key: trimmedKey } : { vendor_id: editingVendor?.id }),
+      };
+      const res = await apiDiscoverLlmModels(payload);
+      if (!res.ok) {
+        setDiscoveredModels([]);
+        setDiscoveryError(res.error_detail || "未能获取可用模型列表，请改用预设候选或手动输入。");
+        return;
+      }
+      setDiscoveredModels(res.models);
+      setDiscoveryNotice(`已从接口获取 ${res.models.length} 个可用模型（${res.latency_ms} ms）。`);
+      const firstDiscovered = res.models[0];
+      if (!modelId.trim() && firstDiscovered) {
+        handleModelCandidatePick(firstDiscovered.model_id);
+      }
+    } catch (err) {
+      setDiscoveredModels([]);
+      setDiscoveryError(formatVendorError(err));
+    } finally {
+      setBusyMode(null);
     }
   };
 
@@ -501,6 +688,21 @@ export function LlmVendorDialog({
               />
             </div>
           </div>
+
+          <ModelDiscoverySection
+            models={discoveredModels}
+            selectedModelId={modelId}
+            notice={discoveryNotice}
+            error={discoveryError}
+            discovering={busyMode === "discover"}
+            canDiscover={
+              busyMode === null &&
+              Boolean(baseUrl.trim()) &&
+              Boolean(apiKey.trim() || editingVendor?.has_api_key)
+            }
+            onDiscover={() => void handleDiscoverModels()}
+            onPickModel={handleModelCandidatePick}
+          />
 
           <div className="grid gap-3 sm:grid-cols-2">
             {selectedPreset && selectedPreset.models.length > 0 && (

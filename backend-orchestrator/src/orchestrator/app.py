@@ -15,8 +15,11 @@ from orchestrator.cloud_adapters import (
     LlmRouterUnavailableError,
     LlmVendorConfig,
     MultiVendorLlmRouter,
+    discover_llm_models,
+    format_discovery_exception,
     format_probe_exception,
     invoke_llm_completion_with_usage,
+    validate_public_llm_base_url,
 )
 from orchestrator.contracts import (
     AnonymousOrchestrateRequest,
@@ -49,6 +52,8 @@ from orchestrator.workbench_models import (
     GeneratedScriptResponse,
     GenerateScriptRequest,
     LlmCostEstimate,
+    LlmModelDiscoveryRequest,
+    LlmModelDiscoveryResponse,
     LlmProbeRequest,
     LlmProbeResponse,
     LlmUsageMetrics,
@@ -261,6 +266,84 @@ async def _execute_vendor_probe(
         )
 
 
+async def _execute_vendor_model_discovery(
+    store: OrchestratorRuntimeStore,
+    req: LlmModelDiscoveryRequest,
+    llm_transport: httpx.AsyncBaseTransport | None,
+) -> LlmModelDiscoveryResponse:
+    saved = store.get_vendor_record(req.vendor_id) if req.vendor_id else None
+    protocol = req.protocol or (saved.protocol if saved else "openai_compatible")
+    base_url = (req.base_url or (saved.base_url if saved else "")).strip()
+    api_key = (
+        req.api_key.strip()
+        if (req.api_key is not None and req.api_key.strip())
+        else (saved.api_key if saved else "")
+    )
+    if not base_url:
+        return LlmModelDiscoveryResponse(
+            ok=False,
+            latency_ms=0,
+            protocol=protocol,
+            error="missing_base_url",
+            error_detail="请先填写服务接口地址",
+        )
+    url_error = validate_public_llm_base_url(base_url)
+    if url_error is not None:
+        return LlmModelDiscoveryResponse(
+            ok=False,
+            latency_ms=0,
+            protocol=protocol,
+            error="invalid_base_url",
+            error_detail=url_error,
+        )
+    if not api_key:
+        return LlmModelDiscoveryResponse(
+            ok=False,
+            latency_ms=0,
+            protocol=protocol,
+            error="missing_api_key",
+            error_detail="尚未配置 API Key，请填入密钥后重试",
+        )
+
+    started_sec = time.monotonic()
+    try:
+        async with httpx.AsyncClient(transport=llm_transport) as client:
+            models = await discover_llm_models(
+                client,
+                protocol,
+                base_url,
+                api_key,
+                timeout_sec=max(0.5, req.timeout_ms / 1000.0),
+            )
+        latency_ms = max(1, round((time.monotonic() - started_sec) * 1000))
+        if not models:
+            return LlmModelDiscoveryResponse(
+                ok=False,
+                latency_ms=latency_ms,
+                protocol=protocol,
+                models=(),
+                error="empty_model_list",
+                error_detail="接口已连通但未返回任何可用模型，请改用预设候选或手动输入模型名称",
+            )
+        return LlmModelDiscoveryResponse(
+            ok=True,
+            latency_ms=latency_ms,
+            protocol=protocol,
+            models=models,
+        )
+    except Exception as exc:
+        latency_ms = max(1, round((time.monotonic() - started_sec) * 1000))
+        err_code, err_detail = format_discovery_exception(exc)
+        return LlmModelDiscoveryResponse(
+            ok=False,
+            latency_ms=latency_ms,
+            protocol=protocol,
+            models=(),
+            error=err_code,
+            error_detail=err_detail,
+        )
+
+
 def _register_core_routes(
     service: FastAPI,
     store: OrchestratorRuntimeStore,
@@ -346,6 +429,12 @@ def _register_vendor_routes(
     @service.post("/internal/v2/vendors/llm/probe")
     async def probe_llm_vendor(req: LlmProbeRequest) -> LlmProbeResponse:
         return await _execute_vendor_probe(store, req, llm_transport)
+
+    @service.post("/internal/v2/vendors/llm/models")
+    async def discover_llm_vendor_models(
+        req: LlmModelDiscoveryRequest,
+    ) -> LlmModelDiscoveryResponse:
+        return await _execute_vendor_model_discovery(store, req, llm_transport)
 
     @service.post("/internal/v2/vendors/resolve-linked-key", response_model=None)
     async def resolve_linked_key(req: ResolveLinkedKeyRequest) -> Response | dict[str, object]:

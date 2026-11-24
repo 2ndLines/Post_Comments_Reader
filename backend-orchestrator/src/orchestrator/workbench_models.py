@@ -233,6 +233,35 @@ class LlmProbeResponse(BaseModel):
     error_detail: str = ""
 
 
+class DiscoveredLlmModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    model_id: str = Field(min_length=1, max_length=200)
+    display_name: str = ""
+    owned_by: str = ""
+
+
+class LlmModelDiscoveryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    vendor_id: str | None = Field(default=None, max_length=64)
+    protocol: LlmProtocolKind | None = None
+    base_url: str | None = Field(default=None, max_length=256)
+    api_key: str | None = None
+    timeout_ms: int = Field(default=15000, ge=500, le=60000)
+
+
+class LlmModelDiscoveryResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    ok: bool
+    latency_ms: int = Field(ge=0)
+    protocol: LlmProtocolKind
+    models: tuple[DiscoveredLlmModel, ...] = ()
+    error: str = ""
+    error_detail: str = ""
+
+
 class ResolveLinkedKeyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
