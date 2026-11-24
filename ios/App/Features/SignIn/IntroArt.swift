@@ -47,7 +47,7 @@ private struct VoicesArt: View {
           Text(name).dsText(.body).fontWeight(.medium)
             .foregroundStyle(isSpeaking ? DSColor.primary : DSColor.mutedForeground)
           Spacer()
-          if isSpeaking { Image(systemName: "waveform").foregroundStyle(DSColor.primary) }
+          if isSpeaking { DSSpeakingWave() }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.inset))

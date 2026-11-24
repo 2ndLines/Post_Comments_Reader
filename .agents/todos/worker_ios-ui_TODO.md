@@ -92,3 +92,5 @@
 - [x] 第三轮：播放器正文块与每条评论整块可点（点击从该句起播并高亮、自动滚动）、图片评论块、正文超五行渐隐+展开全文、「查看原帖」— `ios/App/Features/NowPlaying/TranscriptBlocks.swift`；`NowPlayingViewModelTests.testTappingABlockSeeksToItAndResumesWhenPaused` 等 5 条
 - [x] 设置子页逐页对照：播报设置（16 种语言、倍速 1.0/1.25/1.5/2.0、连续播放默认关）、App 通知（绿色开关）、外观（默认浅色）、存储空间（38/100、126/400，细进度条）、隐私与安全（无站点时只显示锁屏）、订阅管理整页（标语、示例评论、对比表、升级按钮、底部链接）；订阅表数值为原型示意，非确认定价
 - [x] 账号页、帮助中心、关于已逐页截图对照原型；订阅表最后一行高亮改为直边矩形（SubscriptionView.cell）。证据：模拟器截图比对；FeaturesTests 80 例 0 失败；swiftlint(ios/App) 0 error；swift-format --strict 0 条
+
+- [x] 引导页第 2、3 页逐页截图对照原型；说话指示改为原型的橙色四柱动画（DSSpeakingWave，用于引导页/播放器/播放列表）。证据：模拟器截图；FeaturesTests 80 例 0 失败；swiftlint 0 error；swift-format 0 条。第 3 页翻译图标仍用 character.bubble（原型 Languages 图标的 SF Symbol `translate` 需 iOS 17）

@@ -68,7 +68,7 @@ struct PostBodyBlockView: View {
           .background(DSColor.secondary, in: Circle())
         Text(author).dsText(.listRow).fontWeight(.semibold)
           .foregroundStyle(isActive ? DSColor.primary : DSColor.foreground).lineLimit(1)
-        if isSpeaking { Image(systemName: "waveform").foregroundStyle(DSColor.primary) }
+        if isSpeaking { DSSpeakingWave() }
       }
       .padding(.trailing, 88)
       Text(text).dsText(.cardTitle).fontWeight(.regular).lineSpacing(5)
@@ -113,7 +113,7 @@ struct TranscriptLineView: View {
           Text(line.speaker).dsText(.secondary).fontWeight(.medium)
             .foregroundStyle(isActive ? DSColor.primary : DSColor.mutedForeground)
           if isSpeaking {
-            Image(systemName: "waveform").font(.caption).foregroundStyle(DSColor.primary)
+            DSSpeakingWave()
           }
         }
         if line.isImageOnly {

@@ -62,7 +62,7 @@ struct PlaylistView: View {
             .foregroundStyle(DSColor.mutedForeground).lineLimit(1)
         }
         Spacer(minLength: 0)
-        if isCurrent { Image(systemName: "waveform").foregroundStyle(DSColor.primary) }
+        if isCurrent { DSSpeakingWave() }
       }
       .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 72)
       .background(isCurrent ? DSColor.primary.opacity(0.07) : .clear)
