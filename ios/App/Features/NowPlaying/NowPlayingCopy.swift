@@ -21,7 +21,6 @@ enum NowPlayingCopy {
   static var pause: String { String(appLocalized: "暂停") }
   static var previous: String { String(appLocalized: "上一章") }
   static var next: String { String(appLocalized: "下一章") }
-  static var bookmark: String { String(appLocalized: "添加书签") }
   static var rate: String { String(appLocalized: "播放倍速") }
   static var privateListening: String { String(appLocalized: "锁屏私密显示") }
   static var preferences: String { String(appLocalized: "播报偏好") }
@@ -39,7 +38,7 @@ enum NowPlayingCopy {
     [
       title, idle, buffering, playing, paused, hedged, offlineFallback, offlineNetwork,
       offlineServer, quotaHandover, integrityHalted, playlistTitle, playlistEmpty, remove, moveUp,
-      moveDown, play, pause, previous, next, bookmark, rate, privateListening, preferences,
+      moveDown, play, pause, previous, next, rate, privateListening, preferences,
       miniBarOpen, optionsLabel, viewOriginalPost, imageOnlyComment, previousPost, nextPost,
       translate, favorite, favorited,
     ]

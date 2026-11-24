@@ -91,6 +91,43 @@ struct BffAuthOutcomeWire: Decodable, Sendable {
   }
 }
 
+#if DEBUG
+  struct BffPasswordLoginRequest: Encodable, Sendable {
+    let email: String
+    let password: String
+  }
+
+  struct BffUserPublicViewWire: Decodable, Sendable {
+    let accountId: String
+    let username: String
+    let homeRegion: RegionCode
+    let subscriptionTier: SubscriptionTier
+
+    enum CodingKeys: String, CodingKey {
+      case accountId = "account_id"
+      case username
+      case homeRegion = "home_region"
+      case subscriptionTier = "subscription_tier"
+    }
+  }
+
+  struct BffPasswordLoginOutcomeWire: Decodable, Sendable {
+    let user: BffUserPublicViewWire
+    let session: BffSessionCredentialsWire
+
+    func toStoredSession() -> StoredBffSession {
+      StoredBffSession(
+        accountId: user.accountId,
+        displayName: user.username,
+        homeRegion: session.homeRegion,
+        tier: user.subscriptionTier,
+        accessToken: session.accessToken,
+        hmacSigningKey: session.hmacSigningKey
+      )
+    }
+  }
+#endif
+
 struct BffAccountMeWire: Decodable, Sendable {
   let account: BffAccountSummaryWire
 }

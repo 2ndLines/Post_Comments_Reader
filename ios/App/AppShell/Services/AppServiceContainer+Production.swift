@@ -17,6 +17,12 @@ private struct ProductionNetworkBundle {
   let signer: RequestHmacSigner
 }
 
+private struct ProductionPlaybackBundle {
+  let engine: PlaybackEngine
+  let networkMonitor: SystemNetworkStatusMonitor
+  let remoteRouter: RemoteCommandRouter
+}
+
 extension AppServiceContainer {
   static func makeProduction(
     config: BffRuntimeConfig = .fromProcessEnvironment(),
@@ -53,6 +59,7 @@ extension AppServiceContainer {
       favoriteStatus: { postId in await library.isFavorite(postId: postId) },
       onAppLaunch: {
         await playback.networkMonitor.startMonitoring()
+        playback.remoteRouter.bindSystemRemoteCommandCenter()
         await inboxBootstrap.ensurePublicKeyExported()
       },
       onSignedInRefresh: {
@@ -99,11 +106,12 @@ extension AppServiceContainer {
     storage: ProductionStorageBundle,
     network: ProductionNetworkBundle,
     library: BffPostLibrary
-  ) -> (engine: PlaybackEngine, networkMonitor: SystemNetworkStatusMonitor) {
+  ) -> ProductionPlaybackBundle {
     let router = network.config.makeRouter(for: network.config.defaultRegion)
     let sseClient = SseStreamingOrchestrationClient(
       router: router, signer: network.signer, transport: network.transport,
-      postStore: storage.postStore
+      postStore: storage.postStore,
+      regionProvider: { await network.sessionStore.currentRegion() }
     )
     let integrityGate = IntegrityAssertionGate(
       postStore: storage.postStore, audioCache: storage.audioCache)
@@ -123,7 +131,9 @@ extension AppServiceContainer {
       networkMonitor: networkMonitor,
       remotePostLoader: { postId in try await library.loadOrFetchCanonicalPost(postId: postId) }
     )
-    return (engine, networkMonitor)
+    let remoteRouter = RemoteCommandRouter(engine: engine)
+    return ProductionPlaybackBundle(
+      engine: engine, networkMonitor: networkMonitor, remoteRouter: remoteRouter)
   }
 
   private static func makeCaptureService(

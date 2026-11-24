@@ -63,11 +63,7 @@ public actor RemoteCommandRouter {
       Task { await self.handleTripleClickPreviousOrRewind() }
       return .success
     }
-    center.bookmarkCommand.isEnabled = true
-    center.bookmarkCommand.addTarget { [weak self] _ in
-      guard let self else { return .commandFailed }
-      Task { try? await self.handleBookmarkCommand() }
-      return .success
-    }
+    // Bookmarks were removed in PRD v2.6.5; explicitly disable lock-screen bookmark control.
+    center.bookmarkCommand.isEnabled = false
   }
 }

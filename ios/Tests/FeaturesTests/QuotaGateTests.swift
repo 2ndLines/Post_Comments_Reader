@@ -45,7 +45,7 @@ struct QuotaGateDeciderTests {
     #expect(
       QuotaGateDecider.decide(isSample: false, source: .queueCard, status: status())
         == .gate(QuotaGateOptions(upgradeTarget: .plus, isLocalReadingAvailable: true)))
-    for source in [LaunchSource.nextPrevious, .bookmarkJump] {
+    for source in [LaunchSource.nextPrevious] {
       guard case .gate = QuotaGateDecider.decide(isSample: false, source: source, status: status())
       else {
         Issue.record("\(source) should gate")

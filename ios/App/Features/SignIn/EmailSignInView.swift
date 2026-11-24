@@ -17,6 +17,11 @@ struct EmailSignInView: View {
       VStack(alignment: .leading, spacing: 24) {
         emailField
         codeField
+        #if DEBUG
+          if model.supportsDebugPasswordSignIn {
+            debugTestAccountsSection
+          }
+        #endif
       }
       .padding(.top, 32)
       Spacer(minLength: 24)
@@ -105,4 +110,45 @@ struct EmailSignInView: View {
         .accessibilityAddTraits(.updatesFrequently)
     }
   }
+
+  #if DEBUG
+    private var debugTestAccountsSection: some View {
+      VStack(alignment: .leading, spacing: 8) {
+        Text("已注册测试账号直登（Debug）")
+          .dsText(.caption).foregroundStyle(DSColor.mutedForeground)
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: 8) {
+            ForEach(DebugTestAccountPreset.defaults) { preset in
+              Button {
+                Task {
+                  await model.signInWithDebugAccount(email: preset.email, password: preset.password)
+                }
+              } label: {
+                Text(preset.label)
+                  .dsText(.caption).fontWeight(.medium)
+                  .foregroundStyle(DSColor.primary)
+                  .padding(.horizontal, 12).padding(.vertical, 8)
+                  .background(DSColor.card, in: Capsule())
+              }
+              .buttonStyle(.plain)
+              .disabled(model.isBusy)
+            }
+            if model.isEmailValid {
+              Button {
+                Task { await model.signInWithDebugAccount(email: model.email) }
+              } label: {
+                Text("当前邮箱密码直登")
+                  .dsText(.caption).fontWeight(.medium)
+                  .foregroundStyle(DSColor.foreground)
+                  .padding(.horizontal, 12).padding(.vertical, 8)
+                  .background(DSColor.card, in: Capsule())
+              }
+              .buttonStyle(.plain)
+              .disabled(model.isBusy)
+            }
+          }
+        }
+      }
+    }
+  #endif
 }

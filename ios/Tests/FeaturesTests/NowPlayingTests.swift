@@ -44,13 +44,12 @@ struct NowPlayingViewModelTests {
     await model.togglePlayPause()
     await model.nextChapter()
     await model.previousOrRewind()
-    await model.addBookmark()
     await model.setRate(1.5)
     await model.setLockScreenPrivacy(true)
     let calls = await spy.calls
     #expect(
       calls == [
-        "resume", "pause", "next", "prev:3.0:10.0", "bookmark:42", "rate:1.5", "privacy:true",
+        "resume", "pause", "next", "prev:3.0:10.0", "rate:1.5", "privacy:true",
       ])
   }
 

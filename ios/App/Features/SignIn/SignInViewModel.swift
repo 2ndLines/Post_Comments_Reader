@@ -62,6 +62,20 @@ final class SignInViewModel: ObservableObject {
       guard let preview = devPreviewCode else { return }
       code = preview
     }
+
+    var supportsDebugPasswordSignIn: Bool {
+      authenticator is any DebugPasswordSignInSupporting
+    }
+
+    func signInWithDebugAccount(email targetEmail: String, password: String = "test123456") async {
+      guard let debugAuth = authenticator as? any DebugPasswordSignInSupporting, !isBusy else {
+        return
+      }
+      email = targetEmail
+      await perform(.email) { () async throws(SignInFailure) in
+        _ = try await debugAuth.signInWithPassword(email: targetEmail, password: password)
+      }
+    }
   #endif
 
   /// Hint under the code slots; the validity minutes come from the issued challenge.

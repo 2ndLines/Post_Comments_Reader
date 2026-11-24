@@ -314,6 +314,48 @@ struct BffLiveServicesIntegrationTests {
     try await vault.deleteSecret(accountKey: "bff.session.v1")
     #expect(try await vault.loadSecret(accountKey: "bff.session.v1") == nil)
   }
+
+  #if DEBUG
+    @Test
+    func debugPasswordSignInLogsIntoPreRegisteredGlobalProAccount() async throws {
+      let config = try Self.makeLocalConfig()
+      let transport = MockBffTransport()
+      let keychain = InMemoryKeychainVault()
+      let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .cnRegion)
+      let signer = RequestHmacSigner(
+        signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
+      let auth = BffAccountAuthenticator(
+        config: config, transport: transport, sessionStore: sessionStore,
+        signer: signer, postStore: MemoryEncryptedStore(), epochMsProvider: { 1_700_000_000_000 }
+      )
+      await transport.register(path: "/v2/auth/login") { _, _, _, _ in
+        let json = """
+          {
+            "user": {
+              "account_id": "usr_test_bench",
+              "username": "Test Bench",
+              "home_region": "Global-Region",
+              "subscription_tier": "PRO"
+            },
+            "session": {
+              "access_token": "tok_bench_pro",
+              "home_region": "Global-Region",
+              "hmac_signing_key": "hmac_global_secret"
+            }
+          }
+          """
+        return (200, Data(json.utf8))
+      }
+
+      let summary = try await auth.signInWithPassword(
+        email: "test_bench@gmail.com", password: "test123456")
+      #expect(summary.displayName == "Test Bench")
+      #expect(summary.homeRegion == .globalRegion)
+      #expect(summary.tier == .pro)
+      #expect(await sessionStore.currentRegion() == .globalRegion)
+      #expect(await sessionStore.currentAccessToken() == "tok_bench_pro")
+    }
+  #endif
 }
 
 private actor MissingEntitlementKeychainStub: KeychainStoring {

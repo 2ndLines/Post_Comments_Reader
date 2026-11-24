@@ -15,6 +15,7 @@ public actor SseStreamingOrchestrationClient {
   private let postStore: any EncryptedPostStoring
   private let clock: any AudioClock
   private let config: AudioRuntimeConfig
+  private let regionProvider: (@Sendable () async -> RegionCode)?
 
   private var ephemeralTaskId: String?
   private var lastAckUtteranceSeq = 0
@@ -27,7 +28,8 @@ public actor SseStreamingOrchestrationClient {
     transport: any StreamingHttpTransport,
     postStore: any EncryptedPostStoring,
     clock: any AudioClock = SystemAudioClock(),
-    config: AudioRuntimeConfig = AudioRuntimeConfig()
+    config: AudioRuntimeConfig = AudioRuntimeConfig(),
+    regionProvider: (@Sendable () async -> RegionCode)? = nil
   ) {
     self.router = router
     self.signer = signer
@@ -35,6 +37,7 @@ public actor SseStreamingOrchestrationClient {
     self.postStore = postStore
     self.clock = clock
     self.config = config
+    self.regionProvider = regionProvider
   }
 
   public func acknowledgeUtterance(seq: Int) {
@@ -154,10 +157,12 @@ public actor SseStreamingOrchestrationClient {
 
   private func signHeaders(body: Data) async -> [String: String] {
     let nowMs = await clock.nowEpochMs()
+    let effectiveRegion: RegionCode =
+      if let regionProvider { await regionProvider() } else { router.homeRegion }
     return await signer.signRequestAsync(
       method: "POST",
       path: "/v2/streams/orchestrate",
-      region: router.homeRegion,
+      region: effectiveRegion,
       nowEpochMs: nowMs,
       body: body
     )

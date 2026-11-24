@@ -220,3 +220,29 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     }
   }
 }
+
+#if DEBUG
+  extension BffAccountAuthenticator: DebugPasswordSignInSupporting {
+    func signInWithPassword(email: String, password: String) async throws(SignInFailure)
+      -> AccountSummary
+    {
+      let body = try encodeRequest(BffPasswordLoginRequest(email: email, password: password))
+      let (status, data) = try await postJSON(path: "/v2/auth/login", body: body)
+      guard status == 200 else {
+        throw mapSignInFailure(statusCode: status, data: data)
+      }
+      guard let decoded = try? decoder.decode(BffPasswordLoginOutcomeWire.self, from: data) else {
+        throw .rejected
+      }
+      let session = decoded.toStoredSession()
+      do {
+        try await sessionStore.saveSession(session)
+      } catch {
+        throw .rejected
+      }
+      let summary = session.summary
+      broadcast(.signedIn(summary))
+      return summary
+    }
+  }
+#endif

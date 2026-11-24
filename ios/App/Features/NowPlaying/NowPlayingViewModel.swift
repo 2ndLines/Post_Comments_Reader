@@ -168,15 +168,6 @@ final class NowPlayingViewModel: ObservableObject {
     await refresh()
   }
 
-  func addBookmark() async {
-    guard display.controlsEnabled else { return }
-    do {
-      try await controller.addBookmarkAtCurrentPosition(nowEpochMs: epochMsProvider())
-    } catch {
-      errorMessage = NowPlayingCopy.bookmark
-    }
-  }
-
   func setRate(_ value: Double) async {
     rate = value
     await resumer.setPlaybackRate(value)
