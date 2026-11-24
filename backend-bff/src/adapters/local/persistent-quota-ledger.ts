@@ -339,6 +339,17 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
     this.flushToDisk();
   }
 
+  public applyTierUpgrade(userId: string, newTier: SubscriptionTier): { remainingQuotaMs: number } {
+    this.erasedAccountHashes.delete(sha256HexSync(userId));
+    const { state } = this.ensureAccount(userId, newTier);
+    const tierFloorMs = resolveMonthlyQuotaMsForTier(newTier, this.runtimeParams);
+    if (state.remaining_quota_ms < tierFloorMs) {
+      state.remaining_quota_ms = tierFloorMs;
+    }
+    this.flushToDisk();
+    return { remainingQuotaMs: state.remaining_quota_ms };
+  }
+
   public resetDailyCalls(userId: string, tier: SubscriptionTier): void {
     const { state } = this.ensureAccount(userId, tier);
     state.daily_calls_used = 0;

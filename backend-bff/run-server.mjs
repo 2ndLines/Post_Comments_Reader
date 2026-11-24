@@ -25,9 +25,40 @@ registerHooks({
   },
 });
 
-const serverModuleUrl = pathToFileURL(
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "src/server.ts"),
-).href;
+const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+function loadDotEnvIfPresent(envPath) {
+  if (!fs.existsSync(envPath)) {
+    return;
+  }
+  const raw = fs.readFileSync(envPath, "utf8");
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
+    const eqIndex = trimmed.indexOf("=");
+    if (eqIndex <= 0) {
+      continue;
+    }
+    const key = trimmed.slice(0, eqIndex).trim();
+    let value = trimmed.slice(eqIndex + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (key && process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
+}
+
+loadDotEnvIfPresent(path.resolve(THIS_DIR, "../.env"));
+loadDotEnvIfPresent(path.resolve(THIS_DIR, ".env"));
+
+const serverModuleUrl = pathToFileURL(path.resolve(THIS_DIR, "src/server.ts")).href;
 
 const { startBffServerFromEnv } = await import(serverModuleUrl);
 await startBffServerFromEnv();

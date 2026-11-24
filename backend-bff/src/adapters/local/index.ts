@@ -25,12 +25,18 @@ export {
   EmailCodeChallengeStore,
   type EmailCodeIssueOutcome,
   GoogleSignInRequestSchema,
+  PHONE_CODE_RESEND_COOLDOWN_SEC,
+  PHONE_CODE_TTL_SEC,
   type ParsedAppleIdentity,
+  PhoneCodeChallengeStore,
   type RegionalAuthBootstrapConfig,
   SendEmailCodeRequestSchema,
+  SendPhoneCodeRequestSchema,
   VerifyEmailCodeRequestSchema,
+  VerifyPhoneCodeRequestSchema,
   XSignInRequestSchema,
   normalizeAndValidateEmail,
+  normalizeAndValidatePhone,
   parseAppleIdentityToken,
   resolveRegionalAuthBootstrapConfig,
 } from "./ios-auth-store";
@@ -52,6 +58,18 @@ export { MockTtsProvider } from "./mock-tts-provider";
 export { InMemoryObservabilitySink } from "./observability";
 export { type OpsRoutesDeps, registerWorkbenchV3OpsRoutes } from "./ops-routes";
 export { PersistentQuotaLedger } from "./persistent-quota-ledger";
+export {
+  EmailVerificationProviderSchema,
+  PersistentVerificationConfigStore,
+  type RedactedVerificationCredentialsView,
+  ResendCredentialsPatchSchema,
+  SmsVerificationProviderSchema,
+  type TestVerificationSendInput,
+  TestVerificationSendRequestSchema,
+  type UpdateVerificationProvidersInput,
+  UpdateVerificationProvidersRequestSchema,
+  type VerificationProvidersOpsView,
+} from "./persistent-verification-store";
 export {
   CreateTestRunInputSchema,
   type CreateTestRunInput,
@@ -111,8 +129,27 @@ export {
 } from "./persistent-user-workspace-store";
 export { InMemoryQuotaLedger } from "./quota-ledger";
 export { InMemoryReplayNonceStore } from "./replay-nonce-store";
+export {
+  type CanonicalRecommendedPost,
+  type RecommendedFeedItem,
+  type RecommendedMediaKind,
+  getCanonicalRecommendedPost,
+  listRecommendedFeedItems,
+} from "./recommended-feed";
 export { InMemoryResumeSessionStore } from "./resume-session-store";
 export { ScriptSynthesisService } from "./script-synthesis";
+export {
+  type BillingCatalogItem,
+  type PersistedBillingTransactionRecord,
+  PersistentBillingTransactionStore,
+  type StoreKitBillingRuntimeConfig,
+  StoreKitVerifyRequestSchema,
+  type VerifiedStoreKitTransaction,
+  buildBillingCatalog,
+  processAppleBillingVerification,
+  resolveStoreKitBillingConfig,
+  verifyStoreKitSignedTransaction,
+} from "./storekit-billing";
 export {
   SuiteExecutionOptionsSchema,
   type SuiteExecutionOptions,

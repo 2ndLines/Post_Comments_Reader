@@ -1,18 +1,32 @@
+import crypto from "node:crypto";
 import type { Context, Hono } from "hono";
-import type { BffError, BffHttpStatus } from "../../domain/contracts";
+import type { BffError, BffHttpStatus, RegionCode } from "../../domain/contracts";
+import { type RuntimeParams, mergeRuntimeParams } from "../../domain/runtime-params";
+import { sha256HexSync } from "../../domain/sha256";
 import { RouteSimulationInputSchema, simulateTtsRoutingCosts } from "../../domain/tts-pricing";
 import {
   type SecurityGateDeps,
   extractSanitizedTraceId,
   verifySignedGatewayRequest,
 } from "../../pipeline/security-gate";
+import type { VerificationDeliveryRouterPort } from "../../ports";
+import {
+  RegionalVerificationDeliveryRouter,
+  type VerificationDeliveryRuntimeConfig,
+  resolveVerificationDeliveryConfig,
+} from "../cloud/verification-delivery";
 import type { DiskBackedDualDomainAudioCache } from "./disk-dual-domain-cache";
 import {
   AppleSignInRequestSchema,
+  EMAIL_CODE_TTL_SEC,
   EmailCodeChallengeStore,
   GoogleSignInRequestSchema,
+  PHONE_CODE_TTL_SEC,
+  PhoneCodeChallengeStore,
   SendEmailCodeRequestSchema,
+  SendPhoneCodeRequestSchema,
   VerifyEmailCodeRequestSchema,
+  VerifyPhoneCodeRequestSchema,
   XSignInRequestSchema,
 } from "./ios-auth-store";
 import { inspectMacOsNativeTts } from "./macos-say-tts";
@@ -49,8 +63,19 @@ import {
   UpdateUserWorkspacePolicyRequestSchema,
   UpsertUserPostScriptRequestSchema,
 } from "./persistent-user-workspace-store";
+import {
+  type PersistentVerificationConfigStore,
+  TestVerificationSendRequestSchema,
+  UpdateVerificationProvidersRequestSchema,
+} from "./persistent-verification-store";
 import { parseUserPostSource } from "./post-link-parser";
 import type { ScriptSynthesisService } from "./script-synthesis";
+import {
+  type PersistentBillingTransactionStore,
+  type StoreKitBillingRuntimeConfig,
+  processAppleBillingVerification,
+  resolveStoreKitBillingConfig,
+} from "./storekit-billing";
 import { SuiteExecutionOptionsSchema, type TestingSuiteRunner } from "./testing-suite-runner";
 
 export interface OpsRoutesDeps {
@@ -65,8 +90,16 @@ export interface OpsRoutesDeps {
   readonly testingSuiteRunner: TestingSuiteRunner;
   readonly securityDeps: SecurityGateDeps;
   readonly orchestratorUrl: string;
+  readonly deployRegion?: RegionCode;
+  readonly runtimeParams?: RuntimeParams;
   readonly emailChallengeStore?: EmailCodeChallengeStore;
+  readonly phoneChallengeStore?: PhoneCodeChallengeStore;
   readonly oidcConfig?: Partial<OidcAuthRuntimeConfig>;
+  readonly verificationDeliveryConfig?: Partial<VerificationDeliveryRuntimeConfig>;
+  readonly verificationDeliveryRouter?: VerificationDeliveryRouterPort;
+  readonly verificationConfigStore?: PersistentVerificationConfigStore;
+  readonly storeKitBillingConfig?: Partial<StoreKitBillingRuntimeConfig>;
+  readonly billingTxStore?: PersistentBillingTransactionStore;
   readonly fetchImpl?: typeof fetch;
 }
 
@@ -80,7 +113,9 @@ function normalizeHeadersMap(rawHeaders: Headers): Map<string, string | undefine
 
 function resolveTraceIdOrFallback(c: Context): string {
   const sanitized = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
-  return sanitized === "invalid_trace_id" ? "trc_ops_local_req" : sanitized;
+  return sanitized === "invalid_trace_id"
+    ? `trc_${crypto.randomBytes(8).toString("hex")}`
+    : sanitized;
 }
 
 function respondBffError(c: Context, err: BffError): Response {
@@ -541,10 +576,40 @@ function registerUserWorkspaceRoutes(
   });
 }
 
+function shouldExposeDevVerificationCode(): boolean {
+  return process.env.NODE_ENV !== "production" && process.env.PCR_DEV_EXPOSE_EMAIL_CODE !== "0";
+}
+
+function resolveActiveDeliveryRouter(
+  deps: OpsRoutesDeps,
+  fallbackRouter: VerificationDeliveryRouterPort,
+  fetchImpl: typeof fetch,
+): VerificationDeliveryRouterPort {
+  if (deps.verificationDeliveryRouter) {
+    return deps.verificationDeliveryRouter;
+  }
+  if (deps.verificationConfigStore) {
+    return deps.verificationConfigStore.buildRouter(fetchImpl, deps.securityDeps.nowEpochMs);
+  }
+  return fallbackRouter;
+}
+
+function resolveAllowGlobalSms(
+  deps: OpsRoutesDeps,
+  fallbackConfig: VerificationDeliveryRuntimeConfig,
+): boolean {
+  if (deps.verificationConfigStore) {
+    return deps.verificationConfigStore.getEffectiveRuntimeConfig().allowGlobalSms;
+  }
+  return fallbackConfig.allowGlobalSms;
+}
+
 async function handleSendEmailCodeRequest(
   c: Context,
   deps: OpsRoutesDeps,
   emailStore: EmailCodeChallengeStore,
+  fallbackRouter: VerificationDeliveryRouterPort,
+  fetchImpl: typeof fetch,
 ): Promise<Response> {
   const traceId = resolveTraceIdOrFallback(c);
   const body = await parseJsonOrNull(c);
@@ -557,14 +622,145 @@ async function handleSendEmailCodeRequest(
       trace_id: traceId,
     });
   }
-  const exposeDevCode =
-    process.env.NODE_ENV !== "production" && process.env.PCR_DEV_EXPOSE_EMAIL_CODE !== "0";
-  const outcome = emailStore.issueChallenge({
+  const regionCode = parsed.data.home_region ?? deps.deployRegion ?? "Global-Region";
+  const issued = emailStore.issueForDelivery({
     email: parsed.data.email,
     nowEpochMs: deps.securityDeps.nowEpochMs(),
     traceId,
-    exposeDevCode,
   });
+  if (!issued.ok) {
+    return respondBffError(c, issued.error);
+  }
+  const activeRouter = resolveActiveDeliveryRouter(deps, fallbackRouter, fetchImpl);
+  const dispatched = await activeRouter.dispatch({
+    channel: "email",
+    regionCode,
+    destination: issued.value.destination,
+    code: issued.value.code,
+    ttlSec: EMAIL_CODE_TTL_SEC,
+    ...(parsed.data.locale !== undefined ? { locale: parsed.data.locale } : {}),
+    traceId,
+  });
+  if (!dispatched.ok) {
+    emailStore.rollbackChallenge(issued.value.destination, issued.value.outcome.issued_at_epoch_ms);
+    return respondBffError(c, dispatched.error);
+  }
+  const showCode = shouldExposeDevVerificationCode() && dispatched.value.isDryRunMock;
+  return c.json(
+    {
+      ...issued.value.outcome,
+      ...(showCode ? { dev_preview_code: issued.value.code } : {}),
+    },
+    200,
+  );
+}
+
+async function handleSendPhoneCodeRequest(
+  c: Context,
+  deps: OpsRoutesDeps,
+  phoneStore: PhoneCodeChallengeStore,
+  fallbackRouter: VerificationDeliveryRouterPort,
+  deliveryConfig: VerificationDeliveryRuntimeConfig,
+  fetchImpl: typeof fetch,
+): Promise<Response> {
+  const traceId = resolveTraceIdOrFallback(c);
+  const body = await parseJsonOrNull(c);
+  const parsed = SendPhoneCodeRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return respondBffError(c, {
+      status: 400,
+      error_code: "INVALID_PHONE",
+      message: parsed.error.issues.map((i) => i.message).join("; "),
+      trace_id: traceId,
+    });
+  }
+  const regionCode = parsed.data.home_region ?? deps.deployRegion ?? "Global-Region";
+  if (regionCode === "Global-Region" && !resolveAllowGlobalSms(deps, deliveryConfig)) {
+    return respondBffError(c, {
+      status: 403,
+      error_code: "PROVIDER_UNAVAILABLE_IN_REGION",
+      message: "Phone code sign-in is not enabled in Global-Region.",
+      trace_id: traceId,
+    });
+  }
+  const issued = phoneStore.issueForDelivery({
+    phone: parsed.data.phone,
+    nowEpochMs: deps.securityDeps.nowEpochMs(),
+    traceId,
+  });
+  if (!issued.ok) {
+    return respondBffError(c, issued.error);
+  }
+  const activeRouter = resolveActiveDeliveryRouter(deps, fallbackRouter, fetchImpl);
+  const dispatched = await activeRouter.dispatch({
+    channel: "sms",
+    regionCode,
+    destination: issued.value.destination,
+    code: issued.value.code,
+    ttlSec: PHONE_CODE_TTL_SEC,
+    ...(parsed.data.locale !== undefined ? { locale: parsed.data.locale } : {}),
+    traceId,
+  });
+  if (!dispatched.ok) {
+    phoneStore.rollbackChallenge(issued.value.destination, issued.value.outcome.issued_at_epoch_ms);
+    return respondBffError(c, dispatched.error);
+  }
+  const showCode = shouldExposeDevVerificationCode() && dispatched.value.isDryRunMock;
+  return c.json(
+    {
+      ...issued.value.outcome,
+      ...(showCode ? { dev_preview_code: issued.value.code } : {}),
+    },
+    200,
+  );
+}
+
+async function handleVerifyPhoneCodeRequest(
+  c: Context,
+  deps: OpsRoutesDeps,
+  phoneStore: PhoneCodeChallengeStore,
+  deliveryConfig: VerificationDeliveryRuntimeConfig,
+): Promise<Response> {
+  const traceId = resolveTraceIdOrFallback(c);
+  const body = await parseJsonOrNull(c);
+  const parsed = VerifyPhoneCodeRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    const phoneFailed = parsed.error.issues.some((issue) => issue.path[0] === "phone");
+    return respondBffError(c, {
+      status: 400,
+      error_code: phoneFailed ? "INVALID_PHONE" : "INVALID_PHONE_CODE",
+      message: parsed.error.issues.map((i) => i.message).join("; "),
+      trace_id: traceId,
+    });
+  }
+  const regionCode = parsed.data.home_region ?? deps.deployRegion ?? "Global-Region";
+  if (regionCode === "Global-Region" && !resolveAllowGlobalSms(deps, deliveryConfig)) {
+    return respondBffError(c, {
+      status: 403,
+      error_code: "PROVIDER_UNAVAILABLE_IN_REGION",
+      message: "Phone code sign-in is not enabled in Global-Region.",
+      trace_id: traceId,
+    });
+  }
+  const verified = phoneStore.verifyAndConsume({
+    phone: parsed.data.phone,
+    code: parsed.data.code,
+    nowEpochMs: deps.securityDeps.nowEpochMs(),
+    traceId,
+  });
+  if (!verified.ok) {
+    return respondBffError(c, verified.error);
+  }
+  const phoneSubHash = sha256HexSync(`phone:${verified.value.phone}`);
+  const outcome = await deps.userStore.loginOrRegisterByExternalIdentity(
+    {
+      provider: "phone",
+      providerSubHash: phoneSubHash,
+      emailVerified: false,
+      homeRegion: regionCode,
+    },
+    traceId,
+  );
   if (!outcome.ok) {
     return respondBffError(c, outcome.error);
   }
@@ -769,10 +965,15 @@ async function handleXSignInRequest(
 function registerAuthAndUserRoutes(
   app: Hono,
   deps: OpsRoutesDeps,
-  emailStore: EmailCodeChallengeStore,
-  oidcVerifier: OidcJwksVerifier,
-  oidcConfig: OidcAuthRuntimeConfig,
-  fetchImpl: typeof fetch,
+  authCtx: {
+    readonly emailStore: EmailCodeChallengeStore;
+    readonly phoneStore: PhoneCodeChallengeStore;
+    readonly deliveryRouter: VerificationDeliveryRouterPort;
+    readonly deliveryConfig: VerificationDeliveryRuntimeConfig;
+    readonly oidcVerifier: OidcJwksVerifier;
+    readonly oidcConfig: OidcAuthRuntimeConfig;
+    readonly fetchImpl: typeof fetch;
+  },
 ): void {
   app.post("/v2/auth/register", async (c) => {
     const traceId = resolveTraceIdOrFallback(c);
@@ -812,13 +1013,121 @@ function registerAuthAndUserRoutes(
     return c.json(res.value, 200);
   });
 
-  app.post("/v2/auth/email-code/send", (c) => handleSendEmailCodeRequest(c, deps, emailStore));
-  app.post("/v2/auth/email-code/verify", (c) => handleVerifyEmailCodeRequest(c, deps, emailStore));
-  app.post("/v2/auth/apple", (c) => handleAppleSignInRequest(c, deps, oidcVerifier, oidcConfig));
-  app.post("/v2/auth/google", (c) => handleGoogleSignInRequest(c, deps, oidcVerifier, oidcConfig));
-  app.post("/v2/auth/x", (c) => handleXSignInRequest(c, deps, oidcConfig, fetchImpl));
+  app.post("/v2/auth/email-code/send", (c) =>
+    handleSendEmailCodeRequest(
+      c,
+      deps,
+      authCtx.emailStore,
+      authCtx.deliveryRouter,
+      authCtx.fetchImpl,
+    ),
+  );
+  app.post("/v2/auth/email-code/verify", (c) =>
+    handleVerifyEmailCodeRequest(c, deps, authCtx.emailStore),
+  );
+  app.post("/v2/auth/phone-code/send", (c) =>
+    handleSendPhoneCodeRequest(
+      c,
+      deps,
+      authCtx.phoneStore,
+      authCtx.deliveryRouter,
+      authCtx.deliveryConfig,
+      authCtx.fetchImpl,
+    ),
+  );
+  app.post("/v2/auth/phone-code/verify", (c) =>
+    handleVerifyPhoneCodeRequest(c, deps, authCtx.phoneStore, authCtx.deliveryConfig),
+  );
+  app.post("/v2/auth/apple", (c) =>
+    handleAppleSignInRequest(c, deps, authCtx.oidcVerifier, authCtx.oidcConfig),
+  );
+  app.post("/v2/auth/google", (c) =>
+    handleGoogleSignInRequest(c, deps, authCtx.oidcVerifier, authCtx.oidcConfig),
+  );
+  app.post("/v2/auth/x", (c) =>
+    handleXSignInRequest(c, deps, authCtx.oidcConfig, authCtx.fetchImpl),
+  );
 
   app.post("/v2/auth/logout", (c) => handleLogoutRequest(c));
+
+  app.get("/v2/ops/verification/providers", (c) => {
+    if (deps.verificationConfigStore) {
+      return c.json(deps.verificationConfigStore.getOpsView(authCtx.fetchImpl), 200);
+    }
+    return c.json({ providers: authCtx.deliveryRouter.getActiveProvidersSnapshot() }, 200);
+  });
+
+  app.put("/v2/ops/verification/providers", async (c) => {
+    const traceId = resolveTraceIdOrFallback(c);
+    if (!deps.verificationConfigStore) {
+      return respondBffError(c, {
+        status: 503,
+        error_code: "VERIFICATION_CONFIG_STORE_UNAVAILABLE",
+        message: "Persistent verification config store is not mounted.",
+        trace_id: traceId,
+      });
+    }
+    const body = await parseJsonOrNull(c);
+    const parsed = UpdateVerificationProvidersRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return respondBffError(c, {
+        status: 400,
+        error_code: "INVALID_VERIFICATION_CONFIG_PAYLOAD",
+        message: parsed.error.issues.map((i) => i.message).join("; "),
+        trace_id: traceId,
+      });
+    }
+    const updated = deps.verificationConfigStore.applyUpdate(parsed.data);
+    return c.json(updated, 200);
+  });
+
+  app.post("/v2/ops/verification/test-send", async (c) => {
+    const traceId = resolveTraceIdOrFallback(c);
+    const body = await parseJsonOrNull(c);
+    const parsed = TestVerificationSendRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return respondBffError(c, {
+        status: 400,
+        error_code: "INVALID_TEST_SEND_PAYLOAD",
+        message: parsed.error.issues.map((i) => i.message).join("; "),
+        trace_id: traceId,
+      });
+    }
+    const startedMs = Date.now();
+    const router =
+      deps.verificationConfigStore && !deps.verificationDeliveryRouter
+        ? deps.verificationConfigStore.buildRouter(
+            authCtx.fetchImpl,
+            deps.securityDeps.nowEpochMs,
+            parsed.data.draft_resend,
+          )
+        : resolveActiveDeliveryRouter(deps, authCtx.deliveryRouter, authCtx.fetchImpl);
+    const testCode = String(crypto.randomInt(100_000, 1_000_000));
+    const dispatched = await router.dispatch({
+      channel: parsed.data.channel,
+      regionCode: parsed.data.region_code,
+      destination: parsed.data.destination,
+      code: testCode,
+      ttlSec: EMAIL_CODE_TTL_SEC,
+      ...(parsed.data.locale !== undefined ? { locale: parsed.data.locale } : {}),
+      traceId,
+    });
+    if (!dispatched.ok) {
+      return respondBffError(c, dispatched.error);
+    }
+    return c.json(
+      {
+        sent: true,
+        provider_id: dispatched.value.providerId,
+        channel: dispatched.value.channel,
+        region_code: dispatched.value.regionCode,
+        message_id: dispatched.value.messageId,
+        is_dry_run_mock: dispatched.value.isDryRunMock,
+        latency_ms: Math.max(0, Date.now() - startedMs),
+      },
+      200,
+    );
+  });
 
   app.post("/v2/ops/users/batch-seed", async (c) => {
     const traceId = resolveTraceIdOrFallback(c);
@@ -1211,12 +1520,74 @@ function registerTestingSuiteRoutes(app: Hono, deps: OpsRoutesDeps): void {
   });
 }
 
+function registerBillingVerificationRoute(app: Hono, deps: OpsRoutesDeps): void {
+  const billingConfig = resolveStoreKitBillingConfig(deps.storeKitBillingConfig);
+  const runtimeParams = deps.runtimeParams ?? mergeRuntimeParams();
+  app.post("/v2/billing/apple/verify", async (c) => {
+    const billingTxStore = deps.billingTxStore;
+    const rawBodyText = await c.req.text();
+    const verified = await verifySignedGatewayRequest(deps.securityDeps, {
+      method: "POST",
+      path: "/v2/billing/apple/verify",
+      headers: normalizeHeadersMap(c.req.raw.headers),
+      rawBodyText,
+    });
+    if (!verified.ok) {
+      return respondBffError(c, verified.error);
+    }
+    if (!billingTxStore) {
+      return respondBffError(c, {
+        status: 503,
+        error_code: "BILLING_STORE_UNAVAILABLE",
+        message: "Billing persistence store is not mounted.",
+        trace_id: verified.value.traceId,
+      });
+    }
+    let parsedBody: unknown = null;
+    try {
+      parsedBody = JSON.parse(rawBodyText) as unknown;
+    } catch {
+      parsedBody = null;
+    }
+    const result = await processAppleBillingVerification({
+      userId: verified.value.principal.userId,
+      accountScopeHash: verified.value.principal.accountScopeHash,
+      body: parsedBody,
+      billingConfig,
+      billingTxStore,
+      userStore: deps.userStore,
+      quotaLedger: deps.quotaLedger,
+      runtimeParams,
+      nowEpochMs: deps.securityDeps.nowEpochMs,
+      traceId: verified.value.traceId,
+    });
+    if (!result.ok) {
+      return respondBffError(c, result.error);
+    }
+    return c.json(result.value, 200);
+  });
+}
+
 export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): void {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const emailStore = deps.emailChallengeStore ?? new EmailCodeChallengeStore();
+  const phoneStore = deps.phoneChallengeStore ?? new PhoneCodeChallengeStore();
+  const deliveryConfig = resolveVerificationDeliveryConfig(deps.verificationDeliveryConfig);
+  const deliveryRouter =
+    deps.verificationDeliveryRouter ??
+    new RegionalVerificationDeliveryRouter(deliveryConfig, fetchImpl, deps.securityDeps.nowEpochMs);
   const oidcConfig = resolveOidcAuthRuntimeConfig(deps.oidcConfig);
   const oidcVerifier = new OidcJwksVerifier(fetchImpl, oidcConfig.jwksCacheTtlMs);
-  registerAuthAndUserRoutes(app, deps, emailStore, oidcVerifier, oidcConfig, fetchImpl);
+  registerAuthAndUserRoutes(app, deps, {
+    emailStore,
+    phoneStore,
+    deliveryRouter,
+    deliveryConfig,
+    oidcVerifier,
+    oidcConfig,
+    fetchImpl,
+  });
+  registerBillingVerificationRoute(app, deps);
   registerUserWorkspaceRoutes(app, deps, fetchImpl);
   registerTtsVendorAndScriptRoutes(app, deps);
   registerRoutingAndCacheOpsRoutes(app, deps);

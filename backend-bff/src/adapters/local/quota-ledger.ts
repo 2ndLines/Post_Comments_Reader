@@ -164,6 +164,16 @@ export class InMemoryQuotaLedger implements QuotaLedgerPort {
     state.remainingQuotaMs = Math.max(0, Math.round(remainingQuotaMs));
   }
 
+  public applyTierUpgrade(userId: string, newTier: SubscriptionTier): { remainingQuotaMs: number } {
+    this.erasedAccountHashes.delete(sha256HexSync(userId));
+    const state = this.ensureAccount(userId, newTier);
+    const tierFloorMs = resolveMonthlyQuotaMsForTier(newTier, this.runtimeParams);
+    if (state.remainingQuotaMs < tierFloorMs) {
+      state.remainingQuotaMs = tierFloorMs;
+    }
+    return { remainingQuotaMs: state.remainingQuotaMs };
+  }
+
   public async inspectAccountForTest(userId: string): Promise<{
     readonly remainingQuotaMs: number;
     readonly dailyCallsUsed: number;

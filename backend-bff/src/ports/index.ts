@@ -1,3 +1,16 @@
+export type { DocumentStorePort, DocumentStoreRecord } from "./document-store";
+export type {
+  EmailVerificationProviderId,
+  RegionalVerificationProviderSnapshot,
+  SmsVerificationProviderId,
+  VerificationChannel,
+  VerificationDeliveryRouterPort,
+  VerificationDispatchReceipt,
+  VerificationDispatchRequest,
+  VerificationProviderId,
+  VerificationProviderPort,
+} from "./verification-delivery";
+
 import type {
   BffError,
   CacheDomain,

@@ -14,11 +14,17 @@ export const EMAIL_CODE_RATE_WINDOW_SEC = 900;
 export const EMAIL_CODE_MAX_REQUESTS_PER_WINDOW = 5;
 export const EMAIL_CODE_MAX_VERIFY_ATTEMPTS = 5;
 
+export const PHONE_CODE_RESEND_COOLDOWN_SEC = EMAIL_CODE_RESEND_COOLDOWN_SEC;
+export const PHONE_CODE_TTL_SEC = EMAIL_CODE_TTL_SEC;
+
 const SIMPLE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const E164_PHONE_RE = /^\+[1-9]\d{6,14}$/;
+const CN_LOCAL_MOBILE_RE = /^1[3-9]\d{9}$/;
 
 export const SendEmailCodeRequestSchema = z
   .object({
     email: z.string().trim().min(1).max(160),
+    locale: z.string().trim().min(2).max(16).optional(),
     home_region: RegionCodeSchema.optional(),
   })
   .strict();
@@ -26,6 +32,22 @@ export const SendEmailCodeRequestSchema = z
 export const VerifyEmailCodeRequestSchema = z
   .object({
     email: z.string().trim().min(1).max(160),
+    code: z.string().trim().min(1).max(16),
+    home_region: RegionCodeSchema.optional(),
+  })
+  .strict();
+
+export const SendPhoneCodeRequestSchema = z
+  .object({
+    phone: z.string().trim().min(1).max(32),
+    locale: z.string().trim().min(2).max(16).optional(),
+    home_region: RegionCodeSchema.optional(),
+  })
+  .strict();
+
+export const VerifyPhoneCodeRequestSchema = z
+  .object({
+    phone: z.string().trim().min(1).max(32),
     code: z.string().trim().min(1).max(16),
     home_region: RegionCodeSchema.optional(),
   })
@@ -137,6 +159,17 @@ export function normalizeAndValidateEmail(rawEmail: string): string | null {
   return normalized;
 }
 
+export function normalizeAndValidatePhone(rawPhone: string): string | null {
+  const compact = rawPhone.replace(/[\s()-]/g, "").trim();
+  if (CN_LOCAL_MOBILE_RE.test(compact)) {
+    return `+86${compact}`;
+  }
+  if (!E164_PHONE_RE.test(compact)) {
+    return null;
+  }
+  return compact;
+}
+
 function timingSafeHexEquals(aHex: string, bHex: string): boolean {
   if (aHex.length !== bHex.length || aHex.length === 0) {
     return false;
@@ -149,22 +182,41 @@ function timingSafeHexEquals(aHex: string, bHex: string): boolean {
   return crypto.timingSafeEqual(aBuf, bBuf);
 }
 
-export class EmailCodeChallengeStore {
-  private readonly challengesByEmail = new Map<string, StoredEmailChallenge>();
-  private readonly requestTimestampsByEmail = new Map<string, number[]>();
+interface OtpStorePolicy {
+  readonly normalizeDestination: (raw: string) => string | null;
+  readonly invalidDestinationCode: string;
+  readonly invalidDestinationMessage: string;
+  readonly invalidCodeErrorCode: string;
+  readonly expiredCodeErrorCode: string;
+}
 
-  public issueChallenge(params: {
-    readonly email: string;
+export interface IssuedOtpForDelivery {
+  readonly destination: string;
+  readonly code: string;
+  readonly outcome: Omit<EmailCodeIssueOutcome, "dev_preview_code">;
+}
+
+class BaseOtpChallengeStore {
+  private readonly challengesByDest = new Map<string, StoredEmailChallenge>();
+  private readonly requestTimestampsByDest = new Map<string, number[]>();
+
+  constructor(private readonly policy: OtpStorePolicy) {}
+
+  public issueForDelivery(params: {
+    readonly destination: string;
     readonly nowEpochMs: number;
     readonly traceId: string;
-    readonly exposeDevCode: boolean;
-  }): Result<EmailCodeIssueOutcome, BffError> {
-    const email = normalizeAndValidateEmail(params.email);
-    if (!email) {
-      return makeAuthError(400, "INVALID_EMAIL", "Email format is invalid.", params.traceId);
+  }): Result<IssuedOtpForDelivery, BffError> {
+    const dest = this.policy.normalizeDestination(params.destination);
+    if (!dest) {
+      return makeAuthError(
+        400,
+        this.policy.invalidDestinationCode,
+        this.policy.invalidDestinationMessage,
+        params.traceId,
+      );
     }
-
-    const existing = this.challengesByEmail.get(email);
+    const existing = this.challengesByDest.get(dest);
     const cooldownMs = EMAIL_CODE_RESEND_COOLDOWN_SEC * 1000;
     if (existing && params.nowEpochMs - existing.issuedAtEpochMs < cooldownMs) {
       return makeAuthError(
@@ -174,13 +226,12 @@ export class EmailCodeChallengeStore {
         params.traceId,
       );
     }
-
     const windowStartMs = params.nowEpochMs - EMAIL_CODE_RATE_WINDOW_SEC * 1000;
-    const recentTimestamps = (this.requestTimestampsByEmail.get(email) ?? []).filter(
+    const recentTimestamps = (this.requestTimestampsByDest.get(dest) ?? []).filter(
       (tsMs) => tsMs > windowStartMs,
     );
     if (recentTimestamps.length >= EMAIL_CODE_MAX_REQUESTS_PER_WINDOW) {
-      this.requestTimestampsByEmail.set(email, recentTimestamps);
+      this.requestTimestampsByDest.set(dest, recentTimestamps);
       return makeAuthError(
         429,
         "TOO_MANY_REQUESTS",
@@ -191,24 +242,157 @@ export class EmailCodeChallengeStore {
 
     const code = String(crypto.randomInt(100_000, 1_000_000));
     const issuedAtMs = params.nowEpochMs;
-    const expiresAtMs = issuedAtMs + EMAIL_CODE_TTL_SEC * 1000;
-
-    this.challengesByEmail.set(email, {
-      codeHashHex: sha256HexSync(`${email}:${code}`),
+    this.challengesByDest.set(dest, {
+      codeHashHex: sha256HexSync(`${dest}:${code}`),
       issuedAtEpochMs: issuedAtMs,
-      expiresAtEpochMs: expiresAtMs,
+      expiresAtEpochMs: issuedAtMs + EMAIL_CODE_TTL_SEC * 1000,
       attempts: 0,
     });
     recentTimestamps.push(issuedAtMs);
-    this.requestTimestampsByEmail.set(email, recentTimestamps);
+    this.requestTimestampsByDest.set(dest, recentTimestamps);
 
     return {
       ok: true,
       value: {
-        resend_cooldown_sec: EMAIL_CODE_RESEND_COOLDOWN_SEC,
-        issued_at_epoch_ms: issuedAtMs,
-        expires_in_sec: EMAIL_CODE_TTL_SEC,
-        ...(params.exposeDevCode ? { dev_preview_code: code } : {}),
+        destination: dest,
+        code,
+        outcome: {
+          resend_cooldown_sec: EMAIL_CODE_RESEND_COOLDOWN_SEC,
+          issued_at_epoch_ms: issuedAtMs,
+          expires_in_sec: EMAIL_CODE_TTL_SEC,
+        },
+      },
+    };
+  }
+
+  public rollbackIssuedChallenge(destination: string, issuedAtEpochMs: number): void {
+    const dest = this.policy.normalizeDestination(destination);
+    if (!dest) {
+      return;
+    }
+    const current = this.challengesByDest.get(dest);
+    if (current && current.issuedAtEpochMs === issuedAtEpochMs) {
+      this.challengesByDest.delete(dest);
+    }
+    const timestamps = this.requestTimestampsByDest.get(dest);
+    if (timestamps) {
+      this.requestTimestampsByDest.set(
+        dest,
+        timestamps.filter((ts) => ts !== issuedAtEpochMs),
+      );
+    }
+  }
+
+  public verifyAndConsume(params: {
+    readonly destination: string;
+    readonly code: string;
+    readonly nowEpochMs: number;
+    readonly traceId: string;
+  }): Result<{ readonly destination: string }, BffError> {
+    const dest = this.policy.normalizeDestination(params.destination);
+    if (!dest) {
+      return makeAuthError(
+        400,
+        this.policy.invalidDestinationCode,
+        this.policy.invalidDestinationMessage,
+        params.traceId,
+      );
+    }
+    const trimmedCode = params.code.trim();
+    if (!/^\d{6}$/.test(trimmedCode)) {
+      return makeAuthError(
+        400,
+        this.policy.invalidCodeErrorCode,
+        "Verification code must be 6 digits.",
+        params.traceId,
+      );
+    }
+    const challenge = this.challengesByDest.get(dest);
+    if (!challenge || params.nowEpochMs >= challenge.expiresAtEpochMs) {
+      this.challengesByDest.delete(dest);
+      return makeAuthError(
+        410,
+        this.policy.expiredCodeErrorCode,
+        "Verification code is missing or has expired.",
+        params.traceId,
+      );
+    }
+    const candidateHash = sha256HexSync(`${dest}:${trimmedCode}`);
+    if (!timingSafeHexEquals(candidateHash, challenge.codeHashHex)) {
+      return this.recordFailedAttempt(dest, challenge, params.traceId);
+    }
+    this.challengesByDest.delete(dest);
+    return { ok: true, value: { destination: dest } };
+  }
+
+  private recordFailedAttempt(
+    dest: string,
+    challenge: StoredEmailChallenge,
+    traceId: string,
+  ): Result<never, BffError> {
+    challenge.attempts += 1;
+    if (challenge.attempts >= EMAIL_CODE_MAX_VERIFY_ATTEMPTS) {
+      this.challengesByDest.delete(dest);
+      return makeAuthError(
+        429,
+        "TOO_MANY_REQUESTS",
+        "Too many incorrect verification attempts.",
+        traceId,
+      );
+    }
+    return makeAuthError(
+      401,
+      this.policy.invalidCodeErrorCode,
+      "Verification code is incorrect.",
+      traceId,
+    );
+  }
+}
+
+export class EmailCodeChallengeStore {
+  private readonly inner = new BaseOtpChallengeStore({
+    normalizeDestination: normalizeAndValidateEmail,
+    invalidDestinationCode: "INVALID_EMAIL",
+    invalidDestinationMessage: "Email format is invalid.",
+    invalidCodeErrorCode: "INVALID_EMAIL_CODE",
+    expiredCodeErrorCode: "EMAIL_CODE_EXPIRED",
+  });
+
+  public issueForDelivery(params: {
+    readonly email: string;
+    readonly nowEpochMs: number;
+    readonly traceId: string;
+  }): Result<IssuedOtpForDelivery, BffError> {
+    return this.inner.issueForDelivery({
+      destination: params.email,
+      nowEpochMs: params.nowEpochMs,
+      traceId: params.traceId,
+    });
+  }
+
+  public rollbackChallenge(email: string, issuedAtEpochMs: number): void {
+    this.inner.rollbackIssuedChallenge(email, issuedAtEpochMs);
+  }
+
+  public issueChallenge(params: {
+    readonly email: string;
+    readonly nowEpochMs: number;
+    readonly traceId: string;
+    readonly exposeDevCode: boolean;
+  }): Result<EmailCodeIssueOutcome, BffError> {
+    const res = this.issueForDelivery({
+      email: params.email,
+      nowEpochMs: params.nowEpochMs,
+      traceId: params.traceId,
+    });
+    if (!res.ok) {
+      return res;
+    }
+    return {
+      ok: true,
+      value: {
+        ...res.value.outcome,
+        ...(params.exposeDevCode ? { dev_preview_code: res.value.code } : {}),
       },
     };
   }
@@ -219,62 +403,60 @@ export class EmailCodeChallengeStore {
     readonly nowEpochMs: number;
     readonly traceId: string;
   }): Result<{ readonly email: string }, BffError> {
-    const email = normalizeAndValidateEmail(params.email);
-    if (!email) {
-      return makeAuthError(400, "INVALID_EMAIL", "Email format is invalid.", params.traceId);
+    const res = this.inner.verifyAndConsume({
+      destination: params.email,
+      code: params.code,
+      nowEpochMs: params.nowEpochMs,
+      traceId: params.traceId,
+    });
+    if (!res.ok) {
+      return res;
     }
+    return { ok: true, value: { email: res.value.destination } };
+  }
+}
 
-    const trimmedCode = params.code.trim();
-    if (!/^\d{6}$/.test(trimmedCode)) {
-      return makeAuthError(
-        400,
-        "INVALID_EMAIL_CODE",
-        "Verification code must be 6 digits.",
-        params.traceId,
-      );
-    }
+export class PhoneCodeChallengeStore {
+  private readonly inner = new BaseOtpChallengeStore({
+    normalizeDestination: normalizeAndValidatePhone,
+    invalidDestinationCode: "INVALID_PHONE",
+    invalidDestinationMessage: "Phone number format is invalid.",
+    invalidCodeErrorCode: "INVALID_PHONE_CODE",
+    expiredCodeErrorCode: "PHONE_CODE_EXPIRED",
+  });
 
-    const challenge = this.challengesByEmail.get(email);
-    if (!challenge) {
-      return makeAuthError(
-        410,
-        "EMAIL_CODE_EXPIRED",
-        "Verification code is missing or has expired.",
-        params.traceId,
-      );
-    }
-    if (params.nowEpochMs >= challenge.expiresAtEpochMs) {
-      this.challengesByEmail.delete(email);
-      return makeAuthError(
-        410,
-        "EMAIL_CODE_EXPIRED",
-        "Verification code has expired.",
-        params.traceId,
-      );
-    }
+  public issueForDelivery(params: {
+    readonly phone: string;
+    readonly nowEpochMs: number;
+    readonly traceId: string;
+  }): Result<IssuedOtpForDelivery, BffError> {
+    return this.inner.issueForDelivery({
+      destination: params.phone,
+      nowEpochMs: params.nowEpochMs,
+      traceId: params.traceId,
+    });
+  }
 
-    const candidateHash = sha256HexSync(`${email}:${trimmedCode}`);
-    if (!timingSafeHexEquals(candidateHash, challenge.codeHashHex)) {
-      challenge.attempts += 1;
-      if (challenge.attempts >= EMAIL_CODE_MAX_VERIFY_ATTEMPTS) {
-        this.challengesByEmail.delete(email);
-        return makeAuthError(
-          429,
-          "TOO_MANY_REQUESTS",
-          "Too many incorrect verification attempts.",
-          params.traceId,
-        );
-      }
-      return makeAuthError(
-        401,
-        "INVALID_EMAIL_CODE",
-        "Verification code is incorrect.",
-        params.traceId,
-      );
-    }
+  public rollbackChallenge(phone: string, issuedAtEpochMs: number): void {
+    this.inner.rollbackIssuedChallenge(phone, issuedAtEpochMs);
+  }
 
-    this.challengesByEmail.delete(email);
-    return { ok: true, value: { email } };
+  public verifyAndConsume(params: {
+    readonly phone: string;
+    readonly code: string;
+    readonly nowEpochMs: number;
+    readonly traceId: string;
+  }): Result<{ readonly phone: string }, BffError> {
+    const res = this.inner.verifyAndConsume({
+      destination: params.phone,
+      code: params.code,
+      nowEpochMs: params.nowEpochMs,
+      traceId: params.traceId,
+    });
+    if (!res.ok) {
+      return res;
+    }
+    return { ok: true, value: { phone: res.value.destination } };
   }
 }
 

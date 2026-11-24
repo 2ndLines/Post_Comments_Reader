@@ -1,5 +1,6 @@
 import { type Context, Hono } from "hono";
 import { SessionTtsIntelligentRouter } from "./adapters/cloud/multi-vendor-tts";
+import type { VerificationDeliveryRuntimeConfig } from "./adapters/cloud/verification-delivery";
 import {
   DEFAULT_REGION_AUTH_SECRETS,
   DEFAULT_REGION_HMAC_SECRETS,
@@ -17,18 +18,25 @@ import {
   MacOsSayTtsAdapter,
   MockTtsProvider,
   type OidcAuthRuntimeConfig,
+  PersistentBillingTransactionStore,
   PersistentQuotaLedger,
   PersistentRoutingPolicyStore,
   PersistentTestReportStore,
   PersistentTtsVendorStore,
   PersistentUserStore,
   PersistentUserWorkspaceStore,
+  PersistentVerificationConfigStore,
   ScriptSynthesisService,
+  type StoreKitBillingRuntimeConfig,
   TestingSuiteRunner,
   WebCryptoPayloadHmacAdapter,
+  buildBillingCatalog,
   buildIosAccountSummary,
+  getCanonicalRecommendedPost,
+  listRecommendedFeedItems,
   registerWorkbenchV3OpsRoutes,
   resolveRegionalAuthBootstrapConfig,
+  resolveStoreKitBillingConfig,
 } from "./adapters/local";
 import { sniffAudioMimeType } from "./domain/audio-format";
 import {
@@ -56,6 +64,7 @@ import type {
   AnonymousOrchestratorPort,
   OrchestratorStreamEventChunk,
   TtsProviderPort,
+  VerificationDeliveryRouterPort,
 } from "./ports";
 
 export interface BffAppConfig {
@@ -67,6 +76,9 @@ export interface BffAppConfig {
   readonly fetchImpl?: typeof fetch;
   readonly edgeOriginUrl?: string;
   readonly oidcAuthConfig?: Partial<OidcAuthRuntimeConfig>;
+  readonly verificationDeliveryConfig?: Partial<VerificationDeliveryRuntimeConfig>;
+  readonly verificationDeliveryRouter?: VerificationDeliveryRouterPort;
+  readonly storeKitBillingConfig?: Partial<StoreKitBillingRuntimeConfig>;
   readonly publicWhitelistDomains?: ReadonlySet<string>;
   readonly runtimeParamsOverrides?: RuntimeParamsOverrides;
   readonly authSecrets?: Record<RegionCode, string>;
@@ -388,6 +400,8 @@ interface PersistentBundle {
   readonly routingPolicyStore: PersistentRoutingPolicyStore;
   readonly scriptSynthesis: ScriptSynthesisService;
   readonly reportStore: PersistentTestReportStore;
+  readonly billingTxStore: PersistentBillingTransactionStore;
+  readonly verificationConfigStore: PersistentVerificationConfigStore;
   readonly orchestratorUrl: string;
 }
 
@@ -447,6 +461,12 @@ function createPersistentBundleIfConfigured(params: {
     ...(params.config.fetchImpl ? { fetchImpl: params.config.fetchImpl } : {}),
   });
   const reportStore = new PersistentTestReportStore(params.config.dataDir, params.nowEpochMs);
+  const billingTxStore = new PersistentBillingTransactionStore(params.config.dataDir);
+  const verificationConfigStore = new PersistentVerificationConfigStore(
+    params.config.dataDir,
+    params.config.verificationDeliveryConfig,
+    params.nowEpochMs,
+  );
 
   return {
     quotaLedger,
@@ -457,6 +477,8 @@ function createPersistentBundleIfConfigured(params: {
     routingPolicyStore,
     scriptSynthesis,
     reportStore,
+    billingTxStore,
+    verificationConfigStore,
     orchestratorUrl,
   };
 }
@@ -506,6 +528,7 @@ function registerCoreGatewayRoutes(params: {
   readonly dynamicRegionRouting: boolean;
   readonly edgeOriginUrl: string;
   readonly useRequestOriginForStreamUrls: boolean;
+  readonly storeKitBillingConfig?: Partial<StoreKitBillingRuntimeConfig>;
   readonly securityDeps: Parameters<typeof verifySignedGatewayRequest>[0];
   readonly streamService: StreamOrchestrationService;
   readonly erasureService: GdprErasureService;
@@ -519,6 +542,7 @@ function registerCoreGatewayRoutes(params: {
   readonly nowEpochMs: () => number;
 }): void {
   const { app } = params;
+  const storeKitConfig = resolveStoreKitBillingConfig(params.storeKitBillingConfig);
 
   app.get("/v2/onboarding/samples", (c) =>
     c.json({
@@ -538,6 +562,43 @@ function registerCoreGatewayRoutes(params: {
       : null;
     const region = requestedRegion?.success ? requestedRegion.data : params.deployRegion;
     return c.json(resolveRegionalAuthBootstrapConfig(region), 200);
+  });
+
+  app.get("/v2/feed/recommended", async (c) => {
+    const traceId = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
+    const authRes = await verifyGatewayBearerRequest(c, params, traceId);
+    if (!authRes.ok) {
+      return sendBffError(c, authRes.error);
+    }
+    return c.json({ items: listRecommendedFeedItems() }, 200);
+  });
+
+  app.get("/v2/feed/posts/:postId/canonical", async (c) => {
+    const traceId = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
+    const authRes = await verifyGatewayBearerRequest(c, params, traceId);
+    if (!authRes.ok) {
+      return sendBffError(c, authRes.error);
+    }
+    const postId = c.req.param("postId") ?? "";
+    const canonical = getCanonicalRecommendedPost(postId);
+    if (!canonical) {
+      return sendBffError(c, {
+        status: 404,
+        error_code: "FEED_POST_NOT_FOUND",
+        message: "Requested feed post was not found.",
+        trace_id: traceId,
+      });
+    }
+    return c.json(canonical, 200);
+  });
+
+  app.get("/v2/billing/catalog", async (c) => {
+    const traceId = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
+    const authRes = await verifyGatewayBearerRequest(c, params, traceId);
+    if (!authRes.ok) {
+      return sendBffError(c, authRes.error);
+    }
+    return c.json({ items: buildBillingCatalog(storeKitConfig, params.runtimeParams) }, 200);
   });
 
   app.get("/v2/account/me", (c) =>
@@ -669,6 +730,9 @@ function registerCoreGatewayRoutes(params: {
     params.persistentBundle?.userWorkspaceStore.deleteAccountWorkspace(
       verified.value.principal.userId,
     );
+    params.persistentBundle?.billingTxStore.eraseForAccountScope(
+      verified.value.principal.accountScopeHash,
+    );
 
     return c.json({ ...result, user_erased: userMarked }, 200);
   });
@@ -780,6 +844,8 @@ function buildStreamServiceForRuntime(params: {
 function mountPersistentOpsIfConfigured(params: {
   readonly app: Hono;
   readonly bundle: PersistentBundle | null;
+  readonly deployRegion: RegionCode;
+  readonly runtimeParams: RuntimeParams;
   readonly securityDeps: Parameters<typeof verifySignedGatewayRequest>[0];
   readonly erasureService: GdprErasureService;
   readonly authTokenPort: LocalAuthTokenAdapter;
@@ -787,6 +853,9 @@ function mountPersistentOpsIfConfigured(params: {
   readonly authSecrets: Record<RegionCode, string>;
   readonly nowEpochMs: () => number;
   readonly oidcAuthConfig: Partial<OidcAuthRuntimeConfig> | undefined;
+  readonly verificationDeliveryConfig: Partial<VerificationDeliveryRuntimeConfig> | undefined;
+  readonly verificationDeliveryRouter: VerificationDeliveryRouterPort | undefined;
+  readonly storeKitBillingConfig: Partial<StoreKitBillingRuntimeConfig> | undefined;
   readonly fetchImpl: typeof fetch | undefined;
 }): void {
   if (!params.bundle) {
@@ -821,7 +890,20 @@ function mountPersistentOpsIfConfigured(params: {
     testingSuiteRunner,
     securityDeps: params.securityDeps,
     orchestratorUrl: params.bundle.orchestratorUrl,
+    deployRegion: params.deployRegion,
+    runtimeParams: params.runtimeParams,
+    billingTxStore: params.bundle.billingTxStore,
+    verificationConfigStore: params.bundle.verificationConfigStore,
     ...(params.oidcAuthConfig ? { oidcConfig: params.oidcAuthConfig } : {}),
+    ...(params.verificationDeliveryConfig
+      ? { verificationDeliveryConfig: params.verificationDeliveryConfig }
+      : {}),
+    ...(params.verificationDeliveryRouter
+      ? { verificationDeliveryRouter: params.verificationDeliveryRouter }
+      : {}),
+    ...(params.storeKitBillingConfig
+      ? { storeKitBillingConfig: params.storeKitBillingConfig }
+      : {}),
     ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
   });
 }
@@ -906,6 +988,8 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
   mountPersistentOpsIfConfigured({
     app,
     bundle: persistentBundle,
+    deployRegion,
+    runtimeParams,
     securityDeps,
     erasureService,
     authTokenPort,
@@ -913,6 +997,9 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
     authSecrets,
     nowEpochMs,
     oidcAuthConfig: config.oidcAuthConfig,
+    verificationDeliveryConfig: config.verificationDeliveryConfig,
+    verificationDeliveryRouter: config.verificationDeliveryRouter,
+    storeKitBillingConfig: config.storeKitBillingConfig,
     fetchImpl: config.fetchImpl,
   });
 
@@ -922,6 +1009,9 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
     dynamicRegionRouting,
     edgeOriginUrl,
     useRequestOriginForStreamUrls: Boolean(config.useRequestOriginForStreamUrls),
+    ...(config.storeKitBillingConfig
+      ? { storeKitBillingConfig: config.storeKitBillingConfig }
+      : {}),
     securityDeps,
     streamService,
     erasureService,
