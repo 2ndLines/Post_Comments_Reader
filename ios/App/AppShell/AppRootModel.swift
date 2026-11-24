@@ -20,13 +20,15 @@ final class AppRootModel: ObservableObject {
   let siteGated: SiteGatedCaptureCoordinator
   /// The single modal shown over the main interface.
   @Published var sheet: RootSheet?
+  @Published var cover: RootCover?
   private let authenticator: any AccountAuthenticating
-  private var forwardChanges: [AnyCancellable] = []
+  fileprivate var forwardChanges: [AnyCancellable] = []
 
   init(authenticator: any AccountAuthenticating, epochMsProvider: @escaping @Sendable () -> Int64) {
     self.authenticator = authenticator
     let controller = StubPlaybackController()
     let queue = InMemoryPlaybackQueue(catalog: StubPostLibrary.defaultRecommended)
+    let playbackStarter = ControllerBackedPlayback(controller: controller)
     home = HomeViewModel(
       library: StubPostLibrary(), queue: queue,
       playback: ControllerBackedPlayback(controller: controller), quota: StubPostPlayback())
@@ -44,8 +46,29 @@ final class AppRootModel: ObservableObject {
     self.browser = browser
     let gated = SiteGatedCaptureCoordinator(capturer: capturer, queue: queue)
     siteGated = gated
-    gated.observePlayback(
-      isPlaying: nowPlaying.$display.map(\.isPlaying).eraseToAnyPublisher())
+    let addLink = AddLinkViewModel(
+      capturer: capturer, queue: queue, clipboard: SystemClipboard())
+    self.addLink = addLink
+    addLink.onPlayNow = { postId in await playbackStarter.startPlayback(postId: postId) }
+    shareIntents = ShareIntentCoordinator(
+      store: InMemoryPendingShareIntentStore(), epochMsProvider: epochMsProvider,
+      process: { url in await addLink.submit(url: url, origin: .shareHandoff) })
+    signIn = SignInViewModel(authenticator: authenticator, epochMsProvider: epochMsProvider)
+    connect(gated: gated, browser: browser)
+    wireRootObservation()
+  }
+
+  func start() async {
+    siteGated.start()
+    await apply(await authenticator.currentPhase())
+    for await next in authenticator.phaseUpdates() { await apply(next) }
+  }
+}
+
+extension AppRootModel {
+  /// Site-gated capture, the in-app browser and original-post links talk to each other here.
+  fileprivate func connect(gated: SiteGatedCaptureCoordinator, browser: InAppBrowserModel) {
+    gated.observePlayback(isPlaying: nowPlaying.$display.map(\.isPlaying).eraseToAnyPublisher())
     gated.onNeedsSiteLogin = { domain in
       guard let url = URL(string: "https://\(domain)/") else { return }
       Task { await browser.open(.siteLogin(domain: domain, url: url)) }
@@ -56,25 +79,17 @@ final class AppRootModel: ObservableObject {
       guard let url = URL(string: "https://\(card.sourceDomain)/") else { return }
       Task { await browser.open(.originalPost(url)) }
     }
-    let addLink = AddLinkViewModel(
-      capturer: capturer, queue: queue, clipboard: SystemClipboard())
-    self.addLink = addLink
-    shareIntents = ShareIntentCoordinator(
-      store: InMemoryPendingShareIntentStore(), epochMsProvider: epochMsProvider,
-      process: { url in await addLink.submit(url: url, origin: .shareHandoff) })
-    signIn = SignInViewModel(authenticator: authenticator, epochMsProvider: epochMsProvider)
+  }
+
+  fileprivate func wireRootObservation() {
+    notices.$notices.map { $0.contains { !$0.isRead } }.assign(to: &home.$hasUnreadNotices)
     // Root-level UI reads these models (sheets, mini player), so root must redraw when they change.
     forwardChanges = [
       browser.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
       nowPlaying.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+      settings.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
       home.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
     ]
-  }
-
-  func start() async {
-    siteGated.start()
-    await apply(await authenticator.currentPhase())
-    for await next in authenticator.phaseUpdates() { await apply(next) }
   }
 }
 

@@ -33,11 +33,13 @@ final class SettingsViewModelTests: XCTestCase {
   }
 
   func testSectionSetHasNoRemovedItems() {
+    XCTAssertFalse(
+      SettingsSection.allCases.map(\.title).contains("站点登录"), "site logins live inside 隐私与安全")
     let banned = ["预览锁屏效果", "未收藏帖子保留", "操作提示音", "不额外计时"]
     for text in SettingsCopy.allStrings {
       for word in banned { XCTAssertFalse(text.contains(word), "\(text) contains \(word)") }
     }
-    XCTAssertEqual(SettingsSection.allCases.count, 10)
+    XCTAssertEqual(SettingsSection.allCases.count, 9)
   }
 
   func testEmptySiteListWhenNoneSignedIn() async {

@@ -1,63 +1,53 @@
 import SharedKit
 import SwiftUI
 
+/// Shown when a non-sample post starts after the month's synthesis time is used up (PRD 11.3).
 struct QuotaGateSheet: View {
   let options: QuotaGateOptions
   let onChoice: (QuotaGateChoice) -> Void
 
   var body: some View {
     VStack(spacing: 16) {
-      Text(QuotaCopy.gateTitle).dsText(.barTitle).foregroundStyle(DSColor.foreground)
-        .padding(.top, 24)
-      if options.upgradeTarget != nil {
+      VStack(spacing: 8) {
+        Image(systemName: "exclamationmark.triangle").font(.system(size: 18))
+          .foregroundStyle(DSColor.statusWarningFg).frame(width: 40, height: 40)
+          .background(DSColor.statusWarningBg, in: Circle())
+        Text(QuotaCopy.gateTitle).dsText(.barTitle).foregroundStyle(DSColor.foreground)
+        Text(
+          options.isLocalReadingAvailable ? QuotaCopy.canReadLocally : QuotaCopy.cannotReadLocally
+        )
+        .dsText(.body).foregroundStyle(DSColor.mutedForeground).multilineTextAlignment(.center)
+      }
+      .padding(.top, 20)
+      VStack(spacing: 8) {
+        if let target = options.upgradeTarget {
+          Button {
+            onChoice(.upgrade)
+          } label: {
+            Text(QuotaCopy.upgradeTo(target.rawValue)).frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.ds(.primary))
+        } else {
+          Text(QuotaCopy.nextMonth).dsText(.secondary).foregroundStyle(DSColor.mutedForeground)
+        }
         Button {
-          onChoice(.upgrade)
+          onChoice(.localReading)
         } label: {
-          Text(QuotaCopy.upgrade).frame(maxWidth: .infinity)
+          Label(QuotaCopy.localReading, systemImage: "waveform").frame(maxWidth: .infinity)
         }
-        .buttonStyle(.ds(.primary))
-      } else {
-        Text(QuotaCopy.proRestore).dsText(.body).foregroundStyle(DSColor.mutedForeground)
+        .buttonStyle(.ds(options.upgradeTarget == nil ? .primary : .secondary))
+        .disabled(!options.isLocalReadingAvailable)
+        Button {
+          onChoice(.cancel)
+        } label: {
+          Text(QuotaCopy.cancel).frame(maxWidth: .infinity).foregroundStyle(DSColor.mutedForeground)
+        }
+        .buttonStyle(.plain).frame(minHeight: 44)
       }
-      Button {
-        onChoice(.localReading)
-      } label: {
-        Text(QuotaCopy.localReading).frame(maxWidth: .infinity)
-      }
-      .buttonStyle(.ds(.secondary))
-      .disabled(!options.isLocalReadingAvailable)
-      if !options.isLocalReadingAvailable {
-        Text(QuotaCopy.localUnavailable).dsText(.secondary).foregroundStyle(DSColor.mutedForeground)
-      }
-      Button {
-        onChoice(.cancel)
-      } label: {
-        Text(QuotaCopy.cancel).frame(maxWidth: .infinity)
-      }
-      .buttonStyle(.ds(.outline))
-      Spacer()
+      Spacer(minLength: 0)
     }
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 20).padding(.bottom, 30)
     .background(DSColor.background.ignoresSafeArea())
-    .presentationDetents([.medium])
-  }
-}
-
-/// Tier comparison. Prices and quota numbers are not confirmed, so every value reads as a placeholder.
-struct SubscriptionView: View {
-  var body: some View {
-    List {
-      Section {
-        Text(QuotaCopy.placeholderNote).dsText(.secondary).foregroundStyle(DSColor.mutedForeground)
-      }
-      ForEach([QuotaCopy.tierFree, QuotaCopy.tierPlus, QuotaCopy.tierPro], id: \.self) { name in
-        HStack {
-          Text(name).dsText(.listRow)
-          Spacer()
-          Text(QuotaCopy.pending).dsText(.body).foregroundStyle(DSColor.mutedForeground)
-        }
-      }
-    }
-    .navigationTitle(QuotaCopy.subscriptionTitle)
+    .presentationDetents([.height(360)])
   }
 }

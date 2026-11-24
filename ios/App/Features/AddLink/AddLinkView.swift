@@ -1,35 +1,24 @@
 import SharedKit
 import SwiftUI
 
+/// 添加帖子 sheet: link field on top, scan button at the bottom; becomes 确认添加 once a link checks out.
 struct AddLinkView: View {
   @ObservedObject var model: AddLinkViewModel
   let onClose: () -> Void
   @State private var isScanning = false
 
   var body: some View {
-    VStack(spacing: 16) {
-      DSSheetHeader(title: AddLinkCopy.title, onClose: onClose)
-      VStack(alignment: .leading, spacing: 12) {
-        HStack(spacing: 8) {
-          TextField(AddLinkCopy.placeholder, text: $model.input)
-            .dsText(.input).keyboardType(.URL).textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .padding(.horizontal, 16).frame(minHeight: 52)
-            .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.inset))
-          Button(AddLinkCopy.pasteButton) { model.pasteFromClipboard() }.buttonStyle(
-            .ds(.secondary))
-        }
-        status
-        HStack(spacing: 12) {
-          Button(AddLinkCopy.scanButton) { isScanning = true }.buttonStyle(.ds(.secondary))
-          Button(AddLinkCopy.submit) { Task { await model.submit() } }
-            .buttonStyle(.ds(.primary)).disabled(model.input.isEmpty)
-        }
+    VStack(spacing: 0) {
+      if case .ready(let entry, _) = model.phase {
+        DSSheetHeader(title: AddLinkCopy.confirmTitle, onClose: onClose)
+        confirmBody(entry)
+      } else {
+        DSSheetHeader(title: AddLinkCopy.title, onClose: onClose)
+        inputBody
       }
-      .padding(.horizontal, 20)
-      Spacer()
     }
     .background(DSColor.background.ignoresSafeArea())
+    .presentationDetents([.height(430)])
     .fullScreenCover(isPresented: $isScanning) {
       QRScannerView(
         onCode: { text in
@@ -41,24 +30,81 @@ struct AddLinkView: View {
     }
   }
 
-  @ViewBuilder private var status: some View {
-    switch model.phase {
-    case .idle: EmptyView()
-    case .invalid(let text), .failed(let text):
-      Text(text).dsText(.secondary).foregroundStyle(DSColor.destructive)
-    case .awaitingUser(let text):
-      Text(text).dsText(.secondary).foregroundStyle(DSColor.mutedForeground)
-    case .capturing:
-      ProgressView(AddLinkCopy.working)
-    case .ready(let entry, _):
+  // MARK: Input
+
+  private var inputBody: some View {
+    VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 8) {
-        Text(entry.title ?? "").dsText(.cardTitle).foregroundStyle(DSColor.foreground)
-        Text(entry.sourceDomain).dsText(.caption).foregroundStyle(DSColor.mutedForeground)
-        Button(AddLinkCopy.confirmAdd) { Task { await model.confirmAdd() } }
-          .buttonStyle(.ds(.primary))
+        HStack(alignment: .center, spacing: 8) {
+          ZStack(alignment: .topLeading) {
+            if model.input.isEmpty {
+              Text(AddLinkCopy.placeholder).dsText(.input).foregroundStyle(DSColor.mutedForeground)
+                .padding(.top, 8).padding(.leading, 5)
+            }
+            TextEditor(text: $model.input)
+              .dsText(.input).scrollContentBackground(.hidden)
+              .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+              .frame(height: 88)
+              .accessibilityLabel("帖子链接")
+          }
+          fieldAction
+        }
+        .padding(.vertical, 8).padding(.leading, 11).padding(.trailing, 8)
+        .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.inset))
+        .overlay(
+          RoundedRectangle(cornerRadius: DSRadius.inset)
+            .strokeBorder(model.failureMessage == nil ? .clear : DSColor.destructive, lineWidth: 1)
+        )
+        if let message = model.failureMessage {
+          Text(message).dsText(.secondary).foregroundStyle(DSColor.destructive).padding(
+            .horizontal, 4)
+        }
       }
-      .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-      .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
+      Spacer(minLength: 48)
+      Button {
+        isScanning = true
+      } label: {
+        Label(AddLinkCopy.scanQR, systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.ds(.outline))
     }
+    .padding(.horizontal, 24).padding(.top, 36).padding(.bottom, 36)
+    .frame(maxHeight: .infinity)
+  }
+
+  /// Trailing control: spinner while checking, 添加 with text, 粘贴 when empty.
+  @ViewBuilder private var fieldAction: some View {
+    if model.isChecking {
+      ProgressView().frame(width: 56, height: 36).accessibilityLabel(AddLinkCopy.checking)
+    } else if !model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      Button(AddLinkCopy.add) { Task { await model.submit() } }.buttonStyle(.ds(.primary))
+    } else {
+      Button(AddLinkCopy.pasteButton) { model.pasteFromClipboard() }.buttonStyle(.ds(.secondary))
+    }
+  }
+
+  // MARK: Confirm
+
+  private func confirmBody(_ entry: PostCaptureEntry) -> some View {
+    VStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: 6) {
+        Text(PlatformName.display(for: entry.sourceDomain)).dsText(.secondary).fontWeight(.medium)
+          .foregroundStyle(DSColor.mutedForeground)
+        Text(entry.title ?? "").dsText(.emphasis).foregroundStyle(DSColor.foreground).lineLimit(3)
+        Text(entry.sourceDomain).dsText(.caption).monospaced().lineLimit(1)
+          .foregroundStyle(DSColor.mutedForeground).padding(.top, 6)
+      }
+      .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+      .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
+      Spacer(minLength: 40)
+      HStack(spacing: 10) {
+        Button(AddLinkCopy.addToPlaylist) { Task { await model.confirmAdd() } }
+          .buttonStyle(DSTextActionStyle(isPrimary: false))
+        Button(AddLinkCopy.playNow) { Task { await model.confirmAdd(playNow: true) } }
+          .buttonStyle(DSTextActionStyle(isPrimary: true))
+      }
+    }
+    .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 36)
+    .frame(maxHeight: .infinity)
   }
 }

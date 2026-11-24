@@ -17,12 +17,15 @@ struct WelcomeView: View {
       .frame(minHeight: DSButtonStyle.minHeightPt)
       Spacer()
       VStack(spacing: 24) {
-        Image(systemName: "headphones")
-          .font(.system(size: 30, weight: .semibold))
-          .foregroundStyle(DSColor.primaryForeground)
-          .frame(width: 64, height: 64)
-          .background(DSColor.primary, in: Circle())
-          .accessibilityHidden(true)
+        ZStack {
+          Circle().fill(DSColor.primary.opacity(0.10)).frame(width: 128, height: 128)
+          Circle().fill(DSColor.primary.opacity(0.15)).frame(width: 96, height: 96)
+          Image(systemName: "headphones").font(.system(size: 28, weight: .semibold))
+            .foregroundStyle(DSColor.primaryForeground).frame(width: 64, height: 64)
+            .background(DSColor.primary, in: Circle())
+            .shadow(color: DSColor.primary.opacity(0.3), radius: 10, y: 8)
+        }
+        .accessibilityHidden(true)
         VStack(spacing: 8) {
           Text("Post&Comments Reader").dsText(.marketingTitle).foregroundStyle(DSColor.foreground)
           Text("把帖子和评论变成可以收听的音频").dsText(.listRow).foregroundStyle(DSColor.mutedForeground)
@@ -34,7 +37,7 @@ struct WelcomeView: View {
           .continue, onRequest: { $0.requestedScopes = [.email] }, onCompletion: handle
         )
         .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-        .frame(height: 50)
+        .frame(height: 56).clipShape(Capsule())
         if model.error?.target == .apple, let message = model.error?.message {
           Text(message).dsText(.secondary).foregroundStyle(DSColor.destructive)
         }
@@ -42,8 +45,11 @@ struct WelcomeView: View {
           Label("用邮箱继续", systemImage: "envelope").frame(maxWidth: .infinity)
         }
         .buttonStyle(.ds(.secondary))
-        Text("登录后同步你的收听队列与时长额度。")
-          .dsText(.caption).foregroundStyle(DSColor.mutedForeground).padding(.top, 8)
+        VStack(spacing: 4) {
+          Text("登录后同步你的收听队列与时长额度。").dsText(.caption)
+          Text("继续即表示同意服务条款和隐私政策").dsText(.caption)
+        }
+        .foregroundStyle(DSColor.mutedForeground).padding(.top, 8)
       }
     }
     .padding(.horizontal, 20)

@@ -3,12 +3,11 @@ import SwiftUI
 struct IntroPage: Equatable {
   let title: String
   let body: String
-  let symbol: String
 
   static let all = [
-    IntroPage(title: "分享一个链接就能听", body: "在论坛里点分享，或在 App 里粘贴帖子链接", symbol: "link"),
-    IntroPage(title: "每条评论，一个声音", body: "原帖和评论由不同的声音读出", symbol: "person.2.wave.2"),
-    IntroPage(title: "外语帖子，译成中文听", body: "同语种原文一字不改", symbol: "character.bubble"),
+    IntroPage(title: "分享一个链接就能听", body: "在论坛里点分享，或在 App 里粘贴帖子链接"),
+    IntroPage(title: "每条评论，一个声音", body: "原帖和评论由不同的声音读出"),
+    IntroPage(title: "外语帖子，译成中文听", body: "同语种原文一字不改"),
   ]
 }
 
@@ -24,12 +23,11 @@ struct IntroView: View {
     VStack(spacing: 0) {
       HStack {
         Spacer()
-        Button("跳过", action: onSkip).buttonStyle(.ds(.glass)).accessibilityLabel("跳过引导")
+        Button("跳过", action: onSkip).dsText(.listRow).foregroundStyle(DSColor.mutedForeground)
+          .frame(minHeight: 44).accessibilityLabel("跳过引导")
       }
       Spacer()
-      Image(systemName: current.symbol)
-        .font(.system(size: 64, weight: .regular)).foregroundStyle(DSColor.primary)
-        .accessibilityHidden(true)
+      IntroArt.view(for: page)
       Spacer()
       VStack(spacing: 8) {
         Text(current.title).dsText(.marketingTitle).foregroundStyle(DSColor.foreground)

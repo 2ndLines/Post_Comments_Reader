@@ -18,6 +18,7 @@ final class AddLinkViewModel: ObservableObject {
   }
 
   @Published var input = ""
+  var onPlayNow: (String) async -> Void = { _ in }
   @Published private(set) var phase: Phase = .idle
 
   private let capturer: any PostCapturing
@@ -58,10 +59,25 @@ final class AddLinkViewModel: ObservableObject {
     }
   }
 
-  func confirmAdd() async {
+  /// 加入播放列表 queues the post; 立即播放 also asks the app to start it.
+  func confirmAdd(playNow: Bool = false) async {
     guard case .ready(_, let postId) = phase else { return }
     await queue.appendToQueue(postId: postId)
+    if playNow { await onPlayNow(postId) }
     reset()
+  }
+
+  var isChecking: Bool {
+    if case .capturing = phase { return true }
+    return false
+  }
+
+  /// The red-ring message under the field, if the last check failed.
+  var failureMessage: String? {
+    switch phase {
+    case .invalid(let text), .failed(let text): return text
+    default: return nil
+    }
   }
 
   func reset() {

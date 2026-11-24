@@ -1,8 +1,15 @@
 import Foundation
 
 enum AddLinkCopy {
-  static let title = "添加链接"
-  static let placeholder = "粘贴或输入帖子链接"
+  static let title = "添加帖子"
+  static let confirmTitle = "确认添加"
+  static let add = "添加"
+  static let scanQR = "扫描二维码"
+  static let addToPlaylist = "加入播放列表"
+  static let playNow = "立即播放"
+  static let invalidPostLink = "这不是有效的帖子链接"
+  static let checking = "正在检测链接"
+  static let placeholder = "输入或粘贴帖子链接"
   static let pasteButton = "粘贴"
   static let scanButton = "扫码"
   static let submit = "获取帖子"
@@ -20,7 +27,8 @@ enum AddLinkCopy {
 
   static var allStrings: [String] {
     [
-      title, placeholder, pasteButton, scanButton, submit, confirmAdd, working, awaitingSiteLogin,
+      title, confirmTitle, add, scanQR, addToPlaylist, playNow, invalidPostLink, checking,
+      placeholder, pasteButton, scanButton, submit, confirmAdd, working, awaitingSiteLogin,
       awaitingForeground, invalidLink, blockedAddress, notSignedIn, fetchFailed, unsupportedSource,
       siteLoginRejected, scanUnavailable,
     ]

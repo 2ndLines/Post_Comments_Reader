@@ -1,57 +1,65 @@
 import SharedKit
 import SwiftUI
 
-/// Half-height by default, draggable to full height, swipe down to dismiss.
+/// The play order behind next and previous: opens at half height, drags up to full height.
 struct PlaylistView: View {
   @ObservedObject var model: PlaylistViewModel
+  let currentPostId: String?
+  let onPlay: (PostCardModel) -> Void
+  let onAdd: () -> Void
   let onClose: () -> Void
 
   var body: some View {
     VStack(spacing: 0) {
       DSSheetHeader(title: NowPlayingCopy.playlistTitle, onClose: onClose)
-      if model.isEmpty {
-        Text(NowPlayingCopy.playlistEmpty).dsText(.body).foregroundStyle(DSColor.mutedForeground)
-          .frame(maxWidth: .infinity, maxHeight: .infinity)
-      } else {
-        List(model.items) { card in
-          row(card)
-            .listRowBackground(DSColor.card)
+      ScrollView {
+        if model.isEmpty {
+          DSEmptyState(
+            systemImage: "music.note.list", title: NowPlayingCopy.playlistEmpty,
+            actionTitle: HomeCopy.addLabel, action: onAdd)
+        } else {
+          VStack(spacing: 0) {
+            ForEach(Array(model.items.enumerated()), id: \.element.id) { index, card in
+              if index > 0 { Divider().padding(.leading, 76) }
+              row(card)
+            }
+          }
+          .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
+          .clipShape(RoundedRectangle(cornerRadius: DSRadius.card))
+          .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 40)
         }
-        .scrollContentBackground(.hidden)
       }
     }
     .background(DSColor.background.ignoresSafeArea())
     .task { await model.refresh() }
     .presentationDetents([.medium, .large])
-    .presentationDragIndicator(.visible)
+    .presentationDragIndicator(.hidden)
   }
 
   private func row(_ card: PostCardModel) -> some View {
-    HStack {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(card.title).dsText(.listRow).foregroundStyle(DSColor.foreground).lineLimit(2)
-        Text(card.sourceDomain).dsText(.caption).foregroundStyle(DSColor.mutedForeground)
+    let isCurrent = card.postId == currentPostId
+    return Button {
+      onPlay(card)
+    } label: {
+      HStack(spacing: 12) {
+        Text(String(PlatformName.display(for: card.sourceDomain).prefix(1)).uppercased())
+          .dsText(.cardTitle).foregroundStyle(DSColor.foreground)
+          .frame(width: 48, height: 48)
+          .background(DSColor.secondary, in: RoundedRectangle(cornerRadius: DSRadius.small))
+        VStack(alignment: .leading, spacing: 2) {
+          Text(card.title).dsText(.listRow).fontWeight(isCurrent ? .semibold : .medium)
+            .foregroundStyle(isCurrent ? DSColor.primary : DSColor.foreground).lineLimit(2)
+            .multilineTextAlignment(.leading)
+          Text(PlatformName.display(for: card.sourceDomain)).dsText(.caption)
+            .foregroundStyle(DSColor.mutedForeground).lineLimit(1)
+        }
+        Spacer(minLength: 0)
+        if isCurrent { Image(systemName: "waveform").foregroundStyle(DSColor.primary) }
       }
-      Spacer()
-      Button {
-        Task { await model.move(card, by: -1) }
-      } label: {
-        Image(systemName: "arrow.up")
-      }
-      .accessibilityLabel(NowPlayingCopy.moveUp)
-      Button {
-        Task { await model.move(card, by: 1) }
-      } label: {
-        Image(systemName: "arrow.down")
-      }
-      .accessibilityLabel(NowPlayingCopy.moveDown)
-      Button(role: .destructive) {
-        Task { await model.remove(card) }
-      } label: {
-        Image(systemName: "trash")
-      }
-      .accessibilityLabel(NowPlayingCopy.remove)
+      .padding(.horizontal, 16).padding(.vertical, 12).frame(minHeight: 72)
+      .background(isCurrent ? DSColor.primary.opacity(0.07) : .clear)
+      .contentShape(Rectangle())
     }
-    .buttonStyle(.borderless)
+    .buttonStyle(.plain)
   }
 }

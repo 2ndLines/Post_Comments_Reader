@@ -1,4 +1,5 @@
 import Combine
+import Foundation
 import SharedKit
 
 @MainActor
@@ -34,8 +35,17 @@ final class NoticesViewModel: ObservableObject {
   init(provider: any AppNoticeProviding) { self.provider = provider }
 
   var isEmpty: Bool { notices.isEmpty }
+  var hasUnread: Bool { notices.contains { !$0.isRead } }
+  var unread: [AppNotice] { notices.filter { !$0.isRead } }
+  var earlier: [AppNotice] { notices.filter(\.isRead) }
 
   func refresh() async { notices = await provider.notices() }
+
+  /// Closing the sheet marks everything read; items stay unread while it is open.
+  func markAllRead() async {
+    for notice in notices where !notice.isRead { await provider.markRead(noticeId: notice.id) }
+    await refresh()
+  }
 
   func markRead(_ notice: AppNotice) async {
     await provider.markRead(noticeId: notice.id)
@@ -45,7 +55,23 @@ final class NoticesViewModel: ObservableObject {
 
 actor StubNoticeProvider: AppNoticeProviding {
   private var items: [AppNotice]
-  init(items: [AppNotice] = []) { self.items = items }
+  init(items: [AppNotice] = StubNoticeProvider.sample) { self.items = items }
+
+  /// Development notices so the bell and sheet show something before the real service exists.
+  static var sample: [AppNotice] {
+    let now = Int64(Date().timeIntervalSince1970 * 1_000)
+    return [
+      AppNotice(
+        id: "n1", kind: .postReady, relatedDomain: nil, createdAtEpochMs: now - 300_000,
+        isRead: false),
+      AppNotice(
+        id: "n2", kind: .siteLoginExpired, relatedDomain: "v2ex.com",
+        createdAtEpochMs: now - 7_200_000, isRead: false),
+      AppNotice(
+        id: "n3", kind: .quotaLow, relatedDomain: nil, createdAtEpochMs: now - 172_800_000,
+        isRead: true),
+    ]
+  }
   func notices() async -> [AppNotice] { items }
   nonisolated func noticeUpdates() -> AsyncStream<[AppNotice]> { AsyncStream { $0.finish() } }
   func markRead(noticeId: String) async {

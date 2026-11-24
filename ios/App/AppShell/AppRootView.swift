@@ -19,6 +19,7 @@ struct AppRootView: View {
       }
     }
     .task { await model.start() }
+    .task { await model.notices.refresh() }
     .onChange(of: scenePhase) { newPhase in
       Task {
         if newPhase == .background { await model.browser.handleDidEnterBackground() }
@@ -31,7 +32,7 @@ struct AppRootView: View {
 
   private var mainInterface: some View {
     HomeView(
-      model: model.home, onAdd: { model.sheet = .addLink }, onSettings: { model.sheet = .settings },
+      model: model.home, onAdd: { model.sheet = .addLink }, onSettings: { model.cover = .settings },
       onSearch: { model.sheet = .search }, onNotices: { model.sheet = .notices },
       isMiniPlayerVisible: model.nowPlaying.display.postId != nil
     )
@@ -45,12 +46,29 @@ struct AppRootView: View {
     }
     .onReceive(playbackTicker) { _ in Task { await model.nowPlaying.refresh() } }
     .sheet(item: $model.sheet) { sheet in sheetContent(sheet) }
-    .fullScreenCover(
-      isPresented: Binding(
-        get: { model.browser.isOpen }, set: { if !$0 { Task { await model.browser.close() } } })
-    ) {
-      InAppBrowserView(model: model.browser)
+    .fullScreenCover(item: coverBinding) { cover in
+      switch cover {
+      case .settings:
+        SettingsView(model: model.settings, onClose: { model.cover = nil })
+          .preferredColorScheme(model.settings.preferredColorScheme)
+      case .browser:
+        InAppBrowserView(model: model.browser)
+      }
     }
+    .preferredColorScheme(model.settings.preferredColorScheme)
+  }
+
+  private var coverBinding: Binding<RootCover?> {
+    Binding(
+      get: { model.browser.isOpen ? .browser : model.cover },
+      set: { value in
+        guard value == nil else { return }
+        if model.browser.isOpen {
+          Task { await model.browser.close() }
+        } else {
+          model.cover = nil
+        }
+      })
   }
 
   @ViewBuilder private func sheetContent(_ sheet: RootSheet) -> some View {
@@ -62,10 +80,16 @@ struct AppRootView: View {
         postTitle: model.home.title(forPostId: model.nowPlaying.display.postId),
         postBody: model.home.excerpt(forPostId: model.nowPlaying.display.postId),
         onClose: close, onOpenPlaylist: { model.sheet = .playlist })
-    case .playlist: PlaylistView(model: model.playlist, onClose: close)
+    case .playlist:
+      PlaylistView(
+        model: model.playlist, currentPostId: model.nowPlaying.display.postId,
+        onPlay: { card in
+          model.sheet = nil
+          Task { await model.home.playNow(card) }
+        },
+        onAdd: { model.sheet = .addLink }, onClose: close)
     case .search: SearchSheet(model: model.search, home: model.home, onClose: close)
     case .notices: NoticesSheet(model: model.notices, onClose: close)
-    case .settings: SettingsView(model: model.settings, onClose: close)
     case .addLink: AddLinkView(model: model.addLink, onClose: close)
     }
   }

@@ -79,3 +79,12 @@
 - [x] 退后台时界面层路径不创建网页引擎（假工厂零创建）— `testNoWebEngineIsCreatedByBackgroundSignals`；界面层不引用采集模块 — `testFeaturesDoNotImportIngestKit`
 - [x] 不注册任何系统后台任务（界面层无 BGTaskScheduler 引用）
 - [ ] 不属于 ios-ui 白名单、未做：后台原生网络栈采集本体、“待前台采集”判定与回前台自动续抓、链接校验/重定向/体积上限、后台内存测量——均在采集模块（`ios/IngestKit`），需另派 Worker；界面层只显示 `awaitingForegroundCapture` 状态（添加页）
+
+## 返工：逐屏对照冻结原型（用户反馈界面与原型不符）
+- [x] 首页、卡片、更多面板、迷你条、播放器 — 提交 388ee46；`RootRoutingTests`
+- [x] 添加帖子 / 确认添加弹层 — `ios/App/Features/AddLink/AddLinkView.swift`；与原型截图并排核对
+- [x] 设置整页（账号卡片、分组行、子页：账号/播报设置/App 通知/外观/存储空间/隐私与安全含站点登录/帮助中心/关于）— `ios/App/Features/Settings/*`；`SettingsViewModelTests`（站点登录在「隐私与安全」内，不再作为独立入口）
+- [x] 搜索（分组结果、空态）、通知（新通知/更早、红点、相对时间）— `ios/App/Features/Search/*`；`SearchViewModelTests`
+- [x] 播放列表（72pt 行、当前项高亮）、配额拦截层（警示图标、升级/本机朗读/取消）— `ios/App/Features/NowPlaying/PlaylistView.swift`、`Quota/QuotaGateSheet.swift`；`QuotaGateHomeTests`
+- [ ] 未对照/未做：应用内浏览器头部、分享浮层；设置子页的「帮助中心/关于」文档链接未接；播放列表原型无上移/移除按钮，已按原型去掉入口（视图模型能力保留）
+- [x] 登录流程：介绍页插画（分享/多声音/翻译三页）、「跳过」文字按钮、欢迎页光晕图标与页脚文案、验证码获取小胶囊 — `ios/App/Features/SignIn/IntroArt.swift`、`WelcomeView.swift`、`DSButtonStyle.swift`(DSPillStyle)；欢迎页与介绍页第一页已与原型并排核对，第二、三页按原型源码实现未逐屏截图

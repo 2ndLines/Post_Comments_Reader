@@ -101,13 +101,17 @@ struct HomeView: View {
   @ViewBuilder private var content: some View {
     switch model.phase {
     case .loading:
-      ProgressView(HomeCopy.loading).frame(maxWidth: .infinity).padding(.top, 80)
+      DSEmptyState(title: HomeCopy.loadingFeed, isLoading: true)
     case .failed:
-      message(HomeCopy.loadFailed, hint: nil)
+      DSEmptyState(
+        systemImage: "icloud.slash", title: HomeCopy.loadFailed, actionTitle: HomeCopy.retry
+      ) { Task { await model.load() } }
+    case .loaded where model.isEmpty && model.tab == .recommended:
+      DSEmptyState(
+        systemImage: "sparkles", title: HomeCopy.emptyRecommended, actionTitle: HomeCopy.addLabel,
+        action: onAdd)
     case .loaded where model.isEmpty:
-      message(
-        model.tab == .recommended ? HomeCopy.emptyRecommended : HomeCopy.emptyFavorites,
-        hint: model.tab == .favorites ? HomeCopy.emptyFavoritesHint : nil)
+      DSEmptyState(systemImage: "star", title: HomeCopy.emptyFavorites)
     case .loaded:
       LazyVStack(spacing: 12) {
         ForEach(model.posts) { card in
@@ -117,14 +121,6 @@ struct HomeView: View {
         }
       }
     }
-  }
-
-  private func message(_ text: String, hint: String?) -> some View {
-    VStack(spacing: 6) {
-      Text(text).dsText(.barTitle).foregroundStyle(DSColor.foreground)
-      if let hint { Text(hint).dsText(.body).foregroundStyle(DSColor.mutedForeground) }
-    }
-    .multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 80)
   }
 
   // MARK: Sheet bindings

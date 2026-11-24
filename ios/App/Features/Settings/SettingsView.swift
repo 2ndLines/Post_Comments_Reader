@@ -1,101 +1,90 @@
 import SharedKit
 import SwiftUI
 
+/// Settings root: account card, then grouped rows, each leading to its own page.
 struct SettingsView: View {
   @ObservedObject var model: SettingsViewModel
   let onClose: () -> Void
 
   var body: some View {
     NavigationStack {
-      List {
-        ForEach(model.sections) { section in
-          NavigationLink(section.title) { destination(for: section) }
-            .dsText(.listRow)
+      SettingsPage(title: SettingsCopy.title, onBack: onClose) {
+        VStack(spacing: 10) {
+          link(.account) { accountCard }
+          GroupedSection {
+            navRow(.subscription, "creditcard", value: model.summary?.tier.rawValue ?? "")
+          }
+        }
+        GroupedSection(title: SettingsCopy.groupListening) {
+          navRow(.playback, "headphones", value: model.preferences.targetLanguageTitle)
+        }
+        GroupedSection(title: SettingsCopy.groupGeneral) {
+          navRow(.notifications, "bell", value: SettingsCopy.permissionAllowed)
+          Divider().padding(.leading, 16)
+          ListRow(
+            label: SettingsCopy.appLanguage, value: SettingsCopy.appLanguageValue,
+            systemImage: "globe", action: openSystemSettings)
+          Divider().padding(.leading, 16)
+          navRow(.appearance, "paintpalette", value: model.preferences.appearance.title)
+        }
+        GroupedSection(title: SettingsCopy.groupPrivacy) {
+          navRow(
+            .security, "checkmark.shield",
+            value: model.preferences.isLockScreenPrivacyEnabled
+              ? SettingsCopy.lockScreenPrivacyOn : "")
+          Divider().padding(.leading, 16)
+          navRow(.storage, "internaldrive", value: "126 MB")
+        }
+        GroupedSection(title: SettingsCopy.groupSupport) {
+          navRow(.help, "questionmark.circle", value: "")
+          Divider().padding(.leading, 16)
+          navRow(.about, "info.circle", value: "2.6.0 (1)")
         }
         if let message = model.errorMessage {
           Text(message).dsText(.secondary).foregroundStyle(DSColor.destructive)
         }
       }
-      .navigationTitle(SettingsCopy.title)
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭", action: onClose) } }
-      .task { await model.refreshSites() }
-    }
-  }
-
-  @ViewBuilder private func destination(for section: SettingsSection) -> some View {
-    switch section {
-    case .account: AccountSettingsView(model: model)
-    case .siteLogins: SiteLoginsView(model: model)
-    case .subscription: SubscriptionView()
-    default:
-      Text(SettingsCopy.notAvailableYet).dsText(.body).foregroundStyle(DSColor.mutedForeground)
-        .navigationTitle(section.title)
-    }
-  }
-}
-
-struct AccountSettingsView: View {
-  @ObservedObject var model: SettingsViewModel
-
-  var body: some View {
-    List {
-      Button(SettingsCopy.signOut) { Task { await model.signOut() } }
-      Button(SettingsCopy.deleteAccount, role: .destructive) { model.requestErase() }
-    }
-    .navigationTitle(SettingsSection.account.title)
-    .confirmationDialog(
-      SettingsCopy.deleteTitle,
-      isPresented: Binding(
-        get: { model.isConfirmingErase }, set: { if !$0 { model.cancelErase() } }),
-      titleVisibility: .visible
-    ) {
-      Button(SettingsCopy.deleteConfirm, role: .destructive) { Task { await model.confirmErase() } }
-      Button(SettingsCopy.cancel, role: .cancel) { model.cancelErase() }
-    } message: {
-      Text(SettingsCopy.deleteMessage)
-    }
-  }
-}
-
-struct SiteLoginsView: View {
-  @ObservedObject var model: SettingsViewModel
-
-  var body: some View {
-    Group {
-      if model.hasSites {
-        List(model.sites) { site in
-          NavigationLink(site.domain) { SiteLoginDetailView(model: model, site: site) }
-        }
-      } else {
-        VStack(spacing: 6) {
-          Text(SettingsCopy.siteLoginsEmpty).dsText(.barTitle).foregroundStyle(DSColor.foreground)
-          Text(SettingsCopy.siteLoginsHint).dsText(.body).foregroundStyle(DSColor.mutedForeground)
-        }
-        .multilineTextAlignment(.center).padding(20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .navigationDestination(for: SettingsSection.self) {
+        SettingsPages.page(for: $0, model: model)
       }
     }
-    .navigationTitle(SettingsSection.siteLogins.title)
-    .task { await model.refreshSites() }
-  }
-}
-
-struct SiteLoginDetailView: View {
-  @ObservedObject var model: SettingsViewModel
-  let site: SiteSessionSummary
-  @Environment(\.dismiss) private var dismiss
-
-  var body: some View {
-    List {
-      LabeledContent(SettingsCopy.siteSignedIn, value: site.domain)
-      Button(SettingsCopy.siteSignOut, role: .destructive) {
-        Task {
-          await model.signOutOfSite(site)
-          dismiss()
-        }
-      }
+    .task {
+      await model.loadAccount()
+      await model.refreshSites()
     }
-    .navigationTitle(site.domain)
+  }
+
+  private var accountCard: some View {
+    HStack(spacing: 14) {
+      Image(systemName: "person").font(.system(size: 22)).foregroundStyle(DSColor.primary)
+        .frame(width: 48, height: 48).background(DSColor.primary.opacity(0.12), in: Circle())
+      VStack(alignment: .leading, spacing: 2) {
+        Text(model.summary?.displayName ?? "").dsText(.barTitle).foregroundStyle(DSColor.foreground)
+        Text(model.summary?.tier.rawValue ?? "").dsText(.secondary)
+          .foregroundStyle(DSColor.mutedForeground)
+      }
+      Spacer()
+      Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(DSColor.mutedForeground.opacity(0.75))
+    }
+    .padding(.horizontal, 16).frame(minHeight: 72)
+    .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
+  }
+
+  private func link<Label: View>(_ section: SettingsSection, @ViewBuilder label: () -> Label)
+    -> some View
+  {
+    NavigationLink(value: section, label: label).buttonStyle(.plain)
+  }
+
+  private func navRow(_ section: SettingsSection, _ icon: String, value: String) -> some View {
+    NavigationLink(value: section) {
+      ListRow(label: section.title, value: value, systemImage: icon, isNavigation: true)
+    }
+    .buttonStyle(.plain)
+  }
+
+  private func openSystemSettings() {
+    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
   }
 }

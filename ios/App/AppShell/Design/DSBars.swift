@@ -26,27 +26,42 @@ struct DSNavBar: View {
   }
 }
 
-/// Bottom-sheet header: grabber, centred title, round close button on the right.
+/// Bottom-sheet header: grabber, centred title, round glass close button on the right, hairline below.
 struct DSSheetHeader: View {
   let title: String
   let onClose: () -> Void
 
   var body: some View {
-    VStack(spacing: 8) {
+    VStack(spacing: 0) {
       Capsule().fill(DSColor.border).frame(width: 36, height: 5).padding(.top, 8)
       ZStack {
         Text(title).dsText(.barTitle).foregroundStyle(DSColor.foreground)
         HStack {
           Spacer()
-          Button(action: onClose) {
-            Image(systemName: "xmark").frame(width: 44, height: 44)
-          }
-          .buttonStyle(.plain)
-          .background(DSColor.secondary, in: Circle())
-          .accessibilityLabel("关闭")
+          DSIconButton(systemName: "xmark", label: "关闭", action: onClose)
         }
+        .padding(.trailing, 16)
       }
-      .padding(.horizontal, 20)
+      .frame(minHeight: 60)
+      Divider()
     }
+  }
+}
+
+/// Large text action used in sheets: 54pt tall, 16pt radius, side by side.
+struct DSTextActionStyle: ButtonStyle {
+  let isPrimary: Bool
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .dsText(.input).fontWeight(.semibold)
+      .foregroundStyle(isPrimary ? DSColor.primaryForeground : DSColor.foreground)
+      .frame(maxWidth: .infinity, minHeight: 54)
+      .background(
+        isPrimary ? DSColor.primary : DSColor.secondary,
+        in: RoundedRectangle(cornerRadius: DSRadius.inset)
+      )
+      .scaleEffect(configuration.isPressed ? DSButtonStyle.pressedScale : 1)
+      .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
   }
 }

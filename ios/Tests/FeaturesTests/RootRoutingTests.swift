@@ -25,8 +25,8 @@ final class RootRoutingTests: XCTestCase {
       authenticator: UnconfiguredAccountAuthenticator(), epochMsProvider: { 0 })
     model.sheet = .nowPlaying
     XCTAssertEqual(model.sheet, .nowPlaying)
-    model.sheet = .settings
-    XCTAssertEqual(model.sheet, .settings)
+    model.sheet = .search
+    XCTAssertEqual(model.sheet, .search)
   }
 
   func testTappingCardStartsPlaybackAndOpensActions() async {

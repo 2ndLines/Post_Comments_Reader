@@ -35,7 +35,7 @@ final class SearchViewModelTests: XCTestCase {
   }
 
   func testNoticesEmptyThenListedAndMarkedRead() async {
-    let empty = NoticesViewModel(provider: StubNoticeProvider())
+    let empty = NoticesViewModel(provider: StubNoticeProvider(items: []))
     await empty.refresh()
     XCTAssertTrue(empty.isEmpty)
     let notice = AppNotice(

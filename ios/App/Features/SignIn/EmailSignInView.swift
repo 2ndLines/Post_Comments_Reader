@@ -60,7 +60,7 @@ struct EmailSignInView: View {
         .accessibilityLabel("验证码剩余有效时间")
     } else {
       Button(model.isCodeSent ? "重新获取" : "获取验证码") { Task { await model.requestCode() } }
-        .buttonStyle(.ds(.secondary))
+        .buttonStyle(DSPillStyle())
         .disabled(!model.canRequestCode)
     }
   }
