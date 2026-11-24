@@ -4,16 +4,52 @@
     "NSCameraUsageDescription": {
       "extractionState": "manual",
       "localizations": {
-        "zh-Hans": {
+        "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "扫描二维码添加帖子链接"
+            "value": "QR-Code scannen, um einen Beitragslink hinzuzufügen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Scan a QR code to add a post link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanea un código QR para añadir un enlace de publicación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scannez un code QR pour ajouter un lien de publication"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QRコードをスキャンして投稿リンクを追加します"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR 코드를 스캔하여 게시물 링크를 추가합니다"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描二维码添加帖子链接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "掃描 QR 碼以新增貼文連結"
           }
         }
       }

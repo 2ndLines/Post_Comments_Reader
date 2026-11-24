@@ -106,3 +106,4 @@
 - [x] 一类一文件：Features/AppShell 下已无多类型文件
 - [x] 多语言：简体中文 + 英文，跟随系统语言，其余语言回落英文 — `AppShell/Localizable.xcstrings`、`ShareExtension/Localizable.xcstrings`、`project.yml`（developmentLanguage=en；用户已确认改动）。英文翻译为开发者撰写，待产品复核
 - 证据：`xcodebuild test`（FeaturesTests 83 例 0 失败）；swiftlint --strict、swift-format --strict 0 条；模拟器中英文截图
+- [x] 新增语言：繁体中文、日语、韩语、德语、法语、西班牙语（共 8 种，跟随系统语言，其余回落英文）— `ios/App/AppShell/Localizable.xcstrings`、`ios/ShareExtension/Localizable.xcstrings`、`ios/App/AppShell/InfoPlist.xcstrings`；复数键按语种分档（ja/ko/zh-Hant 仅 other，de/fr/es 含 one）— 证据：构建产物含 8 个 lproj；模拟器 `-AppleLanguages (de)/(fr)/(zh-Hant)` 首页与设置页无截断
