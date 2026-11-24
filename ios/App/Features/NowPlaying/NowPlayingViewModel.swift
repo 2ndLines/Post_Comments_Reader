@@ -21,6 +21,42 @@ final class NowPlayingViewModel: ObservableObject {
   @Published private(set) var preferences: DirectorPreferences
   @Published private(set) var isLockScreenPrivate = false
   @Published private(set) var errorMessage: String?
+  @Published private(set) var isTranslationShown = false
+  @Published private(set) var isFavorite = false
+
+  /// Script content is development stub data until the real transcript stream is wired.
+  let transcript = StubTranscript.lines
+  let totalDurationMs = StubTranscript.totalDurationMs
+  var onToggleFavorite: (String, Bool) async -> Void = { _, _ in }
+
+  var activeLineIndex: Int {
+    min(transcript.count - 1, display.elapsedMs / 20_000)
+  }
+  var activeSpeaker: String { display.postId == nil ? "" : transcript[activeLineIndex].speaker }
+  var activeSpeakerInitial: String { String(activeSpeaker.prefix(1)).uppercased() }
+  var progressFraction: Double {
+    totalDurationMs == 0 ? 0 : min(1, Double(display.elapsedMs) / Double(totalDurationMs))
+  }
+  var rateLabel: String { String(format: "%.1fx", rate) }
+
+  static func format(milliseconds: Int) -> String {
+    let total = max(0, milliseconds / 1_000)
+    return String(format: "%02d:%02d", total / 60, total % 60)
+  }
+
+  func cycleRate() async {
+    let choices = Self.rateChoices
+    let next = choices.first { $0 > rate } ?? choices[0]
+    await setRate(next)
+  }
+
+  func toggleTranslation() { isTranslationShown.toggle() }
+
+  func toggleFavorite() async {
+    guard let postId = display.postId else { return }
+    isFavorite.toggle()
+    await onToggleFavorite(postId, isFavorite)
+  }
 
   private let controller: any PlaybackControlling
   private let resumer: any PlaybackResuming

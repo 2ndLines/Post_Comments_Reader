@@ -1,67 +1,106 @@
 import SharedKit
 import SwiftUI
 
-/// One post card; the same layout wherever it appears. No counters, no rankings.
+/// The one post card used in 推荐, 收藏 and search. Tapping the card plays it; no counts, heat or rank.
 struct PostCardView: View {
   let card: PostCardModel
-  let actions: [PostMenuAction]
-  let isExpanded: Bool
-  let onToggleExpanded: () -> Void
-  let onAction: (PostMenuAction) -> Void
+  let onSelect: () -> Void
+  let onMore: () -> Void
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .top) {
-        VStack(alignment: .leading, spacing: 4) {
-          if card.isSample {
-            Text(HomeCopy.sampleBadge).dsText(.badge).foregroundStyle(DSColor.primary)
-          }
-          Text(card.title).dsText(.cardTitle).foregroundStyle(DSColor.foreground)
-          Text(card.sourceDomain).dsText(.caption).foregroundStyle(DSColor.mutedForeground)
-        }
-        Spacer(minLength: 8)
-        moreMenu
+    ZStack(alignment: .topTrailing) {
+      VStack(alignment: .leading, spacing: 0) {
+        Button(action: onSelect) { content }.buttonStyle(CardPressStyle())
+        footer
       }
-      if card.mediaKind != .none { mediaPlaceholder }
-      if let excerpt = card.excerpt { excerptBlock(excerpt) }
+      if card.isSample { ribbon }
     }
-    .padding(16)
+    .background(DSColor.card)
+    .clipShape(RoundedRectangle(cornerRadius: DSRadius.card))
+    .shadow(color: .black.opacity(0.035), radius: 1, y: 1)
+  }
+
+  private var content: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Text(card.title).dsText(.cardTitle).foregroundStyle(DSColor.foreground)
+        .lineLimit(2).multilineTextAlignment(.leading)
+        .padding(.trailing, card.isSample ? 36 : 0)
+      HStack(alignment: .top, spacing: 12) {
+        Text(card.excerpt ?? "").dsText(.body).foregroundStyle(DSColor.mutedForeground)
+          .lineLimit(3).multilineTextAlignment(.leading)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        if card.mediaKind != .none { PostThumbnail(kind: card.mediaKind) }
+      }
+    }
+    .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
     .frame(maxWidth: .infinity, alignment: .leading)
-    .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
+    .contentShape(Rectangle())
   }
 
-  private var moreMenu: some View {
-    Menu {
-      ForEach(actions, id: \.self) { action in
-        Button(
-          HomeCopy.title(for: action), role: action == .delete ? .destructive : nil
-        ) { onAction(action) }
+  private var footer: some View {
+    HStack {
+      Text(PlatformName.display(for: card.sourceDomain)).dsText(.caption).fontWeight(.medium)
+        .foregroundStyle(DSColor.mutedForeground).lineLimit(1)
+      Spacer(minLength: 8)
+      Button(action: onMore) {
+        Image(systemName: "ellipsis").font(.system(size: 18))
+          .foregroundStyle(DSColor.mutedForeground).frame(width: 44, height: 44)
       }
-    } label: {
-      Image(systemName: "ellipsis").frame(width: 44, height: 44)
+      .buttonStyle(DSPressStyle())
+      .accessibilityLabel(HomeCopy.moreLabel)
     }
-    .foregroundStyle(DSColor.foreground)
-    .accessibilityLabel(HomeCopy.moreLabel)
+    .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 44)
   }
 
-  private var mediaPlaceholder: some View {
-    RoundedRectangle(cornerRadius: DSRadius.inset)
-      .fill(DSColor.secondary)
-      .frame(height: 140)
-      .overlay(
-        Image(systemName: card.mediaKind == .video ? "play.rectangle" : "photo")
-          .foregroundStyle(DSColor.mutedForeground)
+  /// Diagonal ribbon across the top-right corner.
+  private var ribbon: some View {
+    Text(HomeCopy.sampleBadge).dsText(.badge).tracking(0.5)
+      .foregroundStyle(DSColor.primaryForeground)
+      .frame(width: 124, height: 18).background(DSColor.primary)
+      .rotationEffect(.degrees(45)).offset(x: 34, y: 14)
+      .allowsHitTesting(false)
+  }
+}
+
+private struct CardPressStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.background(
+      configuration.isPressed ? DSColor.secondary.opacity(0.4) : .clear)
+  }
+}
+
+/// Stand-in for the post's first image or video poster, 80x60.
+struct PostThumbnail: View {
+  let kind: PostMediaKind
+
+  var body: some View {
+    RoundedRectangle(cornerRadius: DSRadius.small)
+      .fill(
+        LinearGradient(
+          colors: [DSColor.primary.opacity(0.85), DSColor.primary.opacity(0.35)],
+          startPoint: .topLeading, endPoint: .bottomTrailing)
       )
+      .frame(width: 80, height: 60)
+      .overlay {
+        if kind == .video {
+          Image(systemName: "play.fill").font(.system(size: 13)).foregroundStyle(.white)
+            .frame(width: 28, height: 28).background(.black.opacity(0.45), in: Circle())
+        } else {
+          Image(systemName: "photo").foregroundStyle(.white.opacity(0.85))
+        }
+      }
       .accessibilityHidden(true)
   }
+}
 
-  private func excerptBlock(_ text: String) -> some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(text).dsText(.body).foregroundStyle(DSColor.foreground)
-        .lineLimit(isExpanded ? nil : 3)
-      Button(isExpanded ? HomeCopy.collapse : HomeCopy.expand, action: onToggleExpanded)
-        .dsText(.secondary).foregroundStyle(DSColor.primary)
-        .frame(minHeight: DSButtonStyle.minHeightPt, alignment: .leading)
+/// Display names for known source domains; unknown ones show the bare domain.
+enum PlatformName {
+  static func display(for domain: String) -> String {
+    switch domain {
+    case "news.ycombinator.com": return "Hacker News"
+    case "v2ex.com": return "V2EX"
+    case "sample.local": return "Hacker News"
+    default: return domain
     }
   }
 }

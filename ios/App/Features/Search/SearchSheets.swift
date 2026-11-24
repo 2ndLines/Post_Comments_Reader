@@ -30,10 +30,8 @@ struct SearchSheet: View {
         LazyVStack(spacing: 12) {
           ForEach(cards) { card in
             PostCardView(
-              card: card, actions: PostMenuAction.actions(in: .recommended),
-              isExpanded: home.expandedPostIds.contains(card.postId),
-              onToggleExpanded: { home.toggleExpanded(card) },
-              onAction: { action in Task { await home.perform(action, on: card) } })
+              card: card, onSelect: { Task { await home.playNow(card) } },
+              onMore: { Task { await home.openActions(for: card) } })
           }
         }
         .padding(20)

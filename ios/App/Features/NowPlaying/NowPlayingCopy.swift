@@ -26,13 +26,19 @@ enum NowPlayingCopy {
   static let privateListening = "锁屏私密显示"
   static let preferences = "播报偏好"
   static let miniBarOpen = "打开正在播放"
+  static let optionsLabel = "播放选项"
+  static let previousPost = "上一篇"
+  static let nextPost = "下一篇"
+  static let translate = "翻译"
+  static let favorite = "收藏"
+  static let favorited = "已收藏"
 
   static var allStrings: [String] {
     [
       title, idle, buffering, playing, paused, hedged, offlineFallback, offlineNetwork,
       offlineServer, quotaHandover, integrityHalted, playlistTitle, playlistEmpty, remove, moveUp,
       moveDown, play, pause, previous, next, bookmark, rate, privateListening, preferences,
-      miniBarOpen,
+      miniBarOpen, optionsLabel, previousPost, nextPost, translate, favorite, favorited,
     ]
   }
 }

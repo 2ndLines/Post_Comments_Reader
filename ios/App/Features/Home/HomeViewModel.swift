@@ -13,6 +13,10 @@ final class HomeViewModel: ObservableObject {
   @Published private(set) var posts: [PostCardModel] = []
   @Published private(set) var phase: LoadPhase = .loading
   @Published private(set) var pendingDelete: PostCardModel?
+  /// The card whose 更多 sheet is open.
+  @Published private(set) var actionTarget: PostCardModel?
+  @Published private(set) var queuedPostIds: Set<String> = []
+  @Published var hasUnreadNotices = false
   /// Set while the quota gate is showing for a post the user tried to start.
   @Published private(set) var pendingGate: (card: PostCardModel, options: QuotaGateOptions)?
   /// Display only: expanding a card never changes the text handed to playback.
@@ -42,6 +46,10 @@ final class HomeViewModel: ObservableObject {
     posts.first { $0.postId == postId }?.title ?? ""
   }
 
+  func excerpt(forPostId postId: String?) -> String {
+    posts.first { $0.postId == postId }?.excerpt ?? ""
+  }
+
   var isEmpty: Bool { phase == .loaded && posts.isEmpty }
 
   func menuActions(for card: PostCardModel) -> [PostMenuAction] {
@@ -68,7 +76,18 @@ final class HomeViewModel: ObservableObject {
     }
   }
 
+  func openActions(for card: PostCardModel) async {
+    queuedPostIds = Set(await queue.queue().map(\.postId))
+    actionTarget = card
+  }
+
+  func closeActions() { actionTarget = nil }
+
+  /// Tapping the card itself starts playback.
+  func playNow(_ card: PostCardModel) async { await play(card) }
+
   func perform(_ action: PostMenuAction, on card: PostCardModel) async {
+    actionTarget = nil
     switch action {
     case .playNow: await play(card)
     case .playNext: await queue.insertNext(postId: card.postId)

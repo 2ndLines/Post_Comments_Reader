@@ -18,14 +18,10 @@ final class AppRootModel: ObservableObject {
   let playlist: PlaylistViewModel
   let browser: InAppBrowserModel
   let siteGated: SiteGatedCaptureCoordinator
-  @Published var isNowPlayingPresented = false
-  @Published var isSettingsPresented = false
-  @Published var isSearchPresented = false
-  @Published var isNoticesPresented = false
-  @Published var isPlaylistPresented = false
-  @Published var isAddLinkPresented = false
+  /// The single modal shown over the main interface.
+  @Published var sheet: RootSheet?
   private let authenticator: any AccountAuthenticating
-  private var browserSubscription: AnyCancellable?
+  private var forwardChanges: [AnyCancellable] = []
 
   init(authenticator: any AccountAuthenticating, epochMsProvider: @escaping @Sendable () -> Int64) {
     self.authenticator = authenticator
@@ -67,10 +63,12 @@ final class AppRootModel: ObservableObject {
       store: InMemoryPendingShareIntentStore(), epochMsProvider: epochMsProvider,
       process: { url in await addLink.submit(url: url, origin: .shareHandoff) })
     signIn = SignInViewModel(authenticator: authenticator, epochMsProvider: epochMsProvider)
-    // The browser sheet is bound at the root, so root must redraw when the browser changes.
-    browserSubscription = browser.objectWillChange.sink { [weak self] _ in
-      self?.objectWillChange.send()
-    }
+    // Root-level UI reads these models (sheets, mini player), so root must redraw when they change.
+    forwardChanges = [
+      browser.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+      nowPlaying.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+      home.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
+    ]
   }
 
   func start() async {
@@ -88,95 +86,5 @@ extension AppRootModel {
         forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")
     ).write(isSignedIn: next.isSignedIn)
     await shareIntents.phaseDidChange(next)
-  }
-}
-
-struct AppRootView: View {
-  @StateObject var model: AppRootModel
-  @Environment(\.scenePhase) private var scenePhase
-
-  var body: some View {
-    Group {
-      switch model.phase {
-      case .none:
-        DSColor.background.ignoresSafeArea()
-      case .some(let phase) where phase.isSignedIn:
-        HomeView(
-          model: model.home, onAdd: { model.isAddLinkPresented = true },
-          onSettings: { model.isSettingsPresented = true },
-          onSearch: { model.isSearchPresented = true },
-          onNotices: { model.isNoticesPresented = true }
-        )
-        .sheet(
-          isPresented: Binding(
-            get: { model.browser.isOpen }, set: { if !$0 { Task { await model.browser.close() } } })
-        ) {
-          InAppBrowserView(model: model.browser)
-        }
-        .sheet(isPresented: $model.isSearchPresented) {
-          SearchSheet(
-            model: model.search, home: model.home, onClose: { model.isSearchPresented = false })
-        }
-        .sheet(isPresented: $model.isNoticesPresented) {
-          NoticesSheet(model: model.notices, onClose: { model.isNoticesPresented = false })
-        }
-        .sheet(isPresented: $model.isSettingsPresented) {
-          SettingsView(model: model.settings, onClose: { model.isSettingsPresented = false })
-        }
-        .safeAreaInset(edge: .bottom) { miniBar }
-        .sheet(isPresented: $model.isNowPlayingPresented) {
-          NowPlayingView(
-            model: model.nowPlaying,
-            postTitle: model.home.title(forPostId: model.nowPlaying.display.postId),
-            onClose: { model.isNowPlayingPresented = false })
-        }
-        .sheet(isPresented: $model.isPlaylistPresented) {
-          PlaylistView(model: model.playlist, onClose: { model.isPlaylistPresented = false })
-        }
-        .sheet(isPresented: $model.isAddLinkPresented) {
-          AddLinkView(model: model.addLink, onClose: { model.isAddLinkPresented = false })
-        }
-      case .some:
-        AuthFlowView(model: model.signIn)
-      }
-    }
-    .task { await model.start() }
-    .onChange(of: scenePhase) { newPhase in
-      Task {
-        if newPhase == .background { await model.browser.handleDidEnterBackground() }
-        if newPhase != .inactive {
-          await model.siteGated.foregroundScreenChanged(isActive: newPhase == .active)
-        }
-      }
-    }
-  }
-
-  private var miniBar: some View {
-    HStack(spacing: 12) {
-      Button {
-        model.isNowPlayingPresented = true
-      } label: {
-        Text(model.nowPlaying.display.statusText).dsText(.listRow).foregroundStyle(
-          DSColor.foreground
-        )
-        .frame(maxWidth: .infinity, minHeight: DSButtonStyle.minHeightPt, alignment: .leading)
-      }
-      .accessibilityLabel(NowPlayingCopy.miniBarOpen)
-      Button {
-        model.isPlaylistPresented = true
-      } label: {
-        Image(systemName: "list.bullet").frame(width: 44, height: 44)
-      }
-      .accessibilityLabel(NowPlayingCopy.playlistTitle)
-    }
-    .foregroundStyle(DSColor.foreground)
-    .padding(.horizontal, 20)
-    .background(DSColor.card)
-    .task {
-      while !Task.isCancelled {
-        await model.nowPlaying.refresh()
-        try? await Task.sleep(nanoseconds: 1_000_000_000)
-      }
-    }
   }
 }

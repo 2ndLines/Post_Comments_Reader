@@ -3,31 +3,54 @@ import SharedKit
 
 /// Development playback core: a tiny state machine so the screens are usable before the engine is wired.
 actor StubPlaybackController: PlaybackControlling, PlaybackResuming {
-  private var state: PlaybackSessionState = .idle
+  private var postId: String?
+  private var elapsedBeforeMs = 0
+  private var resumedAt: Date?
 
-  func currentState() async -> PlaybackSessionState { state }
+  func currentState() async -> PlaybackSessionState {
+    guard let postId else { return .idle }
+    let elapsed = elapsedMs()
+    if resumedAt == nil {
+      return .paused(postId: postId, chapterId: "c1", elapsedMs: elapsed)
+    }
+    return .playingCloudPrimary(postId: postId, chapterId: "c1", elapsedMs: elapsed)
+  }
 
   func startPlayback(postId: String, preferences: DirectorPreferences) async throws {
-    state = .playingCloudPrimary(postId: postId, chapterId: "c1", elapsedMs: 0)
+    self.postId = postId
+    elapsedBeforeMs = 0
+    resumedAt = Date()
   }
 
   func pausePlayback() async {
-    if case .playingCloudPrimary(let postId, let chapterId, let elapsedMs) = state {
-      state = .paused(postId: postId, chapterId: chapterId, elapsedMs: elapsedMs)
-    }
+    guard resumedAt != nil else { return }
+    elapsedBeforeMs = elapsedMs()
+    resumedAt = nil
   }
 
   func resumePlayback() async {
-    if case .paused(let postId, let chapterId, let elapsedMs) = state {
-      state = .playingCloudPrimary(postId: postId, chapterId: chapterId, elapsedMs: elapsedMs)
-    }
+    guard postId != nil, resumedAt == nil else { return }
+    resumedAt = Date()
   }
 
   func setPlaybackRate(_ rate: Double) async {}
-  func handleRemoteNextChapter() async {}
-  func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {}
+  func handleRemoteNextChapter() async { skip(by: 15_000) }
+  func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {
+    skip(by: -15_000)
+  }
   func addBookmarkAtCurrentPosition(nowEpochMs: Int64) async throws {}
   func setLockScreenPrivacyEnabled(_ isEnabled: Bool) async {}
+
+  private func elapsedMs() -> Int {
+    let running = resumedAt.map { Int(Date().timeIntervalSince($0) * 1_000) } ?? 0
+    return elapsedBeforeMs + running
+  }
+
+  private func skip(by deltaMs: Int) {
+    let target = max(0, elapsedMs() + deltaMs)
+    elapsedBeforeMs = target
+    if resumedAt != nil { resumedAt = Date() }
+  }
 }
 
 /// Starts playback through the playback core; carries only the post id and closed-enum preferences.
