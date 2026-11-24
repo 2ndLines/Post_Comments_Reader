@@ -1,5 +1,6 @@
+import Foundation
 import SharedKit
-import XCTest
+import Testing
 import os
 
 @testable import PostCommentsReader
@@ -48,7 +49,7 @@ actor FakeAuthenticator: AccountAuthenticating {
 }
 
 @MainActor
-final class SignInViewModelTests: XCTestCase {
+struct SignInViewModelTests {
   private var clock = ClockBox()
 
   private func makeModel(_ auth: FakeAuthenticator) -> SignInViewModel {
@@ -63,131 +64,131 @@ final class SignInViewModelTests: XCTestCase {
     return model
   }
 
-  func testEmailValidationRejectsMalformedAddresses() {
+  @Test func `Email validation rejects malformed addresses`() {
     let model = makeModel(FakeAuthenticator(issuedAtEpochMs: clock.nowMs))
     for bad in [
       "dev.droid747@gmail.c", "a@b", "a@@b.co", "a..b@c.co", "a@b..co", ".a@b.co", "a@-b.co",
       "a b@c.co", "a@b.c0",
     ] {
       model.email = bad
-      XCTAssertFalse(model.isEmailValid, bad)
+      #expect(!model.isEmailValid, Comment(rawValue: bad))
     }
     for good in ["a@b.co", "dev.droid747@gmail.com", "x+tag@sub.example.org"] {
       model.email = good
-      XCTAssertTrue(model.isEmailValid, good)
+      #expect(model.isEmailValid, Comment(rawValue: good))
     }
   }
 
-  func testResendLockedFor120SecondsThenAllowed() async {
+  @Test func `Resend locked for 120 seconds then allowed`() async {
     let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
     let model = await sentModel(auth)
-    XCTAssertTrue(model.isCountingDown)
-    XCTAssertFalse(model.canRequestCode)
+    #expect(model.isCountingDown)
+    #expect(!model.canRequestCode)
     clock.nowMs += 119_000
     model.tick()
-    XCTAssertFalse(model.canRequestCode)
-    XCTAssertEqual(model.countdownText, "00:01")
+    #expect(!model.canRequestCode)
+    #expect(model.countdownText == "00:01")
     clock.nowMs += 1_000
     model.tick()
-    XCTAssertTrue(model.isCodeExpired)
-    XCTAssertTrue(model.canRequestCode)
+    #expect(model.isCodeExpired)
+    #expect(model.canRequestCode)
   }
 
-  func testInvalidAndExpiredCodeShowUnderCodeField() async {
+  @Test func `Invalid and expired code show under code field`() async {
     let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
     let model = await sentModel(auth)
     model.code = "123456"
     await auth.setConfirm(.failure(.invalidCode))
     await model.confirm()
-    XCTAssertEqual(model.error?.target, .code)
+    #expect((model.error?.target) == .code)
     await auth.setConfirm(.failure(.codeExpired))
     await model.confirm()
-    XCTAssertEqual(model.error?.message, String(localized: "验证码已过期，请重新获取"))
+    #expect((model.error?.message) == String(localized: "验证码已过期，请重新获取"))
   }
 
-  func testNetworkFailureOnConfirmAndRequest() async {
+  @Test func `Network failure on confirm and request`() async {
     let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
     let model = await sentModel(auth)
     model.code = "123456"
     await auth.setConfirm(.failure(.networkUnavailable))
     await model.confirm()
-    XCTAssertEqual(model.error?.target, .code)
+    #expect((model.error?.target) == .code)
     await auth.setRequest(.failure(.networkUnavailable))
     clock.nowMs += 120_000
     model.tick()
     await model.requestCode()
-    XCTAssertEqual(model.error?.target, .email)
+    #expect((model.error?.target) == .email)
   }
 
-  func testCodeFiltersToSixDigitsAndEmailChangeResets() async {
+  @Test func `Code filters to six digits and email change resets`() async {
     let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
     let model = await sentModel(auth)
     model.code = "12a34567"
-    XCTAssertEqual(model.code, "123456")
-    XCTAssertTrue(model.canConfirm)
+    #expect(model.code == "123456")
+    #expect(model.canConfirm)
     model.email = "c@d.co"
-    XCTAssertFalse(model.isCodeSent)
-    XCTAssertEqual(model.code, "")
+    #expect(!model.isCodeSent)
+    #expect(model.code == "")
     // Editing the address must not unlock an early resend.
-    XCTAssertFalse(model.canRequestCode)
-    XCTAssertTrue(model.isResendLocked)
+    #expect(!model.canRequestCode)
+    #expect(model.isResendLocked)
     clock.nowMs += 120_000
     model.tick()
-    XCTAssertTrue(model.canRequestCode)
+    #expect(model.canRequestCode)
   }
 
-  func testCodeHintAsksToRequestCodeFirstAndCodeInputIsLockedUntilSent() async {
+  @Test func `Code hint asks to request code first and code input is locked until sent`() async {
     let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
     let model = makeModel(auth)
     model.email = "a@b.co"
-    XCTAssertEqual(model.codeHint, String(localized: "请先获取验证码"))
-    XCTAssertFalse(model.isCountingDown)
+    #expect(model.codeHint == String(localized: "请先获取验证码"))
+    #expect(!model.isCountingDown)
     await model.requestCode()
-    XCTAssertTrue(model.isCountingDown)
-    XCTAssertNotEqual(model.codeHint, String(localized: "请先获取验证码"))
+    #expect(model.isCountingDown)
+    #expect(model.codeHint != String(localized: "请先获取验证码"))
   }
 
-  func testAppleGrantedCancelledFailed() async {
+  @Test func `Apple granted cancelled failed`() async {
     let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
     let model = makeModel(auth)
     let credential = AppleSignInCredential(identityToken: Data([1]), authorizationCode: Data([2]))
     await model.finishApple(.granted(credential))
     let calls = await auth.appleCalls
-    XCTAssertEqual(calls, 1)
-    XCTAssertNil(model.error)
+    #expect(calls == 1)
+    #expect(model.error == nil)
     await model.finishApple(.cancelled)
-    XCTAssertNil(model.error)
+    #expect(model.error == nil)
     await model.finishApple(.failed)
-    XCTAssertEqual(model.error?.target, .apple)
+    #expect((model.error?.target) == .apple)
     await auth.setApple(.failure(.rejected))
     await model.finishApple(.granted(credential))
-    XCTAssertEqual(model.error?.target, .apple)
+    #expect((model.error?.target) == .apple)
   }
 }
 
 @MainActor
-final class DesignTokensTests: XCTestCase {
-  func testElevenTextStylesWithTableSizes() {
-    XCTAssertEqual(DSTextStyle.allCases.count, 11)
-    XCTAssertEqual(DSTextStyle.marketingTitle.spec.sizePt, 28)
-    XCTAssertEqual(DSTextStyle.badge.spec.lineHeightPt, 14)
+struct DesignTokensTests {
+  @Test func `Eleven text styles with table sizes`() {
+    #expect(DSTextStyle.allCases.count == 11)
+    #expect(DSTextStyle.marketingTitle.spec.sizePt == 28)
+    #expect(DSTextStyle.badge.spec.lineHeightPt == 14)
   }
 
-  func testButtonMinimumHeight() {
-    XCTAssertGreaterThanOrEqual(DSButtonStyle.minHeightPt, 44)
-    XCTAssertEqual(DSButtonStyle.pressedScale, 0.97)
+  @Test func `Button minimum height`() {
+    #expect(DSButtonStyle.minHeightPt >= 44)
+    #expect(DSButtonStyle.pressedScale == 0.97)
   }
 }
 
 @MainActor
-final class AppRootModelTests: XCTestCase {
-  func testPhaseIsUnknownUntilStoredSessionIsRead() async {
+struct AppRootModelTests {
+  @Test func `Phase is unknown until stored session is read`() async {
     let model = AppRootModel(
       authenticator: FakeAuthenticator(issuedAtEpochMs: 0), epochMsProvider: { 0 })
-    XCTAssertNil(model.phase)
+    #expect(model.phase == nil)
     let task = Task { await model.start() }
     for _ in 0..<50 where model.phase == nil { await Task.yield() }
-    XCTAssertEqual(model.phase, .signedOut)
+    #expect(model.phase == .signedOut)
     task.cancel()
   }
 }

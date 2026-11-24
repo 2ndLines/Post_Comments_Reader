@@ -1,5 +1,6 @@
+import Foundation
 import SharedKit
-import XCTest
+import Testing
 
 @testable import PostCommentsReader
 
@@ -31,7 +32,7 @@ private actor Counters: PostPlaybackStarting, QuotaReserving, PlaybackQueueManag
   func moveInQueue(postId: String, toIndex: Int) async {}
 }
 
-final class QuotaGateDeciderTests: XCTestCase {
+struct QuotaGateDeciderTests {
   private func status(
     remaining: Int = 0, tier: SubscriptionTier = .free, cached: Bool = false, local: Bool = true
   ) -> QuotaStatus {
@@ -40,46 +41,52 @@ final class QuotaGateDeciderTests: XCTestCase {
       isLocalReadingAvailable: local)
   }
 
-  func testGateAppearsOnlyForNewNonSampleLaunchesWithZeroQuota() {
-    XCTAssertEqual(
-      QuotaGateDecider.decide(isSample: false, source: .queueCard, status: status()),
-      .gate(QuotaGateOptions(upgradeTarget: .plus, isLocalReadingAvailable: true)))
+  @Test func `Gate appears only for new non sample launches with zero quota`() {
+    #expect(
+      QuotaGateDecider.decide(isSample: false, source: .queueCard, status: status())
+        == .gate(QuotaGateOptions(upgradeTarget: .plus, isLocalReadingAvailable: true)))
     for source in [LaunchSource.nextPrevious, .bookmarkJump] {
       guard case .gate = QuotaGateDecider.decide(isSample: false, source: source, status: status())
-      else { return XCTFail("\(source) should gate") }
+      else {
+        Issue.record("\(source) should gate")
+        return
+      }
     }
   }
 
-  func testExceptionsNeverGate() {
-    XCTAssertEqual(
-      QuotaGateDecider.decide(isSample: true, source: .queueCard, status: status()), .proceed)
-    XCTAssertEqual(
-      QuotaGateDecider.decide(isSample: false, source: .enqueueOnly, status: status()), .proceed)
-    XCTAssertEqual(
-      QuotaGateDecider.decide(isSample: false, source: .queueCard, status: status(cached: true)),
-      .proceed)
-    XCTAssertEqual(
-      QuotaGateDecider.decide(isSample: false, source: .queueCard, status: status(remaining: 1)),
-      .proceed)
+  @Test func `Exceptions never gate`() {
+    #expect(
+      QuotaGateDecider.decide(isSample: true, source: .queueCard, status: status()) == .proceed)
+    #expect(
+      QuotaGateDecider.decide(isSample: false, source: .enqueueOnly, status: status()) == .proceed)
+    #expect(
+      QuotaGateDecider.decide(isSample: false, source: .queueCard, status: status(cached: true))
+        == .proceed)
+    #expect(
+      QuotaGateDecider.decide(isSample: false, source: .queueCard, status: status(remaining: 1))
+        == .proceed)
   }
 
-  func testUpgradeTargetsAndProHasNone() {
-    XCTAssertEqual(QuotaGateDecider.nextTier(after: .free), .plus)
-    XCTAssertEqual(QuotaGateDecider.nextTier(after: .plus), .pro)
-    XCTAssertNil(QuotaGateDecider.nextTier(after: .pro))
+  @Test func `Upgrade targets and pro has none`() {
+    #expect(QuotaGateDecider.nextTier(after: .free) == .plus)
+    #expect(QuotaGateDecider.nextTier(after: .plus) == .pro)
+    #expect(QuotaGateDecider.nextTier(after: .pro) == nil)
   }
 
-  func testForeignPostWithoutPackDisablesLocalReading() {
+  @Test func `Foreign post without pack disables local reading`() {
     guard
       case .gate(let options) = QuotaGateDecider.decide(
         isSample: false, source: .queueCard, status: status(local: false))
-    else { return XCTFail("expected gate") }
-    XCTAssertFalse(options.isLocalReadingAvailable)
+    else {
+      Issue.record("expected gate")
+      return
+    }
+    #expect(!options.isLocalReadingAvailable)
   }
 }
 
 @MainActor
-final class QuotaGateHomeTests: XCTestCase {
+struct QuotaGateHomeTests {
   private let post = PostCardModel(
     postId: "p", title: "t", sourceDomain: "x.com", excerpt: nil, mediaKind: .none,
     isSample: false, isFavorite: false)
@@ -98,71 +105,70 @@ final class QuotaGateHomeTests: XCTestCase {
     return (model, services, counters)
   }
 
-  func testGateBlocksPlaybackAndQuotaDeduction() async {
+  @Test func `Gate blocks playback and quota deduction`() async {
     let (model, _, counters) = make()
     await model.perform(.playNow, on: post)
-    XCTAssertNotNil(model.pendingGate)
+    #expect(model.pendingGate != nil)
     let started = await counters.started
     let reserved = await counters.reserved
-    XCTAssertTrue(started.isEmpty)
-    XCTAssertTrue(reserved.isEmpty)
+    #expect(started.isEmpty)
+    #expect(reserved.isEmpty)
   }
 
-  func testLocalReadingDoesNotChargeQuota() async {
+  @Test func `Local reading does not charge quota`() async {
     let (model, services, counters) = make()
     await model.perform(.playNow, on: post)
     await model.resolveGate(.localReading)
     let local = await services.localStarted
     let reserved = await counters.reserved
-    XCTAssertEqual(local, ["p"])
-    XCTAssertTrue(reserved.isEmpty)
-    XCTAssertNil(model.pendingGate)
+    #expect(local == ["p"])
+    #expect(reserved.isEmpty)
+    #expect(model.pendingGate == nil)
   }
 
-  func testUpgradeSuccessResumesCloudAndFailureReturnsToGate() async {
+  @Test func `Upgrade success resumes cloud and failure returns to gate`() async {
     let (model, services, counters) = make()
     await services.setUpgradeSucceeds(false)
     await model.perform(.playNow, on: post)
     await model.resolveGate(.upgrade)
-    XCTAssertNotNil(model.pendingGate)
+    #expect(model.pendingGate != nil)
     await services.setUpgradeSucceeds(true)
     await model.resolveGate(.upgrade)
-    XCTAssertNil(model.pendingGate)
+    #expect(model.pendingGate == nil)
     let started = await counters.started
-    XCTAssertEqual(started, ["p"])
+    #expect(started == ["p"])
   }
 
-  func testCancelKeepsStateUntouched() async {
+  @Test func `Cancel keeps state untouched`() async {
     let (model, _, counters) = make()
     await model.perform(.playNow, on: post)
     await model.resolveGate(.cancel)
-    XCTAssertNil(model.pendingGate)
+    #expect(model.pendingGate == nil)
     let started = await counters.started
-    XCTAssertTrue(started.isEmpty)
+    #expect(started.isEmpty)
   }
 
-  func testSubscriptionPlanGainsAndTags() {
-    XCTAssertEqual(
-      SubscriptionPlan.gains(from: .plus, to: .pro),
-      [
+  @Test func `Subscription plan gains and tags`() {
+    #expect(
+      SubscriptionPlan.gains(from: .plus, to: .pro) == [
         String(localized: "每月合成"),
         String(localized: "内容详略"),
         String(localized: "偏好控制"),
         String(localized: "跨语种翻译"),
         String(localized: "声音"),
       ])
-    XCTAssertTrue(SubscriptionPlan.gains(from: .pro, to: .pro).isEmpty)
-    XCTAssertEqual(SubscriptionPlan.tag(for: .plus, current: .plus), String(localized: "当前方案"))
-    XCTAssertEqual(SubscriptionPlan.tag(for: .plus, current: .free), String(localized: "推荐"))
-    XCTAssertEqual(SubscriptionPlan.tag(for: .pro, current: .free), String(localized: "全部解锁"))
-    XCTAssertNil(SubscriptionPlan.tag(for: .free, current: .plus))
+    #expect(SubscriptionPlan.gains(from: .pro, to: .pro).isEmpty)
+    #expect(SubscriptionPlan.tag(for: .plus, current: .plus) == String(localized: "当前方案"))
+    #expect(SubscriptionPlan.tag(for: .plus, current: .free) == String(localized: "推荐"))
+    #expect(SubscriptionPlan.tag(for: .pro, current: .free) == String(localized: "全部解锁"))
+    #expect(SubscriptionPlan.tag(for: .free, current: .plus) == nil)
   }
 
   /// The table's figures are the prototype's illustration, not confirmed pricing (PRD 11.1 待确认).
-  func testPlanTableFiguresAreIllustrativeAndOrdered() {
+  @Test func `Plan table figures are illustrative and ordered`() {
     let monthly = SubscriptionPlan.rows[0]
     // The shown text is localized, with grouping and a unit; the minutes themselves are what matter.
     let minutes = SubscriptionPlan.tiers.map { Int(monthly.value($0).filter(\.isNumber)) }
-    XCTAssertEqual(minutes, [30, 600, 2_400])
+    #expect(minutes == [30, 600, 2_400])
   }
 }

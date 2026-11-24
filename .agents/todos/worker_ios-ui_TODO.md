@@ -117,3 +117,4 @@
 - [x] App 语言设置页：跟随系统 + 8 种语言（各以本语种命名），选择写入 `AppleLanguages`，重开 App 生效并给出提示 — `ios/App/Features/Settings/AppLanguage.swift`、`AppLanguagePage.swift`、`SettingsSection/Pages/View.swift`、`SettingsPreferences.swift`；`SettingsTests`（分区数 10）— 证据：模拟器选 한국어 后重启即为韩语
 - [x] App 语言即时切换：文案经 `String(appLocalized:)` 按所选语言包查找（`ios/App/AppShell/Localization/`），静态文案改为计算属性，根视图随语言重建并注入 locale，不再需要重开 App — `AppRootView.swift`、各 `*Copy.swift` — 证据：模拟器选 Deutsch 后设置页立即变德语
 - [x] FeaturesTests 迁移到 Swift Testing（10 个文件，63 例，`@Test`/`#expect`/`#require`，InAppBrowser 套件 `.serialized`）；QuotaGateTests、SignInViewModelTests、BffLiveServicesIntegrationTests 已被他人暂存，未动，仍为 XCTest — 证据：干净副本 `xcodebuild test -only-testing:FeaturesTests` 63 例全过
+- [x] QuotaGateTests、SignInViewModelTests 迁移到 Swift Testing，FeaturesTests 已无 XCTest（BffLiveServicesIntegrationTests 原本即为 Swift Testing）— 证据：`xcodebuild test -only-testing:FeaturesTests` 87 例全过
