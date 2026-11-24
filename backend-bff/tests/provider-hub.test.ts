@@ -57,13 +57,20 @@ describe("Unified Provider Hub & Model Metadata Registry", () => {
       const qwenFlash = builtin.find(
         (m) => m.vendor_key === "qwen" && m.model_id === "qwen3-tts-flash",
       );
-      const qwenWs = builtin.find(
+      const qwenPlus = builtin.find(
         (m) => m.vendor_key === "qwen" && m.model_id === "qwen-audio-3.1-tts-plus",
+      );
+      const qwenAudioFlash = builtin.find(
+        (m) => m.vendor_key === "qwen" && m.model_id === "qwen-audio-3.1-tts-flash",
       );
       expect(qwenFlash?.protocol).toBe("dashscope_http_tts");
       expect(qwenFlash?.voices.some((v) => v.voice_id === "Cherry")).toBe(true);
-      expect(qwenWs?.protocol).toBe("dashscope_ws_tts");
-      expect(qwenWs?.voices.some((v) => v.voice_id === "longanhuan_v3.1")).toBe(true);
+      expect(qwenPlus?.protocol).toBe("dashscope_http_tts");
+      expect(qwenPlus?.base_url).toBe(
+        "https://maas.qianwenaiapi.com/api/v1/services/audio/tts/SpeechSynthesizer",
+      );
+      expect(qwenPlus?.voices.some((v) => v.voice_id === "longanhuan_v3.1")).toBe(true);
+      expect(qwenAudioFlash?.tts_billing?.billing_mode).toBe("PER_1M_TOKENS");
 
       const saved = store1.upsertProvider({
         vendor_key: "qwen",

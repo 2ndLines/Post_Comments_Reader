@@ -470,12 +470,16 @@ describe("SessionTtsIntelligentRouter & HttpNeuralTtsAdapter", () => {
     const modelIds = qwenPreset?.models?.map((m) => m.model_id) ?? [];
     expect(modelIds.includes("qwen3-tts-flash")).toBe(true);
     expect(modelIds.includes("qwen-audio-3.1-tts-plus")).toBe(true);
+    expect(modelIds.includes("qwen-audio-3.1-tts-flash")).toBe(true);
     const flashModel = qwenPreset?.models?.find((m) => m.model_id === "qwen3-tts-flash");
-    const wsModel = qwenPreset?.models?.find((m) => m.model_id === "qwen-audio-3.1-tts-plus");
+    const plusModel = qwenPreset?.models?.find((m) => m.model_id === "qwen-audio-3.1-tts-plus");
     expect(flashModel?.protocol).toBe("dashscope_http_tts");
     expect(flashModel?.default_billing.price_rate).toBe(0.8);
-    expect(wsModel?.protocol).toBe("dashscope_ws_tts");
-    expect(wsModel?.default_billing.price_rate).toBe(1.4);
+    expect(plusModel?.protocol).toBe("dashscope_http_tts");
+    expect(plusModel?.default_base_url).toBe(
+      "https://maas.qianwenaiapi.com/api/v1/services/audio/tts/SpeechSynthesizer",
+    );
+    expect(plusModel?.default_billing.price_rate).toBe(1.4);
 
     const seenActions: string[] = [];
     let seenUrl = "";
@@ -608,5 +612,87 @@ describe("SessionTtsIntelligentRouter & HttpNeuralTtsAdapter", () => {
     expect(capturedBody).toContain('"voice":"Cherry"');
     expect(capturedBody).toContain('"language_type":"Chinese"');
     expect(httpChunk.durationMs).toBe(950);
+  });
+
+  it("supports Qwen-Audio SpeechSynthesizer HTTP API, prefers audio.url over raw PCM, and wraps raw PCM as WAV", async () => {
+    const wavBytes = createFakeWavBuffer(1100);
+    const seenRequests: Array<{ url: string; body: string }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/services/audio/tts/SpeechSynthesizer")) {
+        seenRequests.push({ url, body: String(init?.body ?? "") });
+        return Response.json({
+          output: {
+            audio: {
+              data: btoa("RAW_PCM_SHOULD_NOT_WIN"),
+              url: "https://cdn.example.test/speech-synth.wav",
+            },
+          },
+        });
+      }
+      if (url === "https://cdn.example.test/speech-synth.wav") {
+        return new Response(wavBytes, { status: 200, headers: { "Content-Type": "audio/wav" } });
+      }
+      return Response.json({
+        output: { audio: { data: btoa("\x01\x02\x03\x04\x05\x06\x07\x08"), url: "" } },
+      });
+    };
+
+    const synthAdapter = new HttpNeuralTtsAdapter(
+      {
+        id: "qwen-audio-http-1",
+        displayName: "千问 Qwen-Audio-3.1 Flash HTTP",
+        region: "CN-Region",
+        protocol: "dashscope_http_tts",
+        baseUrl: "https://maas.qianwenaiapi.com/api/v1/services/audio/tts/SpeechSynthesizer",
+        apiKey: "sk-qwen-audio-key",
+        modelId: "qwen-audio-3.1-tts-flash",
+        enabled: true,
+        priority: 1,
+        voiceMap: { HOST_PRIMARY: "longanhuan_v3.1" },
+        timeoutMs: 5000,
+      },
+      mockFetch,
+    );
+    const synthChunk = await synthAdapter.synthesizeUtterance({
+      ephemeralTaskId: "tsk_qwen_synth_1",
+      text: "测试千问 SpeechSynthesizer 非实时接口。",
+      targetLang: "ja-JP",
+      voiceSlot: "HOST_PRIMARY",
+      emotion: "NEUTRAL",
+    });
+    expect(seenRequests[0]?.url).toBe(
+      "https://maas.qianwenaiapi.com/api/v1/services/audio/tts/SpeechSynthesizer",
+    );
+    expect(seenRequests[0]?.body).toContain('"format":"mp3"');
+    expect(seenRequests[0]?.body).toContain('"language_hints":["ja"]');
+    expect(synthChunk.durationMs).toBe(1100);
+
+    const pcmOnlyAdapter = new HttpNeuralTtsAdapter(
+      {
+        id: "qwen-pcm-only-1",
+        displayName: "千问 Qwen3-TTS PCM Fallback",
+        region: "CN-Region",
+        protocol: "dashscope_http_tts",
+        baseUrl: "https://cn-beijing.maas.qianwenaiapi.com/api/v1",
+        apiKey: "sk-qwen-pcm-key",
+        modelId: "qwen3-tts-flash",
+        enabled: true,
+        priority: 1,
+        voiceMap: { HOST_PRIMARY: "Cherry" },
+        timeoutMs: 5000,
+      },
+      mockFetch,
+    );
+    const pcmChunk = await pcmOnlyAdapter.synthesizeUtterance({
+      ephemeralTaskId: "tsk_qwen_pcm_1",
+      text: "测试裸 PCM 自动封装 WAV 头。",
+      targetLang: "zh-CN",
+      voiceSlot: "HOST_PRIMARY",
+      emotion: "NEUTRAL",
+    });
+    expect(Array.from(pcmChunk.audioBytes.slice(0, 4))).toEqual([0x52, 0x49, 0x46, 0x46]);
+    expect(Array.from(pcmChunk.audioBytes.slice(8, 12))).toEqual([0x57, 0x41, 0x56, 0x45]);
+    expect(pcmChunk.audioBytes.byteLength).toBe(52);
   });
 });

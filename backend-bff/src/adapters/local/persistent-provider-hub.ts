@@ -148,7 +148,8 @@ export const UNIFIED_VENDOR_CATALOG: readonly UnifiedVendorCatalogEntry[] = [
     default_llm_protocol: "openai_compatible",
     default_llm_base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
     default_tts_protocol: "dashscope_http_tts",
-    default_tts_base_url: "https://cn-beijing.maas.qianwenaiapi.com/api/v1",
+    default_tts_base_url:
+      "https://maas.qianwenaiapi.com/api/v1/services/audio/tts/SpeechSynthesizer",
   },
   {
     vendor_key: "deepseek",

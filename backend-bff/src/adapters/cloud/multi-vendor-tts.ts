@@ -199,13 +199,95 @@ function mapTargetLangToDashscopeLanguageType(targetLang: string): string {
   return "Auto";
 }
 
-function resolveDashscopeHttpUrl(rawBaseUrl: string): string {
+function mapTargetLangToLanguageHint(targetLang: string): string | null {
+  const lower = targetLang.trim().toLowerCase();
+  if (lower.startsWith("zh")) return "zh";
+  if (lower.startsWith("en")) return "en";
+  if (lower.startsWith("ja")) return "ja";
+  if (lower.startsWith("ko")) return "ko";
+  if (lower.startsWith("es")) return "es";
+  if (lower.startsWith("fr")) return "fr";
+  if (lower.startsWith("de")) return "de";
+  if (lower.startsWith("pt")) return "pt";
+  if (lower.startsWith("it")) return "it";
+  if (lower.startsWith("ru")) return "ru";
+  return null;
+}
+
+function isSpeechSynthesizerModel(modelId: string): boolean {
+  const lower = modelId.trim().toLowerCase();
+  return lower.startsWith("qwen-audio") || lower.startsWith("cosyvoice");
+}
+
+function resolveDashscopeHttpEndpoint(
+  rawBaseUrl: string,
+  modelId: string,
+): { readonly url: string; readonly mode: "speech_synthesizer" | "multimodal_generation" } {
   const normalized = normalizeBaseUrl(rawBaseUrl);
+  if (normalized.endsWith("/services/audio/tts/SpeechSynthesizer")) {
+    return { url: normalized, mode: "speech_synthesizer" };
+  }
   if (normalized.endsWith("/services/aigc/multimodal-generation/generation")) {
-    return normalized;
+    return { url: normalized, mode: "multimodal_generation" };
   }
   const root = stripUrlSuffix(normalized, ["/compatible-mode/v1", "/api/v1", "/v1"]);
-  return `${root}/api/v1/services/aigc/multimodal-generation/generation`;
+  if (isSpeechSynthesizerModel(modelId)) {
+    return {
+      url: `${root}/api/v1/services/audio/tts/SpeechSynthesizer`,
+      mode: "speech_synthesizer",
+    };
+  }
+  return {
+    url: `${root}/api/v1/services/aigc/multimodal-generation/generation`,
+    mode: "multimodal_generation",
+  };
+}
+
+function buildDashscopeHttpSpec(
+  config: CloudTtsVendorConfig,
+  voiceId: string,
+  text: string,
+  targetLang: string,
+): ProtocolHttpSpec {
+  const resolved = resolveDashscopeHttpEndpoint(config.baseUrl, config.modelId);
+  const headers = {
+    Authorization: `Bearer ${config.apiKey.trim()}`,
+    "Content-Type": "application/json",
+  };
+  if (resolved.mode === "speech_synthesizer") {
+    const input: Record<string, unknown> = {
+      text,
+      voice: voiceId,
+      format: "mp3",
+      sample_rate: 24_000,
+      enable_markdown_filter: true,
+    };
+    if (config.modelId.trim().toLowerCase().includes("qwen-audio-3.1-tts-flash")) {
+      const hint = mapTargetLangToLanguageHint(targetLang);
+      if (hint) {
+        input.language_hints = [hint];
+      }
+    }
+    return {
+      url: resolved.url,
+      headers,
+      body: JSON.stringify({ model: config.modelId, input }),
+      responseMode: "dashscope_http_json",
+    };
+  }
+  return {
+    url: resolved.url,
+    headers,
+    body: JSON.stringify({
+      model: config.modelId,
+      input: {
+        text,
+        voice: voiceId,
+        language_type: mapTargetLangToDashscopeLanguageType(targetLang),
+      },
+    }),
+    responseMode: "dashscope_http_json",
+  };
 }
 
 function buildProtocolHttpSpec(
@@ -325,22 +407,7 @@ function buildProtocolHttpSpec(
   }
 
   if (config.protocol === "dashscope_http_tts") {
-    return {
-      url: resolveDashscopeHttpUrl(baseUrl),
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: config.modelId,
-        input: {
-          text,
-          voice: voiceId,
-          language_type: mapTargetLangToDashscopeLanguageType(targetLang),
-        },
-      }),
-      responseMode: "dashscope_http_json",
-    };
+    return buildDashscopeHttpSpec(config, voiceId, text, targetLang);
   }
 
   const groupSuffix = config.groupId?.trim()
@@ -383,6 +450,62 @@ function decodeBase64ToBytes(encoded: string): Uint8Array {
   return bytes;
 }
 
+function hasKnownAudioContainerHeader(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 4) return false;
+  const b0 = bytes[0] ?? 0;
+  const b1 = bytes[1] ?? 0;
+  const b2 = bytes[2] ?? 0;
+  const b3 = bytes[3] ?? 0;
+  const isRiff = b0 === 0x52 && b1 === 0x49 && b2 === 0x46 && b3 === 0x46;
+  const isId3 = b0 === 0x49 && b1 === 0x44 && b2 === 0x33;
+  const isMp3Sync = b0 === 0xff && (b1 & 0xe0) === 0xe0;
+  const isOgg = b0 === 0x4f && b1 === 0x67 && b2 === 0x67 && b3 === 0x53;
+  const isFlac = b0 === 0x66 && b1 === 0x4c && b2 === 0x61 && b3 === 0x43;
+  return isRiff || isId3 || isMp3Sync || isOgg || isFlac;
+}
+
+function wrapPcm16MonoAsWav(pcmBytes: Uint8Array, sampleRateHz: number): Uint8Array {
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = sampleRateHz * numChannels * (bitsPerSample / 8);
+  const blockAlign = numChannels * (bitsPerSample / 8);
+  const wav = new Uint8Array(44 + pcmBytes.byteLength);
+  const view = new DataView(wav.buffer);
+  wav.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+  view.setUint32(4, 36 + pcmBytes.byteLength, true);
+  wav.set([0x57, 0x41, 0x56, 0x45], 8); // WAVE
+  wav.set([0x66, 0x6d, 0x74, 0x20], 12); // fmt
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRateHz, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  wav.set([0x64, 0x61, 0x74, 0x61], 36); // data
+  view.setUint32(40, pcmBytes.byteLength, true);
+  wav.set(pcmBytes, 44);
+  return wav;
+}
+
+function decodeDashscopeInlineAudio(rawBase64: string): Uint8Array {
+  const decoded = decodeBase64ToBytes(rawBase64);
+  return hasKnownAudioContainerHeader(decoded) ? decoded : wrapPcm16MonoAsWav(decoded, 24_000);
+}
+
+async function downloadDashscopeAudioUrl(
+  audioUrl: string,
+  fetchImpl: typeof fetch,
+  signal: AbortSignal,
+  providerId: string,
+): Promise<Uint8Array> {
+  const downloadResp = await fetchImpl(audioUrl, { method: "GET", signal });
+  if (!downloadResp.ok) {
+    throw new Error(`${providerId}: failed to download audio (${downloadResp.status})`);
+  }
+  return new Uint8Array(await downloadResp.arrayBuffer());
+}
+
 async function extractDashscopeHttpAudioBytes(
   payload: unknown,
   fetchImpl: typeof fetch,
@@ -403,17 +526,15 @@ async function extractDashscopeHttpAudioBytes(
     const msg = typeof outer.message === "string" ? outer.message.slice(0, 140) : "error";
     throw new Error(`${providerId}: dashscope ${outer.code} (${msg})`);
   }
-  const audioData = outer.output?.audio?.data;
-  if (typeof audioData === "string" && audioData.trim().length > 0) {
-    return decodeBase64ToBytes(audioData);
+  const audioUrl =
+    typeof outer.output?.audio?.url === "string" ? outer.output.audio.url.trim() : "";
+  if (/^https?:\/\//i.test(audioUrl)) {
+    return downloadDashscopeAudioUrl(audioUrl, fetchImpl, signal, providerId);
   }
-  const audioUrl = outer.output?.audio?.url;
-  if (typeof audioUrl === "string" && /^https?:\/\//i.test(audioUrl.trim())) {
-    const downloadResp = await fetchImpl(audioUrl.trim(), { method: "GET", signal });
-    if (!downloadResp.ok) {
-      throw new Error(`${providerId}: failed to download audio (${downloadResp.status})`);
-    }
-    return new Uint8Array(await downloadResp.arrayBuffer());
+  const audioData =
+    typeof outer.output?.audio?.data === "string" ? outer.output.audio.data.trim() : "";
+  if (audioData.length > 0) {
+    return decodeDashscopeInlineAudio(audioData);
   }
   throw new Error(`${providerId}: dashscope response missing output.audio data or url`);
 }

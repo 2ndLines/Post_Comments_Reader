@@ -143,8 +143,8 @@ export const TTS_PROTOCOL_LABELS: Readonly<Record<TtsProtocolKind, string>> = {
   minimax_t2a: "MiniMax 语音接口",
   deepseek_tts: "DeepSeek 原生语音",
   gemini_tts: "Gemini 原生语音",
-  dashscope_http_tts: "千问 DashScope 语音接口 (HTTP)",
-  dashscope_ws_tts: "千问 DashScope 语音接口 (WebSocket)",
+  dashscope_http_tts: "千问非实时语音接口 (HTTP)",
+  dashscope_ws_tts: "千问实时语音接口 (WebSocket)",
 };
 
 export const TTS_CATEGORY_LABELS: Readonly<Record<TtsVendorCategory, string>> = {
