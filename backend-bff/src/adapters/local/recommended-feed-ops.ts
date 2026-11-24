@@ -212,7 +212,7 @@ async function handleImportFeedPost(c: Context, deps: RecommendedFeedOpsDeps): P
     ...(input.post_id ? { postId: input.post_id } : {}),
     region: input.region,
     title: input.title,
-    sourceUrl: input.source_url,
+    ...(input.source_url ? { sourceUrl: input.source_url } : {}),
     ...(input.excerpt ? { excerpt: input.excerpt } : {}),
     mediaKind: input.media_kind ?? "NONE",
     ...(input.detected_source_lang ? { detectedSourceLang: input.detected_source_lang } : {}),

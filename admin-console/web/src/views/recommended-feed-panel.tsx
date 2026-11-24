@@ -147,7 +147,6 @@ function buildImportPayload(params: ImportFormState): RecommendedFeedImportReque
     mode: "structured",
     region: "Global-Region",
     title: params.title.trim(),
-    source_url: params.sourceUrl.trim(),
     ...excerptPatch,
     ...mediaPatch,
     ...langPatch,
@@ -360,6 +359,49 @@ function QuickImportAdvancedFields(props: {
   );
 }
 
+function QuickImportUrlBar(props: {
+  readonly sourceUrl: string;
+  readonly canSubmit: boolean;
+  readonly busy: boolean;
+  readonly onChangeUrl: (nextUrl: string) => void;
+  readonly onSubmit: () => void;
+}): ReactNode {
+  return (
+    <div className="feed-quick-import-bar">
+      <Link2
+        size={16}
+        strokeWidth={1.75}
+        aria-hidden="true"
+        style={{ color: "var(--text-muted)", flexShrink: 0 }}
+      />
+      <input
+        id="feed-import-url"
+        aria-label="公开链接"
+        className="input-control mono-code"
+        style={{ flex: 1, minWidth: "260px" }}
+        placeholder="粘贴公开原帖链接（X、Hacker News、博客文章等），回车或点击导入草稿..."
+        value={props.sourceUrl}
+        onChange={(ev) => props.onChangeUrl(ev.target.value)}
+        onKeyDown={(ev) => {
+          if (ev.key === "Enter" && props.canSubmit && !props.busy) {
+            ev.preventDefault();
+            props.onSubmit();
+          }
+        }}
+      />
+      <button
+        type="button"
+        className="btn btn-primary"
+        disabled={!props.canSubmit || props.busy}
+        onClick={props.onSubmit}
+      >
+        <PlusCircle size={14} strokeWidth={1.75} aria-hidden="true" />
+        <span>{props.busy ? "导入中..." : "导入草稿"}</span>
+      </button>
+    </div>
+  );
+}
+
 function QuickImportStrip(props: {
   readonly busy: boolean;
   readonly onSubmit: (payload: RecommendedFeedImportRequest) => Promise<boolean>;
@@ -371,14 +413,10 @@ function QuickImportStrip(props: {
     setForm((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const canSubmit =
-    form.importMode === "url"
-      ? form.sourceUrl.trim().length >= 8
-      : form.sourceUrl.trim().length >= 8 &&
-        form.title.trim().length >= 1 &&
-        form.bodyText.trim().length >= 4;
-
-  const showAdvanced = expanded || form.importMode === "structured";
+  const isUrlMode = form.importMode === "url";
+  const canSubmit = isUrlMode
+    ? form.sourceUrl.trim().length >= 8
+    : form.title.trim().length >= 1 && form.bodyText.trim().length >= 4;
 
   const handleSubmit = async () => {
     if (!canSubmit || props.busy) return;
@@ -417,7 +455,7 @@ function QuickImportStrip(props: {
           </TabsList>
         </Tabs>
 
-        {form.importMode === "url" ? (
+        {isUrlMode ? (
           <button type="button" className="btn" onClick={() => setExpanded((v) => !v)}>
             {expanded ? (
               <ChevronUp size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -429,40 +467,33 @@ function QuickImportStrip(props: {
         ) : null}
       </div>
 
-      <div className="feed-quick-import-bar">
-        <Link2
-          size={16}
-          strokeWidth={1.75}
-          aria-hidden="true"
-          style={{ color: "var(--text-muted)", flexShrink: 0 }}
+      {isUrlMode ? (
+        <QuickImportUrlBar
+          sourceUrl={form.sourceUrl}
+          canSubmit={canSubmit}
+          busy={props.busy}
+          onChangeUrl={(nextUrl) => patchForm({ sourceUrl: nextUrl })}
+          onSubmit={() => void handleSubmit()}
         />
-        <input
-          id="feed-import-url"
-          aria-label="公开链接"
-          className="input-control mono-code"
-          style={{ flex: 1, minWidth: "260px" }}
-          placeholder="粘贴公开原帖链接（X、Hacker News、博客文章等），回车或点击导入草稿..."
-          value={form.sourceUrl}
-          onChange={(ev) => patchForm({ sourceUrl: ev.target.value })}
-          onKeyDown={(ev) => {
-            if (ev.key === "Enter" && form.importMode === "url" && canSubmit && !props.busy) {
-              ev.preventDefault();
-              void handleSubmit();
-            }
-          }}
-        />
-        <button
-          type="button"
-          className="btn btn-primary"
-          disabled={!canSubmit || props.busy}
-          onClick={() => void handleSubmit()}
-        >
-          <PlusCircle size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span>{props.busy ? "导入中..." : "导入草稿"}</span>
-        </button>
-      </div>
+      ) : null}
 
-      {showAdvanced ? <QuickImportAdvancedFields form={form} onPatch={patchForm} /> : null}
+      {expanded || !isUrlMode ? (
+        <QuickImportAdvancedFields form={form} onPatch={patchForm} />
+      ) : null}
+
+      {!isUrlMode ? (
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!canSubmit || props.busy}
+            onClick={() => void handleSubmit()}
+          >
+            <PlusCircle size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span>{props.busy ? "导入中..." : "导入草稿"}</span>
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -628,6 +659,7 @@ function PipelineColumn(props: {
   readonly emptyHint: string;
   readonly stage: PipelineStage;
   readonly accentCount?: boolean;
+  readonly gridCards?: boolean;
   readonly items: readonly RecommendedFeedAdminSummary[];
   readonly isOperations: boolean;
   readonly busy: boolean;
@@ -654,20 +686,22 @@ function PipelineColumn(props: {
           {props.emptyHint}
         </div>
       ) : (
-        props.items.map((item) => (
-          <PipelineCard
-            key={item.post_id}
-            item={item}
-            stage={props.stage}
-            isOperations={props.isOperations}
-            busy={props.busy}
-            onOpenDetail={props.onOpenDetail}
-            onWarmup={props.onWarmup}
-            onPublish={props.onPublish}
-            onRequestTakedown={props.onRequestTakedown}
-            onDelete={props.onDelete}
-          />
-        ))
+        <div className={props.gridCards ? "feed-pipeline-cards--grid" : "feed-pipeline-cards"}>
+          {props.items.map((item) => (
+            <PipelineCard
+              key={item.post_id}
+              item={item}
+              stage={props.stage}
+              isOperations={props.isOperations}
+              busy={props.busy}
+              onOpenDetail={props.onOpenDetail}
+              onWarmup={props.onWarmup}
+              onPublish={props.onPublish}
+              onRequestTakedown={props.onRequestTakedown}
+              onDelete={props.onDelete}
+            />
+          ))}
+        </div>
       )}
     </section>
   );
@@ -1080,6 +1114,79 @@ function TakedownSideSheet(props: {
   );
 }
 
+function PipelineBoard(props: {
+  readonly stageUnwarmed: readonly RecommendedFeedAdminSummary[];
+  readonly stageReady: readonly RecommendedFeedAdminSummary[];
+  readonly stageLive: readonly RecommendedFeedAdminSummary[];
+  readonly isOperations: boolean;
+  readonly busy: boolean;
+  readonly onOpenDetail: (postId: string) => void;
+  readonly onWarmup: (postId: string) => void;
+  readonly onPublish: (postId: string) => void;
+  readonly onRequestTakedown: (item: RecommendedFeedAdminSummary) => void;
+  readonly onDelete: (postId: string) => void;
+}): ReactNode {
+  const showUnwarmed = props.stageUnwarmed.length > 0;
+  const showReady = props.stageReady.length > 0;
+  const visibleColCount = (showUnwarmed ? 1 : 0) + (showReady ? 1 : 0) + 1;
+  const gridClass =
+    visibleColCount === 1
+      ? "feed-pipeline-grid feed-pipeline-grid--cols-1"
+      : visibleColCount === 2
+        ? "feed-pipeline-grid feed-pipeline-grid--cols-2"
+        : "feed-pipeline-grid";
+
+  return (
+    <div className={gridClass}>
+      {showUnwarmed ? (
+        <PipelineColumn
+          title="草稿 · 待预热"
+          emptyHint="在上方导入新草稿。"
+          stage="unwarmed"
+          items={props.stageUnwarmed}
+          isOperations={props.isOperations}
+          busy={props.busy}
+          onOpenDetail={props.onOpenDetail}
+          onWarmup={props.onWarmup}
+          onPublish={props.onPublish}
+          onRequestTakedown={props.onRequestTakedown}
+          onDelete={props.onDelete}
+        />
+      ) : null}
+      {showReady ? (
+        <PipelineColumn
+          title="已预热 · 待上架"
+          emptyHint="生成公共音频后的草稿会流转到此列，试听后即可上架。"
+          stage="ready"
+          items={props.stageReady}
+          isOperations={props.isOperations}
+          busy={props.busy}
+          onOpenDetail={props.onOpenDetail}
+          onWarmup={props.onWarmup}
+          onPublish={props.onPublish}
+          onRequestTakedown={props.onRequestTakedown}
+          onDelete={props.onDelete}
+        />
+      ) : null}
+      <PipelineColumn
+        title="已上架 · 推荐流"
+        emptyHint="当前没有已上架帖子。"
+        stage="live"
+        accentCount
+        gridCards={visibleColCount === 1}
+        items={props.stageLive}
+        isOperations={props.isOperations}
+        busy={props.busy}
+        onOpenDetail={props.onOpenDetail}
+        onWarmup={props.onWarmup}
+        onPublish={props.onPublish}
+        onRequestTakedown={props.onRequestTakedown}
+        onDelete={props.onDelete}
+      />
+    </div>
+  );
+}
+
 export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): ReactNode {
   const isOperations = props.roles.includes("OPERATIONS");
   const [data, setData] = useState<RecommendedFeedListResponse | null>(null);
@@ -1258,8 +1365,12 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-          <span className="feed-chip">草稿待预热 {stageUnwarmed.length}</span>
-          <span className="feed-chip">已预热待上架 {stageReady.length}</span>
+          {stageUnwarmed.length > 0 ? (
+            <span className="feed-chip">草稿待预热 {stageUnwarmed.length}</span>
+          ) : null}
+          {stageReady.length > 0 ? (
+            <span className="feed-chip">已预热待上架 {stageReady.length}</span>
+          ) : null}
           <span className="feed-chip feed-chip--accent">已上架 {stageLive.length}</span>
           {!isOperations ? <ReadOnlyRoleBadge /> : null}
         </div>
@@ -1297,48 +1408,18 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
           description="正在从 Global-Region 服务同步帖子状态。"
         />
       ) : (
-        <div className="feed-pipeline-grid">
-          <PipelineColumn
-            title="1. 草稿 · 待预热"
-            emptyHint="在上方粘贴公开链接导入新草稿。"
-            stage="unwarmed"
-            items={stageUnwarmed}
-            isOperations={isOperations}
-            busy={busy}
-            onOpenDetail={openDetail}
-            onWarmup={(id) => void handleWarmup(id)}
-            onPublish={handleQuickPublish}
-            onRequestTakedown={(target) => setTakedownTarget(target)}
-            onDelete={handleDelete}
-          />
-          <PipelineColumn
-            title="2. 已预热 · 待上架"
-            emptyHint="生成公共音频后的草稿会流转到此列，试听后即可上架。"
-            stage="ready"
-            items={stageReady}
-            isOperations={isOperations}
-            busy={busy}
-            onOpenDetail={openDetail}
-            onWarmup={(id) => void handleWarmup(id)}
-            onPublish={handleQuickPublish}
-            onRequestTakedown={(target) => setTakedownTarget(target)}
-            onDelete={handleDelete}
-          />
-          <PipelineColumn
-            title="3. 已上架 · 推荐流"
-            emptyHint="当前没有已上架帖子。"
-            stage="live"
-            accentCount
-            items={stageLive}
-            isOperations={isOperations}
-            busy={busy}
-            onOpenDetail={openDetail}
-            onWarmup={(id) => void handleWarmup(id)}
-            onPublish={handleQuickPublish}
-            onRequestTakedown={(target) => setTakedownTarget(target)}
-            onDelete={handleDelete}
-          />
-        </div>
+        <PipelineBoard
+          stageUnwarmed={stageUnwarmed}
+          stageReady={stageReady}
+          stageLive={stageLive}
+          isOperations={isOperations}
+          busy={busy}
+          onOpenDetail={openDetail}
+          onWarmup={(id) => void handleWarmup(id)}
+          onPublish={handleQuickPublish}
+          onRequestTakedown={(target) => setTakedownTarget(target)}
+          onDelete={handleDelete}
+        />
       )}
 
       {showSecondaryPanel ? (

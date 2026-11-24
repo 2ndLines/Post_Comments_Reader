@@ -731,7 +731,7 @@ export type RecommendedFeedImportRequest =
       readonly region?: RegionCode;
       readonly post_id?: string;
       readonly title: string;
-      readonly source_url: string;
+      readonly source_url?: string;
       readonly excerpt?: string;
       readonly media_kind?: RecommendedMediaKind;
       readonly detected_source_lang?: string;

@@ -167,7 +167,7 @@ export const ImportRecommendedFeedRequestSchema = z.discriminatedUnion("mode", [
         .regex(/^[a-zA-Z0-9_-]{4,96}$/)
         .optional(),
       title: z.string().min(1).max(240),
-      source_url: z.string().min(8).max(2048),
+      source_url: z.string().min(8).max(2048).optional(),
       excerpt: z.string().min(1).max(600).optional(),
       media_kind: RecommendedMediaKindSchema.optional(),
       detected_source_lang: TargetLanguageSchema.optional(),
@@ -857,7 +857,7 @@ export class PersistentRecommendedFeedStore {
     readonly postId?: string;
     readonly region: RegionCode;
     readonly title: string;
-    readonly sourceUrl: string;
+    readonly sourceUrl?: string;
     readonly excerpt?: string;
     readonly mediaKind: RecommendedMediaKind;
     readonly detectedSourceLang?: TargetLanguageCode;
@@ -868,10 +868,6 @@ export class PersistentRecommendedFeedStore {
     readonly units: readonly z.infer<typeof StructuredImportUnitSchema>[];
     readonly traceId: string;
   }): Result<RecommendedFeedRecord, BffError> {
-    const urlCheck = validatePublicSourceUrl(params.sourceUrl, params.traceId);
-    if (!urlCheck.ok) {
-      return urlCheck;
-    }
     const scheduleErr = validateScheduleWindow(
       params.publishAtMs,
       params.expireAtMs,
@@ -892,6 +888,20 @@ export class PersistentRecommendedFeedStore {
           trace_id: params.traceId,
         },
       };
+    }
+
+    const rawSourceUrl = params.sourceUrl?.trim();
+    const resolvedSource = rawSourceUrl
+      ? validatePublicSourceUrl(rawSourceUrl, params.traceId)
+      : {
+          ok: true as const,
+          value: {
+            url: `https://curated.postcommentsreader.app/posts/${postId}`,
+            domain: "curated.postcommentsreader.app",
+          },
+        };
+    if (!resolvedSource.ok) {
+      return resolvedSource;
     }
 
     const verifiedUnits = params.units.map((u, idx) =>
@@ -932,8 +942,8 @@ export class PersistentRecommendedFeedStore {
       card: {
         post_id: postId,
         title,
-        source_domain: urlCheck.value.domain,
-        source_url: urlCheck.value.url,
+        source_domain: resolvedSource.value.domain,
+        source_url: resolvedSource.value.url,
         excerpt,
         media_kind: params.mediaKind,
         is_sample: false,
@@ -942,8 +952,8 @@ export class PersistentRecommendedFeedStore {
       },
       canonical: {
         post_id: postId,
-        source_url: urlCheck.value.url,
-        source_domain: urlCheck.value.domain,
+        source_url: resolvedSource.value.url,
+        source_domain: resolvedSource.value.domain,
         client_cache_domain: "PUBLIC",
         detected_source_lang: detectedLang,
         video_chapter: {

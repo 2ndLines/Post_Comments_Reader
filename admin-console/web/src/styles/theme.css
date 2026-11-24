@@ -1422,6 +1422,14 @@ dialog.cmd-palette-dialog[data-closing]::backdrop {
   align-items: start;
 }
 
+.feed-pipeline-grid--cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.feed-pipeline-grid--cols-1 {
+  grid-template-columns: 1fr;
+}
+
 .feed-pipeline-col {
   background-color: var(--bg-muted);
   border: 1px solid var(--border-subtle);
@@ -1430,7 +1438,19 @@ dialog.cmd-palette-dialog[data-closing]::backdrop {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  min-height: 320px;
+  min-height: 220px;
+}
+
+.feed-pipeline-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feed-pipeline-cards--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
 }
 
 .feed-pipeline-head {
@@ -1520,7 +1540,8 @@ dialog.cmd-palette-dialog[data-closing]::backdrop {
 
 /* Container-Aware Workspace Reflow (size-aware-styling) */
 @container workspace (max-width: 1080px) {
-  .feed-pipeline-grid {
+  .feed-pipeline-grid,
+  .feed-pipeline-grid--cols-2 {
     grid-template-columns: 1fr;
   }
 }
