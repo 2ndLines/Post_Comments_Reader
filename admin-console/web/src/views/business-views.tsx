@@ -784,7 +784,7 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
         },
       });
       setSheetOpen(false);
-      setFeedback(`静态样帖变更申请单 ${created.request_id} 已提交，当前处于待异人复核状态。`);
+      setFeedback(`已提交申请单 ${created.request_id}，等待另一位管理员复核。`);
     } catch (err) {
       setErrorMsg(toBizErrorMessage(err));
     }
@@ -806,7 +806,7 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
           is_published: false,
         },
       });
-      setFeedback(`静态样帖下架申请单 ${created.request_id} 已提交至异人复核审批台。`);
+      setFeedback(`已提交下架申请单 ${created.request_id}，等待另一位管理员复核。`);
     } catch (err) {
       setErrorMsg(toBizErrorMessage(err));
     }
@@ -817,9 +817,7 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
       <div className="page-header-row">
         <div>
           <h1 className="page-title">{NAV_ITEM_LABELS["nav.business.preset_demos"]}</h1>
-          <p className="page-subtitle">
-            统一管理 Global-Region 推荐流公开内容池与预置静态样帖包审批。
-          </p>
+          <p className="page-subtitle">管理 Global-Region 推荐帖子和预置样帖审批。</p>
         </div>
         {activeTab === "static_samples" ? (
           isOperations ? (
@@ -838,9 +836,9 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as "recommended_feed" | "static_samples")}
       >
-        <TabsList ariaLabel="内容管理模块切换">
-          <TabsTrigger value="recommended_feed">推荐流内容运营（Global）</TabsTrigger>
-          <TabsTrigger value="static_samples">预置静态样帖包审批</TabsTrigger>
+        <TabsList ariaLabel="内容管理标签切换">
+          <TabsTrigger value="recommended_feed">推荐流管理</TabsTrigger>
+          <TabsTrigger value="static_samples">预置样帖审批</TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -848,32 +846,26 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
         <RecommendedFeedOpsPanel {...props} />
       ) : (
         <>
-          {errorMsg ? (
-            <AlertBanner tone="p0" title="静态样帖操作被拒绝" description={errorMsg} />
-          ) : null}
+          {errorMsg ? <AlertBanner tone="p0" title="操作未通过" description={errorMsg} /> : null}
 
           {feedback ? (
-            <AlertBanner
-              tone="pending"
-              title="样帖变更已进入待异人复核队列"
-              description={feedback}
-            />
+            <AlertBanner tone="pending" title="已提交复核" description={feedback} />
           ) : null}
 
           <ScrollableTableWrap>
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>样帖标识</th>
-                  <th>公开展示标题</th>
-                  <th>语种枚举</th>
+                  <th>样帖编号</th>
+                  <th>标题</th>
+                  <th>语言</th>
                   <th className="col-num">{METRIC_TITLES.opsDemoAudioDurationSec}</th>
                   <th className="col-num">{METRIC_TITLES.opsDemoPackageSizeBytes}</th>
-                  <th>完整性校验 (Sha256Hex)</th>
-                  <th>发布状态</th>
-                  <th className="col-num">试听完播率 (%)</th>
-                  <th className="col-num">注册转化率 (%)</th>
-                  <th>受控操作</th>
+                  <th>SHA-256</th>
+                  <th>状态</th>
+                  <th className="col-num">完播率</th>
+                  <th className="col-num">注册转化率</th>
+                  <th>操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -885,13 +877,13 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
                     <td className="col-num">{formatSec(165 + idx * 45)}</td>
                     <td className="col-num">{formatBytes(s.package_size_bytes)}</td>
                     <td>
-                      <CopyableHash value={s.package_sha256} ariaDescription="样帖资源包 SHA-256" />
+                      <CopyableHash value={s.package_sha256} ariaDescription="样帖包 SHA-256" />
                     </td>
                     <td>
                       {s.is_published ? (
-                        <StatusBadge tone="healthy" label="已上架生效" />
+                        <StatusBadge tone="healthy" label="已上架" />
                       ) : (
-                        <StatusBadge tone="pending" label="已下架或待审" />
+                        <StatusBadge tone="pending" label="待审或已下架" />
                       )}
                     </td>
                     <td className="col-num">{formatPct(s.completion_rate_pct)}</td>
@@ -939,12 +931,12 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
           >
             <AlertBanner
               tone="neutral"
-              title="公开静态资源包校验约束"
-              description={`仅允许上传公开演示 JSON 与预合成音频包，音频标准化元数据核验值: ${formatLufs(-16.0)}，真峰值上限: ${formatDbtp(-1.0)}。严禁关联任何真实用户私有数据。`}
+              title="样帖包要求"
+              description={`仅上传公开 JSON 和预合成音频。音频响度须为 ${formatLufs(-16.0)}，真峰值不超过 ${formatDbtp(-1.0)}，不能包含用户私有数据。`}
             />
             <div className="form-field">
               <label htmlFor="demo-title-input" className="form-label">
-                公开演示样帖展示标题
+                样帖标题
               </label>
               <input
                 id="demo-title-input"
@@ -956,7 +948,7 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
             <div className="form-grid">
               <div className="form-field">
                 <label htmlFor="demo-lang-select" className="form-label">
-                  目标语种代码枚举
+                  目标语言
                 </label>
                 <select
                   id="demo-lang-select"
@@ -964,20 +956,20 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
                   value={langCode}
                   onChange={(ev) => setLangCode(ev.target.value)}
                 >
-                  <option value="zh-CN">zh-CN</option>
-                  <option value="en-US">en-US</option>
-                  <option value="ja-JP">ja-JP</option>
+                  <option value="zh-CN">中文 zh-CN</option>
+                  <option value="en-US">英文 en-US</option>
+                  <option value="ja-JP">日文 ja-JP</option>
                 </select>
               </div>
               <UnitNumberInput
-                label="音频标准时长"
+                label="音频时长"
                 value={durationSec}
                 unit="sec"
                 min={10}
                 onChange={setDurationSec}
               />
               <UnitNumberInput
-                label="资源包总字节体积"
+                label="资源包大小"
                 value={sizeBytes}
                 unit="Bytes"
                 min={1024}
@@ -986,7 +978,7 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
               />
               <div className="form-field">
                 <label htmlFor="demo-ticket-ref" className="form-label">
-                  关联运营需求单号
+                  需求单号
                 </label>
                 <input
                   id="demo-ticket-ref"
@@ -998,7 +990,7 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
             </div>
             <div className="form-field">
               <label htmlFor="demo-sha256" className="form-label">
-                端侧完整性校验摘要 (64 位小写 Sha256Hex)
+                SHA-256 校验值
               </label>
               <input
                 id="demo-sha256"
@@ -1010,10 +1002,10 @@ export function PresetDemosView(props: ViewCommonProps): ReactNode {
             <div className="surface-card">
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <FileAudio size={16} strokeWidth={1.75} aria-hidden="true" />
-                <span className="metric-card-title">公开样帖音频响度元数据核验</span>
+                <span className="metric-card-title">响度校验</span>
               </div>
               <div className="mono-code">
-                积分响度: {formatLufs(-16.0)} | 真峰值: {formatDbtp(-1.0)} | SHA-256 本地校验一致
+                响度 {formatLufs(-16.0)}，真峰值 {formatDbtp(-1.0)}，SHA-256 校验一致
               </div>
             </div>
           </SideSheet>

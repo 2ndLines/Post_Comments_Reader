@@ -215,7 +215,7 @@ async function handleImportFeedPost(c: Context, deps: RecommendedFeedOpsDeps): P
     sourceUrl: input.source_url,
     ...(input.excerpt ? { excerpt: input.excerpt } : {}),
     mediaKind: input.media_kind,
-    detectedSourceLang: input.detected_source_lang,
+    ...(input.detected_source_lang ? { detectedSourceLang: input.detected_source_lang } : {}),
     sortOrder: input.sort_order,
     publishAtMs: input.publish_at_ms ?? null,
     expireAtMs: input.expire_at_ms ?? null,

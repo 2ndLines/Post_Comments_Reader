@@ -170,7 +170,7 @@ export const ImportRecommendedFeedRequestSchema = z.discriminatedUnion("mode", [
       source_url: z.string().min(8).max(2048),
       excerpt: z.string().min(1).max(600).optional(),
       media_kind: RecommendedMediaKindSchema.default("NONE"),
-      detected_source_lang: TargetLanguageSchema.default("en-US"),
+      detected_source_lang: TargetLanguageSchema.optional(),
       auto_summarize: z.boolean().default(true),
       summary_lang: TargetLanguageSchema.optional(),
       sort_order: z.number().int().min(0).max(10_000).default(100),

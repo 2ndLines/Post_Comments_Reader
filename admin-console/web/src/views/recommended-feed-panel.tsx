@@ -38,17 +38,17 @@ import type {
 import type { ViewCommonProps } from "./ops-views";
 
 function toErrorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : "推荐流操作请求失败";
+  return err instanceof Error ? err.message : "请求失败";
 }
 
 function renderStatusBadge(status: RecommendedFeedStatus): ReactNode {
   if (status === "PUBLISHED") {
-    return <StatusBadge tone="healthy" label="已上架生效" />;
+    return <StatusBadge tone="healthy" label="已上架" />;
   }
   if (status === "DRAFT") {
-    return <StatusBadge tone="pending" label="草稿待审" />;
+    return <StatusBadge tone="pending" label="草稿" />;
   }
-  return <StatusBadge tone="neutral" label="已下架归档" />;
+  return <StatusBadge tone="neutral" label="已下架" />;
 }
 
 function buildImportPayload(params: {
@@ -66,6 +66,7 @@ function buildImportPayload(params: {
   readonly commentAuthor: string;
   readonly commentText: string;
 }): RecommendedFeedImportRequest {
+  const langPatch = params.lang !== "AUTO" ? { detected_source_lang: params.lang } : {};
   const summaryLangPatch =
     params.summaryLang !== "AUTO" ? { summary_lang: params.summaryLang } : {};
   const excerptPatch = params.excerpt.trim() ? { excerpt: params.excerpt.trim() } : {};
@@ -77,7 +78,7 @@ function buildImportPayload(params: {
       ...(params.title.trim() ? { title: params.title.trim() } : {}),
       ...excerptPatch,
       media_kind: params.mediaKind,
-      detected_source_lang: params.lang,
+      ...langPatch,
       auto_summarize: params.autoSummarize,
       ...summaryLangPatch,
       sort_order: params.sortOrder,
@@ -111,7 +112,7 @@ function buildImportPayload(params: {
     source_url: params.sourceUrl.trim(),
     ...excerptPatch,
     media_kind: params.mediaKind,
-    detected_source_lang: params.lang,
+    ...langPatch,
     auto_summarize: params.autoSummarize,
     ...summaryLangPatch,
     sort_order: params.sortOrder,
@@ -122,12 +123,12 @@ function buildImportPayload(params: {
 function formatSummaryMetaDescription(detail: RecommendedFeedRecordDetail): string {
   const meta = detail.summary_meta;
   if (meta?.source === "llm") {
-    return `已由统一模型路由器生成 · ${meta.provider_id ?? "router"} / ${meta.model_id ?? "default"}`;
+    return `模型生成，供应商 ${meta.provider_id ?? "router"}，模型 ${meta.model_id ?? "default"}`;
   }
   if (meta?.source === "fallback_excerpt") {
-    return `当前为兜底截断摘要（路由原因: ${meta.route_reason ?? "无可用模型"}）`;
+    return `截取正文生成，原因 ${meta.route_reason ?? "无可用模型"}`;
   }
-  return "当前为手工录入或默认摘要";
+  return "手动填写或默认摘要";
 }
 
 function ImportFeedSideSheet(props: {
@@ -142,7 +143,7 @@ function ImportFeedSideSheet(props: {
   const [title, setTitle] = useState("");
   const [excerpt, setExcerpt] = useState("");
   const [mediaKind, setMediaKind] = useState<RecommendedMediaKind>("NONE");
-  const [lang, setLang] = useState("en-US");
+  const [lang, setLang] = useState("AUTO");
   const [autoSummarize, setAutoSummarize] = useState(true);
   const [summaryLang, setSummaryLang] = useState("AUTO");
   const [sortOrder, setSortOrder] = useState(100);
@@ -179,7 +180,7 @@ function ImportFeedSideSheet(props: {
   return (
     <SideSheet
       open={props.open}
-      title="导入公开帖子到推荐流草稿"
+      title="导入公开帖子"
       regionCode={props.regionCode}
       onClose={props.onClose}
       footer={
@@ -194,15 +195,15 @@ function ImportFeedSideSheet(props: {
             onClick={() => void handleConfirm()}
           >
             <PlusCircle size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>{props.busy ? "导入中..." : "导入为草稿 (DRAFT)"}</span>
+            <span>{props.busy ? "导入中..." : "保存为草稿"}</span>
           </button>
         </>
       }
     >
       <AlertBanner
         tone="neutral"
-        title="公开内容红线与原文只读约束"
-        description="初期统一写入 Global-Region 推荐池，导入后默认处于草稿状态。系统自动拦截平台虚荣指标文案，原帖与评论入库后锁定只读并写入 SHA-256 指纹。"
+        title="导入规则"
+        description="新帖子默认进入 Global-Region 草稿列表。系统会拦截违规互动计数文案，原帖和评论入库后不可修改，并保存 SHA-256 校验值。"
       />
 
       <Tabs
@@ -211,14 +212,14 @@ function ImportFeedSideSheet(props: {
         onValueChange={(v) => setImportMode(v as "url" | "structured")}
       >
         <TabsList ariaLabel="导入方式切换">
-          <TabsTrigger value="url">公开链接自动抓取</TabsTrigger>
-          <TabsTrigger value="structured">结构化原文粘贴导入</TabsTrigger>
+          <TabsTrigger value="url">公开链接抓取</TabsTrigger>
+          <TabsTrigger value="structured">原文粘贴导入</TabsTrigger>
         </TabsList>
       </Tabs>
 
       <div className="form-field">
         <label htmlFor="feed-import-url" className="form-label">
-          公开原帖链接 (http/https)
+          公开链接
         </label>
         <input
           id="feed-import-url"
@@ -231,7 +232,7 @@ function ImportFeedSideSheet(props: {
 
       <div className="form-field">
         <label htmlFor="feed-import-title" className="form-label">
-          卡片展示标题 {importMode === "url" ? "（可选，留空自动提取）" : "（必填）"}
+          {importMode === "url" ? "标题，留空自动生成" : "标题"}
         </label>
         <input
           id="feed-import-title"
@@ -243,7 +244,7 @@ function ImportFeedSideSheet(props: {
 
       <div className="form-field">
         <label htmlFor="feed-import-excerpt" className="form-label">
-          卡片摘要（可选，留空按正文前段自动生成）
+          摘要，留空自动生成
         </label>
         <textarea
           id="feed-import-excerpt"
@@ -257,7 +258,7 @@ function ImportFeedSideSheet(props: {
       <div className="form-grid">
         <div className="form-field">
           <label htmlFor="feed-import-lang" className="form-label">
-            源语言代码
+            原文语言
           </label>
           <select
             id="feed-import-lang"
@@ -265,14 +266,15 @@ function ImportFeedSideSheet(props: {
             value={lang}
             onChange={(ev) => setLang(ev.target.value)}
           >
-            <option value="en-US">en-US</option>
-            <option value="zh-CN">zh-CN</option>
-            <option value="ja-JP">ja-JP</option>
+            <option value="AUTO">自动识别</option>
+            <option value="en-US">英文 en-US</option>
+            <option value="zh-CN">中文 zh-CN</option>
+            <option value="ja-JP">日文 ja-JP</option>
           </select>
         </div>
         <div className="form-field">
           <label htmlFor="feed-import-media" className="form-label">
-            卡片媒体标记
+            媒体类型
           </label>
           <select
             id="feed-import-media"
@@ -280,14 +282,14 @@ function ImportFeedSideSheet(props: {
             value={mediaKind}
             onChange={(ev) => setMediaKind(ev.target.value as RecommendedMediaKind)}
           >
-            <option value="NONE">NONE</option>
-            <option value="IMAGE">IMAGE</option>
-            <option value="VIDEO">VIDEO</option>
+            <option value="NONE">无媒体</option>
+            <option value="IMAGE">图片</option>
+            <option value="VIDEO">视频</option>
           </select>
         </div>
         <div className="form-field">
           <label htmlFor="feed-import-order" className="form-label">
-            内部排序权重（数值越小越靠前）
+            排序值，越小越靠前
           </label>
           <input
             id="feed-import-order"
@@ -301,7 +303,7 @@ function ImportFeedSideSheet(props: {
         </div>
         <div className="form-field">
           <label htmlFor="feed-import-summary-lang" className="form-label">
-            摘要生成语种
+            摘要语言
           </label>
           <select
             id="feed-import-summary-lang"
@@ -309,9 +311,9 @@ function ImportFeedSideSheet(props: {
             value={summaryLang}
             onChange={(ev) => setSummaryLang(ev.target.value)}
           >
-            <option value="AUTO">自动跟随原帖语种</option>
-            <option value="zh-CN">统一生成中文 (zh-CN)</option>
-            <option value="en-US">统一生成英文 (en-US)</option>
+            <option value="AUTO">跟随原文</option>
+            <option value="zh-CN">中文 zh-CN</option>
+            <option value="en-US">英文 en-US</option>
           </select>
         </div>
       </div>
@@ -330,14 +332,14 @@ function ImportFeedSideSheet(props: {
           checked={autoSummarize}
           onChange={(ev) => setAutoSummarize(ev.target.checked)}
         />
-        <span>导入后通过统一大模型路由器自动提炼卡片标题与摘要（正文保持只读）</span>
+        <span>导入后用模型生成标题和摘要，原文保持只读</span>
       </label>
 
       {importMode === "structured" ? (
         <>
           <div className="form-field">
             <label htmlFor="feed-body-author" className="form-label">
-              原帖作者标识
+              作者
             </label>
             <input
               id="feed-body-author"
@@ -348,7 +350,7 @@ function ImportFeedSideSheet(props: {
           </div>
           <div className="form-field">
             <label htmlFor="feed-body-text" className="form-label">
-              原帖正文（入库后只读锁定）
+              原帖正文，入库后不可修改
             </label>
             <textarea
               id="feed-body-text"
@@ -360,7 +362,7 @@ function ImportFeedSideSheet(props: {
           </div>
           <div className="form-field">
             <label htmlFor="feed-comment-author" className="form-label">
-              精选评论作者标识（可选）
+              评论作者，选填
             </label>
             <input
               id="feed-comment-author"
@@ -371,7 +373,7 @@ function ImportFeedSideSheet(props: {
           </div>
           <div className="form-field">
             <label htmlFor="feed-comment-text" className="form-label">
-              精选评论正文（可选，入库后只读锁定）
+              评论正文，选填，入库后不可修改
             </label>
             <textarea
               id="feed-comment-text"
@@ -432,7 +434,7 @@ function DetailAndAuditionSideSheet(props: {
   return (
     <SideSheet
       open={Boolean(detail)}
-      title={`推荐帖详情与公共音频试听 · ${detail.post_id}`}
+      title={`帖子详情 ${detail.post_id}`}
       regionCode={props.regionCode}
       onClose={props.onClose}
       footer={
@@ -456,7 +458,7 @@ function DetailAndAuditionSideSheet(props: {
               }
             >
               <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span>保存卡片元数据与状态</span>
+              <span>保存修改</span>
             </button>
           ) : null}
         </>
@@ -464,7 +466,7 @@ function DetailAndAuditionSideSheet(props: {
     >
       <div className="surface-card">
         <div className="page-header-row" style={{ marginBottom: "8px" }}>
-          <span className="metric-card-title">公共缓存音频预热与试听</span>
+          <span className="metric-card-title">公共音频预热</span>
           {props.isOperations ? (
             <button
               type="button"
@@ -474,20 +476,20 @@ function DetailAndAuditionSideSheet(props: {
             >
               <Flame size={14} strokeWidth={1.75} aria-hidden="true" />
               <span>
-                {detail.audio_warmup.status === "WARMED" ? "重新校验/预热" : "一键预热 PUBLIC 缓存"}
+                {detail.audio_warmup.status === "WARMED" ? "重新生成音频" : "生成公共音频"}
               </span>
             </button>
           ) : null}
         </div>
         <div className="metric-card-sub">
-          预热状态: {detail.audio_warmup.status === "WARMED" ? "已就绪" : "未预热"} · 切片数:{" "}
-          {detail.audio_warmup.slice_count} · 总时长:{" "}
+          状态 {detail.audio_warmup.status === "WARMED" ? "已预热" : "未预热"}，共{" "}
+          {detail.audio_warmup.slice_count} 段，总时长{" "}
           {formatSec(Math.round(detail.audio_warmup.total_duration_ms / 1000))}
         </div>
         {props.audioUrl ? (
           <div style={{ marginTop: "10px" }}>
             <div className="metric-card-sub" style={{ marginBottom: "4px" }}>
-              当前试听缓存切片: <span className="mono-code">{props.playingSliceKey}</span>
+              当前试听切片 <span className="mono-code">{props.playingSliceKey}</span>
             </div>
             <audio controls autoPlay src={props.audioUrl} style={{ width: "100%" }}>
               <track kind="captions" />
@@ -529,7 +531,7 @@ function DetailAndAuditionSideSheet(props: {
 
       <div className="surface-card">
         <div className="page-header-row" style={{ marginBottom: "8px" }}>
-          <span className="metric-card-title">卡片标题与摘要（统一大模型路由）</span>
+          <span className="metric-card-title">标题与摘要</span>
           {props.isOperations ? (
             <button
               type="button"
@@ -538,7 +540,7 @@ function DetailAndAuditionSideSheet(props: {
               onClick={() => void props.onSummarize(detail.post_id)}
             >
               <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span>大模型重新生成摘要</span>
+              <span>重新生成摘要</span>
             </button>
           ) : null}
         </div>
@@ -547,7 +549,7 @@ function DetailAndAuditionSideSheet(props: {
 
       <div className="form-field">
         <label htmlFor="detail-title" className="form-label">
-          卡片展示标题
+          标题
         </label>
         <input
           id="detail-title"
@@ -560,7 +562,7 @@ function DetailAndAuditionSideSheet(props: {
 
       <div className="form-field">
         <label htmlFor="detail-excerpt" className="form-label">
-          卡片摘要
+          摘要
         </label>
         <textarea
           id="detail-excerpt"
@@ -575,7 +577,7 @@ function DetailAndAuditionSideSheet(props: {
       <div className="form-grid">
         <div className="form-field">
           <label htmlFor="detail-status" className="form-label">
-            发布状态
+            状态
           </label>
           <select
             id="detail-status"
@@ -584,14 +586,14 @@ function DetailAndAuditionSideSheet(props: {
             value={status}
             onChange={(ev) => setStatus(ev.target.value as RecommendedFeedStatus)}
           >
-            <option value="DRAFT">DRAFT（草稿）</option>
-            <option value="PUBLISHED">PUBLISHED（已上架）</option>
-            <option value="ARCHIVED">ARCHIVED（已下架）</option>
+            <option value="DRAFT">草稿</option>
+            <option value="PUBLISHED">已上架</option>
+            <option value="ARCHIVED">已下架</option>
           </select>
         </div>
         <div className="form-field">
           <label htmlFor="detail-media" className="form-label">
-            媒体标记
+            媒体类型
           </label>
           <select
             id="detail-media"
@@ -600,14 +602,14 @@ function DetailAndAuditionSideSheet(props: {
             value={mediaKind}
             onChange={(ev) => setMediaKind(ev.target.value as RecommendedMediaKind)}
           >
-            <option value="NONE">NONE</option>
-            <option value="IMAGE">IMAGE</option>
-            <option value="VIDEO">VIDEO</option>
+            <option value="NONE">无媒体</option>
+            <option value="IMAGE">图片</option>
+            <option value="VIDEO">视频</option>
           </select>
         </div>
         <div className="form-field">
           <label htmlFor="detail-sort" className="form-label">
-            内部排序权重
+            排序值
           </label>
           <input
             id="detail-sort"
@@ -623,7 +625,7 @@ function DetailAndAuditionSideSheet(props: {
       <div className="surface-card">
         <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
           <Lock size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span className="metric-card-title">只读原文与评论快照（禁止篡改，端侧核验指纹）</span>
+          <span className="metric-card-title">只读原文快照</span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
           {detail.canonical.units.map((unit) => (
@@ -644,7 +646,7 @@ function DetailAndAuditionSideSheet(props: {
               <div style={{ fontSize: "13px", lineHeight: 1.5, marginBottom: "6px" }}>
                 {unit.clean_text}
               </div>
-              <CopyableHash value={unit.text_sha256} ariaDescription="单元原文 SHA-256 指纹" />
+              <CopyableHash value={unit.text_sha256} ariaDescription="原文 SHA-256 校验值" />
             </div>
           ))}
         </div>
@@ -660,7 +662,7 @@ function TakedownSideSheet(props: {
   readonly onClose: () => void;
   readonly onConfirm: (postId: string, reason: string) => Promise<void>;
 }): ReactNode {
-  const [reason, setReason] = useState("版权或内容合规风控紧急下架");
+  const [reason, setReason] = useState("版权或内容合规下架");
   const target = props.target;
   if (!target) {
     return null;
@@ -668,7 +670,7 @@ function TakedownSideSheet(props: {
   return (
     <SideSheet
       open={Boolean(target)}
-      title={`一键紧急下架 · ${target.post_id}`}
+      title={`紧急下架 ${target.post_id}`}
       regionCode={props.regionCode}
       onClose={props.onClose}
       footer={
@@ -683,19 +685,19 @@ function TakedownSideSheet(props: {
             onClick={() => void props.onConfirm(target.post_id, reason.trim())}
           >
             <ShieldAlert size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>确认下架并清理 PUBLIC 缓存</span>
+            <span>确认下架</span>
           </button>
         </>
       }
     >
       <AlertBanner
         tone="p0"
-        title="高危紧急下架确认"
-        description={`执行后将立即把《${target.card.title}》从 Global-Region 推荐流移出，并物理清除关联的 ${target.audio_warmup.cache_keys.length} 个公共音频缓存切片，同步写入脱敏审计日志。`}
+        title="确认下架"
+        description={`下架后会立刻从 Global-Region 推荐流移除这篇帖子，删除关联的 ${target.audio_warmup.cache_keys.length} 个公共音频切片，并记录审计日志。`}
       />
       <div className="form-field">
         <label htmlFor="takedown-reason" className="form-label">
-          下架原因说明（必填）
+          下架原因
         </label>
         <textarea
           id="takedown-reason"
@@ -738,7 +740,7 @@ function RecommendedFeedTableRow(props: {
         {item.audio_warmup.status === "WARMED" ? (
           <StatusBadge
             tone="healthy"
-            label={`已预热 · ${formatSec(Math.round(item.audio_warmup.total_duration_ms / 1000))}`}
+            label={`已预热 ${formatSec(Math.round(item.audio_warmup.total_duration_ms / 1000))}`}
           />
         ) : (
           <StatusBadge tone="neutral" label="未预热" />
@@ -755,7 +757,7 @@ function RecommendedFeedTableRow(props: {
             onClick={() => props.onOpenDetail(item.post_id)}
           >
             <Eye size={12} strokeWidth={1.75} aria-hidden="true" />
-            <span>快照与试听</span>
+            <span>详情与试听</span>
           </button>
           {props.isOperations ? (
             <button
@@ -785,7 +787,7 @@ function RecommendedFeedTableRow(props: {
               disabled={props.busy}
               onClick={() => props.onRequestTakedown(item)}
             >
-              紧急下架
+              下架
             </button>
           ) : null}
           {props.isOperations && !item.is_sample && item.status !== "PUBLISHED" ? (
@@ -869,7 +871,7 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
       setErrorMsg(null);
       const res = await props.client.importRecommendedFeedPost(payload);
       setImportOpen(false);
-      setFeedback(`公开帖子 ${res.item.post_id} 已导入为草稿，请预热音频试听后再上架。`);
+      setFeedback(`已导入草稿 ${res.item.post_id}。可先预热并试听音频，再上架。`);
       await reload();
     } catch (err) {
       setErrorMsg(toErrorMessage(err));
@@ -883,7 +885,7 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
     try {
       setErrorMsg(null);
       await props.client.updateRecommendedFeedPost(postId, { status: "PUBLISHED" });
-      setFeedback(`帖子 ${postId} 已上架至 Global-Region 推荐流，普通听读将按规则扣减用户配额。`);
+      setFeedback(`已上架 ${postId}。客户端听读将按时长扣减配额。`);
       await reload();
     } catch (err) {
       setErrorMsg(toErrorMessage(err));
@@ -907,7 +909,7 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
       setErrorMsg(null);
       const res = await props.client.updateRecommendedFeedPost(postId, payload);
       setDetail(res.item);
-      setFeedback(`帖子 ${postId} 元数据与发布状态已保存（原文快照保持只读锁定）。`);
+      setFeedback(`已保存 ${postId} 的卡片信息。原文快照保持只读。`);
       await reload();
     } catch (err) {
       setErrorMsg(toErrorMessage(err));
@@ -925,7 +927,7 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
         setDetail(res.item);
       }
       setFeedback(
-        `帖子 ${postId} 公共音频缓存预热完成（共 ${res.item.audio_warmup.slice_count} 段，总时长 ${formatSec(Math.round(res.item.audio_warmup.total_duration_ms / 1000))}）。`,
+        `已完成 ${postId} 的公共音频预热，共 ${res.item.audio_warmup.slice_count} 段，总时长 ${formatSec(Math.round(res.item.audio_warmup.total_duration_ms / 1000))}。`,
       );
       await reload();
     } catch (err) {
@@ -944,7 +946,7 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
         setDetail(res.item);
       }
       setFeedback(
-        `帖子 ${postId} 已通过统一模型路由器生成新标题与摘要（模型: ${res.item.summary_meta?.model_id ?? "routed"}）。`,
+        `已重新生成 ${postId} 的标题和摘要，使用模型 ${res.item.summary_meta?.model_id ?? "routed"}。`,
       );
       await reload();
     } catch (err) {
@@ -963,7 +965,7 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
         setDetail(null);
         revokeAudioUrl();
       }
-      setFeedback(`草稿/归档帖子 ${postId} 已删除。`);
+      setFeedback(`已删除 ${postId}。`);
       await reload();
     } catch (err) {
       setErrorMsg(toErrorMessage(err));
@@ -998,7 +1000,7 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
         revokeAudioUrl();
       }
       setFeedback(
-        `帖子 ${postId} 已紧急下架，清理 ${res.removed_cache_entries} 个公共音频缓存切片（释放 ${formatBytes(res.freed_bytes)}）。`,
+        `已下架 ${postId}，清除 ${res.removed_cache_entries} 个公共音频切片，释放 ${formatBytes(res.freed_bytes)}。`,
       );
       await reload();
     } catch (err) {
@@ -1016,8 +1018,8 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
       <div className="page-header-row">
         <div>
           <p className="page-subtitle">
-            维护 Global-Region 公开推荐池：人工精选导入 → 公共音频缓存预热试听 → 上架发布 /
-            一键紧急下架。预置样帖强制置顶不扣配额，其余公开帖按正常听读扣减用户配额。
+            管理 Global-Region
+            推荐流公开帖子。导入后先生成并试听公共音频，再上架。置顶样帖不扣配额，其他公开帖按听读时长扣配额。
           </p>
         </div>
         <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
@@ -1038,30 +1040,30 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
 
       <div className="metrics-grid">
         <MetricCard
-          title="已上架推荐帖"
+          title="已上架"
           valueText={String(summary?.published_count ?? 0)}
-          subtitle="当前对客户端生效（含置顶样帖）"
+          subtitle="客户端可见，含置顶样帖"
         />
         <MetricCard
-          title="待审核草稿"
+          title="草稿"
           valueText={String(summary?.draft_count ?? 0)}
-          subtitle="仅运营后台可见，客户端不可见"
+          subtitle="仅后台可见"
         />
         <MetricCard
-          title="已预热公共音频"
+          title="已预热音频"
           valueText={String(summary?.warmed_count ?? 0)}
-          subtitle="PUBLIC 域全员复用，降低合成成本"
+          subtitle="公共缓存全员复用"
         />
         <MetricCard
-          title="置顶预置样帖"
+          title="置顶样帖"
           valueText={summary?.sample_pinned_post_id ?? "sample_bifl_espresso_01"}
-          subtitle="强制首位且不扣配额，禁止下架"
+          subtitle="固定排首位，不扣配额，不可下架"
         />
       </div>
 
-      {errorMsg ? <AlertBanner tone="p0" title="推荐流操作失败" description={errorMsg} /> : null}
+      {errorMsg ? <AlertBanner tone="p0" title="操作失败" description={errorMsg} /> : null}
 
-      {feedback ? <AlertBanner tone="healthy" title="操作已生效" description={feedback} /> : null}
+      {feedback ? <AlertBanner tone="healthy" title="已完成" description={feedback} /> : null}
 
       <Tabs
         defaultValue="ALL"
@@ -1079,22 +1081,22 @@ export function RecommendedFeedOpsPanel(props: ViewCommonProps): ReactNode {
       {items.length === 0 ? (
         <EmptyStateBox
           icon={<Volume2 size={20} strokeWidth={1.75} aria-hidden="true" />}
-          title={loading ? "正在加载推荐流列表..." : "当前筛选状态下暂无推荐帖"}
-          description="请确认区域 BFF 服务已运行，或点击右上角“导入公开帖子”新增精选草稿。"
+          title={loading ? "正在加载列表..." : "当前没有帖子"}
+          description="请确认 BFF 服务已运行，或点击右上角导入公开帖子。"
         />
       ) : (
         <ScrollableTableWrap>
           <table className="data-table">
             <thead>
               <tr>
-                <th>排序 / 标识</th>
-                <th>标题与公开来源域</th>
-                <th>语种</th>
-                <th className="col-num">正文/评论单元</th>
-                <th>PUBLIC 音频预热</th>
-                <th>发布状态</th>
-                <th>最近更新</th>
-                <th>运营操作</th>
+                <th>排序与编号</th>
+                <th>标题与来源</th>
+                <th>语言</th>
+                <th className="col-num">正文与评论数</th>
+                <th>音频预热</th>
+                <th>状态</th>
+                <th>更新时间</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
