@@ -1,6 +1,7 @@
+import Foundation
 import SharedKit
+import Testing
 import UIKit
-import XCTest
 
 @testable import PostCommentsReader
 
@@ -23,17 +24,16 @@ private final class FakeEngine: BrowserEngine {
 }
 
 @MainActor
-final class InAppBrowserModelTests: XCTestCase {
-  private var vault = InMemoryKeychainVault()
-  private var sites: KeychainSiteSessionManager!
+@Suite(.serialized)
+final class InAppBrowserModelTests {
+  private let vault = InMemoryKeychainVault()
+  private let sites: KeychainSiteSessionManager
   private var engines: [FakeEngine] = []
 
-  override func setUp() async throws {
+  init() {
     FakeEngine.alive = 0
     FakeEngine.teardownCalls = 0
-    vault = InMemoryKeychainVault()
     sites = KeychainSiteSessionManager(keychain: vault)
-    engines = []
   }
 
   private func makeModel() -> InAppBrowserModel {
@@ -48,38 +48,38 @@ final class InAppBrowserModelTests: XCTestCase {
 
   private let url = URL(string: "https://example.com/a")!
 
-  func testOnlyOneEngineAliveAtATime() async {
+  @Test func `Only one engine alive at a time`() async {
     let model = makeModel()
     await model.open(.originalPost(url))
     await model.open(.help(url))
-    XCTAssertEqual(FakeEngine.alive, 1)
-    XCTAssertEqual(FakeEngine.teardownCalls, 1)
+    #expect(FakeEngine.alive == 1)
+    #expect(FakeEngine.teardownCalls == 1)
     await model.close()
-    XCTAssertEqual(FakeEngine.alive, 0)
-    XCTAssertFalse(model.isOpen)
+    #expect(FakeEngine.alive == 0)
+    #expect(!model.isOpen)
   }
 
-  func testBackgroundDestroysOnceAndForegroundDoesNotRebuild() async {
+  @Test func `Background destroys once and foreground does not rebuild`() async {
     let model = makeModel()
     await model.open(.originalPost(url))
     await model.handleDidEnterBackground()
-    XCTAssertEqual(FakeEngine.teardownCalls, 1)
-    XCTAssertEqual(model.phase, .closed)
+    #expect(FakeEngine.teardownCalls == 1)
+    #expect(model.phase == .closed)
     await model.handleDidEnterBackground()
-    XCTAssertEqual(FakeEngine.teardownCalls, 1)
-    XCTAssertEqual(engines.count, 1)
+    #expect(FakeEngine.teardownCalls == 1)
+    #expect(engines.count == 1)
   }
 
-  func testLoadFailureIsVisible() async {
+  @Test func `Load failure is visible`() async {
     let model = makeModel()
     await model.open(.originalPost(url))
     engines[0].onFail?()
-    XCTAssertEqual(model.phase, .failed(BrowserCopy.loadFailed))
+    #expect(model.phase == .failed(BrowserCopy.loadFailed))
     engines[0].onFinish?()
-    XCTAssertEqual(model.phase, .loaded)
+    #expect(model.phase == .loaded)
   }
 
-  func testSiteLoginStoresOnlyThatSiteInKeychainAndClosesBrowser() async throws {
+  @Test func `Site login stores only that site in keychain and closes browser`() async throws {
     let model = makeModel()
     var resumed: [String] = []
     model.onSiteLoginStored = { resumed.append($0) }
@@ -90,24 +90,24 @@ final class InAppBrowserModelTests: XCTestCase {
     ]
     await model.completeSiteLogin()
     let stored = try await vault.loadSecret(accountKey: "cookie.a.com")
-    XCTAssertNotNil(stored)
+    #expect(stored != nil)
     let listed = await sites.signedInSites()
-    XCTAssertEqual(listed.map(\.domain), ["a.com"])
-    XCTAssertEqual(resumed, ["a.com"])
-    XCTAssertFalse(model.isOpen)
+    #expect(listed.map(\.domain) == ["a.com"])
+    #expect(resumed == ["a.com"])
+    #expect(!model.isOpen)
   }
 
-  func testNoCookiesMeansNothingStoredAndMessageShown() async throws {
+  @Test func `No cookies means nothing stored and message shown`() async throws {
     let model = makeModel()
     await model.open(.siteLogin(domain: "a.com", url: url))
     await model.completeSiteLogin()
-    XCTAssertEqual(model.message, BrowserCopy.noCookies)
+    #expect(model.message == BrowserCopy.noCookies)
     let listed = await sites.signedInSites()
-    XCTAssertTrue(listed.isEmpty)
-    XCTAssertTrue(model.isOpen)
+    #expect(listed.isEmpty)
+    #expect(model.isOpen)
   }
 
-  func testNonLoginTargetsNeverStoreCookies() async {
+  @Test func `Non login targets never store cookies`() async {
     let model = makeModel()
     await model.open(.originalPost(url))
     engines[0].cookiesToReturn = [
@@ -116,13 +116,13 @@ final class InAppBrowserModelTests: XCTestCase {
     ]
     await model.completeSiteLogin()
     let listed = await sites.signedInSites()
-    XCTAssertTrue(listed.isEmpty)
+    #expect(listed.isEmpty)
   }
 
-  func testMessagesNeverEchoCookiesOrLinks() {
+  @Test func `Messages never echo cookies or links`() {
     for text in BrowserCopy.allStrings {
-      XCTAssertFalse(text.contains("http"))
-      XCTAssertFalse(text.lowercased().contains("cookie"))
+      #expect(!text.contains("http"))
+      #expect(!(text.lowercased().contains("cookie")))
     }
   }
 }

@@ -1,70 +1,71 @@
 import Darwin
+import Foundation
 import SwiftUI
-import XCTest
+import Testing
 
 @testable import PostCommentsReader
 
-final class ShareOverlayTests: XCTestCase {
-  func testSignedOutDoesNotProcessLinkAndGuidesToSignIn() {
+struct ShareOverlayTests {
+  @Test func `Signed out does not process link and guides to sign in`() {
     let plan = ShareOverlayPolicy.plan(isSignedIn: false)
-    XCTAssertFalse(plan.shouldProcessLink)
-    XCTAssertEqual(plan.initialState, .needsSignIn)
-    XCTAssertEqual(plan.initialState.openButtonTitle, "打开 App 登录")
+    #expect(!plan.shouldProcessLink)
+    #expect(plan.initialState == .needsSignIn)
+    #expect(plan.initialState.openButtonTitle == "打开 App 登录")
   }
 
-  func testSignedInProcessesAndMapsOutcomes() {
+  @Test func `Signed in processes and maps outcomes`() {
     let plan = ShareOverlayPolicy.plan(isSignedIn: true)
-    XCTAssertTrue(plan.shouldProcessLink)
-    XCTAssertEqual(ShareOverlayPolicy.state(after: .accepted), .received)
-    XCTAssertEqual(ShareOverlayPolicy.state(after: .needsAuthorization), .needsAppAuthorization)
-    XCTAssertEqual(ShareOverlayPolicy.state(after: .failed), .needsAppAuthorization)
+    #expect(plan.shouldProcessLink)
+    #expect(ShareOverlayPolicy.state(after: .accepted) == .received)
+    #expect(ShareOverlayPolicy.state(after: .needsAuthorization) == .needsAppAuthorization)
+    #expect(ShareOverlayPolicy.state(after: .failed) == .needsAppAuthorization)
   }
 
-  func testMarkerFileRoundTripAndMissingContainer() throws {
+  @Test func `Marker file round trip and missing container`() throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: dir) }
     let marker = FileSignInMarker(directory: dir)
-    XCTAssertFalse(marker.isSignedIn())
+    #expect(!marker.isSignedIn())
     marker.write(isSignedIn: true)
-    XCTAssertTrue(marker.isSignedIn())
+    #expect(marker.isSignedIn())
     marker.write(isSignedIn: false)
-    XCTAssertFalse(marker.isSignedIn())
-    XCTAssertFalse(FileSignInMarker(directory: nil).isSignedIn())
+    #expect(!marker.isSignedIn())
+    #expect(!(FileSignInMarker(directory: nil).isSignedIn()))
   }
 
-  func testCopyIsClosedAndFreeOfLinkText() {
+  @Test func `Copy is closed and free of link text`() {
     for state in ShareOverlayState.allCases {
-      XCTAssertFalse(state.message.contains("http"))
-      XCTAssertFalse(state.message.isEmpty)
+      #expect(!state.message.contains("http"))
+      #expect(!state.message.isEmpty)
     }
   }
 
   /// Extension sources must not pull in a web engine, OCR or SQLite, and the overlay must not touch Keychain.
-  func testExtensionSourcesStaticScan() throws {
+  @Test func `Extension sources static scan`() throws {
     let root = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("ShareExtension")
-    let files = try XCTUnwrap(
+    let files = try #require(
       FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
     var scanned = 0
     for case let url as URL in files where url.pathExtension == "swift" {
       let source = try String(contentsOf: url, encoding: .utf8)
       for banned in ["import WebKit", "import Vision", "import SQLite3", "import SQLCipher"] {
-        XCTAssertFalse(source.contains(banned), "\(url.lastPathComponent) has \(banned)")
+        #expect(!source.contains(banned), "\(url.lastPathComponent) has \(banned)")
       }
       if url.path.contains("/UI/") {
         for banned in ["SecItem", "Keychain", "sqlite"] {
-          XCTAssertFalse(source.contains(banned), "\(url.lastPathComponent) has \(banned)")
+          #expect(!source.contains(banned), "\(url.lastPathComponent) has \(banned)")
         }
       }
       scanned += 1
     }
-    XCTAssertGreaterThan(scanned, 0)
+    #expect(scanned > 0)
   }
 
   @MainActor
-  func testOverlayRenderingStaysWithinMemoryBudget() {
+  @Test func `Overlay rendering stays within memory budget`() {
     let budgetBytes: UInt64 = 15 * 1_024 * 1_024
     let before = Self.footprintBytes()
     for state in ShareOverlayState.allCases {
@@ -73,7 +74,7 @@ final class ShareOverlayTests: XCTestCase {
       host.view.layoutIfNeeded()
     }
     let after = Self.footprintBytes()
-    XCTAssertLessThan(after > before ? after - before : 0, budgetBytes)
+    #expect((after > before ? after - before : 0) < budgetBytes)
   }
 
   private static func footprintBytes() -> UInt64 {

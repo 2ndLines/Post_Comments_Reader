@@ -1,5 +1,6 @@
+import Foundation
 import SharedKit
-import XCTest
+import Testing
 
 @testable import PostCommentsReader
 
@@ -19,7 +20,7 @@ private actor SpyServices: PostPlaybackStarting, QuotaReserving, PlaybackQueueMa
 }
 
 @MainActor
-final class HomeViewModelTests: XCTestCase {
+struct HomeViewModelTests {
   private func card(_ id: String, sample: Bool = false) -> PostCardModel {
     PostCardModel(
       postId: id, title: id, sourceDomain: "x.com", excerpt: "body", mediaKind: .none,
@@ -34,93 +35,93 @@ final class HomeViewModelTests: XCTestCase {
     return (HomeViewModel(library: library, queue: spy, playback: spy, quota: spy), spy)
   }
 
-  func testRecommendedStartsWithSampleAndSamplePlaybackSkipsQuota() async {
+  @Test func `Recommended starts with sample and sample playback skips quota`() async {
     let sample = card("s", sample: true)
     let (model, spy) = makeModel(recommended: [sample, card("p")])
     await model.load()
-    XCTAssertEqual(model.posts.first?.isSample, true)
+    #expect((model.posts.first?.isSample) == true)
     await model.perform(.playNow, on: sample)
     await model.perform(.playNow, on: card("p"))
     let reserved = await spy.reserved
     let started = await spy.started
-    XCTAssertEqual(reserved, ["p"])
-    XCTAssertEqual(started, ["s", "p"])
+    #expect(reserved == ["p"])
+    #expect(started == ["s", "p"])
   }
 
-  func testMiniPlayerTitleSurvivesSwitchingTabs() async {
+  @Test func `Mini player title survives switching tabs`() async {
     let (model, _) = makeModel(recommended: [card("p")])
     await model.load()
     await model.select(.favorites)
-    XCTAssertTrue(model.posts.isEmpty)
-    XCTAssertEqual(model.title(forPostId: "p"), "p")
-    XCTAssertEqual(model.title(forPostId: nil), "")
+    #expect(model.posts.isEmpty)
+    #expect(model.title(forPostId: "p") == "p")
+    #expect(model.title(forPostId: nil) == "")
   }
 
-  func testMenuDiffersByTabAndOnlyFavoritesDelete() async {
+  @Test func `Menu differs by tab and only favorites delete`() async {
     let (model, _) = makeModel(recommended: [card("a")], favorites: [card("f")])
     await model.load()
-    XCTAssertEqual(
-      model.menuActions(for: card("a")), [.addToPlaylist, .playNext, .viewOriginal, .playNow])
+    #expect(
+      model.menuActions(for: card("a")) == [.addToPlaylist, .playNext, .viewOriginal, .playNow])
     await model.select(.favorites)
-    XCTAssertTrue(model.menuActions(for: card("f")).contains(.delete))
+    #expect(model.menuActions(for: card("f")).contains(.delete))
   }
 
-  func testDeleteNeedsConfirmationAndCancelKeepsPost() async {
+  @Test func `Delete needs confirmation and cancel keeps post`() async {
     let fav = card("f")
     let (model, _) = makeModel(recommended: [], favorites: [fav])
     await model.select(.favorites)
     await model.perform(.delete, on: fav)
-    XCTAssertEqual(model.pendingDelete, fav)
-    XCTAssertEqual(model.posts.count, 1)
+    #expect(model.pendingDelete == fav)
+    #expect(model.posts.count == 1)
     model.cancelDelete()
-    XCTAssertEqual(model.posts.count, 1)
+    #expect(model.posts.count == 1)
     await model.perform(.delete, on: fav)
     await model.confirmDelete()
-    XCTAssertTrue(model.posts.isEmpty)
-    XCTAssertTrue(model.isEmpty)
+    #expect(model.posts.isEmpty)
+    #expect(model.isEmpty)
   }
 
-  func testPlayingPostIsAddedToPlaylist() async {
+  @Test func `Playing post is added to playlist`() async {
     let post = card("p")
     let (model, spy) = makeModel(recommended: [post])
     await model.load()
     await model.playNow(post)
     let inserted = await spy.inserted
-    XCTAssertEqual(inserted, ["p"])
+    #expect(inserted == ["p"])
   }
 
-  func testQueueActionsAndExpandOnlyChangesDisplay() async {
+  @Test func `Queue actions and expand only changes display`() async {
     let post = card("p")
     let (model, spy) = makeModel(recommended: [post])
     await model.load()
     await model.perform(.playNext, on: post)
     await model.perform(.addToPlaylist, on: post)
     model.toggleExpanded(post)
-    XCTAssertTrue(model.expandedPostIds.contains("p"))
+    #expect(model.expandedPostIds.contains("p"))
     await model.perform(.playNow, on: post)
     let inserted = await spy.inserted
     let appended = await spy.appended
     let started = await spy.started
     // The second insert is playNow putting the playing post into the (spy, never-storing) queue.
-    XCTAssertEqual(inserted, ["p", "p"])
-    XCTAssertEqual(appended, ["p"])
-    XCTAssertEqual(started, ["p"])
+    #expect(inserted == ["p", "p"])
+    #expect(appended == ["p"])
+    #expect(started == ["p"])
     model.toggleExpanded(post)
-    XCTAssertTrue(model.expandedPostIds.isEmpty)
+    #expect(model.expandedPostIds.isEmpty)
   }
 
-  func testEmptyAndLoadingStates() async {
+  @Test func `Empty and loading states`() async {
     let (model, _) = makeModel(recommended: [])
-    XCTAssertEqual(model.phase, .loading)
-    XCTAssertFalse(model.isEmpty)
+    #expect(model.phase == .loading)
+    #expect(!model.isEmpty)
     await model.load()
-    XCTAssertTrue(model.isEmpty)
+    #expect(model.isEmpty)
   }
 
-  func testCopyHasNoPlatformVanityWording() {
+  @Test func `Copy has no platform vanity wording`() {
     let banned = ["点赞", "收藏数", "浏览量", "一楼", "二楼", "层主", "热榜", "排名"]
     for text in HomeCopy.allStrings {
-      for word in banned { XCTAssertFalse(text.contains(word), "\(text) contains \(word)") }
+      for word in banned { #expect(!text.contains(word), "\(text) contains \(word)") }
     }
   }
 }

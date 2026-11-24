@@ -1,5 +1,6 @@
+import Foundation
 import SharedKit
-import XCTest
+import Testing
 
 @testable import PostCommentsReader
 
@@ -22,7 +23,7 @@ private actor SpyAccount: AccountAuthenticating {
 }
 
 @MainActor
-final class SettingsViewModelTests: XCTestCase {
+struct SettingsViewModelTests {
   private func make() -> (
     SettingsViewModel, SpyAccount, InMemoryKeychainVault, KeychainSiteSessionManager
   ) {
@@ -32,63 +33,63 @@ final class SettingsViewModelTests: XCTestCase {
     return (SettingsViewModel(account: account, siteSessions: sites), account, vault, sites)
   }
 
-  func testSectionSetHasNoRemovedItems() {
-    XCTAssertFalse(
-      SettingsSection.allCases.map(\.title).contains("站点登录"), "site logins live inside 隐私与安全")
+  @Test func `Section set has no removed items`() {
+    #expect(
+      !(SettingsSection.allCases.map(\.title).contains("站点登录")), "site logins live inside 隐私与安全")
     let banned = ["预览锁屏效果", "未收藏帖子保留", "操作提示音", "不额外计时"]
     for text in SettingsCopy.allStrings {
-      for word in banned { XCTAssertFalse(text.contains(word), "\(text) contains \(word)") }
+      for word in banned { #expect(!text.contains(word), "\(text) contains \(word)") }
     }
-    XCTAssertEqual(SettingsSection.allCases.count, 10)
+    #expect(SettingsSection.allCases.count == 10)
   }
 
-  func testEmptySiteListWhenNoneSignedIn() async {
+  @Test func `Empty site list when none signed in`() async {
     let (model, _, _, _) = make()
     await model.refreshSites()
-    XCTAssertFalse(model.hasSites)
+    #expect(!model.hasSites)
   }
 
-  func testSiteSignOutClearsOnlyThatSiteAndKeepsAccount() async throws {
+  @Test func `Site sign out clears only that site and keeps account`() async throws {
     let (model, account, vault, sites) = make()
     try await sites.storeSiteLogin(domain: "a.com", cookiePayload: Data([1]), nowEpochMs: 1)
     try await sites.storeSiteLogin(domain: "b.com", cookiePayload: Data([2]), nowEpochMs: 2)
     await model.refreshSites()
-    XCTAssertEqual(Set(model.sites.map(\.domain)), ["a.com", "b.com"])
-    let target = try XCTUnwrap(model.sites.first { $0.domain == "a.com" })
+    #expect(Set(model.sites.map(\.domain)) == ["a.com", "b.com"])
+    let target = try #require(model.sites.first { $0.domain == "a.com" })
     await model.signOutOfSite(target)
-    XCTAssertEqual(model.sites.map(\.domain), ["b.com"])
+    #expect(model.sites.map(\.domain) == ["b.com"])
     let goneCookie = try await vault.loadSecret(accountKey: "cookie.a.com")
     let keptCookie = try await vault.loadSecret(accountKey: "cookie.b.com")
-    XCTAssertNil(goneCookie)
-    XCTAssertEqual(keptCookie, Data([2]))
+    #expect(goneCookie == nil)
+    #expect(keptCookie == Data([2]))
     let signOuts = await account.signOutCalls
-    XCTAssertEqual(signOuts, 0)
+    #expect(signOuts == 0)
   }
 
-  func testEraseNeedsConfirmation() async {
+  @Test func `Erase needs confirmation`() async {
     let (model, account, _, _) = make()
     await model.confirmErase()
     var calls = await account.eraseCalls
-    XCTAssertEqual(calls, 0)
+    #expect(calls == 0)
     model.requestErase()
     model.cancelErase()
     await model.confirmErase()
     calls = await account.eraseCalls
-    XCTAssertEqual(calls, 0)
+    #expect(calls == 0)
     model.requestErase()
     await model.confirmErase()
     calls = await account.eraseCalls
-    XCTAssertEqual(calls, 1)
+    #expect(calls == 1)
   }
 
   /// Static scan: site login code must not touch databases, user defaults or shared containers.
-  func testSiteSessionSourceUsesOnlyKeychainProtocol() throws {
+  @Test func `Site session source uses only keychain protocol`() throws {
     let url = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("App/Features/Settings/KeychainSiteSessionManager.swift")
     let source = try String(contentsOf: url, encoding: .utf8)
     for forbidden in ["UserDefaults", "sqlite", "SQLite", "AppGroup", "containerURL"] {
-      XCTAssertFalse(source.contains(forbidden), forbidden)
+      #expect(!source.contains(forbidden), Comment(rawValue: forbidden))
     }
   }
 }

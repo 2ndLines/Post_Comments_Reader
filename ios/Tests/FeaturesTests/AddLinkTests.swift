@@ -1,5 +1,6 @@
+import Foundation
 import SharedKit
-import XCTest
+import Testing
 import os
 
 @testable import PostCommentsReader
@@ -56,7 +57,7 @@ private actor SpyQueue: PlaybackQueueManaging {
 }
 
 @MainActor
-final class AddLinkViewModelTests: XCTestCase {
+struct AddLinkViewModelTests {
   private let entry = PostCaptureEntry(
     id: "c1", sourceDomain: "example.com", title: "T", status: .fetching)
 
@@ -72,39 +73,39 @@ final class AddLinkViewModelTests: XCTestCase {
     )
   }
 
-  func testClipboardReadOnlyAfterPasteButton() {
+  @Test func `Clipboard read only after paste button`() {
     let (model, clipboard, _, _) = make(.success(entry))
-    XCTAssertEqual(clipboard.readCount, 0)
+    #expect(clipboard.readCount == 0)
     model.pasteFromClipboard()
-    XCTAssertEqual(clipboard.readCount, 1)
-    XCTAssertEqual(model.input, "https://example.com/t/1")
+    #expect(clipboard.readCount == 1)
+    #expect(model.input == "https://example.com/t/1")
   }
 
-  func testInvalidLinkNeverReachesCapture() async {
+  @Test func `Invalid link never reaches capture`() async {
     let (model, _, capturer, _) = make(.success(entry))
     model.input = "not a link"
     await model.submit()
-    XCTAssertEqual(model.phase, .invalid(AddLinkCopy.invalidLink))
+    #expect(model.phase == .invalid(AddLinkCopy.invalidLink))
     let submitted = await capturer.submitted
-    XCTAssertTrue(submitted.isEmpty)
+    #expect(submitted.isEmpty)
   }
 
-  func testRejectionAndFailureAndReadyPaths() async {
+  @Test func `Rejection and failure and ready paths`() async {
     let (blocked, _, _, _) = make(.failure(.blockedAddress))
     blocked.input = "https://10.0.0.1/x"
     await blocked.submit()
-    XCTAssertEqual(blocked.phase, .invalid(AddLinkCopy.blockedAddress))
+    #expect(blocked.phase == .invalid(AddLinkCopy.blockedAddress))
 
     let (model, _, capturer, queue) = make(.success(entry))
     model.input = "https://example.com/t/1"
     await model.submit()
-    XCTAssertEqual(model.phase, .capturing(entry))
+    #expect(model.phase == .capturing(entry))
     try? await Task.sleep(nanoseconds: 50_000_000)
     let failed = PostCaptureEntry(
       id: "c1", sourceDomain: "example.com", title: nil, status: .failed(.fetchFailed))
     await capturer.push([failed])
     try? await Task.sleep(nanoseconds: 50_000_000)
-    XCTAssertEqual(model.phase, .failed(AddLinkCopy.fetchFailed))
+    #expect(model.phase == .failed(AddLinkCopy.fetchFailed))
 
     let (okModel, _, okCapturer, okQueue) = make(.success(entry))
     okModel.input = "https://example.com/t/1"
@@ -114,38 +115,38 @@ final class AddLinkViewModelTests: XCTestCase {
       id: "c1", sourceDomain: "example.com", title: "标题", status: .ready(postId: "p1"))
     await okCapturer.push([ready])
     try? await Task.sleep(nanoseconds: 50_000_000)
-    XCTAssertEqual(okModel.phase, .ready(ready, postId: "p1"))
+    #expect(okModel.phase == .ready(ready, postId: "p1"))
     await okModel.confirmAdd()
     let appended = await okQueue.appended
-    XCTAssertEqual(appended, ["p1"])
+    #expect(appended == ["p1"])
     _ = (queue, capturer)
   }
 
-  func testSiteLoginStatusIsVisibleNotSilent() async {
+  @Test func `Site login status is visible not silent`() async {
     let waiting = PostCaptureEntry(
       id: "c1", sourceDomain: "a.com", title: nil, status: .awaitingSiteLogin(domain: "a.com"))
     let (model, _, _, _) = make(.success(waiting))
     model.input = "https://a.com/1"
     await model.submit()
-    XCTAssertEqual(model.phase, .awaitingUser(AddLinkCopy.awaitingSiteLogin))
+    #expect(model.phase == .awaitingUser(AddLinkCopy.awaitingSiteLogin))
   }
 
-  func testMessagesNeverContainTheLink() async {
+  @Test func `Messages never contain the link`() async {
     let (model, _, _, _) = make(.failure(.invalidLink))
     model.input = "https://secret.example.com/path?token=abc"
     await model.submit()
     if case .invalid(let text) = model.phase {
-      XCTAssertFalse(text.contains("secret.example.com"))
-      XCTAssertFalse(text.contains("token"))
+      #expect(!text.contains("secret.example.com"))
+      #expect(!text.contains("token"))
     } else {
-      XCTFail("expected invalid phase")
+      Issue.record("expected invalid phase")
     }
-    for text in AddLinkCopy.allStrings { XCTAssertFalse(text.contains("http")) }
+    for text in AddLinkCopy.allStrings { #expect(!text.contains("http")) }
   }
 }
 
 @MainActor
-final class ShareIntentCoordinatorTests: XCTestCase {
+struct ShareIntentCoordinatorTests {
   private let url = URL(string: "https://example.com/t/1")!
 
   private func make() -> (ShareIntentCoordinator, ProcessedBox, InMemoryPendingShareIntentStore) {
@@ -156,39 +157,39 @@ final class ShareIntentCoordinatorTests: XCTestCase {
     return (coordinator, box, store)
   }
 
-  func testNothingQueuedBeforeSignIn() async {
+  @Test func `Nothing queued before sign in`() async {
     let (coordinator, box, _) = make()
     await coordinator.phaseDidChange(.signedOut)
     await coordinator.receive(url: url)
     let urls = await box.urls
-    XCTAssertTrue(urls.isEmpty)
+    #expect(urls.isEmpty)
   }
 
-  func testProcessedOnlyAfterSignIn() async {
+  @Test func `Processed only after sign in`() async {
     let (coordinator, box, _) = make()
     await coordinator.receive(url: url)
     await coordinator.phaseDidChange(
       .signedIn(AccountSummary(displayName: "t", homeRegion: .cnRegion, tier: .free)))
     let urls = await box.urls
-    XCTAssertEqual(urls, [url])
+    #expect(urls == [url])
   }
 
-  func testAbandonedSignInLeavesNothing() async {
+  @Test func `Abandoned sign in leaves nothing`() async {
     let (coordinator, box, store) = make()
     await coordinator.receive(url: url)
     await coordinator.signInAbandoned()
     let leftover = await store.resolveAfterSignIn(nowEpochMs: 1_000)
-    XCTAssertNil(leftover)
+    #expect(leftover == nil)
     let urls = await box.urls
-    XCTAssertTrue(urls.isEmpty)
+    #expect(urls.isEmpty)
   }
 
-  func testExpiredIntentIsDropped() async {
+  @Test func `Expired intent is dropped`() async {
     let store = InMemoryPendingShareIntentStore()
     await store.holdUntilSignedIn(PendingShareIntent(url: url, receivedAtEpochMs: 0))
     let resolved = await store.resolveAfterSignIn(
       nowEpochMs: Int64(InMemoryPendingShareIntentStore.timeToLiveSec) * 1_000)
-    XCTAssertNil(resolved)
+    #expect(resolved == nil)
   }
 }
 

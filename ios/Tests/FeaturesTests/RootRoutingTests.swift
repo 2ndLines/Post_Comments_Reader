@@ -1,44 +1,45 @@
 import Combine
+import Foundation
 import SharedKit
-import XCTest
+import Testing
 
 @testable import PostCommentsReader
 
 @MainActor
-final class RootRoutingTests: XCTestCase {
+struct RootRoutingTests {
   /// Regression: the mini player never appeared because root did not redraw when playback changed.
-  func testRootRepublishesWhenNowPlayingChanges() async {
+  @Test func `Root republishes when now playing changes`() async {
     let model = AppRootModel(
       authenticator: UnconfiguredAccountAuthenticator(), epochMsProvider: { 0 })
     var changes = 0
     let subscription = model.objectWillChange.sink { changes += 1 }
     await model.home.playNow(StubPostLibrary.defaultRecommended[1])
     await model.nowPlaying.refresh()
-    XCTAssertGreaterThan(changes, 0)
-    XCTAssertNotNil(model.nowPlaying.display.postId)
+    #expect(changes > 0)
+    #expect(model.nowPlaying.display.postId != nil)
     subscription.cancel()
   }
 
   /// Regression: only one modal can be active, so a chain of sheets can no longer swallow the player.
-  func testSingleSheetRoute() {
+  @Test func `Single sheet route`() {
     let model = AppRootModel(
       authenticator: UnconfiguredAccountAuthenticator(), epochMsProvider: { 0 })
     model.sheet = .nowPlaying
-    XCTAssertEqual(model.sheet, .nowPlaying)
+    #expect(model.sheet == .nowPlaying)
     model.sheet = .search
-    XCTAssertEqual(model.sheet, .search)
+    #expect(model.sheet == .search)
   }
 
-  func testTappingCardStartsPlaybackAndOpensActions() async {
+  @Test func `Tapping card starts playback and opens actions`() async {
     let model = AppRootModel(
       authenticator: UnconfiguredAccountAuthenticator(), epochMsProvider: { 0 })
     let card = StubPostLibrary.defaultRecommended[0]
     await model.home.openActions(for: card)
-    XCTAssertEqual(model.home.actionTarget, card)
+    #expect(model.home.actionTarget == card)
     await model.home.perform(.playNow, on: card)
-    XCTAssertNil(model.home.actionTarget)
+    #expect(model.home.actionTarget == nil)
     await model.nowPlaying.refresh()
-    XCTAssertEqual(model.nowPlaying.display.postId, card.postId)
-    XCTAssertTrue(model.nowPlaying.display.isPlaying)
+    #expect(model.nowPlaying.display.postId == card.postId)
+    #expect(model.nowPlaying.display.isPlaying)
   }
 }

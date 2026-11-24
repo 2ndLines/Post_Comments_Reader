@@ -1,6 +1,8 @@
 import Combine
+import Foundation
 import SharedKit
-import XCTest
+import Testing
+import UIKit
 
 @testable import PostCommentsReader
 
@@ -33,7 +35,7 @@ private actor RecordingQueue: PlaybackQueueManaging {
 }
 
 @MainActor
-final class SiteGatedCaptureTests: XCTestCase {
+struct SiteGatedCaptureTests {
   private func make() -> (SiteGatedCaptureCoordinator, RecordingCapturer, RecordingQueue) {
     let capturer = RecordingCapturer()
     let queue = RecordingQueue()
@@ -45,28 +47,28 @@ final class SiteGatedCaptureTests: XCTestCase {
       id: id, sourceDomain: domain, title: nil, status: .awaitingSiteLogin(domain: domain))
   }
 
-  func testLoginAsksOncePerSiteThenResumesAndQueuesWithoutReAdding() async {
+  @Test func `Login asks once per site then resumes and queues without re adding`() async {
     let (coordinator, capturer, queue) = make()
     var asked: [String] = []
     coordinator.onNeedsSiteLogin = { asked.append($0) }
     await coordinator.handle([waiting("c1"), waiting("c2")])
-    XCTAssertEqual(asked, ["a.com"])
+    #expect(asked == ["a.com"])
     await coordinator.siteLoginStored(domain: "a.com")
     var calls = await capturer.calls
-    XCTAssertEqual(calls, ["resume:a.com"])
+    #expect(calls == ["resume:a.com"])
     let ready = PostCaptureEntry(
       id: "c1", sourceDomain: "a.com", title: "t", status: .ready(postId: "p1"))
     await coordinator.handle([ready])
     var appended = await queue.appended
-    XCTAssertEqual(appended, ["p1"])
+    #expect(appended == ["p1"])
     await coordinator.handle([ready])
     appended = await queue.appended
-    XCTAssertEqual(appended, ["p1"])
+    #expect(appended == ["p1"])
     calls = await capturer.calls
-    XCTAssertFalse(calls.contains { $0.hasPrefix("abandon") })
+    #expect(!(calls.contains { $0.hasPrefix("abandon") }))
   }
 
-  func testAbandonedLoginQueuesNothingAndCanAskAgain() async {
+  @Test func `Abandoned login queues nothing and can ask again`() async {
     let (coordinator, capturer, queue) = make()
     var asked = 0
     coordinator.onNeedsSiteLogin = { _ in asked += 1 }
@@ -77,22 +79,22 @@ final class SiteGatedCaptureTests: XCTestCase {
     await coordinator.handle([readyWithoutLogin])
     let appended = await queue.appended
     let calls = await capturer.calls
-    XCTAssertTrue(appended.isEmpty)
-    XCTAssertTrue(calls.isEmpty)
+    #expect(appended.isEmpty)
+    #expect(calls.isEmpty)
     await coordinator.handle([waiting()])
-    XCTAssertEqual(asked, 2)
+    #expect(asked == 2)
   }
 
-  func testForegroundAndBackgroundSignalsReachCapture() async {
+  @Test func `Foreground and background signals reach capture`() async {
     let (coordinator, capturer, _) = make()
     await coordinator.foregroundScreenChanged(isActive: true)
     await coordinator.foregroundScreenChanged(isActive: false)
     await coordinator.backgroundAudioChanged(isPlaying: true)
     let calls = await capturer.calls
-    XCTAssertEqual(calls, ["foreground:true", "foreground:false", "background", "bgAudio:true"])
+    #expect(calls == ["foreground:true", "foreground:false", "background", "bgAudio:true"])
   }
 
-  func testBrowserClosedWithoutLoginReportsAbandon() async {
+  @Test func `Browser closed without login reports abandon`() async {
     let model = InAppBrowserModel(
       siteSessions: KeychainSiteSessionManager(keychain: InMemoryKeychainVault()),
       epochMsProvider: { 0 }, makeEngine: { StubEngine() })
@@ -100,28 +102,28 @@ final class SiteGatedCaptureTests: XCTestCase {
     model.onSiteLoginAbandoned = { abandoned.append($0) }
     await model.open(.siteLogin(domain: "a.com", url: URL(string: "https://a.com/")!))
     await model.close()
-    XCTAssertEqual(abandoned, ["a.com"])
+    #expect(abandoned == ["a.com"])
     await model.open(.originalPost(URL(string: "https://a.com/")!))
     await model.close()
-    XCTAssertEqual(abandoned, ["a.com"])
+    #expect(abandoned == ["a.com"])
   }
 
   /// The UI layer reaches capture only through the protocol, never the ingest module.
-  func testFeaturesDoNotImportIngestKit() throws {
+  @Test func `Features do not import ingest kit`() throws {
     let root = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("App/Features")
-    let files = try XCTUnwrap(
+    let files = try #require(
       FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
     var scanned = 0
     for case let url as URL in files where url.pathExtension == "swift" {
       let source = try String(contentsOf: url, encoding: .utf8)
       for banned in ["import IngestKit", "import ShareExtensionCore", "HTTPCookiePayload"] {
-        XCTAssertFalse(source.contains(banned), "\(url.lastPathComponent) has \(banned)")
+        #expect(!source.contains(banned), "\(url.lastPathComponent) has \(banned)")
       }
       scanned += 1
     }
-    XCTAssertGreaterThan(scanned, 10)
+    #expect(scanned > 10)
   }
 }
 
@@ -136,8 +138,8 @@ private final class StubEngine: BrowserEngine {
 }
 
 @MainActor
-final class BackgroundCaptureSignalTests: XCTestCase {
-  func testPlaybackStateIsForwardedOnlyOnChange() async throws {
+struct BackgroundCaptureSignalTests {
+  @Test func `Playback state is forwarded only on change`() async throws {
     let capturer = RecordingCapturerForBackground()
     let coordinator = SiteGatedCaptureCoordinator(capturer: capturer, queue: BackgroundQueue())
     let subject = PassthroughSubject<Bool, Never>()
@@ -147,10 +149,10 @@ final class BackgroundCaptureSignalTests: XCTestCase {
     subject.send(false)
     try await Task.sleep(nanoseconds: 100_000_000)
     let calls = await capturer.calls
-    XCTAssertEqual(calls, ["bgAudio:true", "bgAudio:false"])
+    #expect(calls == ["bgAudio:true", "bgAudio:false"])
   }
 
-  func testNoWebEngineIsCreatedByBackgroundSignals() async {
+  @Test func `No web engine is created by background signals`() async {
     var created = 0
     let model = InAppBrowserModel(
       siteSessions: KeychainSiteSessionManager(keychain: InMemoryKeychainVault()),
@@ -163,7 +165,7 @@ final class BackgroundCaptureSignalTests: XCTestCase {
     let coordinator = SiteGatedCaptureCoordinator(
       capturer: RecordingCapturerForBackground(), queue: BackgroundQueue())
     await coordinator.foregroundScreenChanged(isActive: false)
-    XCTAssertEqual(created, 0)
+    #expect(created == 0)
   }
 }
 
