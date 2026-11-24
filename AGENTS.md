@@ -4,6 +4,7 @@
 1. 跨端结构化契约：`contracts/` 与 `ios/SharedKit/Protocols/`（开发期间附跨服务内部联调契约 `.agents/specs/workbench_v3_contracts.md`）
 2. 系统与需求规格：`docs/sdd.md`（SDD v2.6.0+）与 `docs/prd.md`（PRD v2.5.0+）
 3. 工程实施总纲：`docs/master_development_plan.md`（v1.3.0）
+4. 容器化与部署约束：`docs/deployment_and_docker_spec.md`（v1.0.0，涉及 Dockerfile、docker-compose、环境变量与上云隔离配置时须严格遵守；严禁将 `workbench-web` 或 `/v2/ops/*` 暴露至生产环境）
 * 警告：`prototype/` 下历史文件尚未经新版评审确认，包含已废弃要素，严禁作为代码开发依据。例外：`prototype/ios-app/` 自 git tag `prototype-frozen-2026-11-23` 起冻结，可作为 `ios-ui` 的视觉与交互参照，对照关系见 `docs/ios_ui_freeze.md`；与 `docs/prd.md` 冲突时以 PRD 为准。
 
 ## 2. 绝对排他禁区（触碰即阻断合入）

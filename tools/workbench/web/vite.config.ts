@@ -3,6 +3,9 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+const workbenchHost = process.env.PCR_WORKBENCH_HOST?.trim() || "127.0.0.1";
+const bffProxyTarget = process.env.PCR_BFF_PROXY_TARGET?.trim() || "http://127.0.0.1:8787";
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
@@ -32,22 +35,22 @@ export default defineConfig({
     },
   },
   server: {
-    host: "127.0.0.1",
+    host: workbenchHost,
     port: 5179,
     strictPort: true,
     proxy: {
       "/v2": {
-        target: "http://127.0.0.1:8787",
+        target: bffProxyTarget,
         changeOrigin: false,
       },
       "/healthz": {
-        target: "http://127.0.0.1:8787",
+        target: bffProxyTarget,
         changeOrigin: false,
       },
     },
   },
   preview: {
-    host: "127.0.0.1",
+    host: workbenchHost,
     port: 5179,
     strictPort: true,
   },

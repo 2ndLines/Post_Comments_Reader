@@ -194,8 +194,12 @@ export function createBffServer(options: BffServerOptions = {}): RunningBffServe
   const dataDir = options.dataDir ?? process.env.PCR_BFF_DATA_DIR ?? DEFAULT_BFF_DATA_DIR;
   const orchestratorUrl =
     options.orchestratorUrl ?? process.env.PCR_ORCHESTRATOR_URL ?? "http://127.0.0.1:8788";
+  const envRegionRaw = process.env.PCR_DEPLOY_REGION?.trim();
+  const envDeployRegion =
+    envRegionRaw === "CN-Region" || envRegionRaw === "Global-Region" ? envRegionRaw : undefined;
 
   const runtime = createBffRuntime({
+    ...(envDeployRegion ? { deployRegion: envDeployRegion } : {}),
     ...options.appConfigOverrides,
     dynamicRegionRouting: true,
     useRequestOriginForStreamUrls: true,

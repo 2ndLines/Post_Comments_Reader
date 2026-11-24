@@ -1,12 +1,15 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory workbench dev-orchestrator dev-bff workbench-web lint-workbench-web dev-admin verify-anti-false-green generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin lint test-ios test-bff test-ai test-admin test harness-verify clean
+.PHONY: help status-inventory workbench workbench-docker workbench-stop workbench-docker-stop dev-orchestrator dev-bff workbench-web lint-workbench-web dev-admin verify-anti-false-green generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin lint test-ios test-bff test-ai test-admin test harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
 help:
 	@echo "Available targets:"
 	@echo "  make status-inventory        - Print frontend/backend module inventory, file presence, and redline check"
-	@echo "  make workbench               - Start full decoupled stack: Orchestrator (8788) + BFF (8787) + Workbench Client (5179)"
+	@echo "  make workbench               - Start stack on host (default; auto-stops project Docker containers first)"
+	@echo "  make workbench-docker        - Start stack in local Docker (auto-stops host workbench first)"
+	@echo "  make workbench-stop          - Stop host workbench processes on 8787/8788/5179"
+	@echo "  make workbench-docker-stop   - Stop project Docker containers (preserves volumes & other projects)"
 	@echo "  make dev-orchestrator        - Start Python AI Orchestrator service standalone (127.0.0.1:8788)"
 	@echo "  make dev-bff                 - Start TypeScript Regional BFF service standalone (127.0.0.1:8787)"
 	@echo "  make workbench-web           - Start shadcn Workbench pure client dev server standalone (127.0.0.1:5179)"
@@ -29,8 +32,48 @@ check-contracts:
 status-inventory:
 	@node scripts/verify-module-inventory.mjs
 
-workbench:
+workbench-stop:
+	@set -e; \
+	sup_pids=$$(pgrep -f "tools/workbench/server\.mjs" 2>/dev/null || true); \
+	if [ -n "$$sup_pids" ]; then \
+		echo "[workbench] Stopping host supervisor..."; \
+		kill -TERM $${=sup_pids} 2>/dev/null || true; \
+	fi; \
+	host_pids=$$(lsof -tiTCP:8787 -iTCP:8788 -iTCP:5179 -sTCP:LISTEN 2>/dev/null | sort -u | while IFS= read -r p; do \
+		[ -z "$$p" ] && continue; \
+		comm=$$(ps -p "$$p" -o comm= 2>/dev/null || true); \
+		case "$$comm" in *[Dd]ocker*) ;; *) echo "$$p" ;; esac; \
+	done); \
+	if [ -n "$$host_pids" ]; then \
+		echo "[workbench] Stopping host processes on 8787/8788/5179..."; \
+		kill -TERM $${=host_pids} 2>/dev/null || true; \
+	fi; \
+	for _i in 1 2 3 4 5 6 7 8 9 10; do \
+		rem=$$(lsof -tiTCP:8787 -iTCP:8788 -iTCP:5179 -sTCP:LISTEN 2>/dev/null | sort -u | while IFS= read -r p; do \
+			[ -z "$$p" ] && continue; \
+			comm=$$(ps -p "$$p" -o comm= 2>/dev/null || true); \
+			case "$$comm" in *[Dd]ocker*) ;; *) echo "$$p" ;; esac; \
+		done); \
+		[ -z "$$rem" ] && break; \
+		sleep 0.5; \
+	done
+
+workbench-docker-stop:
+	@if docker info >/dev/null 2>&1; then \
+		cids=$$(docker compose --profile dev --profile infra ps -q 2>/dev/null || true); \
+		if [ -n "$$cids" ]; then \
+			echo "[workbench-docker] Stopping project Docker containers..."; \
+			docker compose --profile dev --profile infra down; \
+		fi; \
+	fi
+
+workbench: workbench-docker-stop workbench-stop
 	@node --experimental-transform-types --no-warnings tools/workbench/server.mjs
+
+workbench-docker:
+	@docker info >/dev/null 2>&1 || { echo "[workbench-docker] Docker daemon 未运行，请先启动 Docker Desktop 后重试。"; exit 1; }
+	@$(MAKE) --no-print-directory workbench-stop
+	@COMPOSE_BAKE=false docker compose --profile dev up --build
 
 dev-orchestrator:
 	@cd backend-orchestrator && uv run python -m orchestrator.server
