@@ -17,6 +17,7 @@ final class AppRootModel: ObservableObject {
   let notices: NoticesViewModel
   let playlist: PlaylistViewModel
   let browser: InAppBrowserModel
+  let siteGated: SiteGatedCaptureCoordinator
   @Published var isNowPlayingPresented = false
   @Published var isSettingsPresented = false
   @Published var isSearchPresented = false
@@ -38,17 +39,25 @@ final class AppRootModel: ObservableObject {
     playlist = PlaylistViewModel(queue: queue)
     search = SearchViewModel(library: StubPostLibrary())
     notices = NoticesViewModel(provider: StubNoticeProvider())
+    let capturer = StubPostCapturer()
     let siteSessions = KeychainSiteSessionManager(keychain: SystemKeychainVault())
     settings = SettingsViewModel(account: authenticator, siteSessions: siteSessions)
     let browser = InAppBrowserModel(
       siteSessions: siteSessions, epochMsProvider: epochMsProvider,
       makeEngine: { WKBrowserEngine() })
     self.browser = browser
+    let gated = SiteGatedCaptureCoordinator(capturer: capturer, queue: queue)
+    siteGated = gated
+    gated.onNeedsSiteLogin = { domain in
+      guard let url = URL(string: "https://\(domain)/") else { return }
+      Task { await browser.open(.siteLogin(domain: domain, url: url)) }
+    }
+    browser.onSiteLoginStored = { domain in Task { await gated.siteLoginStored(domain: domain) } }
+    browser.onSiteLoginAbandoned = { domain in gated.siteLoginAbandoned(domain: domain) }
     home.onViewOriginal = { card in
       guard let url = URL(string: "https://\(card.sourceDomain)/") else { return }
       Task { await browser.open(.originalPost(url)) }
     }
-    let capturer = StubPostCapturer()
     let addLink = AddLinkViewModel(
       capturer: capturer, queue: queue, clipboard: SystemClipboard())
     self.addLink = addLink
@@ -63,6 +72,7 @@ final class AppRootModel: ObservableObject {
   }
 
   func start() async {
+    siteGated.start()
     await apply(await authenticator.currentPhase())
     for await next in authenticator.phaseUpdates() { await apply(next) }
   }
@@ -130,7 +140,12 @@ struct AppRootView: View {
     }
     .task { await model.start() }
     .onChange(of: scenePhase) { newPhase in
-      if newPhase == .background { Task { await model.browser.handleDidEnterBackground() } }
+      Task {
+        if newPhase == .background { await model.browser.handleDidEnterBackground() }
+        if newPhase != .inactive {
+          await model.siteGated.foregroundScreenChanged(isActive: newPhase == .active)
+        }
+      }
     }
   }
 

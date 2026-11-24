@@ -5,7 +5,7 @@ import UIKit
 /// Development stand-in for the capture service; real fetching arrives with the ingest tickets.
 actor StubPostCapturer: PostCapturing {
   private var entries: [PostCaptureEntry] = []
-  private var continuation: AsyncStream<[PostCaptureEntry]>.Continuation?
+  private var continuations: [UUID: AsyncStream<[PostCaptureEntry]>.Continuation] = [:]
 
   func submitLink(_ url: URL, origin: LinkOrigin) async throws(LinkRejection) -> PostCaptureEntry {
     guard let host = url.host, !host.isEmpty else { throw .invalidLink }
@@ -26,7 +26,7 @@ actor StubPostCapturer: PostCapturing {
 
   private func finish(_ entry: PostCaptureEntry) {
     entries = entries.map { $0.id == entry.id ? entry : $0 }
-    continuation?.yield(entries)
+    for continuation in continuations.values { continuation.yield(entries) }
   }
 
   func currentCaptures() async -> [PostCaptureEntry] { entries }
@@ -38,7 +38,7 @@ actor StubPostCapturer: PostCapturing {
   }
 
   private func setContinuation(_ value: AsyncStream<[PostCaptureEntry]>.Continuation) {
-    continuation = value
+    continuations[UUID()] = value
   }
 
   func resumeAfterSiteLogin(domain: String) async {}

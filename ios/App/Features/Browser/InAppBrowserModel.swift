@@ -17,6 +17,8 @@ final class InAppBrowserModel: ObservableObject {
   private(set) var engine: (any BrowserEngine)?
   /// Called after a site login has been stored, so site-gated captures can resume (ticket 13).
   var onSiteLoginStored: (String) -> Void = { _ in }
+  /// Called when a site-login page is closed or destroyed without a login being stored.
+  var onSiteLoginAbandoned: (String) -> Void = { _ in }
 
   private let siteSessions: any SiteSessionManaging
   private let epochMsProvider: @Sendable () -> Int64
@@ -47,6 +49,11 @@ final class InAppBrowserModel: ObservableObject {
   }
 
   func close() async {
+    if case .siteLogin(let domain, _) = target { onSiteLoginAbandoned(domain) }
+    await finish()
+  }
+
+  private func finish() async {
     await destroyEngine()
     target = nil
     phase = .closed
@@ -71,7 +78,7 @@ final class InAppBrowserModel: ObservableObject {
       return
     }
     onSiteLoginStored(domain)
-    await close()
+    await finish()
   }
 
   private func destroyEngine() async {

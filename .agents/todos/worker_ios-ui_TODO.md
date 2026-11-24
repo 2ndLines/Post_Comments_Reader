@@ -66,3 +66,10 @@
 - [x] 页面加载失败有明确提示；文案不含外链与 Cookie — `testLoadFailureIsVisible`、`testMessagesNeverEchoCookiesOrLinks`
 - [x] 真实引擎使用非持久化 WKWebView（`WKBrowserEngine.swift`），退出即清站点数据
 - [ ] 缺口：查看原文用 `https://<来源域名>/` 兜底，卡片模型无原文链接（需 contract-request 补字段）；帮助文档入口与帮助页地址未接；站点登录过期按设置开关通知未做（设置页无该开关协议）；站点登录入口由票 13 的待站点登录流程触发；真实 WKWebView 未在模拟器里做登录实测
+
+## 票 13 需站点登录的帖子续抓与前台预取
+- [x] 待站点登录→引导登录（每站点只询问一次）→登录后自动续抓并入队，用户无需重新添加 — `ios/App/Features/AddLink/SiteGatedCaptureCoordinator.swift`；`SiteGatedCaptureTests.testLoginAsksOncePerSiteThenResumesAndQueuesWithoutReAdding`
+- [x] 放弃登录：不入队、不产生半成品，可再次询问 — `testAbandonedLoginQueuesNothingAndCanAskAgain`、`testBrowserClosedWithoutLoginReportsAbandon`
+- [x] 前台/后台信号只经 `PostCapturing` 协议发出 — `testForegroundAndBackgroundSignalsReachCapture`；界面层不 import 采集模块 — `testFeaturesDoNotImportIngestKit`
+- [x] 预取参数独立成 `PrefetchParameters`（不写死常量）
+- [ ] 缺口：预取与评论上限的参数目前没有协议通道传给采集模块（协议无此入口，需 contract-request）；抓取失败/站点登录失效在添加页已有状态，通知开关未做；退后台“销毁网页引擎并清缓存”由浏览器弹层完成，前台抓取引擎属采集模块
