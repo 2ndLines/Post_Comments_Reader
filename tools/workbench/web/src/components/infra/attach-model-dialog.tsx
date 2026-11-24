@@ -309,6 +309,7 @@ function computeAllowedProtocols<T extends string>(base: readonly T[], current: 
 async function runDraftVerification(
   providerId: string,
   draft: AttachDraftState,
+  auditionVoiceId?: string,
 ): Promise<{ notice: { kind: "ok" | "err"; text: string }; auditionUrl: string | null }> {
   if (draft.capability === "llm") {
     const res = await apiProbeProviderModel(providerId, {
@@ -329,7 +330,8 @@ async function runDraftVerification(
       },
     };
   }
-  const voiceId = draft.voiceMap.HOST_PRIMARY || draft.voices[0]?.voice_id || "Cherry";
+  const voiceId =
+    auditionVoiceId?.trim() || draft.voices[0]?.voice_id || draft.voiceMap.HOST_PRIMARY || "Cherry";
   const res = await apiAuditionProviderModel(providerId, {
     protocol: draft.ttsProtocol,
     base_url: draft.baseUrl.trim(),
@@ -723,6 +725,54 @@ function AttachModelFormBody(props: {
   );
 }
 
+function VerifyActionControls(props: {
+  capability: ModelCapabilityKind;
+  voices: readonly TtsPresetVoiceOption[];
+  auditionVoiceId: string;
+  testing: boolean;
+  saving: boolean;
+  hasApiKey: boolean;
+  onAuditionVoiceChange: (voiceId: string) => void;
+  onVerify: () => void;
+}) {
+  const verifyLabel = props.capability === "llm" ? "连通测试" : "在线试听";
+  const effectiveVoice = props.voices.some((v) => v.voice_id === props.auditionVoiceId)
+    ? props.auditionVoiceId
+    : (props.voices[0]?.voice_id ?? "");
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {props.capability === "tts" && props.voices.length > 0 ? (
+        <Select value={effectiveVoice} onValueChange={props.onAuditionVoiceChange}>
+          <SelectTrigger className="h-9 w-48 font-mono text-xs" aria-label="选择试听音色">
+            <SelectValue placeholder="选择试听音色" />
+          </SelectTrigger>
+          <SelectContent className="max-h-64">
+            {props.voices.map((v) => (
+              <SelectItem key={v.voice_id} value={v.voice_id}>
+                {v.label || v.voice_id}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        disabled={props.testing || props.saving || !props.hasApiKey}
+        onClick={props.onVerify}
+      >
+        {props.capability === "llm" ? (
+          <Activity aria-hidden="true" className="mr-1.5 size-3.5" />
+        ) : (
+          <Volume2 aria-hidden="true" className="mr-1.5 size-3.5" />
+        )}
+        {props.testing ? "校验中..." : verifyLabel}
+      </Button>
+    </div>
+  );
+}
+
 export interface AttachModelDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -761,6 +811,7 @@ export function AttachModelDialog(props: AttachModelDialogProps) {
   }));
   const [discovering, setDiscovering] = useState(false);
   const [syncingVoices, setSyncingVoices] = useState(false);
+  const [auditionVoiceId, setAuditionVoiceId] = useState("");
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -877,7 +928,10 @@ export function AttachModelDialog(props: AttachModelDialogProps) {
     setNotice(null);
     setAuditionUrl(null);
     try {
-      const result = await runDraftVerification(provider.id, draft);
+      const effectiveVoice = draft.voices.some((v) => v.voice_id === auditionVoiceId)
+        ? auditionVoiceId
+        : (draft.voices[0]?.voice_id ?? "");
+      const result = await runDraftVerification(provider.id, draft, effectiveVoice);
       setNotice(result.notice);
       setAuditionUrl(result.auditionUrl);
     } catch (err) {
@@ -910,7 +964,6 @@ export function AttachModelDialog(props: AttachModelDialogProps) {
     }
   };
 
-  const verifyLabel = draft.capability === "llm" ? "连通测试" : "在线试听";
   const saveLabel = isEditing ? "保存模型与元数据" : "挂载模型并保存元数据";
 
   return (
@@ -943,19 +996,16 @@ export function AttachModelDialog(props: AttachModelDialogProps) {
         />
 
         <DialogFooter className="flex-wrap justify-between gap-2 sm:justify-between">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={testing || saving || !provider.has_api_key}
-            onClick={() => void handleVerifyDraft()}
-          >
-            {draft.capability === "llm" ? (
-              <Activity aria-hidden="true" className="mr-1.5 size-3.5" />
-            ) : (
-              <Volume2 aria-hidden="true" className="mr-1.5 size-3.5" />
-            )}
-            {testing ? "校验中..." : verifyLabel}
-          </Button>
+          <VerifyActionControls
+            capability={draft.capability}
+            voices={draft.voices}
+            auditionVoiceId={auditionVoiceId}
+            testing={testing}
+            saving={saving}
+            hasApiKey={provider.has_api_key}
+            onAuditionVoiceChange={setAuditionVoiceId}
+            onVerify={() => void handleVerifyDraft()}
+          />
 
           <div className="flex items-center gap-2">
             <Button

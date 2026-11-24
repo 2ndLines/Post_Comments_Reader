@@ -976,6 +976,38 @@ async function synthesizeDashscopeWsAudio(params: {
   });
 }
 
+async function extractUpstreamHttpErrorDetail(response: Response): Promise<string> {
+  try {
+    const text = (await response.text()).trim();
+    if (!text) return "";
+    try {
+      const parsed = JSON.parse(text) as {
+        readonly code?: unknown;
+        readonly message?: unknown;
+        readonly error?: { readonly code?: unknown; readonly message?: unknown };
+      };
+      const code =
+        typeof parsed.code === "string"
+          ? parsed.code
+          : typeof parsed.error?.code === "string"
+            ? parsed.error.code
+            : "";
+      const msg =
+        typeof parsed.message === "string"
+          ? parsed.message
+          : typeof parsed.error?.message === "string"
+            ? parsed.error.message
+            : "";
+      const combined = [code, msg].filter(Boolean).join(": ").replace(/\s+/g, " ").trim();
+      return combined.slice(0, 160);
+    } catch {
+      return text.replace(/\s+/g, " ").slice(0, 120);
+    }
+  } catch {
+    return "";
+  }
+}
+
 /**
  * Worker-compatible HTTP neural TTS adapter backed strictly by Web-standard fetch + AbortSignal.
  */
@@ -1090,7 +1122,11 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
       signal,
     });
     if (!response.ok) {
-      throw new Error(`${this.providerName}: upstream HTTP ${response.status} from ${spec.url}`);
+      const detail = await extractUpstreamHttpErrorDetail(response);
+      const suffix = detail ? ` (${detail})` : "";
+      throw new Error(
+        `${this.providerName}: upstream HTTP ${response.status} from ${spec.url}${suffix}`,
+      );
     }
     return this.parseResponseAudioBytes(response, spec.responseMode, signal);
   }

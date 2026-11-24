@@ -542,7 +542,7 @@ function persistDiscoveredVoices(
     protocol: params.protocol,
     base_url: params.baseUrl,
     voices: [...params.voices],
-    default_voice_map: resolveEffectiveVoiceMap(prior?.default_voice_map ?? {}, params.voices),
+    default_voice_map: resolveEffectiveVoiceMap({}, params.voices),
     source: prior?.source === "custom" ? "custom" : "discovered",
   });
 }
@@ -574,7 +574,7 @@ async function handleDiscoverProviderVoices(
     timeoutMs: parsed.data.timeout_ms ?? 15_000,
     fetchImpl: deps.fetchImpl,
   });
-  const mergedVoices = mergeVoiceLists(prior?.voices ?? [], outcome.voices);
+  const mergedVoices = mergeVoiceLists(outcome.voices, prior?.voices ?? []);
   if (outcome.ok && outcome.voices.length > 0) {
     persistDiscoveredVoices(deps, provider, {
       modelId,

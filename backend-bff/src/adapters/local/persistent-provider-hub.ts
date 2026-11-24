@@ -675,6 +675,35 @@ function normalizePersistedProvider(item: ProviderAccountRecord): {
   return { record: item, changed: false };
 }
 
+const LEGACY_INVALID_QWEN30_VOICES = new Set(["longanyang", "longanhuan"]);
+
+function cleanStaleQwen30Voices(meta: StoredModelMetadata): {
+  readonly record: StoredModelMetadata;
+  readonly changed: boolean;
+} {
+  const isQwen30 =
+    meta.vendor_key === "qwen" &&
+    meta.capability === "tts" &&
+    (meta.model_id === "qwen-audio-3.0-tts-flash" || meta.model_id === "qwen-audio-3.0-tts-plus");
+  if (!isQwen30) {
+    return { record: meta, changed: false };
+  }
+  const hasInvalid = meta.voices.some((v) => LEGACY_INVALID_QWEN30_VOICES.has(v.voice_id));
+  if (!hasInvalid) {
+    return { record: meta, changed: false };
+  }
+  const filtered = meta.voices.filter((v) => !LEGACY_INVALID_QWEN30_VOICES.has(v.voice_id));
+  const fallbackFirst = filtered[0]?.voice_id ?? "";
+  const nextVoiceMap: Record<string, string> = {};
+  for (const [slot, val] of Object.entries(meta.default_voice_map)) {
+    nextVoiceMap[slot] = LEGACY_INVALID_QWEN30_VOICES.has(val) ? fallbackFirst : val;
+  }
+  return {
+    record: { ...meta, voices: filtered, default_voice_map: nextVoiceMap },
+    changed: true,
+  };
+}
+
 function normalizePersistedModel(meta: StoredModelMetadata): {
   readonly keep: boolean;
   readonly record: StoredModelMetadata;
@@ -700,7 +729,8 @@ function normalizePersistedModel(meta: StoredModelMetadata): {
       changed: true,
     };
   }
-  return { keep: true, record: meta, changed: false };
+  const voiceFix = cleanStaleQwen30Voices(meta);
+  return { keep: true, record: voiceFix.record, changed: voiceFix.changed };
 }
 
 interface PersistedHubDiskShape {
