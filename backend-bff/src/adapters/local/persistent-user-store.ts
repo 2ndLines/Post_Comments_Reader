@@ -22,6 +22,7 @@ import {
   DEFAULT_REGION_HMAC_SECRETS,
   signTestAuthToken,
 } from "./auth-hmac";
+import type { AuthIdentityProvider } from "./ios-auth-store";
 import { readJsonFileOrNullSync, writeSecureJsonFileSync } from "./json-file-store";
 import type { PersistentQuotaLedger } from "./persistent-quota-ledger";
 
@@ -63,6 +64,12 @@ export interface UserIosPrefs {
   readonly resume_cursor: z.infer<typeof ResumeCursorPrefsSchema>;
 }
 
+export interface PersistedIdentityBinding {
+  readonly provider: AuthIdentityProvider;
+  readonly provider_sub_hash: string;
+  readonly bound_at_ms: number;
+}
+
 export interface PersistedUserRecord {
   readonly account_id: string;
   readonly email: string;
@@ -73,6 +80,7 @@ export interface PersistedUserRecord {
   password_hash_hex: string;
   password_iterations: number;
   apple_sub_hash?: string | null;
+  identities?: PersistedIdentityBinding[];
   erased: boolean;
   erased_at_ms: number | null;
   ios_prefs: UserIosPrefs;
@@ -294,6 +302,21 @@ function normalizeEmail(rawEmail: string): string {
   return rawEmail.trim().toLowerCase();
 }
 
+function defaultDisplayNameForProvider(provider: AuthIdentityProvider): string {
+  switch (provider) {
+    case "apple":
+      return "Apple User";
+    case "google":
+      return "Google User";
+    case "x":
+      return "X User";
+    case "wechat":
+      return "WeChat User";
+    case "phone":
+      return "Phone User";
+  }
+}
+
 export class PersistentUserStore {
   private readonly filePath: string;
   private readonly usersById = new Map<string, PersistedUserRecord>();
@@ -310,20 +333,34 @@ export class PersistentUserStore {
     this.loadAndSeedDefaultAccount();
   }
 
-  private loadAndSeedDefaultAccount(): void {
-    const parsed = readJsonFileOrNullSync(this.filePath);
+  private hydrateUsersFromParsedFile(parsed: unknown): void {
     if (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      Array.isArray((parsed as { users?: unknown }).users)
+      typeof parsed !== "object" ||
+      parsed === null ||
+      !Array.isArray((parsed as { users?: unknown }).users)
     ) {
-      const rawUsers = (parsed as { users: PersistedUserRecord[] }).users;
-      for (const item of rawUsers) {
-        if (item && typeof item.account_id === "string" && typeof item.email === "string") {
-          this.usersById.set(item.account_id, item);
-        }
-      }
+      return;
     }
+    const rawUsers = (parsed as { users: PersistedUserRecord[] }).users;
+    for (const item of rawUsers) {
+      if (!item || typeof item.account_id !== "string" || typeof item.email !== "string") {
+        continue;
+      }
+      if (!Array.isArray(item.identities) && item.apple_sub_hash) {
+        item.identities = [
+          {
+            provider: "apple",
+            provider_sub_hash: item.apple_sub_hash,
+            bound_at_ms: item.created_at_ms,
+          },
+        ];
+      }
+      this.usersById.set(item.account_id, item);
+    }
+  }
+
+  private loadAndSeedDefaultAccount(): void {
+    this.hydrateUsersFromParsedFile(readJsonFileOrNullSync(this.filePath));
 
     const benchEmail = "test_bench@gmail.com";
     const existingBench = this.findActiveByEmail(benchEmail);
@@ -373,9 +410,21 @@ export class PersistentUserStore {
     return null;
   }
 
-  private findActiveByAppleSubHash(appleSubHash: string): PersistedUserRecord | null {
+  private findActiveByExternalIdentity(
+    provider: AuthIdentityProvider,
+    providerSubHash: string,
+  ): PersistedUserRecord | null {
     for (const user of this.usersById.values()) {
-      if (!user.erased && user.apple_sub_hash === appleSubHash) {
+      if (user.erased) {
+        continue;
+      }
+      if (provider === "apple" && user.apple_sub_hash === providerSubHash) {
+        return user;
+      }
+      const matched = user.identities?.some(
+        (id) => id.provider === provider && id.provider_sub_hash === providerSubHash,
+      );
+      if (matched) {
         return user;
       }
     }
@@ -389,6 +438,7 @@ export class PersistentUserStore {
     readonly homeRegion: RegionCode;
     readonly subscriptionTier: SubscriptionTier;
     readonly appleSubHash?: string | null;
+    readonly identities?: readonly PersistedIdentityBinding[];
   }): PersistedUserRecord {
     const hashed = hashPasswordPbkdf2(params.password);
     const nowMs = this.nowEpochMs();
@@ -403,6 +453,7 @@ export class PersistentUserStore {
       password_hash_hex: hashed.hashHex,
       password_iterations: hashed.iterations,
       ...(params.appleSubHash ? { apple_sub_hash: params.appleSubHash } : {}),
+      ...(params.identities ? { identities: [...params.identities] } : {}),
       erased: false,
       erased_at_ms: null,
       ios_prefs: buildDefaultIosPrefs(),
@@ -548,53 +599,150 @@ export class PersistentUserStore {
     return this.buildIosAuthOutcome(created, true);
   }
 
-  public async loginOrRegisterByAppleSub(
+  public async loginOrRegisterByExternalIdentity(
     params: {
-      readonly appleSubHash: string;
+      readonly provider: AuthIdentityProvider;
+      readonly providerSubHash: string;
       readonly email?: string;
+      readonly emailVerified?: boolean;
       readonly displayName?: string;
       readonly homeRegion?: RegionCode;
     },
     traceId: string,
   ): Promise<Result<IosAuthOutcome, BffError>> {
-    const bySub = this.findActiveByAppleSubHash(params.appleSubHash);
-    if (bySub) {
-      return { ok: true, value: await this.buildIosAuthOutcome(bySub, false) };
+    const byIdentity = this.findActiveByExternalIdentity(params.provider, params.providerSubHash);
+    if (byIdentity) {
+      return { ok: true, value: await this.buildIosAuthOutcome(byIdentity, false) };
     }
 
     const normalizedEmail = params.email ? normalizeEmail(params.email) : undefined;
-    if (normalizedEmail) {
-      const byEmail = this.findActiveByEmail(normalizedEmail);
-      if (byEmail) {
-        if (byEmail.apple_sub_hash && byEmail.apple_sub_hash !== params.appleSubHash) {
-          return {
-            ok: false,
-            error: {
-              status: 401,
-              error_code: "AUTH_REJECTED",
-              message: "Apple account mismatch for existing email.",
-              trace_id: traceId,
-            },
-          };
-        }
-        byEmail.apple_sub_hash = params.appleSubHash;
-        byEmail.updated_at_ms = this.nowEpochMs();
-        this.flushToDisk();
-        return { ok: true, value: await this.buildIosAuthOutcome(byEmail, false) };
+    if (normalizedEmail && params.emailVerified === true) {
+      const mergeOutcome = await this.tryMergeVerifiedEmailIdentity(
+        normalizedEmail,
+        params,
+        traceId,
+      );
+      if (mergeOutcome) {
+        return mergeOutcome;
       }
     }
 
-    const fallbackEmail =
-      normalizedEmail ?? `apple_${params.appleSubHash.slice(0, 12)}@privaterelay.appleid.local`;
+    const accountEmail = this.resolveNewExternalAccountEmail(
+      params.provider,
+      params.providerSubHash,
+      normalizedEmail,
+    );
+    const nowMs = this.nowEpochMs();
     const created = this.createPersistedRecord({
-      email: fallbackEmail,
-      username: params.displayName?.trim() || "Apple User",
+      email: accountEmail,
+      username: params.displayName?.trim() || defaultDisplayNameForProvider(params.provider),
       password: crypto.randomBytes(24).toString("hex"),
       homeRegion: params.homeRegion ?? "Global-Region",
       subscriptionTier: "FREE",
-      appleSubHash: params.appleSubHash,
+      ...(params.provider === "apple" ? { appleSubHash: params.providerSubHash } : {}),
+      identities: [
+        {
+          provider: params.provider,
+          provider_sub_hash: params.providerSubHash,
+          bound_at_ms: nowMs,
+        },
+      ],
     });
     return { ok: true, value: await this.buildIosAuthOutcome(created, true) };
+  }
+
+  private async tryMergeVerifiedEmailIdentity(
+    normalizedEmail: string,
+    params: {
+      readonly provider: AuthIdentityProvider;
+      readonly providerSubHash: string;
+      readonly homeRegion?: RegionCode;
+    },
+    traceId: string,
+  ): Promise<Result<IosAuthOutcome, BffError> | null> {
+    const byEmail = this.findActiveByEmail(normalizedEmail);
+    if (!byEmail) {
+      return null;
+    }
+    if (params.homeRegion && byEmail.home_region !== params.homeRegion) {
+      return {
+        ok: false,
+        error: {
+          status: 401,
+          error_code: "AUTH_REJECTED",
+          message: "Existing email account belongs to a different service region.",
+          trace_id: traceId,
+        },
+      };
+    }
+    const existingBinding = byEmail.identities?.find((id) => id.provider === params.provider);
+    if (existingBinding && existingBinding.provider_sub_hash !== params.providerSubHash) {
+      return {
+        ok: false,
+        error: {
+          status: 401,
+          error_code: "AUTH_REJECTED",
+          message: "External identity mismatch for existing email.",
+          trace_id: traceId,
+        },
+      };
+    }
+    const nowMs = this.nowEpochMs();
+    const list = byEmail.identities ?? [];
+    if (!existingBinding) {
+      list.push({
+        provider: params.provider,
+        provider_sub_hash: params.providerSubHash,
+        bound_at_ms: nowMs,
+      });
+    }
+    byEmail.identities = list;
+    if (params.provider === "apple") {
+      byEmail.apple_sub_hash = params.providerSubHash;
+    }
+    byEmail.updated_at_ms = nowMs;
+    this.flushToDisk();
+    return { ok: true, value: await this.buildIosAuthOutcome(byEmail, false) };
+  }
+
+  private resolveNewExternalAccountEmail(
+    provider: AuthIdentityProvider,
+    providerSubHash: string,
+    normalizedEmail?: string,
+  ): string {
+    if (normalizedEmail && !this.findActiveByEmail(normalizedEmail)) {
+      return normalizedEmail;
+    }
+    const shortHash = providerSubHash.slice(0, 12);
+    if (normalizedEmail) {
+      return `${provider}_${shortHash}@unverified.identity.local`;
+    }
+    return provider === "apple"
+      ? `apple_${shortHash}@privaterelay.appleid.local`
+      : `${provider}_${shortHash}@oauth.identity.local`;
+  }
+
+  public async loginOrRegisterByAppleSub(
+    params: {
+      readonly appleSubHash: string;
+      readonly email?: string;
+      readonly emailVerified?: boolean;
+      readonly displayName?: string;
+      readonly homeRegion?: RegionCode;
+    },
+    traceId: string,
+  ): Promise<Result<IosAuthOutcome, BffError>> {
+    return this.loginOrRegisterByExternalIdentity(
+      {
+        provider: "apple",
+        providerSubHash: params.appleSubHash,
+        ...(params.email !== undefined ? { email: params.email } : {}),
+        ...(params.emailVerified !== undefined ? { emailVerified: params.emailVerified } : {}),
+        ...(params.displayName !== undefined ? { displayName: params.displayName } : {}),
+        ...(params.homeRegion !== undefined ? { homeRegion: params.homeRegion } : {}),
+      },
+      traceId,
+    );
   }
 
   public async loginUser(
@@ -798,6 +946,7 @@ export class PersistentUserStore {
     user.password_salt_hex = "";
     user.password_hash_hex = "";
     user.apple_sub_hash = null;
+    user.identities = [];
     user.updated_at_ms = user.erased_at_ms;
     this.flushToDisk();
     return true;

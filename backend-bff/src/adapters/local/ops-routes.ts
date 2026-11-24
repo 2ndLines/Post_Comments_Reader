@@ -10,11 +10,18 @@ import type { DiskBackedDualDomainAudioCache } from "./disk-dual-domain-cache";
 import {
   AppleSignInRequestSchema,
   EmailCodeChallengeStore,
+  GoogleSignInRequestSchema,
   SendEmailCodeRequestSchema,
   VerifyEmailCodeRequestSchema,
-  parseAppleIdentityToken,
+  XSignInRequestSchema,
 } from "./ios-auth-store";
 import { inspectMacOsNativeTts } from "./macos-say-tts";
+import {
+  type OidcAuthRuntimeConfig,
+  OidcJwksVerifier,
+  exchangeXAuthorizationCode,
+  resolveOidcAuthRuntimeConfig,
+} from "./oidc-jwks";
 import type { PersistentQuotaLedger } from "./persistent-quota-ledger";
 import {
   type PersistentTestReportStore,
@@ -59,6 +66,7 @@ export interface OpsRoutesDeps {
   readonly securityDeps: SecurityGateDeps;
   readonly orchestratorUrl: string;
   readonly emailChallengeStore?: EmailCodeChallengeStore;
+  readonly oidcConfig?: Partial<OidcAuthRuntimeConfig>;
   readonly fetchImpl?: typeof fetch;
 }
 
@@ -596,7 +604,12 @@ async function handleVerifyEmailCodeRequest(
   return c.json(authOutcome, 200);
 }
 
-async function handleAppleSignInRequest(c: Context, deps: OpsRoutesDeps): Promise<Response> {
+async function handleAppleSignInRequest(
+  c: Context,
+  deps: OpsRoutesDeps,
+  oidcVerifier: OidcJwksVerifier,
+  oidcConfig: OidcAuthRuntimeConfig,
+): Promise<Response> {
   const traceId = resolveTraceIdOrFallback(c);
   const body = await parseJsonOrNull(c);
   const parsed = AppleSignInRequestSchema.safeParse(body);
@@ -608,20 +621,142 @@ async function handleAppleSignInRequest(c: Context, deps: OpsRoutesDeps): Promis
       trace_id: traceId,
     });
   }
-  const identityRes = parseAppleIdentityToken({
-    identityToken: parsed.data.identity_token,
+  const identityRes = await oidcVerifier.verifyIdToken({
+    provider: "apple",
+    rawToken: parsed.data.identity_token,
+    expectedIssuers: ["https://appleid.apple.com"],
+    expectedAudiences: oidcConfig.appleAudiences,
+    ...(parsed.data.nonce !== undefined ? { expectedNonce: parsed.data.nonce } : {}),
+    jwksUrl: oidcConfig.appleJwksUrl,
+    enforceSignature: oidcConfig.enforceOidcSignature,
     nowEpochMs: deps.securityDeps.nowEpochMs(),
     traceId,
   });
   if (!identityRes.ok) {
     return respondBffError(c, identityRes.error);
   }
-  const authOutcome = await deps.userStore.loginOrRegisterByAppleSub(
+  const displayName = parsed.data.display_name ?? identityRes.value.displayName;
+  const authOutcome = await deps.userStore.loginOrRegisterByExternalIdentity(
     {
-      appleSubHash: identityRes.value.appleSubHash,
+      provider: "apple",
+      providerSubHash: identityRes.value.providerSubHash,
       ...(identityRes.value.email !== undefined ? { email: identityRes.value.email } : {}),
-      ...(parsed.data.display_name !== undefined ? { displayName: parsed.data.display_name } : {}),
+      emailVerified: identityRes.value.emailVerified,
+      ...(displayName !== undefined ? { displayName } : {}),
       ...(parsed.data.home_region !== undefined ? { homeRegion: parsed.data.home_region } : {}),
+    },
+    traceId,
+  );
+  if (!authOutcome.ok) {
+    return respondBffError(c, authOutcome.error);
+  }
+  return c.json(authOutcome.value, 200);
+}
+
+async function handleGoogleSignInRequest(
+  c: Context,
+  deps: OpsRoutesDeps,
+  oidcVerifier: OidcJwksVerifier,
+  oidcConfig: OidcAuthRuntimeConfig,
+): Promise<Response> {
+  const traceId = resolveTraceIdOrFallback(c);
+  const body = await parseJsonOrNull(c);
+  const parsed = GoogleSignInRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return respondBffError(c, {
+      status: 401,
+      error_code: "AUTH_REJECTED",
+      message: "Invalid Google sign-in credential payload.",
+      trace_id: traceId,
+    });
+  }
+  if (parsed.data.home_region === "CN-Region") {
+    return respondBffError(c, {
+      status: 403,
+      error_code: "PROVIDER_UNAVAILABLE_IN_REGION",
+      message: "Google sign-in is only supported in Global-Region.",
+      trace_id: traceId,
+    });
+  }
+  const identityRes = await oidcVerifier.verifyIdToken({
+    provider: "google",
+    rawToken: parsed.data.id_token,
+    expectedIssuers: ["https://accounts.google.com", "accounts.google.com"],
+    expectedAudiences: oidcConfig.googleAudiences,
+    ...(parsed.data.nonce !== undefined ? { expectedNonce: parsed.data.nonce } : {}),
+    jwksUrl: oidcConfig.googleJwksUrl,
+    enforceSignature: oidcConfig.enforceOidcSignature,
+    nowEpochMs: deps.securityDeps.nowEpochMs(),
+    traceId,
+  });
+  if (!identityRes.ok) {
+    return respondBffError(c, identityRes.error);
+  }
+  const displayName = parsed.data.display_name ?? identityRes.value.displayName;
+  const authOutcome = await deps.userStore.loginOrRegisterByExternalIdentity(
+    {
+      provider: "google",
+      providerSubHash: identityRes.value.providerSubHash,
+      ...(identityRes.value.email !== undefined ? { email: identityRes.value.email } : {}),
+      emailVerified: identityRes.value.emailVerified,
+      ...(displayName !== undefined ? { displayName } : {}),
+      homeRegion: "Global-Region",
+    },
+    traceId,
+  );
+  if (!authOutcome.ok) {
+    return respondBffError(c, authOutcome.error);
+  }
+  return c.json(authOutcome.value, 200);
+}
+
+async function handleXSignInRequest(
+  c: Context,
+  deps: OpsRoutesDeps,
+  oidcConfig: OidcAuthRuntimeConfig,
+  fetchImpl: typeof fetch,
+): Promise<Response> {
+  const traceId = resolveTraceIdOrFallback(c);
+  const body = await parseJsonOrNull(c);
+  const parsed = XSignInRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return respondBffError(c, {
+      status: 401,
+      error_code: "AUTH_REJECTED",
+      message: "Invalid X OAuth sign-in payload.",
+      trace_id: traceId,
+    });
+  }
+  if (parsed.data.home_region === "CN-Region") {
+    return respondBffError(c, {
+      status: 403,
+      error_code: "PROVIDER_UNAVAILABLE_IN_REGION",
+      message: "X sign-in is only supported in Global-Region.",
+      trace_id: traceId,
+    });
+  }
+  const identityRes = await exchangeXAuthorizationCode({
+    authorizationCode: parsed.data.authorization_code,
+    codeVerifier: parsed.data.code_verifier,
+    redirectUri: parsed.data.redirect_uri,
+    clientId: oidcConfig.xClientId,
+    ...(oidcConfig.xClientSecret !== undefined ? { clientSecret: oidcConfig.xClientSecret } : {}),
+    tokenUrl: oidcConfig.xTokenUrl,
+    userInfoUrl: oidcConfig.xUserInfoUrl,
+    fetchImpl,
+    traceId,
+  });
+  if (!identityRes.ok) {
+    return respondBffError(c, identityRes.error);
+  }
+  const displayName = parsed.data.display_name ?? identityRes.value.displayName;
+  const authOutcome = await deps.userStore.loginOrRegisterByExternalIdentity(
+    {
+      provider: "x",
+      providerSubHash: identityRes.value.providerSubHash,
+      emailVerified: false,
+      ...(displayName !== undefined ? { displayName } : {}),
+      homeRegion: "Global-Region",
     },
     traceId,
   );
@@ -635,6 +770,9 @@ function registerAuthAndUserRoutes(
   app: Hono,
   deps: OpsRoutesDeps,
   emailStore: EmailCodeChallengeStore,
+  oidcVerifier: OidcJwksVerifier,
+  oidcConfig: OidcAuthRuntimeConfig,
+  fetchImpl: typeof fetch,
 ): void {
   app.post("/v2/auth/register", async (c) => {
     const traceId = resolveTraceIdOrFallback(c);
@@ -676,7 +814,9 @@ function registerAuthAndUserRoutes(
 
   app.post("/v2/auth/email-code/send", (c) => handleSendEmailCodeRequest(c, deps, emailStore));
   app.post("/v2/auth/email-code/verify", (c) => handleVerifyEmailCodeRequest(c, deps, emailStore));
-  app.post("/v2/auth/apple", (c) => handleAppleSignInRequest(c, deps));
+  app.post("/v2/auth/apple", (c) => handleAppleSignInRequest(c, deps, oidcVerifier, oidcConfig));
+  app.post("/v2/auth/google", (c) => handleGoogleSignInRequest(c, deps, oidcVerifier, oidcConfig));
+  app.post("/v2/auth/x", (c) => handleXSignInRequest(c, deps, oidcConfig, fetchImpl));
 
   app.post("/v2/auth/logout", (c) => handleLogoutRequest(c));
 
@@ -1074,7 +1214,9 @@ function registerTestingSuiteRoutes(app: Hono, deps: OpsRoutesDeps): void {
 export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): void {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const emailStore = deps.emailChallengeStore ?? new EmailCodeChallengeStore();
-  registerAuthAndUserRoutes(app, deps, emailStore);
+  const oidcConfig = resolveOidcAuthRuntimeConfig(deps.oidcConfig);
+  const oidcVerifier = new OidcJwksVerifier(fetchImpl, oidcConfig.jwksCacheTtlMs);
+  registerAuthAndUserRoutes(app, deps, emailStore, oidcVerifier, oidcConfig, fetchImpl);
   registerUserWorkspaceRoutes(app, deps, fetchImpl);
   registerTtsVendorAndScriptRoutes(app, deps);
   registerRoutingAndCacheOpsRoutes(app, deps);

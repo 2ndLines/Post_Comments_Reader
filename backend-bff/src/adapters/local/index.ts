@@ -16,6 +16,7 @@ export { InMemoryDualDomainAudioCache, computePublicAudioCacheKey } from "./dual
 export { HttpBridgeOrchestratorAdapter } from "./http-orchestrator-bridge";
 export {
   AppleSignInRequestSchema,
+  type AuthIdentityProvider,
   EMAIL_CODE_MAX_REQUESTS_PER_WINDOW,
   EMAIL_CODE_MAX_VERIFY_ATTEMPTS,
   EMAIL_CODE_RATE_WINDOW_SEC,
@@ -23,13 +24,25 @@ export {
   EMAIL_CODE_TTL_SEC,
   EmailCodeChallengeStore,
   type EmailCodeIssueOutcome,
+  GoogleSignInRequestSchema,
   type ParsedAppleIdentity,
+  type RegionalAuthBootstrapConfig,
   SendEmailCodeRequestSchema,
   VerifyEmailCodeRequestSchema,
+  XSignInRequestSchema,
   normalizeAndValidateEmail,
   parseAppleIdentityToken,
+  resolveRegionalAuthBootstrapConfig,
 } from "./ios-auth-store";
 export { LocalAnonymousOrchestratorAdapter } from "./local-orchestrator";
+export {
+  type OidcAuthRuntimeConfig,
+  OidcJwksVerifier,
+  type VerifiedOidcIdentity,
+  type VerifiedXIdentity,
+  exchangeXAuthorizationCode,
+  resolveOidcAuthRuntimeConfig,
+} from "./oidc-jwks";
 export {
   DeterministicWavTtsProvider,
   MacOsSayTtsAdapter,
@@ -68,6 +81,7 @@ export {
 export {
   type IosAccountSummary,
   type IosAuthOutcome,
+  type PersistedIdentityBinding,
   PersistentUserStore,
   buildIosAccountSummary,
 } from "./persistent-user-store";

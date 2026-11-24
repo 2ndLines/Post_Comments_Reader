@@ -35,10 +35,63 @@ export const AppleSignInRequestSchema = z
   .object({
     identity_token: z.string().trim().min(1).max(8192),
     authorization_code: z.string().trim().min(1).max(2048),
+    nonce: z.string().trim().min(1).max(256).optional(),
     display_name: z.string().trim().min(1).max(80).optional(),
     home_region: RegionCodeSchema.optional(),
   })
   .strict();
+
+export const GoogleSignInRequestSchema = z
+  .object({
+    id_token: z.string().trim().min(1).max(8192),
+    nonce: z.string().trim().min(1).max(256).optional(),
+    display_name: z.string().trim().min(1).max(80).optional(),
+    home_region: RegionCodeSchema.optional(),
+  })
+  .strict();
+
+export const XSignInRequestSchema = z
+  .object({
+    authorization_code: z.string().trim().min(1).max(2048),
+    code_verifier: z.string().trim().min(16).max(256),
+    redirect_uri: z.string().trim().url().max(512),
+    display_name: z.string().trim().min(1).max(80).optional(),
+    home_region: RegionCodeSchema.optional(),
+  })
+  .strict();
+
+export type AuthIdentityProvider = "apple" | "google" | "x" | "wechat" | "phone";
+
+export interface RegionalAuthBootstrapConfig {
+  readonly region_code: RegionCode;
+  readonly auth_providers: readonly string[];
+  readonly allow_region_switch: boolean;
+  readonly email_code_resend_cooldown_sec?: number;
+  readonly email_code_ttl_sec?: number;
+  readonly phone_code_resend_cooldown_sec?: number;
+  readonly phone_code_ttl_sec?: number;
+}
+
+export function resolveRegionalAuthBootstrapConfig(
+  regionCode: RegionCode,
+): RegionalAuthBootstrapConfig {
+  if (regionCode === "CN-Region") {
+    return {
+      region_code: "CN-Region",
+      auth_providers: ["apple", "wechat", "phone_code"],
+      phone_code_resend_cooldown_sec: EMAIL_CODE_RESEND_COOLDOWN_SEC,
+      phone_code_ttl_sec: EMAIL_CODE_TTL_SEC,
+      allow_region_switch: false,
+    };
+  }
+  return {
+    region_code: "Global-Region",
+    auth_providers: ["apple", "google", "x", "email_code"],
+    email_code_resend_cooldown_sec: EMAIL_CODE_RESEND_COOLDOWN_SEC,
+    email_code_ttl_sec: EMAIL_CODE_TTL_SEC,
+    allow_region_switch: false,
+  };
+}
 
 export interface EmailCodeIssueOutcome {
   readonly resend_cooldown_sec: number;
@@ -59,7 +112,7 @@ interface StoredEmailChallenge {
   attempts: number;
 }
 
-function makeAuthError(
+export function makeAuthError(
   status: BffError["status"],
   errorCode: string,
   message: string,
@@ -225,16 +278,27 @@ export class EmailCodeChallengeStore {
   }
 }
 
-function decodeBase64UrlJsonObject(segment: string): Record<string, unknown> | null {
+export function decodeBase64UrlBytes(segment: string): Uint8Array | null {
   if (segment.length === 0) {
     return null;
   }
   const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
   const padding = normalized.length % 4 === 0 ? "" : "=".repeat(4 - (normalized.length % 4));
   try {
-    const parsed = JSON.parse(
-      Buffer.from(`${normalized}${padding}`, "base64").toString("utf8"),
-    ) as unknown;
+    const buf = Buffer.from(`${normalized}${padding}`, "base64");
+    return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  } catch {
+    return null;
+  }
+}
+
+export function decodeBase64UrlJsonObject(segment: string): Record<string, unknown> | null {
+  const bytes = decodeBase64UrlBytes(segment);
+  if (!bytes) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(bytes).toString("utf8")) as unknown;
     return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
       : null;
@@ -243,7 +307,7 @@ function decodeBase64UrlJsonObject(segment: string): Record<string, unknown> | n
   }
 }
 
-function extractJwtSegments(rawToken: string): readonly [string, string, string] | null {
+export function extractJwtSegments(rawToken: string): readonly [string, string, string] | null {
   const trimmed = rawToken.trim();
   const directParts = trimmed.split(".");
   if (directParts.length === 3 && directParts[0] && directParts[1] && directParts[2]) {

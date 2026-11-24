@@ -16,6 +16,7 @@ import {
   LocalDeviceAttestAdapter,
   MacOsSayTtsAdapter,
   MockTtsProvider,
+  type OidcAuthRuntimeConfig,
   PersistentQuotaLedger,
   PersistentRoutingPolicyStore,
   PersistentTestReportStore,
@@ -27,14 +28,16 @@ import {
   WebCryptoPayloadHmacAdapter,
   buildIosAccountSummary,
   registerWorkbenchV3OpsRoutes,
+  resolveRegionalAuthBootstrapConfig,
 } from "./adapters/local";
 import { sniffAudioMimeType } from "./domain/audio-format";
-import type {
-  BffError,
-  OrchestrateRequest,
-  RegionCode,
-  SubscriptionTier,
-  TargetLanguageCode,
+import {
+  type BffError,
+  type OrchestrateRequest,
+  type RegionCode,
+  RegionCodeSchema,
+  type SubscriptionTier,
+  type TargetLanguageCode,
 } from "./domain/contracts";
 import {
   type RuntimeParams,
@@ -63,6 +66,7 @@ export interface BffAppConfig {
   readonly useRequestOriginForStreamUrls?: boolean;
   readonly fetchImpl?: typeof fetch;
   readonly edgeOriginUrl?: string;
+  readonly oidcAuthConfig?: Partial<OidcAuthRuntimeConfig>;
   readonly publicWhitelistDomains?: ReadonlySet<string>;
   readonly runtimeParamsOverrides?: RuntimeParamsOverrides;
   readonly authSecrets?: Record<RegionCode, string>;
@@ -528,6 +532,14 @@ function registerCoreGatewayRoutes(params: {
     }),
   );
 
+  app.get("/v2/bootstrap/auth-config", (c) => {
+    const requestedRegion = params.dynamicRegionRouting
+      ? RegionCodeSchema.safeParse(c.req.query("region") ?? c.req.header("X-Region-Code"))
+      : null;
+    const region = requestedRegion?.success ? requestedRegion.data : params.deployRegion;
+    return c.json(resolveRegionalAuthBootstrapConfig(region), 200);
+  });
+
   app.get("/v2/account/me", (c) =>
     handleGetAccountMe(c, {
       deployRegion: params.deployRegion,
@@ -774,6 +786,7 @@ function mountPersistentOpsIfConfigured(params: {
   readonly resumeSessions: InMemoryResumeSessionStore;
   readonly authSecrets: Record<RegionCode, string>;
   readonly nowEpochMs: () => number;
+  readonly oidcAuthConfig: Partial<OidcAuthRuntimeConfig> | undefined;
   readonly fetchImpl: typeof fetch | undefined;
 }): void {
   if (!params.bundle) {
@@ -808,6 +821,7 @@ function mountPersistentOpsIfConfigured(params: {
     testingSuiteRunner,
     securityDeps: params.securityDeps,
     orchestratorUrl: params.bundle.orchestratorUrl,
+    ...(params.oidcAuthConfig ? { oidcConfig: params.oidcAuthConfig } : {}),
     ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
   });
 }
@@ -898,6 +912,7 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
     resumeSessions,
     authSecrets,
     nowEpochMs,
+    oidcAuthConfig: config.oidcAuthConfig,
     fetchImpl: config.fetchImpl,
   });
 
