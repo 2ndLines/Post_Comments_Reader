@@ -99,7 +99,7 @@ struct HomeView: View {
         .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
     }
     .buttonStyle(DSPressStyle())
-    .padding(.trailing, 16).padding(.bottom, isMiniPlayerVisible ? 88 : 24)
+    .padding(.trailing, 16).padding(.bottom, isMiniPlayerVisible ? 16 : 24)
     .accessibilityLabel(HomeCopy.addLabel)
   }
 

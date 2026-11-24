@@ -120,6 +120,7 @@ extension AppRootModel {
   func apply(_ next: AuthPhase) async {
     setPhase(next)
     if case .signedIn(let summary) = next {
+      OnboardingState.hasCompleted = true
       nowPlaying.updateSubscriptionTier(summary.tier)
     }
     if !next.isSignedIn {

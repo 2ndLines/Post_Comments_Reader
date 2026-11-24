@@ -53,6 +53,7 @@ struct PlayerTransportRow: View {
       Task { await action() }
     } label: {
       Image(systemName: symbol).font(.system(size: 20)).frame(width: 44, height: 44)
+        .contentShape(Rectangle())
     }
     .buttonStyle(.plain).foregroundStyle(DSColor.foreground)
     .disabled(!enabled || !model.display.controlsEnabled).opacity(enabled ? 1 : 0.35)

@@ -7,6 +7,7 @@ struct WelcomeView: View {
   let onBack: (() -> Void)?
   let onEmail: () -> Void
   @Environment(\.colorScheme) private var colorScheme
+  @State private var activeDocument: SettingsDocument?
 
   var body: some View {
     VStack(spacing: 0) {
@@ -37,23 +38,35 @@ struct WelcomeView: View {
           .continue, onRequest: { $0.requestedScopes = [.email] }, onCompletion: handle
         )
         .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-        .frame(height: 56).clipShape(Capsule())
+        .frame(height: 52).clipShape(Capsule())
         if model.error?.target == .apple, let message = model.error?.message {
           Text(message).dsText(.secondary).foregroundStyle(DSColor.destructive)
         }
         Button(action: onEmail) {
-          Label("用邮箱继续", systemImage: "envelope").frame(maxWidth: .infinity)
+          Label("用邮箱继续", systemImage: "envelope")
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .contentShape(Capsule())
         }
         .buttonStyle(.ds(.secondary))
         VStack(spacing: 4) {
           Text("登录后同步你的收听队列与时长额度。").dsText(.caption)
-          Text("继续即表示同意服务条款和隐私政策").dsText(.caption)
+          HStack(spacing: 4) {
+            Text(String(appLocalized: "继续即表示同意")).dsText(.caption)
+            Button(SettingsDocument.terms.title) { activeDocument = .terms }
+              .buttonStyle(.plain).dsText(.caption).foregroundStyle(DSColor.primary)
+            Text(String(appLocalized: "和")).dsText(.caption)
+            Button(SettingsDocument.privacy.title) { activeDocument = .privacy }
+              .buttonStyle(.plain).dsText(.caption).foregroundStyle(DSColor.primary)
+          }
         }
         .foregroundStyle(DSColor.mutedForeground).padding(.top, 8)
       }
     }
     .padding(.horizontal, 20)
     .padding(.bottom, 20)
+    .sheet(item: $activeDocument) { document in
+      SettingsDocumentSheet(document: document) { activeDocument = nil }
+    }
   }
 
   private func handle(_ result: Result<ASAuthorization, any Error>) {

@@ -42,4 +42,9 @@ struct RootRoutingTests {
     #expect(model.nowPlaying.display.postId == card.postId)
     #expect(model.nowPlaying.display.isPlaying)
   }
+
+  @Test func `Returning signed out user skips onboarding to welcome`() {
+    #expect(OnboardingState.initialStep(hasCompleted: false) == .intro(0))
+    #expect(OnboardingState.initialStep(hasCompleted: true) == .welcome)
+  }
 }

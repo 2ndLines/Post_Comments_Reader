@@ -113,39 +113,44 @@ struct EmailSignInView: View {
 
   #if DEBUG
     private var debugTestAccountsSection: some View {
-      VStack(alignment: .leading, spacing: 8) {
+      let columns = [GridItem(.adaptive(minimum: 112), spacing: 8)]
+      return VStack(alignment: .leading, spacing: 8) {
         Text("已注册测试账号直登（Debug）")
           .dsText(.caption).foregroundStyle(DSColor.mutedForeground)
-        ScrollView(.horizontal, showsIndicators: false) {
-          HStack(spacing: 8) {
-            ForEach(DebugTestAccountPreset.defaults) { preset in
-              Button {
-                Task {
-                  await model.signInWithDebugAccount(email: preset.email, password: preset.password)
-                }
-              } label: {
-                Text(preset.label)
-                  .dsText(.caption).fontWeight(.medium)
-                  .foregroundStyle(DSColor.primary)
-                  .padding(.horizontal, 12).padding(.vertical, 8)
-                  .background(DSColor.card, in: Capsule())
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+          ForEach(DebugTestAccountPreset.defaults) { preset in
+            Button {
+              Task {
+                await model.signInWithDebugAccount(email: preset.email, password: preset.password)
               }
-              .buttonStyle(.plain)
-              .disabled(model.isBusy)
+            } label: {
+              Text(preset.label)
+                .dsText(.caption).fontWeight(.medium)
+                .foregroundStyle(DSColor.primary)
+                .lineLimit(1).minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .padding(.horizontal, 10)
+                .background(DSColor.card, in: Capsule())
+                .contentShape(Capsule())
             }
-            if model.isEmailValid {
-              Button {
-                Task { await model.signInWithDebugAccount(email: model.email) }
-              } label: {
-                Text("当前邮箱密码直登")
-                  .dsText(.caption).fontWeight(.medium)
-                  .foregroundStyle(DSColor.foreground)
-                  .padding(.horizontal, 12).padding(.vertical, 8)
-                  .background(DSColor.card, in: Capsule())
-              }
-              .buttonStyle(.plain)
-              .disabled(model.isBusy)
+            .buttonStyle(.plain)
+            .disabled(model.isBusy)
+          }
+          if model.isEmailValid {
+            Button {
+              Task { await model.signInWithDebugAccount(email: model.email) }
+            } label: {
+              Text("当前邮箱密码直登")
+                .dsText(.caption).fontWeight(.medium)
+                .foregroundStyle(DSColor.foreground)
+                .lineLimit(1).minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .padding(.horizontal, 10)
+                .background(DSColor.card, in: Capsule())
+                .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .disabled(model.isBusy)
           }
         }
       }

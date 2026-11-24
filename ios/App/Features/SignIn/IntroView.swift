@@ -7,13 +7,19 @@ struct IntroView: View {
   let onSkip: () -> Void
 
   private var current: IntroPage { IntroPage.all[page] }
+  private var isLastPage: Bool { page == IntroPage.all.count - 1 }
 
   var body: some View {
     VStack(spacing: 0) {
       HStack {
         Spacer()
-        Button("跳过", action: onSkip).dsText(.listRow).foregroundStyle(DSColor.mutedForeground)
-          .frame(minHeight: 44).accessibilityLabel("跳过引导")
+        if !isLastPage {
+          Button("跳过", action: onSkip).dsText(.listRow).foregroundStyle(DSColor.mutedForeground)
+            .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+            .accessibilityLabel("跳过引导")
+        } else {
+          Color.clear.frame(width: 44, height: 44)
+        }
       }
       Spacer()
       IntroArt.view(for: page)

@@ -26,15 +26,24 @@ struct MiniPlayerBar: View {
       Button {
         Task { await model.togglePlayPause() }
       } label: {
-        Image(systemName: model.display.isPlaying ? "pause.fill" : "play.fill").frame(
-          width: 44, height: 44)
+        Image(systemName: model.display.isPlaying ? "pause.fill" : "play.fill")
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .accessibilityLabel(model.display.isPlaying ? NowPlayingCopy.pause : NowPlayingCopy.play)
       Button {
-        Task { await model.nextChapter() }
+        Task {
+          if model.hasNextLine {
+            await model.nextLine()
+          } else {
+            await model.nextChapter()
+          }
+        }
       } label: {
-        Image(systemName: "forward.end.fill").frame(width: 44, height: 44)
+        Image(systemName: "forward.fill")
+          .frame(width: 44, height: 44)
+          .contentShape(Rectangle())
       }
       .buttonStyle(.plain).accessibilityLabel(NowPlayingCopy.next)
     }
