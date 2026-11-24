@@ -10,7 +10,9 @@ import {
   FlaskConical,
   GlobeLock,
   Headphones,
+  KeyRound,
   Lock,
+  LogOut,
   Moon,
   Network,
   OctagonAlert,
@@ -24,7 +26,7 @@ import {
   SlidersHorizontal,
   Sun,
   Trash2,
-  UserCog,
+  UserCheck,
   Users,
 } from "lucide-react";
 import { type ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
@@ -38,12 +40,13 @@ import {
 import { filterNavGroupsForRoles, findNavContextByPath } from "../protocols/rbac-nav";
 import type {
   AdminBearerTokenPayload,
+  AdminLoginRequest,
   NavIconName,
   NavRoutePath,
   RegionCode,
 } from "../protocols/types";
 import { useTopLayerDialog } from "./top-layer-dialog";
-import { ModalDialog, RegionLockBadge } from "./ui-primitives";
+import { AlertBanner, ModalDialog, RegionLockBadge } from "./ui-primitives";
 
 const TABLET_RAIL_MEDIA = "(min-width: 768px) and (max-width: 1279px)";
 const MOBILE_DRAWER_MEDIA = "(max-width: 767px)";
@@ -171,8 +174,7 @@ export function GlobalStatusTopbar(props: {
   readonly connectionMode: ClientConnectionMode;
   readonly themeMode: "light" | "dark";
   readonly currentPersona: AdminBearerTokenPayload;
-  readonly personas: readonly AdminBearerTokenPayload[];
-  readonly onSelectPersona: (persona: AdminBearerTokenPayload) => void;
+  readonly onLogout: () => void;
   readonly onToggleTheme: () => void;
   readonly onManualRefresh: () => void;
   readonly onOpenCommandPalette: () => void;
@@ -180,6 +182,7 @@ export function GlobalStatusTopbar(props: {
   const { collapsed, toggleCollapsed } = useContext(SidebarContext);
   const navCtx = findNavContextByPath(props.activeRoute);
   const isLive = props.connectionMode === "LIVE_BACKEND";
+  const primaryRole = props.currentPersona.roles[0] ?? "DEVOPS";
 
   return (
     <div className="global-status-topbar">
@@ -250,34 +253,24 @@ export function GlobalStatusTopbar(props: {
 
         <span className="topbar-divider" aria-hidden="true" />
 
-        <label
-          style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px" }}
+        <span
+          className="status-badge"
+          title={`已认证操作员 ${props.currentPersona.admin_id}（最小权限单角色会话）`}
         >
-          <UserCog size={15} strokeWidth={1.75} aria-hidden="true" />
-          <select
-            aria-label="切换演示会话管理员账号与角色"
-            className="select-control"
-            style={{ minHeight: "32px", padding: "3px 8px", fontSize: "12px", fontWeight: 600 }}
-            value={props.currentPersona.admin_id}
-            onChange={(ev) => {
-              const chosen = props.personas.find((p) => p.admin_id === ev.target.value);
-              if (chosen) props.onSelectPersona(chosen);
-            }}
-          >
-            {props.personas.map((p) => {
-              const rCode = p.roles[0] ?? "DEVOPS";
-              const optionLabel =
-                p.roles.length >= 5
-                  ? `ALL · ${p.display_name} (全权限超级管理员)`
-                  : `${rCode} · ${p.display_name} (${ADMIN_ROLE_LABELS[rCode]})`;
-              return (
-                <option key={p.admin_id} value={p.admin_id}>
-                  {optionLabel}
-                </option>
-              );
-            })}
-          </select>
-        </label>
+          <UserCheck size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span>{props.currentPersona.display_name}</span>
+          <span className="mono-code">{ADMIN_ROLE_LABELS[primaryRole]}</span>
+        </span>
+
+        <button
+          type="button"
+          className="btn"
+          aria-label="退出当前管理员登录会话"
+          onClick={props.onLogout}
+        >
+          <LogOut size={14} strokeWidth={1.75} aria-hidden="true" />
+          <span>退出登录</span>
+        </button>
 
         <button
           type="button"
@@ -292,6 +285,164 @@ export function GlobalStatusTopbar(props: {
           )}
         </button>
       </div>
+    </div>
+  );
+}
+
+const LEAST_PRIVILEGE_OPERATOR_DIRECTORY_HINT: readonly {
+  readonly adminId: string;
+  readonly label: string;
+}[] = [
+  { adminId: "adm_devops_lin", label: "系统运维工程师 (DEVOPS)" },
+  { adminId: "adm_pm_zhou", label: "产品策略经理 (PM)" },
+  { adminId: "adm_ops_chen", label: "运营与财务专员 (OPERATIONS)" },
+  { adminId: "adm_sup_wang", label: "客服支持专员 (SUPPORT)" },
+  { adminId: "adm_sec_zhao", label: "安全治理审批官 (APPROVER)" },
+  { adminId: "adm_sec_sun", label: "独立治理审批官 (APPROVER)" },
+];
+
+export function AdminLoginScreen(props: {
+  readonly regionCode: RegionCode;
+  readonly busy: boolean;
+  readonly errorMessage: string | null;
+  readonly onSubmitLogin: (payload: AdminLoginRequest) => Promise<void>;
+}): ReactNode {
+  const [adminId, setAdminId] = useState("adm_ops_chen");
+  const [password, setPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
+
+  const canSubmit =
+    !props.busy &&
+    adminId.trim().length >= 3 &&
+    password.length >= 6 &&
+    /^\d{6}$/.test(mfaCode.trim());
+
+  const handleSubmit = (ev: React.FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    if (!canSubmit) return;
+    void props.onSubmitLogin({
+      admin_id: adminId.trim(),
+      password,
+      mfa_code: mfaCode.trim(),
+    });
+  };
+
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+      <ComplianceRegionBanner regionCode={props.regionCode} />
+      <main className="admin-login-shell" id="main-workspace">
+        <section className="surface-card admin-login-card" aria-label="区域管理后台零信任登录">
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              flexWrap: "wrap",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <KeyRound size={20} strokeWidth={1.75} aria-hidden="true" />
+              <h1 className="page-title">区域管理后台身份认证</h1>
+            </div>
+            <RegionLockBadge regionCode={props.regionCode} />
+          </div>
+
+          <p className="page-subtitle">
+            全环境已禁用默认全权限账号与前端身份切换器。请使用所属最小权限角色账号与 6 位动态 MFA
+            验证码登录，服务端将签发 HS256 JWT 并写入不可篡改审计日志。
+          </p>
+
+          {props.errorMessage ? (
+            <AlertBanner tone="p0" title="认证未通过" description={props.errorMessage} />
+          ) : null}
+
+          <form
+            onSubmit={handleSubmit}
+            style={{ display: "flex", flexDirection: "column", gap: "14px" }}
+          >
+            <div className="form-field">
+              <label htmlFor="admin-login-id" className="form-label">
+                <span>管理员账号 ID</span>
+                <span className="mono-code">admin_id</span>
+              </label>
+              <input
+                id="admin-login-id"
+                name="admin_id"
+                autoComplete="username"
+                className="input-control mono-code"
+                value={adminId}
+                onChange={(ev) => setAdminId(ev.target.value)}
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="admin-login-password" className="form-label">
+                <span>登录口令</span>
+                <span className="mono-code">password</span>
+              </label>
+              <input
+                id="admin-login-password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                className="input-control"
+                value={password}
+                onChange={(ev) => setPassword(ev.target.value)}
+                placeholder="请输入区域管理员登录口令"
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor="admin-login-mfa" className="form-label">
+                <span>多因素认证动态码（6 位数字）</span>
+                <span className="mono-code">mfa_code</span>
+              </label>
+              <input
+                id="admin-login-mfa"
+                name="mfa_code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                className="input-control mono-code"
+                value={mfaCode}
+                onChange={(ev) => setMfaCode(ev.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="例如 123456"
+                required
+              />
+            </div>
+
+            <button type="submit" className="btn btn-primary" disabled={!canSubmit}>
+              <Lock size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>{props.busy ? "正在校验凭证..." : "验证身份并登录"}</span>
+            </button>
+          </form>
+
+          <div className="admin-login-roles-box">
+            <div className="metric-card-sub" style={{ fontWeight: 600 }}>
+              本合规区域最小权限角色目录（点击可填入账号 ID）
+            </div>
+            <div className="admin-login-roles-grid">
+              {LEAST_PRIVILEGE_OPERATOR_DIRECTORY_HINT.map((entry) => (
+                <button
+                  key={entry.adminId}
+                  type="button"
+                  className="btn"
+                  style={{ justifyContent: "space-between", fontSize: "12px" }}
+                  onClick={() => setAdminId(entry.adminId)}
+                >
+                  <span className="mono-code">{entry.adminId}</span>
+                  <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>
+                    {entry.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      </main>
     </div>
   );
 }
@@ -546,7 +697,7 @@ export function RbacSidebar(props: {
 export function CrossRegionMismatchFullScreen(props: {
   readonly instanceRegion: RegionCode;
   readonly tokenRegion: RegionCode;
-  readonly onResetToValidPersona: () => void;
+  readonly onReturnToLogin: () => void;
 }): ReactNode {
   return (
     <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
@@ -572,8 +723,8 @@ export function CrossRegionMismatchFullScreen(props: {
             })}
           </p>
           <div>
-            <button type="button" className="btn btn-primary" onClick={props.onResetToValidPersona}>
-              切换回本合规区域授权演示会话
+            <button type="button" className="btn btn-primary" onClick={props.onReturnToLogin}>
+              返回登录页重新认证
             </button>
           </div>
         </div>

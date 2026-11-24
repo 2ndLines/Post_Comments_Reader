@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
-import type { z } from "zod";
+import { z } from "zod";
 import {
   type AdminBearerClaims,
   AdminBearerClaimsSchema,
@@ -9,6 +9,7 @@ import {
   type AdminGovernanceConfig,
   type AdminRole,
   IdempotencyKeyHeaderSchema,
+  type RegionCode,
 } from "../domain/contracts.ts";
 import { hasAnyRequiredRole } from "../domain/rbac.ts";
 
@@ -17,16 +18,111 @@ export interface AdminAppEnv {
     traceId: string;
     adminClaims: AdminBearerClaims;
     sourceIpMasked: string;
+    tokenJti: string | undefined;
+    csrfBound: boolean;
   };
 }
 
-const VALID_BASE64_TOKEN_REGEX = /^[A-Za-z0-9+/_-]+={0,2}$/;
+export const DEFAULT_ADMIN_JWT_TEST_SECRET = "pcr_admin_hs256_inprocess_test_signing_key_v1";
+export const DEFAULT_LOCAL_OPERATOR_PASSWORD = "PcrAdmin!2026";
+const DEFAULT_JWT_TTL_SEC = 8 * 3600;
+const BASE64URL_SEGMENT_RE = /^[A-Za-z0-9_-]+$/;
+const MUTATING_HTTP_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-export function encodeAdminBearerToken(claims: AdminBearerClaims): string {
-  return Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
+const JwtHeaderSchema = z
+  .object({
+    alg: z.literal("HS256"),
+    typ: z.literal("JWT"),
+  })
+  .strict();
+
+const SignedJwtPayloadSchema = AdminBearerClaimsSchema.extend({
+  iat: z.number().int().nonnegative(),
+  exp: z.number().int().positive(),
+  jti: z.string().min(4).max(128).optional(),
+  csrf_bound: z.boolean().optional(),
+}).strict();
+
+export interface EncodeAdminJwtOptions {
+  readonly secret?: string | undefined;
+  readonly expiresInSec?: number | undefined;
+  readonly issuedAtEpochMs?: number | undefined;
+  readonly jti?: string | undefined;
+  readonly csrfBound?: boolean | undefined;
 }
 
-export function decodeAdminBearerToken(authHeader: string | undefined): AdminBearerClaims | null {
+export interface VerifiedAdminToken {
+  readonly claims: AdminBearerClaims;
+  readonly jti: string | undefined;
+  readonly csrfBound: boolean;
+  readonly expEpochMs: number;
+}
+
+export class AdminSessionRevocationRegistry {
+  private readonly revokedJtis = new Map<string, number>();
+
+  public revoke(jti: string, expEpochMs: number): void {
+    this.revokedJtis.set(jti, expEpochMs);
+  }
+
+  public isRevoked(jti: string | undefined, nowEpochMs: number): boolean {
+    if (jti === undefined) {
+      return false;
+    }
+    const expMs = this.revokedJtis.get(jti);
+    if (expMs === undefined) {
+      return false;
+    }
+    if (expMs < nowEpochMs) {
+      this.revokedJtis.delete(jti);
+      return false;
+    }
+    return true;
+  }
+}
+
+export function computeAdminCsrfToken(jti: string, secret: string): string {
+  return crypto.createHmac("sha256", secret).update(`csrf:${jti}`).digest("base64url");
+}
+
+function signHs256Input(signingInput: string, secret: string): string {
+  return crypto.createHmac("sha256", secret).update(signingInput).digest("base64url");
+}
+
+function timingSafeBase64UrlEquals(left: string, right: string): boolean {
+  const leftBuf = Buffer.from(left, "utf8");
+  const rightBuf = Buffer.from(right, "utf8");
+  if (leftBuf.length !== rightBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(leftBuf, rightBuf);
+}
+
+export function encodeAdminBearerToken(
+  claims: AdminBearerClaims,
+  options?: EncodeAdminJwtOptions,
+): string {
+  const secret = options?.secret ?? process.env.ADMIN_JWT_SECRET ?? DEFAULT_ADMIN_JWT_TEST_SECRET;
+  const anchorMs = options?.issuedAtEpochMs ?? claims.last_active_epoch_ms ?? Date.now();
+  const iatSec = Math.floor(anchorMs / 1000);
+  const ttlSec = options?.expiresInSec ?? DEFAULT_JWT_TTL_SEC;
+  const headerB64 = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" }), "utf8").toString(
+    "base64url",
+  );
+  const payloadObj = {
+    ...claims,
+    iat: iatSec,
+    exp: iatSec + ttlSec,
+    ...(options?.jti !== undefined ? { jti: options.jti } : {}),
+    ...(options?.csrfBound !== undefined ? { csrf_bound: options.csrfBound } : {}),
+  };
+  const payloadB64 = Buffer.from(JSON.stringify(payloadObj), "utf8").toString("base64url");
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const signatureB64 = signHs256Input(signingInput, secret);
+  return `${signingInput}.${signatureB64}`;
+}
+
+function extractRawBearerSegment(authHeader: string | undefined): string | null {
   if (authHeader === undefined) {
     return null;
   }
@@ -35,21 +131,155 @@ export function decodeAdminBearerToken(authHeader: string | undefined): AdminBea
     return null;
   }
   const rawToken = trimmed.slice(7).trim();
-  if (rawToken.length === 0 || !VALID_BASE64_TOKEN_REGEX.test(rawToken)) {
+  return rawToken.length > 0 ? rawToken : null;
+}
+
+export function verifyAdminBearerToken(
+  authHeader: string | undefined,
+  options?: {
+    readonly secret?: string | undefined;
+    readonly nowEpochMs?: number | undefined;
+    readonly revocations?: AdminSessionRevocationRegistry | undefined;
+  },
+): VerifiedAdminToken | null {
+  const rawToken = extractRawBearerSegment(authHeader);
+  if (rawToken === null) {
+    return null;
+  }
+
+  const segments = rawToken.split(".");
+  if (segments.length !== 3) {
+    return null;
+  }
+  const [headerB64, payloadB64, signatureB64] = segments;
+  if (
+    headerB64 === undefined ||
+    payloadB64 === undefined ||
+    signatureB64 === undefined ||
+    !BASE64URL_SEGMENT_RE.test(headerB64) ||
+    !BASE64URL_SEGMENT_RE.test(payloadB64) ||
+    !BASE64URL_SEGMENT_RE.test(signatureB64)
+  ) {
+    return null;
+  }
+
+  const secret = options?.secret ?? process.env.ADMIN_JWT_SECRET ?? DEFAULT_ADMIN_JWT_TEST_SECRET;
+  const expectedSig = signHs256Input(`${headerB64}.${payloadB64}`, secret);
+  if (!timingSafeBase64UrlEquals(signatureB64, expectedSig)) {
     return null;
   }
 
   try {
-    const standardBase64 = rawToken.replace(/-/g, "+").replace(/_/g, "/");
-    const padRemainder = standardBase64.length % 4;
-    const padded =
-      padRemainder === 0 ? standardBase64 : `${standardBase64}${"=".repeat(4 - padRemainder)}`;
-    const jsonText = Buffer.from(padded, "base64").toString("utf8");
-    const rawParsed: unknown = JSON.parse(jsonText);
-    const verified = AdminBearerClaimsSchema.safeParse(rawParsed);
-    return verified.success ? verified.data : null;
+    const rawHeader: unknown = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
+    if (!JwtHeaderSchema.safeParse(rawHeader).success) {
+      return null;
+    }
+
+    const rawPayload: unknown = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+    const verified = SignedJwtPayloadSchema.safeParse(rawPayload);
+    if (!verified.success) {
+      return null;
+    }
+
+    const nowEpochMs = options?.nowEpochMs ?? Date.now();
+    const expEpochMs = verified.data.exp * 1000;
+    if (nowEpochMs > expEpochMs) {
+      return null;
+    }
+    if (options?.revocations?.isRevoked(verified.data.jti, nowEpochMs)) {
+      return null;
+    }
+
+    const claims: AdminBearerClaims = {
+      admin_id: verified.data.admin_id,
+      display_name: verified.data.display_name,
+      bound_region: verified.data.bound_region,
+      roles: verified.data.roles,
+      mfa_verified: verified.data.mfa_verified,
+      ...(verified.data.last_active_epoch_ms !== undefined
+        ? { last_active_epoch_ms: verified.data.last_active_epoch_ms }
+        : {}),
+    };
+    return {
+      claims,
+      jti: verified.data.jti,
+      csrfBound: verified.data.csrf_bound === true,
+      expEpochMs,
+    };
   } catch {
     return null;
+  }
+}
+
+export function decodeAdminBearerToken(
+  authHeader: string | undefined,
+  secret?: string,
+  nowEpochMs?: number,
+): AdminBearerClaims | null {
+  const verified = verifyAdminBearerToken(authHeader, { secret, nowEpochMs });
+  return verified ? verified.claims : null;
+}
+
+export interface RegionalOperatorRecord {
+  readonly admin_id: string;
+  readonly display_name: string;
+  readonly bound_region: RegionCode;
+  readonly roles: readonly AdminRole[];
+  readonly passwordSaltHex: string;
+  readonly passwordHashHex: string;
+}
+
+const LEAST_PRIVILEGE_OPERATOR_SEEDS: readonly {
+  readonly admin_id: string;
+  readonly display_name: string;
+  readonly roles: readonly AdminRole[];
+}[] = [
+  { admin_id: "adm_devops_lin", display_name: "林值班", roles: ["DEVOPS"] },
+  { admin_id: "adm_pm_zhou", display_name: "周产品", roles: ["PM"] },
+  { admin_id: "adm_ops_chen", display_name: "陈运营", roles: ["OPERATIONS"] },
+  { admin_id: "adm_sup_wang", display_name: "王客服", roles: ["SUPPORT"] },
+  { admin_id: "adm_sec_zhao", display_name: "赵安全官", roles: ["APPROVER"] },
+  { admin_id: "adm_sec_sun", display_name: "孙治理官", roles: ["APPROVER"] },
+];
+
+export class AdminOperatorDirectory {
+  private readonly records = new Map<string, RegionalOperatorRecord>();
+
+  public constructor(regionCode: RegionCode, operatorPassword?: string) {
+    const rawPassword =
+      operatorPassword ?? process.env.ADMIN_LOCAL_DEV_PASSWORD ?? DEFAULT_LOCAL_OPERATOR_PASSWORD;
+    for (const seed of LEAST_PRIVILEGE_OPERATOR_SEEDS) {
+      const saltHex = crypto.randomBytes(16).toString("hex");
+      const hashHex = crypto.scryptSync(rawPassword, saltHex, 32).toString("hex");
+      this.records.set(seed.admin_id, {
+        admin_id: seed.admin_id,
+        display_name: seed.display_name,
+        bound_region: regionCode,
+        roles: seed.roles,
+        passwordSaltHex: saltHex,
+        passwordHashHex: hashHex,
+      });
+    }
+  }
+
+  public authenticate(
+    adminId: string,
+    password: string,
+    mfaCode: string,
+  ): RegionalOperatorRecord | null {
+    if (!/^\d{6}$/.test(mfaCode) || mfaCode === "000000") {
+      return null;
+    }
+    const record = this.records.get(adminId);
+    if (record === undefined) {
+      return null;
+    }
+    const derived = crypto.scryptSync(password, record.passwordSaltHex, 32);
+    const expected = Buffer.from(record.passwordHashHex, "hex");
+    if (derived.length !== expected.length || !crypto.timingSafeEqual(derived, expected)) {
+      return null;
+    }
+    return record;
   }
 }
 
@@ -84,24 +314,64 @@ export function jsonAdminError(
   return c.json(body, statusCode);
 }
 
+export interface ZeroTrustAuthOptions {
+  readonly jwtSigningSecret?: string | undefined;
+  readonly revocations?: AdminSessionRevocationRegistry | undefined;
+}
+
+function verifyCsrfHeader(
+  c: Context<AdminAppEnv>,
+  verified: VerifiedAdminToken,
+  secret: string,
+): boolean {
+  if (!verified.csrfBound || !MUTATING_HTTP_METHODS.has(c.req.method.toUpperCase())) {
+    return true;
+  }
+  if (verified.jti === undefined) {
+    return false;
+  }
+  const supplied = c.req.header("X-Admin-CSRF");
+  if (supplied === undefined || supplied.length === 0) {
+    return false;
+  }
+  const expected = computeAdminCsrfToken(verified.jti, secret);
+  return timingSafeBase64UrlEquals(supplied, expected);
+}
+
 export function createZeroTrustAuthMiddleware(
   config: AdminGovernanceConfig,
   clockEpochMs: () => number,
+  options?: ZeroTrustAuthOptions,
 ): MiddlewareHandler<AdminAppEnv> {
+  const signingSecret =
+    options?.jwtSigningSecret ?? process.env.ADMIN_JWT_SECRET ?? DEFAULT_ADMIN_JWT_TEST_SECRET;
+
   return async (c, next) => {
     const traceId = `trc_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     c.set("traceId", traceId);
+    c.set("sourceIpMasked", maskClientIpAddress(c.req.header("X-Forwarded-For")));
 
-    const claims = decodeAdminBearerToken(c.req.header("Authorization"));
-    if (claims === null) {
+    if (c.req.method === "POST" && c.req.path === "/admin/v1/auth/login") {
+      await next();
+      return;
+    }
+
+    const nowEpochMs = clockEpochMs();
+    const verified = verifyAdminBearerToken(c.req.header("Authorization"), {
+      secret: signingSecret,
+      nowEpochMs,
+      revocations: options?.revocations,
+    });
+    if (verified === null) {
       return jsonAdminError(
         c,
         401,
         "ADMIN_UNAUTHENTICATED",
-        "Missing or malformed Zero-Trust Admin Bearer token",
+        "Missing, malformed, expired, or invalidly signed Zero-Trust Admin Bearer JWT",
       );
     }
 
+    const { claims } = verified;
     if (claims.mfa_verified !== true) {
       return jsonAdminError(
         c,
@@ -111,7 +381,6 @@ export function createZeroTrustAuthMiddleware(
       );
     }
 
-    const nowEpochMs = clockEpochMs();
     const idleTimeoutMs = config.idleTimeoutMin * 60_000;
     if (
       claims.last_active_epoch_ms !== undefined &&
@@ -135,8 +404,18 @@ export function createZeroTrustAuthMiddleware(
       );
     }
 
+    if (!verifyCsrfHeader(c, verified, signingSecret)) {
+      return jsonAdminError(
+        c,
+        403,
+        "ADMIN_RBAC_FORBIDDEN",
+        "Missing or invalid X-Admin-CSRF token for authenticated session mutation",
+      );
+    }
+
     c.set("adminClaims", claims);
-    c.set("sourceIpMasked", maskClientIpAddress(c.req.header("X-Forwarded-For")));
+    c.set("tokenJti", verified.jti);
+    c.set("csrfBound", verified.csrfBound);
     await next();
   };
 }

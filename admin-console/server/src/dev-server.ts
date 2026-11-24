@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,11 +24,23 @@ const listenPort = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 
 const dataMode = process.env.ADMIN_DATA_MODE === "demo" ? "demo" : "live";
 const bffOrigin = process.env.BFF_ORIGIN ?? "http://127.0.0.1:8787";
 
+const jwtSigningSecret = (() => {
+  const configured = process.env.ADMIN_JWT_SECRET?.trim();
+  if (configured !== undefined && configured.length >= 32) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("ADMIN_JWT_SECRET (>= 32 chars) is mandatory when NODE_ENV=production");
+  }
+  return crypto.randomBytes(32).toString("hex");
+})();
+
 const app = (() => {
   if (dataMode === "demo") {
     return createAdminApp({
       config: { serverRegion },
       bffOrigin,
+      jwtSigningSecret,
     });
   }
 
@@ -62,6 +75,8 @@ const app = (() => {
   const telemetry = new RuntimeDataTelemetryAdapter({
     bffDataDir,
     orchestratorDataDir,
+    getDailyFupLimit: (region) =>
+      store.getActiveRuntimeParamsView(region).activeParams.commercial.r_daily_fup,
   });
 
   console.log(
@@ -74,6 +89,7 @@ const app = (() => {
     telemetry,
     liveDataProvider: telemetry,
     bffOrigin,
+    jwtSigningSecret,
   });
 })();
 
@@ -85,7 +101,7 @@ serve(
   },
   (info) => {
     console.log(
-      `[@pcr/admin-server] Isolated Regional Governance Gateway listening on http://127.0.0.1:${info.port} (region=${serverRegion}, mode=${dataMode}, bffOrigin=${bffOrigin})`,
+      `[@pcr/admin-server] Isolated Regional Governance Gateway listening on http://127.0.0.1:${info.port} (region=${serverRegion}, mode=${dataMode}, bffOrigin=${bffOrigin}, auth=HS256-JWT+CSRF)`,
     );
   },
 );

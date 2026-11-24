@@ -258,6 +258,19 @@ export interface AdminSessionProfile {
   readonly idle_timeout_min: number;
 }
 
+export interface AdminLoginRequest {
+  readonly admin_id: string;
+  readonly password: string;
+  readonly mfa_code: string;
+}
+
+export interface AdminLoginResponse {
+  readonly access_token: string;
+  readonly csrf_token: string;
+  readonly expires_at_epoch_ms: number;
+  readonly profile: AdminSessionProfile;
+}
+
 export interface AdminErrorPayload {
   readonly error_code: AdminErrorCode;
   readonly message: string;
@@ -765,6 +778,8 @@ export interface RecommendedFeedTakedownResponse {
 }
 
 export const ADMIN_API_ROUTES = {
+  authLogin: "/admin/v1/auth/login",
+  authLogout: "/admin/v1/auth/logout",
   sessionMe: "/admin/v1/session/me",
   sloSummary: "/admin/v1/observability/slo-summary",
   aiGuardMetrics: "/admin/v1/observability/ai-guard-metrics",

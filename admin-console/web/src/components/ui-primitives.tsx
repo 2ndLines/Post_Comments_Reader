@@ -176,12 +176,39 @@ export function Tabs(props: {
   );
 }
 
+function resolveNextTabIndex(key: string, currentIdx: number, count: number): number | null {
+  if (key === "ArrowRight") return (currentIdx + 1) % count;
+  if (key === "ArrowLeft") return (currentIdx - 1 + count) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
+}
+
 export function TabsList(props: {
   readonly ariaLabel: string;
   readonly children: ReactNode;
 }): ReactNode {
+  const handleKeyDown = (ev: KeyboardEvent<HTMLDivElement>) => {
+    const tabs = Array.from(ev.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const currentIdx = tabs.indexOf(document.activeElement as HTMLButtonElement);
+    if (tabs.length === 0 || currentIdx === -1) return;
+
+    const nextIdx = resolveNextTabIndex(ev.key, currentIdx, tabs.length);
+    const targetTab = nextIdx === null ? undefined : tabs[nextIdx];
+    if (targetTab) {
+      ev.preventDefault();
+      targetTab.focus();
+      targetTab.click();
+    }
+  };
+
   return (
-    <div className="tabs-list" role="tablist" aria-label={props.ariaLabel}>
+    <div
+      className="tabs-list"
+      role="tablist"
+      aria-label={props.ariaLabel}
+      onKeyDown={handleKeyDown}
+    >
       {props.children}
     </div>
   );
@@ -198,6 +225,7 @@ export function TabsTrigger(props: {
       type="button"
       role="tab"
       aria-selected={isActive}
+      tabIndex={isActive ? 0 : -1}
       className={isActive ? "tabs-trigger tabs-trigger--active" : "tabs-trigger"}
       onClick={() => ctx?.setActiveTab(props.value)}
     >
@@ -323,8 +351,16 @@ export function InspectorDrawer(props: {
   readonly footer?: ReactNode;
 }): ReactNode {
   const titleId = useId();
+  const asideRef = useRef<HTMLElement>(null);
   const onCloseRef = useRef(props.onClose);
   onCloseRef.current = props.onClose;
+
+  useEffect(() => {
+    const el = asideRef.current;
+    if (el) {
+      el.inert = !props.open;
+    }
+  }, [props.open]);
 
   useEffect(() => {
     if (!props.open) {
@@ -345,6 +381,7 @@ export function InspectorDrawer(props: {
 
   return (
     <aside
+      ref={asideRef}
       className={
         props.open ? "inspector-slideover" : "inspector-slideover inspector-slideover--closed"
       }

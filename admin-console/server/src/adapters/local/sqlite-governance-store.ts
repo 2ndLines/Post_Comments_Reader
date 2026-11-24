@@ -512,7 +512,10 @@ export class SqliteGovernanceStore implements GovernanceStorePort {
     }
   }
 
-  public approveChangeRequest(input: ReviewChangeRequestInput): ChangeRequestItem {
+  private transitionChangeRequest(
+    input: ReviewChangeRequestInput,
+    decision: "APPROVED" | "REJECTED",
+  ): ChangeRequestItem {
     const existing = this.getChangeRequestById(input.regionCode, input.requestId);
     if (existing === null) {
       throw new Error("RESOURCE_NOT_FOUND");
@@ -523,13 +526,14 @@ export class SqliteGovernanceStore implements GovernanceStorePort {
       this.db
         .prepare(
           `UPDATE admin_change_requests
-           SET approval_status = 'APPROVED',
+           SET approval_status = ?,
                approved_by_admin_id = ?,
                review_comment = ?,
                reviewed_at_epoch_ms = ?
            WHERE region_code = ? AND request_id = ?`,
         )
         .run(
+          decision,
           input.approverAdminId,
           input.reviewComment,
           input.reviewedAtEpochMs,
@@ -537,7 +541,9 @@ export class SqliteGovernanceStore implements GovernanceStorePort {
           input.requestId,
         );
 
-      this.applyApprovedSideEffects(existing, input.reviewedAtEpochMs);
+      if (decision === "APPROVED") {
+        this.applyApprovedSideEffects(existing, input.reviewedAtEpochMs);
+      }
 
       this.appendAuditLog({
         regionCode: input.regionCode,
@@ -545,7 +551,7 @@ export class SqliteGovernanceStore implements GovernanceStorePort {
         actorAdminId: input.approverAdminId,
         actorRole: input.approverRole,
         sourceIpMasked: input.sourceIpMasked,
-        actionKind: "CHANGE_REQUEST_APPROVE",
+        actionKind: decision === "APPROVED" ? "CHANGE_REQUEST_APPROVE" : "CHANGE_REQUEST_REJECT",
         targetResourceId: input.requestId,
         approverAdminId: input.approverAdminId,
         beforeSnapshotJson: JSON.stringify(existing.before_payload),
@@ -560,60 +566,17 @@ export class SqliteGovernanceStore implements GovernanceStorePort {
 
     const updated = this.getChangeRequestById(input.regionCode, input.requestId);
     if (updated === null) {
-      throw new Error("Failed to load approved change request");
+      throw new Error(`Failed to load ${decision.toLowerCase()} change request`);
     }
     return updated;
   }
 
+  public approveChangeRequest(input: ReviewChangeRequestInput): ChangeRequestItem {
+    return this.transitionChangeRequest(input, "APPROVED");
+  }
+
   public rejectChangeRequest(input: ReviewChangeRequestInput): ChangeRequestItem {
-    const existing = this.getChangeRequestById(input.regionCode, input.requestId);
-    if (existing === null) {
-      throw new Error("RESOURCE_NOT_FOUND");
-    }
-
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      this.db
-        .prepare(
-          `UPDATE admin_change_requests
-           SET approval_status = 'REJECTED',
-               approved_by_admin_id = ?,
-               review_comment = ?,
-               reviewed_at_epoch_ms = ?
-           WHERE region_code = ? AND request_id = ?`,
-        )
-        .run(
-          input.approverAdminId,
-          input.reviewComment,
-          input.reviewedAtEpochMs,
-          input.regionCode,
-          input.requestId,
-        );
-
-      this.appendAuditLog({
-        regionCode: input.regionCode,
-        occurredAtEpochMs: input.reviewedAtEpochMs,
-        actorAdminId: input.approverAdminId,
-        actorRole: input.approverRole,
-        sourceIpMasked: input.sourceIpMasked,
-        actionKind: "CHANGE_REQUEST_REJECT",
-        targetResourceId: input.requestId,
-        approverAdminId: input.approverAdminId,
-        beforeSnapshotJson: JSON.stringify(existing.before_payload),
-        afterSnapshotJson: JSON.stringify(existing.after_payload),
-      });
-
-      this.db.exec("COMMIT");
-    } catch (err) {
-      this.db.exec("ROLLBACK");
-      throw err;
-    }
-
-    const updated = this.getChangeRequestById(input.regionCode, input.requestId);
-    if (updated === null) {
-      throw new Error("Failed to load rejected change request");
-    }
-    return updated;
+    return this.transitionChangeRequest(input, "REJECTED");
   }
 
   public listRateCards(regionCode: RegionCode): ProviderRateCard[] {
@@ -643,20 +606,11 @@ export class SqliteGovernanceStore implements GovernanceStorePort {
     updatedByAdminId: string,
     effectiveFromEpochMs: number,
   ): ProviderRateCard {
-    const existingRow = this.db
-      .prepare(
-        `SELECT rate_card_id FROM admin_provider_rate_cards
-         WHERE region_code = ? AND provider_kind = ? AND provider_name = ?`,
-      )
-      .get(regionCode, payload.provider_kind, payload.provider_name);
-
-    const rateCardId = existingRow
-      ? readStringCol(existingRow, "rate_card_id")
-      : `rc_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const rateCardId = `rc_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
     this.db
       .prepare(
-        `INSERT OR REPLACE INTO admin_provider_rate_cards (
+        `INSERT INTO admin_provider_rate_cards (
           rate_card_id, region_code, provider_kind, provider_name, currency_code,
           input_per_1k_tokens_cost, output_per_1k_tokens_cost, synth_per_10k_chars_cost,
           effective_from_epoch_ms, updated_by_admin_id

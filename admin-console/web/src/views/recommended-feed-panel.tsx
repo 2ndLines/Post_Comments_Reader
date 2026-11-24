@@ -37,12 +37,21 @@ import type {
   RecommendedFeedStatus,
   RecommendedMediaKind,
   RecommendedWarmupSlice,
+  RegionCode,
 } from "../protocols/types";
 import type { ViewCommonProps } from "./ops-views";
 
 export interface RecommendedFeedOpsPanelProps extends ViewCommonProps {
   readonly staticSamplesCount?: number;
   readonly staticSamplesSection?: ReactNode;
+}
+
+interface FeedCardActionHandlers {
+  readonly onOpenDetail: (postId: string) => void;
+  readonly onWarmup: (postId: string) => void;
+  readonly onPublish: (postId: string) => void;
+  readonly onRequestTakedown: (item: RecommendedFeedAdminSummary) => void;
+  readonly onDelete: (postId: string) => void;
 }
 
 interface ImportFormState {
@@ -102,7 +111,10 @@ function renderMediaChip(kind: RecommendedMediaKind): ReactNode {
   );
 }
 
-function buildImportPayload(params: ImportFormState): RecommendedFeedImportRequest {
+function buildImportPayload(
+  params: ImportFormState,
+  regionCode: RegionCode,
+): RecommendedFeedImportRequest {
   const langPatch = params.lang !== "AUTO" ? { detected_source_lang: params.lang } : {};
   const mediaPatch = params.mediaKind !== "AUTO" ? { media_kind: params.mediaKind } : {};
   const summaryLangPatch =
@@ -111,7 +123,7 @@ function buildImportPayload(params: ImportFormState): RecommendedFeedImportReque
   if (params.importMode === "url") {
     return {
       mode: "url",
-      region: "Global-Region",
+      region: regionCode,
       source_url: params.sourceUrl.trim(),
       ...(params.title.trim() ? { title: params.title.trim() } : {}),
       ...excerptPatch,
@@ -145,7 +157,7 @@ function buildImportPayload(params: ImportFormState): RecommendedFeedImportReque
   }
   return {
     mode: "structured",
-    region: "Global-Region",
+    region: regionCode,
     title: params.title.trim(),
     ...excerptPatch,
     ...mediaPatch,
@@ -230,6 +242,7 @@ function QuickImportStructuredFields(props: {
 
 function QuickImportAdvancedFields(props: {
   readonly form: ImportFormState;
+  readonly regionCode: RegionCode;
   readonly onPatch: (patch: Partial<ImportFormState>) => void;
 }): ReactNode {
   const { form } = props;
@@ -352,7 +365,7 @@ function QuickImportAdvancedFields(props: {
           <span>导入后用模型生成标题和摘要，原文保持只读</span>
         </label>
         <span className="field-hint">
-          新帖子进入 Global-Region 草稿列，系统自动拦截违规互动计数并写入 SHA-256 校验值。
+          新帖子进入 {props.regionCode} 草稿列，系统自动拦截违规互动计数并写入 SHA-256 校验值。
         </span>
       </div>
     </div>
@@ -403,6 +416,7 @@ function QuickImportUrlBar(props: {
 }
 
 function QuickImportStrip(props: {
+  readonly regionCode: RegionCode;
   readonly busy: boolean;
   readonly onSubmit: (payload: RecommendedFeedImportRequest) => Promise<boolean>;
 }): ReactNode {
@@ -420,7 +434,7 @@ function QuickImportStrip(props: {
 
   const handleSubmit = async () => {
     if (!canSubmit || props.busy) return;
-    const ok = await props.onSubmit(buildImportPayload(form));
+    const ok = await props.onSubmit(buildImportPayload(form, props.regionCode));
     if (ok) {
       setForm(INITIAL_IMPORT_STATE);
       setExpanded(false);
@@ -478,7 +492,7 @@ function QuickImportStrip(props: {
       ) : null}
 
       {expanded || !isUrlMode ? (
-        <QuickImportAdvancedFields form={form} onPatch={patchForm} />
+        <QuickImportAdvancedFields form={form} regionCode={props.regionCode} onPatch={patchForm} />
       ) : null}
 
       {!isUrlMode ? (
@@ -503,11 +517,9 @@ function PipelineCardPrimaryAction(props: {
   readonly stage: PipelineStage;
   readonly isOperations: boolean;
   readonly busy: boolean;
-  readonly onWarmup: (postId: string) => void;
-  readonly onPublish: (postId: string) => void;
-  readonly onRequestTakedown: (item: RecommendedFeedAdminSummary) => void;
+  readonly actions: FeedCardActionHandlers;
 }): ReactNode {
-  const { item, stage, isOperations, busy } = props;
+  const { item, stage, isOperations, busy, actions } = props;
   if (!isOperations) {
     return item.is_sample ? <span className="metric-card-sub">固定置顶</span> : null;
   }
@@ -517,7 +529,7 @@ function PipelineCardPrimaryAction(props: {
         type="button"
         className="btn btn-primary"
         disabled={busy}
-        onClick={() => props.onWarmup(item.post_id)}
+        onClick={() => actions.onWarmup(item.post_id)}
       >
         <Flame size={13} strokeWidth={1.75} aria-hidden="true" />
         <span>生成音频</span>
@@ -530,10 +542,10 @@ function PipelineCardPrimaryAction(props: {
         type="button"
         className="btn btn-primary"
         disabled={busy}
-        onClick={() => props.onPublish(item.post_id)}
+        onClick={() => actions.onPublish(item.post_id)}
       >
         <CheckCircle2 size={13} strokeWidth={1.75} aria-hidden="true" />
-        <span>上架</span>
+        <span>上架帖子</span>
       </button>
     );
   }
@@ -547,20 +559,20 @@ function PipelineCardPrimaryAction(props: {
           type="button"
           className="btn"
           disabled={busy}
-          onClick={() => props.onWarmup(item.post_id)}
+          onClick={() => actions.onWarmup(item.post_id)}
         >
           <Flame size={12} strokeWidth={1.75} aria-hidden="true" />
-          <span>预热</span>
+          <span>预热音频</span>
         </button>
       ) : null}
       <button
         type="button"
         className="btn btn-danger"
         disabled={busy}
-        onClick={() => props.onRequestTakedown(item)}
+        onClick={() => actions.onRequestTakedown(item)}
       >
         <ShieldAlert size={13} strokeWidth={1.75} aria-hidden="true" />
-        <span>下架</span>
+        <span>下架帖子</span>
       </button>
     </div>
   );
@@ -571,13 +583,9 @@ function PipelineCard(props: {
   readonly stage: PipelineStage;
   readonly isOperations: boolean;
   readonly busy: boolean;
-  readonly onOpenDetail: (postId: string) => void;
-  readonly onWarmup: (postId: string) => void;
-  readonly onPublish: (postId: string) => void;
-  readonly onRequestTakedown: (item: RecommendedFeedAdminSummary) => void;
-  readonly onDelete: (postId: string) => void;
+  readonly actions: FeedCardActionHandlers;
 }): ReactNode {
-  const { item, stage } = props;
+  const { item, stage, actions } = props;
   const canDelete = props.isOperations && !item.is_sample && item.status !== "PUBLISHED";
   return (
     <article className="feed-pipeline-card">
@@ -623,10 +631,10 @@ function PipelineCard(props: {
             type="button"
             className="btn"
             disabled={props.busy}
-            onClick={() => props.onOpenDetail(item.post_id)}
+            onClick={() => actions.onOpenDetail(item.post_id)}
           >
             <Eye size={12} strokeWidth={1.75} aria-hidden="true" />
-            <span>{stage === "unwarmed" ? "详情与编辑" : "详情与试听"}</span>
+            <span>{stage === "unwarmed" ? "查看与编辑" : "查看与试听"}</span>
           </button>
           {canDelete ? (
             <button
@@ -634,7 +642,7 @@ function PipelineCard(props: {
               className="icon-btn"
               aria-label={`删除草稿 ${item.post_id}`}
               disabled={props.busy}
-              onClick={() => props.onDelete(item.post_id)}
+              onClick={() => actions.onDelete(item.post_id)}
             >
               <Trash2 size={13} strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -645,9 +653,7 @@ function PipelineCard(props: {
           stage={stage}
           isOperations={props.isOperations}
           busy={props.busy}
-          onWarmup={props.onWarmup}
-          onPublish={props.onPublish}
-          onRequestTakedown={props.onRequestTakedown}
+          actions={actions}
         />
       </div>
     </article>
@@ -663,11 +669,7 @@ function PipelineColumn(props: {
   readonly items: readonly RecommendedFeedAdminSummary[];
   readonly isOperations: boolean;
   readonly busy: boolean;
-  readonly onOpenDetail: (postId: string) => void;
-  readonly onWarmup: (postId: string) => void;
-  readonly onPublish: (postId: string) => void;
-  readonly onRequestTakedown: (item: RecommendedFeedAdminSummary) => void;
-  readonly onDelete: (postId: string) => void;
+  readonly actions: FeedCardActionHandlers;
 }): ReactNode {
   return (
     <section className="feed-pipeline-col" aria-label={props.title}>
@@ -694,11 +696,7 @@ function PipelineColumn(props: {
               stage={props.stage}
               isOperations={props.isOperations}
               busy={props.busy}
-              onOpenDetail={props.onOpenDetail}
-              onWarmup={props.onWarmup}
-              onPublish={props.onPublish}
-              onRequestTakedown={props.onRequestTakedown}
-              onDelete={props.onDelete}
+              actions={props.actions}
             />
           ))}
         </div>
@@ -739,7 +737,7 @@ function ArchivedPostsSection(props: {
                 onClick={() => props.onOpenDetail(item.post_id)}
               >
                 <Eye size={12} strokeWidth={1.75} aria-hidden="true" />
-                <span>详情</span>
+                <span>查看详情</span>
               </button>
               {props.isOperations ? (
                 <>
@@ -758,7 +756,7 @@ function ArchivedPostsSection(props: {
                     onClick={() => props.onDelete(item.post_id)}
                   >
                     <Trash2 size={12} strokeWidth={1.75} aria-hidden="true" />
-                    <span>删除</span>
+                    <span>删除帖子</span>
                   </button>
                 </>
               ) : null}
@@ -836,7 +834,7 @@ function DetailAudioSection(props: {
                 onClick={() => void props.onAuditionSlice(slice)}
               >
                 <Play size={12} strokeWidth={1.75} aria-hidden="true" />
-                <span>试听</span>
+                <span>试听音频</span>
               </button>
             </div>
           ))}
@@ -897,7 +895,7 @@ function DetailAndAuditionSideSheet(props: {
       footer={
         <>
           <button type="button" className="btn" onClick={props.onClose}>
-            关闭
+            关闭详情
           </button>
           {props.isOperations ? (
             <button
@@ -915,7 +913,7 @@ function DetailAndAuditionSideSheet(props: {
               }
             >
               <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden="true" />
-              <span>保存修改</span>
+              <span>保存推荐帖修改</span>
             </button>
           ) : null}
         </>
@@ -1079,7 +1077,7 @@ function TakedownSideSheet(props: {
       footer={
         <>
           <button type="button" className="btn" onClick={props.onClose}>
-            取消
+            取消操作
           </button>
           <button
             type="button"
@@ -1088,7 +1086,7 @@ function TakedownSideSheet(props: {
             onClick={() => void props.onConfirm(target.post_id, reason.trim())}
           >
             <ShieldAlert size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>确认下架</span>
+            <span>确认下架帖子</span>
           </button>
         </>
       }
@@ -1096,7 +1094,7 @@ function TakedownSideSheet(props: {
       <AlertBanner
         tone="p0"
         title="确认下架"
-        description={`下架后会立刻从 Global-Region 推荐流移除这篇帖子，删除关联的 ${target.audio_warmup.cache_keys.length} 个公共音频切片，并记录审计日志。`}
+        description={`下架后会立刻从 ${props.regionCode} 推荐流移除这篇帖子，删除关联的 ${target.audio_warmup.cache_keys.length} 个公共音频切片，并记录审计日志。`}
       />
       <div className="form-field">
         <label htmlFor="takedown-reason" className="form-label">
@@ -1120,11 +1118,7 @@ function PipelineBoard(props: {
   readonly stageLive: readonly RecommendedFeedAdminSummary[];
   readonly isOperations: boolean;
   readonly busy: boolean;
-  readonly onOpenDetail: (postId: string) => void;
-  readonly onWarmup: (postId: string) => void;
-  readonly onPublish: (postId: string) => void;
-  readonly onRequestTakedown: (item: RecommendedFeedAdminSummary) => void;
-  readonly onDelete: (postId: string) => void;
+  readonly actions: FeedCardActionHandlers;
 }): ReactNode {
   const showUnwarmed = props.stageUnwarmed.length > 0;
   const showReady = props.stageReady.length > 0;
@@ -1146,11 +1140,7 @@ function PipelineBoard(props: {
           items={props.stageUnwarmed}
           isOperations={props.isOperations}
           busy={props.busy}
-          onOpenDetail={props.onOpenDetail}
-          onWarmup={props.onWarmup}
-          onPublish={props.onPublish}
-          onRequestTakedown={props.onRequestTakedown}
-          onDelete={props.onDelete}
+          actions={props.actions}
         />
       ) : null}
       {showReady ? (
@@ -1161,11 +1151,7 @@ function PipelineBoard(props: {
           items={props.stageReady}
           isOperations={props.isOperations}
           busy={props.busy}
-          onOpenDetail={props.onOpenDetail}
-          onWarmup={props.onWarmup}
-          onPublish={props.onPublish}
-          onRequestTakedown={props.onRequestTakedown}
-          onDelete={props.onDelete}
+          actions={props.actions}
         />
       ) : null}
       <PipelineColumn
@@ -1177,11 +1163,7 @@ function PipelineBoard(props: {
         items={props.stageLive}
         isOperations={props.isOperations}
         busy={props.busy}
-        onOpenDetail={props.onOpenDetail}
-        onWarmup={props.onWarmup}
-        onPublish={props.onPublish}
-        onRequestTakedown={props.onRequestTakedown}
-        onDelete={props.onDelete}
+        actions={props.actions}
       />
     </div>
   );
@@ -1214,14 +1196,14 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
     setLoading(true);
     try {
       setErrorMsg(null);
-      const res = await props.client.listRecommendedFeedPosts({ region: "Global-Region" });
+      const res = await props.client.listRecommendedFeedPosts({ region: props.regionCode });
       setData(res);
     } catch (err) {
       setErrorMsg(toErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [props.client]);
+  }, [props.client, props.regionCode]);
 
   useEffect(() => {
     void reload();
@@ -1390,12 +1372,14 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
           </button>
           <button type="button" className="btn" disabled={loading} onClick={() => void reload()}>
             <RefreshCw size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>刷新</span>
+            <span>刷新列表</span>
           </button>
         </div>
       </div>
 
-      {isOperations ? <QuickImportStrip busy={busy} onSubmit={handleImport} /> : null}
+      {isOperations ? (
+        <QuickImportStrip regionCode={props.regionCode} busy={busy} onSubmit={handleImport} />
+      ) : null}
 
       {errorMsg ? <AlertBanner tone="p0" title="操作失败" description={errorMsg} /> : null}
 
@@ -1405,7 +1389,7 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
         <EmptyStateBox
           icon={<Volume2 size={20} strokeWidth={1.75} aria-hidden="true" />}
           title="正在加载推荐流..."
-          description="正在从 Global-Region 服务同步帖子状态。"
+          description={`正在从 ${props.regionCode} 服务同步帖子状态。`}
         />
       ) : (
         <PipelineBoard
@@ -1414,11 +1398,13 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
           stageLive={stageLive}
           isOperations={isOperations}
           busy={busy}
-          onOpenDetail={openDetail}
-          onWarmup={(id) => void handleWarmup(id)}
-          onPublish={handleQuickPublish}
-          onRequestTakedown={(target) => setTakedownTarget(target)}
-          onDelete={handleDelete}
+          actions={{
+            onOpenDetail: openDetail,
+            onWarmup: (id) => void handleWarmup(id),
+            onPublish: handleQuickPublish,
+            onRequestTakedown: (target) => setTakedownTarget(target),
+            onDelete: handleDelete,
+          }}
         />
       )}
 

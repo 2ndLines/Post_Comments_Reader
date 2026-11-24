@@ -1,4 +1,5 @@
 import { ADMIN_ERROR_CODE_LABELS } from "./copy-dict";
+import { DEFAULT_ADMIN_JWT_TEST_SECRET, signHs256Jwt } from "./hs256-jwt";
 import { LocalIsomorphicAdminStore, StoreServiceError } from "./local-demo-store";
 import {
   ADMIN_API_ROUTES,
@@ -9,6 +10,8 @@ import {
   type AdminBearerTokenPayload,
   type AdminErrorCode,
   type AdminErrorPayload,
+  type AdminLoginRequest,
+  type AdminLoginResponse,
   type AdminRole,
   type AdminSessionProfile,
   type AiGuardMetricsResponse,
@@ -80,16 +83,22 @@ export function decodeUtf8Base64Url(encoded: string): string {
   return new TextDecoder().decode(bytes);
 }
 
-export function encodeAdminBearerToken(claims: AdminBearerTokenPayload): string {
-  const canonical: AdminBearerTokenPayload = {
+export function encodeAdminBearerToken(
+  claims: AdminBearerTokenPayload,
+  secret: string = DEFAULT_ADMIN_JWT_TEST_SECRET,
+): string {
+  const iatSec = Math.floor(claims.last_active_epoch_ms / 1000);
+  const canonicalPayload = {
     admin_id: claims.admin_id,
     display_name: claims.display_name,
     bound_region: claims.bound_region,
     roles: [...claims.roles],
     mfa_verified: claims.mfa_verified,
     last_active_epoch_ms: claims.last_active_epoch_ms,
+    iat: iatSec,
+    exp: iatSec + 8 * 3600,
   };
-  return encodeUtf8Base64Url(JSON.stringify(canonical));
+  return signHs256Jwt(canonicalPayload, secret);
 }
 
 function isValidAdminTokenClaims(val: unknown): val is AdminBearerTokenPayload {
@@ -108,25 +117,28 @@ function isValidAdminTokenClaims(val: unknown): val is AdminBearerTokenPayload {
 }
 
 export function decodeAdminBearerToken(token: string): AdminBearerTokenPayload {
-  const rawJson = decodeUtf8Base64Url(token);
+  const segments = token.split(".");
+  if (segments.length !== 3 || !segments[1]) {
+    throw new Error("Invalid AdminBearerTokenPayload JWT structure");
+  }
+  const rawJson = decodeUtf8Base64Url(segments[1]);
   const parsed: unknown = JSON.parse(rawJson);
   if (!isValidAdminTokenClaims(parsed)) {
     throw new Error("Invalid AdminBearerTokenPayload structure");
   }
-  return parsed;
+  return {
+    admin_id: parsed.admin_id,
+    display_name: parsed.display_name,
+    bound_region: parsed.bound_region,
+    roles: [...parsed.roles],
+    mfa_verified: parsed.mfa_verified,
+    last_active_epoch_ms: parsed.last_active_epoch_ms,
+  };
 }
 
 export function createDemoAdminPersonas(region: RegionCode): readonly AdminBearerTokenPayload[] {
   const now = Date.now();
   return [
-    {
-      admin_id: "adm_super_admin",
-      display_name: "超级管理员",
-      bound_region: region,
-      roles: ["DEVOPS", "PM", "OPERATIONS", "SUPPORT", "APPROVER"] satisfies readonly AdminRole[],
-      mfa_verified: true,
-      last_active_epoch_ms: now,
-    },
     {
       admin_id: "adm_devops_lin",
       display_name: "林值班",
@@ -229,6 +241,8 @@ export class AdminApiClient {
   private readonly disableLocalFallback: boolean;
   private readonly localStore: LocalIsomorphicAdminStore;
   private activePersona: AdminBearerTokenPayload;
+  private signedBearerToken: string | null = null;
+  private csrfToken: string | null = null;
   private connectionMode: ClientConnectionMode = "LIVE_BACKEND";
 
   constructor(options: AdminApiClientOptions) {
@@ -261,7 +275,31 @@ export class AdminApiClient {
     return this.activePersona;
   }
 
+  hasSignedSession(): boolean {
+    return this.signedBearerToken !== null;
+  }
+
+  setSignedSession(accessToken: string, csrfToken: string, profile: AdminSessionProfile): void {
+    this.signedBearerToken = accessToken;
+    this.csrfToken = csrfToken;
+    this.activePersona = {
+      admin_id: profile.admin_id,
+      display_name: profile.display_name,
+      bound_region: profile.bound_region,
+      roles: [...profile.roles],
+      mfa_verified: profile.mfa_verified,
+      last_active_epoch_ms: Date.now(),
+    };
+  }
+
+  clearSignedSession(): void {
+    this.signedBearerToken = null;
+    this.csrfToken = null;
+  }
+
   setActivePersona(persona: AdminBearerTokenPayload): void {
+    this.signedBearerToken = null;
+    this.csrfToken = null;
     this.activePersona = {
       ...persona,
       roles: [...persona.roles],
@@ -275,12 +313,45 @@ export class AdminApiClient {
     };
   }
 
-  private buildHeaders(withIdempotency: boolean, hasJsonBody: boolean): Record<string, string> {
+  async loginWithCredentials(payload: AdminLoginRequest): Promise<AdminLoginResponse> {
+    const resp = await this.fetchFn(`${this.baseUrl}${ADMIN_API_ROUTES.authLogin}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Admin-Region": this.deploymentRegion,
+      },
+      body: JSON.stringify(payload),
+    });
+    const loginData = await this.parseLiveResponse<AdminLoginResponse>(resp);
+    this.setSignedSession(loginData.access_token, loginData.csrf_token, loginData.profile);
+    return loginData;
+  }
+
+  async logoutSession(): Promise<ActionAckResponse> {
+    try {
+      return await this.requestLiveEndpoint<ActionAckResponse>(ADMIN_API_ROUTES.authLogout, {
+        method: "POST",
+      });
+    } finally {
+      this.clearSignedSession();
+    }
+  }
+
+  private buildHeaders(
+    withIdempotency: boolean,
+    hasJsonBody: boolean,
+    method: "GET" | "POST" = "GET",
+  ): Record<string, string> {
+    const bearerToken = this.signedBearerToken ?? encodeAdminBearerToken(this.activePersona);
     const headers: Record<string, string> = {
-      Authorization: `Bearer ${encodeAdminBearerToken(this.activePersona)}`,
+      Authorization: `Bearer ${bearerToken}`,
       "X-Admin-Region": this.deploymentRegion,
       Accept: "application/json",
     };
+    if (method !== "GET" && this.csrfToken !== null) {
+      headers["X-Admin-CSRF"] = this.csrfToken;
+    }
     if (withIdempotency) {
       headers["X-Idempotency-Key"] = generateIdempotencyKey();
     }
@@ -304,7 +375,7 @@ export class AdminApiClient {
     ) => T,
   ): Promise<T> {
     const hasBody = init.bodyObj !== undefined;
-    const headers = this.buildHeaders(Boolean(init.withIdempotency), hasBody);
+    const headers = this.buildHeaders(Boolean(init.withIdempotency), hasBody, init.method);
     const fetchInit: RequestInit = {
       method: init.method,
       headers,
@@ -634,7 +705,7 @@ export class AdminApiClient {
     },
   ): Promise<T> {
     const hasBody = init.bodyObj !== undefined;
-    const headers = this.buildHeaders(Boolean(init.withIdempotency), hasBody);
+    const headers = this.buildHeaders(Boolean(init.withIdempotency), hasBody, init.method);
     const resp = await this.fetchFn(`${this.baseUrl}${pathAndQuery}`, {
       method: init.method,
       headers,

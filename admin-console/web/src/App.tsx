@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import {
+  AdminLoginScreen,
   ComplianceRegionBanner,
   CrossRegionMismatchFullScreen,
   GlobalStatusTopbar,
@@ -17,11 +18,7 @@ import {
   SidebarProvider,
 } from "./components/app-shell";
 import { AlertBanner, EmptyStateBox } from "./components/ui-primitives";
-import {
-  AdminApiClient,
-  type ClientConnectionMode,
-  createDemoAdminPersonas,
-} from "./protocols/api-client";
+import { AdminApiClient, AdminApiError, type ClientConnectionMode } from "./protocols/api-client";
 import {
   type ResolvedColorScheme,
   subscribeColorSchemeChanges,
@@ -31,7 +28,13 @@ import {
 import { ADMIN_ERROR_CODE_LABELS } from "./protocols/copy-dict";
 import { DEFAULT_GOVERNANCE_THRESHOLDS } from "./protocols/invariants";
 import { canAccessRoute, getVisibleRoutePaths } from "./protocols/rbac-nav";
-import type { AdminBearerTokenPayload, NavRoutePath, RegionCode } from "./protocols/types";
+import type {
+  AdminBearerTokenPayload,
+  AdminLoginRequest,
+  AdminSessionProfile,
+  NavRoutePath,
+  RegionCode,
+} from "./protocols/types";
 import {
   AccountsSubscriptionsView,
   ComputeMarginView,
@@ -54,6 +57,14 @@ import {
 } from "./views/ops-views";
 import { AbExperimentsView, ListeningBehaviorView, RuntimeParamsView } from "./views/product-views";
 
+const SESSION_STORAGE_KEY = "pcr_admin_signed_session_v1";
+
+interface StoredSignedSession {
+  readonly accessToken: string;
+  readonly csrfToken: string;
+  readonly profile: AdminSessionProfile;
+}
+
 const ROUTE_COMPONENTS: Record<NavRoutePath, ComponentType<ViewCommonProps>> = {
   "/ops/slo-gates": SloGatesView,
   "/ops/ai-sanity": AiSanityView,
@@ -74,13 +85,52 @@ const ROUTE_COMPONENTS: Record<NavRoutePath, ComponentType<ViewCommonProps>> = {
 };
 
 function resolveInstanceRegion(): RegionCode {
-  const params = new URLSearchParams(window.location.search);
-  const paramRegion = params.get("instance_region");
-  if (paramRegion === "CN-Region" || paramRegion === "Global-Region") {
-    return paramRegion;
-  }
   const metaEnv = (import.meta as { readonly env?: Record<string, string | undefined> }).env;
   return metaEnv?.VITE_ADMIN_REGION === "CN-Region" ? "CN-Region" : "Global-Region";
+}
+
+function readStoredSession(expectedRegion: RegionCode): StoredSignedSession | null {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredSignedSession>;
+    if (
+      typeof parsed.accessToken === "string" &&
+      typeof parsed.csrfToken === "string" &&
+      parsed.profile &&
+      parsed.profile.bound_region === expectedRegion &&
+      Array.isArray(parsed.profile.roles) &&
+      parsed.profile.roles.length > 0
+    ) {
+      return parsed as StoredSignedSession;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function persistSignedSession(session: StoredSignedSession | null): void {
+  try {
+    if (session === null) {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+function toPersonaFromProfile(profile: AdminSessionProfile): AdminBearerTokenPayload {
+  return {
+    admin_id: profile.admin_id,
+    display_name: profile.display_name,
+    bound_region: profile.bound_region,
+    roles: [...profile.roles],
+    mfa_verified: profile.mfa_verified,
+    last_active_epoch_ms: Date.now(),
+  };
 }
 
 function resolveInitialRoute(defaultRoute: NavRoutePath): string {
@@ -124,35 +174,90 @@ function ForbiddenRouteGuardView(props: {
 
 export function App(): ReactNode {
   const instanceRegion = useMemo(resolveInstanceRegion, []);
-  const personas = useMemo(() => createDemoAdminPersonas(instanceRegion), [instanceRegion]);
-  const defaultPersona = personas[0] ?? {
-    admin_id: "adm_super_admin",
-    display_name: "超级管理员",
-    bound_region: instanceRegion,
-    roles: ["DEVOPS", "PM", "OPERATIONS", "SUPPORT", "APPROVER"],
-    mfa_verified: true,
-    last_active_epoch_ms: Date.now(),
-  };
-
-  const client = useMemo(
-    () =>
-      new AdminApiClient({
-        deploymentRegion: instanceRegion,
-        initialPersona: defaultPersona,
-        disableLocalFallback: true,
-      }),
-    [instanceRegion, defaultPersona],
+  const [authSession, setAuthSession] = useState<StoredSignedSession | null>(() =>
+    readStoredSession(instanceRegion),
   );
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
 
-  const [currentPersona, setCurrentPersona] = useState<AdminBearerTokenPayload>(defaultPersona);
-  const [activeRoute, setActiveRoute] = useState<string>(() =>
-    resolveInitialRoute(getVisibleRoutePaths(defaultPersona.roles)[0] ?? "/ops/slo-gates"),
-  );
+  const client = useMemo(() => {
+    const instance = new AdminApiClient({
+      deploymentRegion: instanceRegion,
+      disableLocalFallback: true,
+    });
+    const initial = readStoredSession(instanceRegion);
+    if (initial) {
+      instance.setSignedSession(initial.accessToken, initial.csrfToken, initial.profile);
+    }
+    return instance;
+  }, [instanceRegion]);
+
+  const [activeRoute, setActiveRoute] = useState<string>(() => {
+    const initialRoles = authSession?.profile.roles ?? ["OPERATIONS"];
+    return resolveInitialRoute(getVisibleRoutePaths(initialRoles)[0] ?? "/governance/approvals");
+  });
   const [themeMode, setThemeMode] = useState<ResolvedColorScheme>(syncColorSchemeFromStorage);
   const [refreshToken, setRefreshToken] = useState(1);
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [lastRefreshText, setLastRefreshText] = useState(formatCurrentClock);
+  const [connMode, setConnMode] = useState<ClientConnectionMode>("LIVE_BACKEND");
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [idleTimeoutMin, setIdleTimeoutMin] = useState(
+    authSession?.profile.idle_timeout_min ?? DEFAULT_GOVERNANCE_THRESHOLDS.t_admin_idle_min,
+  );
+  const [remainingIdleSec, setRemainingIdleSec] = useState(
+    (authSession?.profile.idle_timeout_min ?? DEFAULT_GOVERNANCE_THRESHOLDS.t_admin_idle_min) * 60,
+  );
+
+  useEffect(() => subscribeColorSchemeChanges(setThemeMode), []);
+
+  const clearAuthAndReturnToLogin = useCallback(
+    (reasonMessage?: string) => {
+      client.clearSignedSession();
+      persistSignedSession(null);
+      setAuthSession(null);
+      setSessionError(null);
+      setCmdOpen(false);
+      if (reasonMessage) {
+        setLoginError(reasonMessage);
+      }
+    },
+    [client],
+  );
+
+  const navigateTo = useCallback((route: NavRoutePath) => {
+    window.history.pushState(null, "", route);
+    setActiveRoute(route);
+  }, []);
+
+  const syncSession = useCallback(async () => {
+    if (!authSession) {
+      return;
+    }
+    try {
+      const me = await client.getSessionMe();
+      setIdleTimeoutMin(me.idle_timeout_min);
+      setConnMode(client.getConnectionMode());
+      setSessionError(null);
+    } catch (err: unknown) {
+      setConnMode(client.getConnectionMode());
+      if (err instanceof AdminApiError && err.statusCode === 401) {
+        clearAuthAndReturnToLogin("当前登录凭证已失效或过期，请重新完成 MFA 身份认证。");
+        return;
+      }
+      setSessionError(err instanceof Error ? err.message : "区域治理后端服务暂时不可达");
+    }
+  }, [authSession, client, clearAuthAndReturnToLogin]);
 
   useEffect(() => {
+    if (authSession) {
+      client.setSignedSession(authSession.accessToken, authSession.csrfToken, authSession.profile);
+      void syncSession();
+    }
+  }, [authSession, client, syncSession]);
+
+  useEffect(() => {
+    if (!authSession) return;
     const onShortcut = (ev: globalThis.KeyboardEvent) => {
       if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
         ev.preventDefault();
@@ -161,44 +266,17 @@ export function App(): ReactNode {
     };
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
-  }, []);
-  const [lastRefreshText, setLastRefreshText] = useState(formatCurrentClock);
-  const [connMode, setConnMode] = useState<ClientConnectionMode>("LIVE_BACKEND");
-  const [sessionError, setSessionError] = useState<string | null>(null);
-  const [idleTimeoutMin, setIdleTimeoutMin] = useState(
-    DEFAULT_GOVERNANCE_THRESHOLDS.t_admin_idle_min,
-  );
-  const [remainingIdleSec, setRemainingIdleSec] = useState(
-    DEFAULT_GOVERNANCE_THRESHOLDS.t_admin_idle_min * 60,
-  );
-
-  useEffect(() => subscribeColorSchemeChanges(setThemeMode), []);
-
-  const syncSession = useCallback(async () => {
-    try {
-      const me = await client.getSessionMe();
-      setIdleTimeoutMin(me.idle_timeout_min);
-      setConnMode(client.getConnectionMode());
-      setSessionError(null);
-    } catch (err: unknown) {
-      setConnMode(client.getConnectionMode());
-      setSessionError(err instanceof Error ? err.message : "区域治理后端服务暂时不可达");
-    }
-  }, [client]);
+  }, [authSession]);
 
   useEffect(() => {
-    void syncSession();
-  }, [syncSession]);
-
-  useEffect(() => {
-    const onPop = () => setActiveRoute(window.location.pathname || "/ops/slo-gates");
+    const onPop = () => setActiveRoute(window.location.pathname || "/governance/approvals");
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   useEffect(() => {
+    if (!authSession) return;
     const resetIdle = () => {
-      client.touchActivity();
       setRemainingIdleSec(idleTimeoutMin * 60);
     };
     window.addEventListener("keydown", resetIdle);
@@ -211,27 +289,54 @@ export function App(): ReactNode {
       window.removeEventListener("pointerdown", resetIdle);
       window.clearInterval(timer);
     };
-  }, [client, idleTimeoutMin]);
+  }, [authSession, idleTimeoutMin]);
 
-  const navigateTo = useCallback((route: NavRoutePath) => {
-    const search = window.location.search;
-    window.history.pushState(null, "", `${route}${search}`);
-    setActiveRoute(route);
-  }, []);
+  const handleSubmitLogin = useCallback(
+    async (payload: AdminLoginRequest) => {
+      setLoginBusy(true);
+      setLoginError(null);
+      try {
+        const res = await client.loginWithCredentials(payload);
+        const nextSession: StoredSignedSession = {
+          accessToken: res.access_token,
+          csrfToken: res.csrf_token,
+          profile: res.profile,
+        };
+        persistSignedSession(nextSession);
+        setAuthSession(nextSession);
+        setIdleTimeoutMin(res.profile.idle_timeout_min);
+        setRemainingIdleSec(res.profile.idle_timeout_min * 60);
+        setConnMode("LIVE_BACKEND");
+        setLastRefreshText(formatCurrentClock());
+        if (!canAccessRoute(res.profile.roles, activeRoute)) {
+          const firstAuthorized =
+            getVisibleRoutePaths(res.profile.roles)[0] ?? "/governance/approvals";
+          navigateTo(firstAuthorized);
+        }
+        setRefreshToken((n) => n + 1);
+      } catch (err: unknown) {
+        setLoginError(
+          err instanceof Error
+            ? err.message
+            : "身份验证失败，请核对管理员账号、口令及 6 位 MFA 验证码。",
+        );
+      } finally {
+        setLoginBusy(false);
+      }
+    },
+    [activeRoute, client, navigateTo],
+  );
 
-  const handleSelectPersona = (next: AdminBearerTokenPayload) => {
-    const fresh: AdminBearerTokenPayload = { ...next, last_active_epoch_ms: Date.now() };
-    client.setActivePersona(fresh);
-    setCurrentPersona(fresh);
-    setRemainingIdleSec(idleTimeoutMin * 60);
-    if (!canAccessRoute(next.roles, activeRoute)) {
-      const firstValid = getVisibleRoutePaths(next.roles)[0] ?? "/governance/approvals";
-      navigateTo(firstValid);
-    }
-    setRefreshToken((n) => n + 1);
-    setLastRefreshText(formatCurrentClock());
-    void syncSession();
-  };
+  const handleLogout = useCallback(() => {
+    void (async () => {
+      try {
+        await client.logoutSession();
+      } catch {
+        // Always clear local session even if server already revoked token
+      }
+      clearAuthAndReturnToLogin();
+    })();
+  }, [client, clearAuthAndReturnToLogin]);
 
   const handleManualRefresh = useCallback(() => {
     setRefreshToken((n) => n + 1);
@@ -243,18 +348,25 @@ export function App(): ReactNode {
     setThemeMode(toggleColorScheme());
   }, []);
 
-  const handleReauthenticate = useCallback(() => {
-    client.touchActivity();
-    setRemainingIdleSec(idleTimeoutMin * 60);
-    setRefreshToken((n) => n + 1);
-  }, [client, idleTimeoutMin]);
+  if (!authSession) {
+    return (
+      <AdminLoginScreen
+        regionCode={instanceRegion}
+        busy={loginBusy}
+        errorMessage={loginError}
+        onSubmitLogin={handleSubmitLogin}
+      />
+    );
+  }
+
+  const currentPersona = toPersonaFromProfile(authSession.profile);
 
   if (currentPersona.bound_region !== instanceRegion) {
     return (
       <CrossRegionMismatchFullScreen
         instanceRegion={instanceRegion}
         tokenRegion={currentPersona.bound_region}
-        onResetToValidPersona={() => handleSelectPersona(defaultPersona)}
+        onReturnToLogin={() => clearAuthAndReturnToLogin("检测到跨区域凭证，已注销当前会话。")}
       />
     );
   }
@@ -279,8 +391,7 @@ export function App(): ReactNode {
         connectionMode={connMode}
         themeMode={themeMode}
         currentPersona={currentPersona}
-        personas={personas}
-        onSelectPersona={handleSelectPersona}
+        onLogout={handleLogout}
         onToggleTheme={handleToggleTheme}
         onOpenCommandPalette={() => setCmdOpen(true)}
         onManualRefresh={handleManualRefresh}
@@ -334,7 +445,7 @@ export function App(): ReactNode {
         open={remainingIdleSec === 0}
         regionCode={instanceRegion}
         idleTimeoutMin={idleTimeoutMin}
-        onReauthenticate={handleReauthenticate}
+        onReauthenticate={handleLogout}
       />
     </SidebarProvider>
   );

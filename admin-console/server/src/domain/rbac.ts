@@ -3,6 +3,7 @@ import type {
   ChangeRequestKind,
   ComputeCostReportResponse,
   OperationsOverviewResponse,
+  RuntimeParams,
 } from "./contracts.ts";
 
 const CHANGE_REQUEST_INITIATOR_ROLES: Readonly<Record<ChangeRequestKind, readonly AdminRole[]>> = {
@@ -15,6 +16,58 @@ const CHANGE_REQUEST_INITIATOR_ROLES: Readonly<Record<ChangeRequestKind, readonl
 };
 
 const FINANCIAL_AUTHORIZED_ROLES: readonly AdminRole[] = ["PM", "OPERATIONS", "APPROVER"];
+
+const PM_SYNTHESIS_PAUSE_FIELDS = new Set([
+  "pause_turn_ms",
+  "pause_topic_ms",
+  "pause_narrative_ms",
+]);
+
+function getAuthorizedRolesForRuntimeParamField(
+  group: keyof RuntimeParams,
+  field: string,
+): readonly AdminRole[] {
+  if (group === "selection" || group === "reranker") {
+    return ["PM"];
+  }
+  if (group === "commercial") {
+    return ["OPERATIONS"];
+  }
+  if (group === "synthesis") {
+    return PM_SYNTHESIS_PAUSE_FIELDS.has(field) ? ["PM"] : ["DEVOPS"];
+  }
+  return ["DEVOPS"];
+}
+
+export function findUnauthorizedRuntimeParamFields(
+  callerRoles: readonly AdminRole[],
+  beforeParams: RuntimeParams,
+  afterParams: RuntimeParams,
+): string[] {
+  const unauthorized: string[] = [];
+  const groups = [
+    "selection",
+    "ingestion",
+    "reranker",
+    "synthesis",
+    "client_limits",
+    "commercial",
+  ] as const;
+
+  for (const group of groups) {
+    const beforeGroup = beforeParams[group] as Record<string, number>;
+    const afterGroup = afterParams[group] as Record<string, number>;
+    for (const field of Object.keys(afterGroup)) {
+      if (beforeGroup[field] !== afterGroup[field]) {
+        const allowedRoles = getAuthorizedRolesForRuntimeParamField(group, field);
+        if (!hasAnyRequiredRole(callerRoles, allowedRoles)) {
+          unauthorized.push(`${group}.${field}`);
+        }
+      }
+    }
+  }
+  return unauthorized;
+}
 
 export function hasAnyRequiredRole(
   callerRoles: readonly AdminRole[],

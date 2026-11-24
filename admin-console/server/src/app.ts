@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { Context } from "hono";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { LocalGoldenEvalGateAdapter } from "./adapters/local/local-golden-gate.ts";
@@ -9,6 +10,8 @@ import {
   type ActionAckResponse,
   type AdminGovernanceConfig,
   AdminGovernanceConfigSchema,
+  AdminLoginRequestSchema,
+  type AdminLoginResponse,
   type AdminSessionProfile,
   AuditLogQuerySchema,
   ChangeRequestListQuerySchema,
@@ -21,6 +24,7 @@ import {
   type OperationsOverviewResponse,
   PublicCachePurgeRequestSchema,
   ReviewChangeRequestPayloadSchema,
+  RuntimeParamsSchema,
   type StaticSamplePostItem,
   SubmitChangeRequestPayloadSchema,
   UpsertRateCardRequestSchema,
@@ -31,6 +35,7 @@ import { buildSanitizedLogExport, sanitizeExceptionRecords } from "./domain/log-
 import {
   assertMakerCheckerSeparation,
   canSubmitChangeRequestKind,
+  findUnauthorizedRuntimeParamFields,
   getAllowedInitiatorRoles,
   maskComputeCostReportForRoles,
   maskOperationsOverviewForRoles,
@@ -38,8 +43,13 @@ import {
 } from "./domain/rbac.ts";
 import {
   type AdminAppEnv,
+  AdminOperatorDirectory,
+  AdminSessionRevocationRegistry,
+  DEFAULT_ADMIN_JWT_TEST_SECRET,
   IdempotencyRegistry,
+  computeAdminCsrfToken,
   createZeroTrustAuthMiddleware,
+  encodeAdminBearerToken,
   jsonAdminError,
   parseStrictJsonBody,
   parseStrictQuery,
@@ -64,6 +74,9 @@ export interface CreateAdminAppOptions {
   clockEpochMs?: () => number;
   bffOrigin?: string;
   bffFetchImpl?: typeof fetch;
+  jwtSigningSecret?: string;
+  allowedCorsOrigins?: readonly string[];
+  operatorPassword?: string;
 }
 
 interface AppDependencies {
@@ -74,6 +87,30 @@ interface AppDependencies {
   liveDataProvider?: LiveOperationsDataProvider | undefined;
   clockEpochMs: () => number;
   idempotency: IdempotencyRegistry;
+  jwtSigningSecret: string;
+  revocations: AdminSessionRevocationRegistry;
+  operatorDirectory: AdminOperatorDirectory;
+}
+
+const DEFAULT_ALLOWED_CORS_ORIGINS: readonly string[] = [
+  "http://127.0.0.1:5178",
+  "http://localhost:5178",
+];
+
+function resolveAllowedCorsOrigins(explicit?: readonly string[]): ReadonlySet<string> {
+  if (explicit !== undefined && explicit.length > 0) {
+    return new Set(explicit);
+  }
+  const envRaw = process.env.ADMIN_CORS_ORIGINS;
+  if (envRaw !== undefined && envRaw.trim().length > 0) {
+    return new Set(
+      envRaw
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0),
+    );
+  }
+  return new Set(DEFAULT_ALLOWED_CORS_ORIGINS);
 }
 
 function aggregateGrowthOverview(
@@ -129,6 +166,118 @@ function registerSessionAndObservabilityRoutes(
   app: Hono<AdminAppEnv>,
   deps: AppDependencies,
 ): void {
+  app.post("/admin/v1/auth/login", async (c) => {
+    const headerRegion = c.req.header("X-Admin-Region");
+    if (headerRegion !== undefined && headerRegion !== deps.config.serverRegion) {
+      return jsonAdminError(
+        c,
+        403,
+        "ADMIN_REGION_MISMATCH",
+        "X-Admin-Region header must match the locked regional admin gateway instance",
+      );
+    }
+
+    const parsed = await parseStrictJsonBody(c, AdminLoginRequestSchema);
+    if (!parsed.ok) return parsed.response;
+
+    const operator = deps.operatorDirectory.authenticate(
+      parsed.data.admin_id,
+      parsed.data.password,
+      parsed.data.mfa_code,
+    );
+    if (operator === null) {
+      return jsonAdminError(
+        c,
+        401,
+        "ADMIN_UNAUTHENTICATED",
+        "Invalid operator credentials or 6-digit MFA verification code",
+      );
+    }
+
+    const nowEpochMs = deps.clockEpochMs();
+    const sessionTtlSec = 8 * 3600;
+    const jti = `jti_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const accessToken = encodeAdminBearerToken(
+      {
+        admin_id: operator.admin_id,
+        display_name: operator.display_name,
+        bound_region: operator.bound_region,
+        roles: [...operator.roles],
+        mfa_verified: true,
+        last_active_epoch_ms: nowEpochMs,
+      },
+      {
+        secret: deps.jwtSigningSecret,
+        expiresInSec: sessionTtlSec,
+        issuedAtEpochMs: nowEpochMs,
+        jti,
+        csrfBound: true,
+      },
+    );
+    const csrfToken = computeAdminCsrfToken(jti, deps.jwtSigningSecret);
+
+    deps.store.appendAuditLog({
+      regionCode: deps.config.serverRegion,
+      occurredAtEpochMs: nowEpochMs,
+      actorAdminId: operator.admin_id,
+      actorRole: selectActorRole(operator.roles),
+      sourceIpMasked: c.get("sourceIpMasked"),
+      actionKind: "ADMIN_LOGIN",
+      targetResourceId: jti,
+      afterSnapshotJson: JSON.stringify({
+        bound_region: operator.bound_region,
+        roles: operator.roles,
+        mfa_verified: true,
+      }),
+    });
+
+    const response: AdminLoginResponse = {
+      access_token: accessToken,
+      csrf_token: csrfToken,
+      expires_at_epoch_ms: nowEpochMs + sessionTtlSec * 1000,
+      profile: {
+        admin_id: operator.admin_id,
+        display_name: operator.display_name,
+        bound_region: operator.bound_region,
+        roles: [...operator.roles],
+        mfa_verified: true,
+        idle_timeout_min: deps.config.idleTimeoutMin,
+      },
+    };
+    return c.json(response, 200);
+  });
+
+  app.post(
+    "/admin/v1/auth/logout",
+    requireAdminRoles(["DEVOPS", "PM", "OPERATIONS", "SUPPORT", "APPROVER"]),
+    (c) => {
+      const claims = c.get("adminClaims");
+      const nowEpochMs = deps.clockEpochMs();
+      const jti = c.get("tokenJti");
+      if (jti !== undefined) {
+        deps.revocations.revoke(jti, nowEpochMs + 24 * 3600 * 1000);
+      }
+
+      const auditEntry = deps.store.appendAuditLog({
+        regionCode: deps.config.serverRegion,
+        occurredAtEpochMs: nowEpochMs,
+        actorAdminId: claims.admin_id,
+        actorRole: selectActorRole(claims.roles),
+        sourceIpMasked: c.get("sourceIpMasked"),
+        actionKind: "ADMIN_LOGOUT",
+        targetResourceId: jti ?? claims.admin_id,
+        afterSnapshotJson: JSON.stringify({ revoked_jti: jti ?? null }),
+      });
+
+      const ack: ActionAckResponse = {
+        acknowledged: true,
+        audit_id: auditEntry.audit_id,
+        applied_at_epoch_ms: nowEpochMs,
+      };
+      return c.json(ack, 200);
+    },
+  );
+
   app.get(
     "/admin/v1/session/me",
     requireAdminRoles(["DEVOPS", "PM", "OPERATIONS", "SUPPORT", "APPROVER"]),
@@ -313,6 +462,11 @@ function registerOpsRoutes(app: Hono<AdminAppEnv>, deps: AppDependencies): void 
       return jsonAdminError(c, 422, exportRes.errorCode, exportRes.message);
     }
 
+    const exportSha256 = crypto
+      .createHash("sha256")
+      .update(JSON.stringify(exportRes.envelope))
+      .digest("hex");
+
     deps.store.appendAuditLog({
       regionCode: deps.config.serverRegion,
       occurredAtEpochMs: nowEpochMs,
@@ -322,6 +476,13 @@ function registerOpsRoutes(app: Hono<AdminAppEnv>, deps: AppDependencies): void 
       actionKind: "SANITIZED_LOG_EXPORT",
       targetResourceId: exportId,
       afterSnapshotJson: JSON.stringify({
+        filters: {
+          service_name: parsed.data.service_name ?? null,
+          error_code: parsed.data.error_code ?? null,
+          start_epoch_ms: parsed.data.start_epoch_ms,
+          end_epoch_ms: parsed.data.end_epoch_ms,
+        },
+        export_sha256: exportSha256,
         record_count: exportRes.envelope.record_count,
         payload_size_bytes: exportRes.envelope.payload_size_bytes,
       }),
@@ -545,6 +706,61 @@ function applyApprovedTelemetrySideEffects(
   }
 }
 
+async function handleChangeRequestReview(
+  c: Context<AdminAppEnv>,
+  deps: AppDependencies,
+  decision: "APPROVE" | "REJECT",
+): Promise<Response> {
+  const parsed = await parseStrictJsonBody(c, ReviewChangeRequestPayloadSchema);
+  if (!parsed.ok) return parsed.response;
+
+  const requestId = c.req.param("request_id") ?? "";
+  const existing = deps.store.getChangeRequestById(deps.config.serverRegion, requestId);
+  if (existing === null) {
+    return jsonAdminError(c, 404, "RESOURCE_NOT_FOUND", `Change request ${requestId} not found`);
+  }
+
+  const claims = c.get("adminClaims");
+  const mcCheck = assertMakerCheckerSeparation(existing.proposed_by_admin_id, claims.admin_id);
+  if (!mcCheck.ok) {
+    return jsonAdminError(c, 403, mcCheck.errorCode, mcCheck.message);
+  }
+
+  if (existing.approval_status !== "PENDING_APPROVAL") {
+    return jsonAdminError(
+      c,
+      422,
+      "SCHEMA_INVARIANT_VIOLATION",
+      `Change request ${requestId} is in ${existing.approval_status} state`,
+    );
+  }
+
+  const nowEpochMs = deps.clockEpochMs();
+  const reviewInput = {
+    regionCode: deps.config.serverRegion,
+    requestId,
+    approverAdminId: claims.admin_id,
+    approverRole: selectActorRole(claims.roles, ["APPROVER"]),
+    sourceIpMasked: c.get("sourceIpMasked"),
+    reviewComment: parsed.data.review_comment,
+    reviewedAtEpochMs: nowEpochMs,
+  };
+
+  if (decision === "APPROVE") {
+    const approved = deps.store.approveChangeRequest(reviewInput);
+    applyApprovedTelemetrySideEffects(
+      approved.request_kind,
+      approved.after_payload,
+      nowEpochMs,
+      deps,
+    );
+    return c.json(approved, 200);
+  }
+
+  const rejected = deps.store.rejectChangeRequest(reviewInput);
+  return c.json(rejected, 200);
+}
+
 function registerGovernanceRoutes(app: Hono<AdminAppEnv>, deps: AppDependencies): void {
   const idemGuard = deps.idempotency.createMiddleware();
 
@@ -591,6 +807,24 @@ function registerGovernanceRoutes(app: Hono<AdminAppEnv>, deps: AppDependencies)
         return jsonAdminError(c, 422, gateRes.errorCode, gateRes.message);
       }
 
+      if (parsed.data.request_kind === "RUNTIME_PARAMS") {
+        const beforeParams = RuntimeParamsSchema.parse(gateRes.proposal.beforePayload);
+        const afterParams = RuntimeParamsSchema.parse(gateRes.proposal.afterPayload);
+        const unauthorizedFields = findUnauthorizedRuntimeParamFields(
+          claims.roles,
+          beforeParams,
+          afterParams,
+        );
+        if (unauthorizedFields.length > 0) {
+          return jsonAdminError(
+            c,
+            403,
+            "ADMIN_RBAC_FORBIDDEN",
+            `Caller role lacks write permission for runtime parameter field(s): ${unauthorizedFields.join(", ")}`,
+          );
+        }
+      }
+
       const nowEpochMs = deps.clockEpochMs();
       const initiatorRole = selectActorRole(
         claims.roles,
@@ -629,104 +863,14 @@ function registerGovernanceRoutes(app: Hono<AdminAppEnv>, deps: AppDependencies)
     "/admin/v1/governance/change-requests/:request_id/approve",
     requireAdminRoles(["APPROVER"]),
     idemGuard,
-    async (c) => {
-      const parsed = await parseStrictJsonBody(c, ReviewChangeRequestPayloadSchema);
-      if (!parsed.ok) return parsed.response;
-
-      const requestId = c.req.param("request_id");
-      const existing = deps.store.getChangeRequestById(deps.config.serverRegion, requestId);
-      if (existing === null) {
-        return jsonAdminError(
-          c,
-          404,
-          "RESOURCE_NOT_FOUND",
-          `Change request ${requestId} not found`,
-        );
-      }
-
-      const claims = c.get("adminClaims");
-      const mcCheck = assertMakerCheckerSeparation(existing.proposed_by_admin_id, claims.admin_id);
-      if (!mcCheck.ok) {
-        return jsonAdminError(c, 403, mcCheck.errorCode, mcCheck.message);
-      }
-
-      if (existing.approval_status !== "PENDING_APPROVAL") {
-        return jsonAdminError(
-          c,
-          422,
-          "SCHEMA_INVARIANT_VIOLATION",
-          `Change request ${requestId} is in ${existing.approval_status} state`,
-        );
-      }
-
-      const nowEpochMs = deps.clockEpochMs();
-      const approved = deps.store.approveChangeRequest({
-        regionCode: deps.config.serverRegion,
-        requestId,
-        approverAdminId: claims.admin_id,
-        approverRole: selectActorRole(claims.roles, ["APPROVER"]),
-        sourceIpMasked: c.get("sourceIpMasked"),
-        reviewComment: parsed.data.review_comment,
-        reviewedAtEpochMs: nowEpochMs,
-      });
-
-      applyApprovedTelemetrySideEffects(
-        approved.request_kind,
-        approved.after_payload,
-        nowEpochMs,
-        deps,
-      );
-      return c.json(approved, 200);
-    },
+    (c) => handleChangeRequestReview(c, deps, "APPROVE"),
   );
 
   app.post(
     "/admin/v1/governance/change-requests/:request_id/reject",
     requireAdminRoles(["APPROVER"]),
     idemGuard,
-    async (c) => {
-      const parsed = await parseStrictJsonBody(c, ReviewChangeRequestPayloadSchema);
-      if (!parsed.ok) return parsed.response;
-
-      const requestId = c.req.param("request_id");
-      const existing = deps.store.getChangeRequestById(deps.config.serverRegion, requestId);
-      if (existing === null) {
-        return jsonAdminError(
-          c,
-          404,
-          "RESOURCE_NOT_FOUND",
-          `Change request ${requestId} not found`,
-        );
-      }
-
-      const claims = c.get("adminClaims");
-      const mcCheck = assertMakerCheckerSeparation(existing.proposed_by_admin_id, claims.admin_id);
-      if (!mcCheck.ok) {
-        return jsonAdminError(c, 403, mcCheck.errorCode, mcCheck.message);
-      }
-
-      if (existing.approval_status !== "PENDING_APPROVAL") {
-        return jsonAdminError(
-          c,
-          422,
-          "SCHEMA_INVARIANT_VIOLATION",
-          `Change request ${requestId} is in ${existing.approval_status} state`,
-        );
-      }
-
-      const nowEpochMs = deps.clockEpochMs();
-      const rejected = deps.store.rejectChangeRequest({
-        regionCode: deps.config.serverRegion,
-        requestId,
-        approverAdminId: claims.admin_id,
-        approverRole: selectActorRole(claims.roles, ["APPROVER"]),
-        sourceIpMasked: c.get("sourceIpMasked"),
-        reviewComment: parsed.data.review_comment,
-        reviewedAtEpochMs: nowEpochMs,
-      });
-
-      return c.json(rejected, 200);
-    },
+    (c) => handleChangeRequestReview(c, deps, "REJECT"),
   );
 }
 
@@ -892,17 +1036,37 @@ export function createAdminServerBundle(options?: CreateAdminAppOptions): AdminS
   const telemetry = options?.telemetry ?? new LocalTelemetryAdapter();
   const goldenGate = options?.goldenGate ?? new LocalGoldenEvalGateAdapter();
   const idempotency = new IdempotencyRegistry();
+  const revocations = new AdminSessionRevocationRegistry();
+  const jwtSigningSecret =
+    options?.jwtSigningSecret ?? process.env.ADMIN_JWT_SECRET ?? DEFAULT_ADMIN_JWT_TEST_SECRET;
+  const operatorDirectory = new AdminOperatorDirectory(
+    mergedConfig.serverRegion,
+    options?.operatorPassword,
+  );
+  const allowedCorsOrigins = resolveAllowedCorsOrigins(options?.allowedCorsOrigins);
 
   const app = new Hono<AdminAppEnv>();
   app.use(
     "/admin/*",
     cors({
-      origin: "*",
+      origin: (reqOrigin) => (allowedCorsOrigins.has(reqOrigin) ? reqOrigin : ""),
       allowMethods: ["GET", "POST", "OPTIONS"],
-      allowHeaders: ["Authorization", "Content-Type", "X-Admin-Region", "X-Idempotency-Key"],
+      allowHeaders: [
+        "Authorization",
+        "Content-Type",
+        "X-Admin-Region",
+        "X-Idempotency-Key",
+        "X-Admin-CSRF",
+      ],
     }),
   );
-  app.use("/admin/v1/*", createZeroTrustAuthMiddleware(mergedConfig, clockEpochMs));
+  app.use(
+    "/admin/v1/*",
+    createZeroTrustAuthMiddleware(mergedConfig, clockEpochMs, {
+      jwtSigningSecret,
+      revocations,
+    }),
+  );
 
   const deps: AppDependencies = {
     config: mergedConfig,
@@ -912,6 +1076,9 @@ export function createAdminServerBundle(options?: CreateAdminAppOptions): AdminS
     liveDataProvider: options?.liveDataProvider,
     clockEpochMs,
     idempotency,
+    jwtSigningSecret,
+    revocations,
+    operatorDirectory,
   };
 
   registerSessionAndObservabilityRoutes(app, deps);

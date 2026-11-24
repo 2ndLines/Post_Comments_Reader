@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +22,7 @@ import {
   formatSec,
   interpolateCopy,
 } from "../src/protocols/copy-dict";
+import { DEFAULT_ADMIN_JWT_TEST_SECRET } from "../src/protocols/hs256-jwt";
 import {
   DEFAULT_RUNTIME_PARAMS,
   computeRuntimeParamsDiff,
@@ -742,37 +744,61 @@ describe("Bearer Token UTF-8 Base64URL & Dual-Mode Adaptive API Client", () => {
     }
   });
 
-  it("provides default full-access super admin persona across all routes while preserving Maker-Checker self-approval guard", () => {
+  it("omits super admin across all personas, emits valid HS256 JWT signatures, and aligns local-store RBAC initiators", async () => {
     const personas = createDemoAdminPersonas("Global-Region");
-    const superAdmin = personas[0];
-    expect(superAdmin?.admin_id).toBe("adm_super_admin");
-    expect(superAdmin?.roles).toEqual(["DEVOPS", "PM", "OPERATIONS", "SUPPORT", "APPROVER"]);
+    expect(personas).toHaveLength(6);
+    expect(personas.some((p) => p.admin_id === "adm_super_admin")).toBe(false);
+    for (const persona of personas) {
+      expect(persona.roles).toHaveLength(1);
+    }
 
-    const superRoles = superAdmin?.roles ?? [];
-    expect(getVisibleRoutePaths(superRoles)).toHaveLength(16);
-    expect(canViewFinancialMetrics(superRoles)).toBe(true);
-    expect(canEditRuntimeParamField(superRoles, "selection", "n_brief")).toBe(true);
-    expect(canEditRuntimeParamField(superRoles, "ingestion", "b_max_bytes")).toBe(true);
-    expect(canEditRuntimeParamField(superRoles, "commercial", "p_plus_usd")).toBe(true);
-    expect(canEditRuntimeParamField(superRoles, "synthesis", "k_voice")).toBe(true);
+    // Verify pure-TS HS256 JWT signature matches Node crypto HMAC-SHA256 byte-for-byte
+    const sampleClaims: AdminBearerTokenPayload = {
+      admin_id: "adm_ops_chen",
+      display_name: "陈运营",
+      bound_region: "Global-Region",
+      roles: ["OPERATIONS"],
+      mfa_verified: true,
+      last_active_epoch_ms: 1_763_653_169_000,
+    };
+    const jwt = encodeAdminBearerToken(sampleClaims);
+    const parts = jwt.split(".");
+    expect(parts).toHaveLength(3);
+    const expectedSig = crypto
+      .createHmac("sha256", DEFAULT_ADMIN_JWT_TEST_SECRET)
+      .update(`${parts[0]}.${parts[1]}`)
+      .digest("base64url");
+    expect(parts[2]).toBe(expectedSig);
+    expect(decodeAdminBearerToken(jwt)).toEqual(sampleClaims);
 
-    // Self-approval remains strictly blocked even for full-role super admin
-    const selfDecision = canApproveChangeRequest({
-      approverAdminId: "adm_super_admin",
-      approverRoles: superRoles,
-      proposedByAdminId: "adm_super_admin",
-      approvalStatus: "PENDING_APPROVAL",
+    // Local fallback store aligns STATIC_SAMPLE_POST (OPERATIONS-only) & AB_EXPERIMENT (PM-only)
+    const offlineClient = new AdminApiClient({
+      deploymentRegion: "CN-Region",
+      fetchImpl: async () => {
+        throw new TypeError("Offline");
+      },
     });
-    expect(selfDecision.allowed).toBe(false);
-    expect(selfDecision.reason).toBe("SELF_APPROVAL_BLOCKED");
-
-    // Can approve change requests proposed by another admin
-    const peerDecision = canApproveChangeRequest({
-      approverAdminId: "adm_super_admin",
-      approverRoles: superRoles,
-      proposedByAdminId: "adm_ops_chen",
-      approvalStatus: "PENDING_APPROVAL",
+    offlineClient.setActivePersona({
+      admin_id: "adm_pm_zhou",
+      display_name: "周产品",
+      bound_region: "CN-Region",
+      roles: ["PM"],
+      mfa_verified: true,
+      last_active_epoch_ms: Date.now(),
     });
-    expect(peerDecision.allowed).toBe(true);
+    await expect(
+      offlineClient.submitChangeRequest({
+        request_kind: "STATIC_SAMPLE_POST",
+        after_payload: {
+          sample_id: "smp_pm_forbidden",
+          title: "PM Forbidden Sample",
+          language_code: "zh-CN",
+          manifest_url: "https://static-cn.reader.internal/samples/smp_pm_forbidden/manifest.json",
+          package_sha256: "a".repeat(64),
+          package_size_bytes: 1024,
+          is_published: true,
+        },
+      }),
+    ).rejects.toMatchObject({ errorCode: "ADMIN_RBAC_FORBIDDEN" });
   });
 });

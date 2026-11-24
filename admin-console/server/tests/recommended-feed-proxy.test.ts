@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAdminServerBundle } from "../src/app.ts";
+import { createAdminServerBundle, encodeAdminBearerToken } from "../src/index.ts";
 
 function makeAdminBearerToken(claims: {
   readonly admin_id: string;
@@ -17,7 +17,7 @@ function makeAdminBearerToken(claims: {
     mfa_verified: claims.mfa_verified ?? true,
     last_active_epoch_ms: claims.last_active_epoch_ms ?? 1_760_000_000_000,
   };
-  return `Bearer ${Buffer.from(JSON.stringify(payload), "utf8").toString("base64url")}`;
+  return `Bearer ${encodeAdminBearerToken(payload)}`;
 }
 
 function createMockBffFeedFetch(
@@ -210,14 +210,64 @@ describe("Admin Console Recommended Feed Proxy & RBAC/Audit Enforcement", () => 
     );
     expect(takedownRes.status).toBe(200);
 
-    // Verify sanitized audit log entry was written with zero raw post text or URL
+    // Verify sanitized audit log entries were written for import, warmup, and takedown
     const audits = bundle.store.listAuditLogs("Global-Region", 20);
     const takedownAudit = audits.find(
       (entry) =>
         entry.action_kind === "PUBLIC_CACHE_PURGE" && entry.target_resource_id === "feed_admin_01",
     );
+    const importAudit = audits.find(
+      (entry) =>
+        entry.action_kind === "CHANGE_REQUEST_SUBMIT" &&
+        entry.target_resource_id === "feed_admin_01",
+    );
     expect(takedownAudit).toBeDefined();
+    expect(importAudit).toBeDefined();
     expect(takedownAudit?.actor_admin_id).toBe("adm_ops_chen");
     expect(seenRequests.length).toBeGreaterThanOrEqual(5);
+
+    // Verify strict Zod validation rejects unknown fields (422)
+    const unknownFieldRes = await bundle.app.request(
+      "/admin/v1/operations/recommended-feed/import",
+      {
+        method: "POST",
+        headers: {
+          ...opsHeaders,
+          "Content-Type": "application/json",
+          "X-Idempotency-Key": "idem-ops-unknown-1",
+        },
+        body: JSON.stringify({
+          mode: "url",
+          source_url: "https://example.org/post/2",
+          custom_prompt: "FORBIDDEN_EXTRA_FIELD",
+        }),
+      },
+    );
+    expect(unknownFieldRes.status).toBe(422);
+
+    // Verify cross-region query and import body are rejected with 403 ADMIN_REGION_MISMATCH
+    const crossRegionListRes = await bundle.app.request(
+      "/admin/v1/operations/recommended-feed?region=CN-Region",
+      { headers: opsHeaders },
+    );
+    expect(crossRegionListRes.status).toBe(403);
+
+    const crossRegionImportRes = await bundle.app.request(
+      "/admin/v1/operations/recommended-feed/import",
+      {
+        method: "POST",
+        headers: {
+          ...opsHeaders,
+          "Content-Type": "application/json",
+          "X-Idempotency-Key": "idem-ops-cross-reg-1",
+        },
+        body: JSON.stringify({
+          mode: "url",
+          region: "CN-Region",
+          source_url: "https://example.org/post/3",
+        }),
+      },
+    );
+    expect(crossRegionImportRes.status).toBe(403);
   });
 });

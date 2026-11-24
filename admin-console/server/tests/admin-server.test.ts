@@ -8,11 +8,13 @@ import {
   AdminAuditLogEntrySchema,
   type AdminBearerClaims,
   AdminErrorPayloadSchema,
+  AdminLoginResponseSchema,
   type AdminRole,
   AdminSessionProfileSchema,
   AiGuardMetricsResponseSchema,
   ChangeRequestItemSchema,
   ComputeCostReportResponseSchema,
+  DEFAULT_LOCAL_OPERATOR_PASSWORD,
   ErasureTrackingJobItemSchema,
   IngestionHealthResponseSchema,
   LocalTelemetryAdapter,
@@ -1233,5 +1235,154 @@ describe("Full Coverage of Remaining OpenAPI Endpoints & Strict Unknown-Field Re
     expect(AdminErrorPayloadSchema.parse(await subOverflow.json()).error_code).toBe(
       "SCHEMA_INVARIANT_VIOLATION",
     );
+  });
+
+  it("rejects unsigned Base64 JSON tokens, tampered HS256 signatures, and expired JWT exp with 401", async () => {
+    const { app } = createAdminServerBundle({ clockEpochMs: () => FIXED_NOW_EPOCH_MS });
+    const claims: AdminBearerClaims = {
+      admin_id: "adm_forged_01",
+      display_name: "Forged Operator",
+      bound_region: "CN-Region",
+      roles: ["APPROVER"],
+      mfa_verified: true,
+      last_active_epoch_ms: FIXED_NOW_EPOCH_MS - 10_000,
+    };
+
+    // 1. Unsigned 1-part Base64URL JSON token rejected
+    const unsignedToken = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
+    const unsignedRes = await app.request("/admin/v1/session/me", {
+      headers: {
+        Authorization: `Bearer ${unsignedToken}`,
+        "X-Admin-Region": "CN-Region",
+      },
+    });
+    expect(unsignedRes.status).toBe(401);
+    expect(AdminErrorPayloadSchema.parse(await unsignedRes.json()).error_code).toBe(
+      "ADMIN_UNAUTHENTICATED",
+    );
+
+    // 2. Wrong secret / tampered signature rejected
+    const wrongSecretToken = encodeAdminBearerToken(claims, { secret: "wrong_secret_key_123456" });
+    const tamperedRes = await app.request("/admin/v1/session/me", {
+      headers: {
+        Authorization: `Bearer ${wrongSecretToken}`,
+        "X-Admin-Region": "CN-Region",
+      },
+    });
+    expect(tamperedRes.status).toBe(401);
+
+    // 3. Expired exp rejected
+    const expiredJwt = encodeAdminBearerToken(claims, {
+      issuedAtEpochMs: FIXED_NOW_EPOCH_MS - 10_000,
+      expiresInSec: 5,
+    });
+    const expiredRes = await app.request("/admin/v1/session/me", {
+      headers: {
+        Authorization: `Bearer ${expiredJwt}`,
+        "X-Admin-Region": "CN-Region",
+      },
+    });
+    expect(expiredRes.status).toBe(401);
+  });
+
+  it("enforces login/logout audit logging, CSRF protection on session mutations, and token revocation on logout", async () => {
+    const { app, store } = createAdminServerBundle({
+      config: { serverRegion: "Global-Region" },
+      clockEpochMs: () => FIXED_NOW_EPOCH_MS,
+      jwtSigningSecret: "unit_test_unique_hs256_secret_key_32bytes_min",
+    });
+
+    // Rejects invalid MFA code 000000
+    const badMfaRes = await app.request("/admin/v1/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Region": "Global-Region" },
+      body: JSON.stringify({
+        admin_id: "adm_ops_chen",
+        password: DEFAULT_LOCAL_OPERATOR_PASSWORD,
+        mfa_code: "000000",
+      }),
+    });
+    expect(badMfaRes.status).toBe(401);
+
+    // Valid least-privilege login
+    const loginRes = await app.request("/admin/v1/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Region": "Global-Region" },
+      body: JSON.stringify({
+        admin_id: "adm_ops_chen",
+        password: DEFAULT_LOCAL_OPERATOR_PASSWORD,
+        mfa_code: "654321",
+      }),
+    });
+    expect(loginRes.status).toBe(200);
+    const session = AdminLoginResponseSchema.parse(await loginRes.json());
+    expect(session.profile.roles).toEqual(["OPERATIONS"]);
+
+    // Missing X-Admin-CSRF on session-authenticated mutation returns 403
+    const noCsrfRes = await app.request("/admin/v1/operations/rate-cards", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "X-Admin-Region": "Global-Region",
+        "X-Idempotency-Key": "idem_csrf_missing_001",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        provider_kind: "TTS",
+        provider_name: "azure-neural-hd",
+        currency_code: "USD",
+        input_per_1k_tokens_cost: 0,
+        output_per_1k_tokens_cost: 0,
+        synth_per_10k_chars_cost: 0.3,
+      }),
+    });
+    expect(noCsrfRes.status).toBe(403);
+
+    // Valid X-Admin-CSRF succeeds and preserves historical rate card versions (append-only)
+    const beforeCount = store.listRateCards("Global-Region").length;
+    const withCsrfRes = await app.request("/admin/v1/operations/rate-cards", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "X-Admin-Region": "Global-Region",
+        "X-Admin-CSRF": session.csrf_token,
+        "X-Idempotency-Key": "idem_csrf_valid_002",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        provider_kind: "TTS",
+        provider_name: "azure-neural-hd",
+        currency_code: "USD",
+        input_per_1k_tokens_cost: 0,
+        output_per_1k_tokens_cost: 0,
+        synth_per_10k_chars_cost: 0.3,
+      }),
+    });
+    expect(withCsrfRes.status).toBe(200);
+    expect(store.listRateCards("Global-Region").length).toBe(beforeCount + 1);
+
+    // Logout revokes jti and records ADMIN_LOGOUT audit entry
+    const logoutRes = await app.request("/admin/v1/auth/logout", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "X-Admin-Region": "Global-Region",
+        "X-Admin-CSRF": session.csrf_token,
+      },
+    });
+    expect(logoutRes.status).toBe(200);
+
+    // Reusing revoked JWT fails with 401
+    const afterLogoutRes = await app.request("/admin/v1/session/me", {
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "X-Admin-Region": "Global-Region",
+      },
+    });
+    expect(afterLogoutRes.status).toBe(401);
+
+    const audits = store.listAuditLogs("Global-Region", 20);
+    expect(audits.some((entry) => entry.action_kind === "ADMIN_LOGIN")).toBe(true);
+    expect(audits.some((entry) => entry.action_kind === "ADMIN_LOGOUT")).toBe(true);
   });
 });

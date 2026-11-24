@@ -241,6 +241,34 @@ export const AdminBearerClaimsSchema = z
   .strict();
 export type AdminBearerClaims = z.infer<typeof AdminBearerClaimsSchema>;
 
+export const AdminLoginRequestSchema = z
+  .object({
+    admin_id: z.string().min(3).max(64),
+    password: z.string().min(6).max(128),
+    mfa_code: z.string().regex(/^\d{6}$/),
+  })
+  .strict();
+export type AdminLoginRequest = z.infer<typeof AdminLoginRequestSchema>;
+
+export const AdminLoginResponseSchema = z
+  .object({
+    access_token: z.string().min(16),
+    csrf_token: z.string().min(16),
+    expires_at_epoch_ms: z.number().int().positive(),
+    profile: z
+      .object({
+        admin_id: z.string(),
+        display_name: z.string(),
+        bound_region: RegionCodeSchema,
+        roles: z.array(AdminRoleSchema).min(1),
+        mfa_verified: z.boolean(),
+        idle_timeout_min: z.number().int().min(1),
+      })
+      .strict(),
+  })
+  .strict();
+export type AdminLoginResponse = z.infer<typeof AdminLoginResponseSchema>;
+
 export const IdempotencyKeyHeaderSchema = z.string().min(12).max(64);
 
 export const WindowMinutesQuerySchema = z

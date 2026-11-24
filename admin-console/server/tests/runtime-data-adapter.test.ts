@@ -380,11 +380,27 @@ describe("Persistent SQLite Governance Store & Live Runtime Data Adapter", () =>
       ...initialParams,
       synthesis: { ...initialParams.synthesis, t_hedge_ms: 580 },
     };
-    const submitRes = await bundle.app.request("/admin/v1/governance/change-requests", {
+    // PM attempting to modify DEVOPS-owned synthesis.t_hedge_ms must be blocked with 403 ADMIN_RBAC_FORBIDDEN
+    const pmForbiddenRes = await bundle.app.request("/admin/v1/governance/change-requests", {
       method: "POST",
       headers: authHeaders({
         adminId: "adm_pm_live",
         roles: ["PM"],
+        idempotencyKey: "idem-persist-pm-forbidden-1",
+      }),
+      body: JSON.stringify({
+        request_kind: "RUNTIME_PARAMS",
+        ticket_ref_id: "OPS-PERSIST-FORBIDDEN",
+        after_payload: nextParams,
+      }),
+    });
+    expect(pmForbiddenRes.status).toBe(403);
+
+    const submitRes = await bundle.app.request("/admin/v1/governance/change-requests", {
+      method: "POST",
+      headers: authHeaders({
+        adminId: "adm_devops_live",
+        roles: ["DEVOPS"],
         idempotencyKey: "idem-persist-submit-1",
       }),
       body: JSON.stringify({

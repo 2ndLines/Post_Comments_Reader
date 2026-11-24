@@ -14,15 +14,16 @@
   * 脱敏可观测性聚合、算力与对冲冗余成本核算、白名单裁剪异常日志导出、单点精确客服核查及数据擦除履约状态追踪机制；
   * 适配多智能体并发协作的进程内免端口自闭环联调拓扑与自动化验收门禁。
 * **绝对排他范围 (Out-of-Scope)**：
-  * **主产品绝对禁区延伸约束**：严禁引入任何本地截图上传或光学字符识别（OCR）模块；严禁在管理后台任何存储表、缓存、接口载荷或导出文件中记录、传输或展示原帖/评论正文、完整原始外链、私有域解密音频或第三方平台登录 Cookie；严禁引入自由文本提示词（Prompt）字段；严禁建设内容推荐榜单或第三方平台互动热度计数、楼层顺位称谓相关组件。
+  * **主产品绝对禁区延伸约束**：严禁引入任何本地截图上传或光学字符识别（OCR）模块；严禁在管理后台任何存储表、缓存、接口载荷或导出文件中记录、传输或展示**用户私有播报**的原帖/评论正文、完整原始外链、私有域解密音频或第三方平台登录 Cookie；严禁引入自由文本提示词（Prompt）字段；严禁建设内容推荐榜单或第三方平台互动热度计数、楼层顺位称谓相关组件。
+  * **公开推荐流策展代理边界（2026-11-22 专项决议）**：管理服务端通过 `/admin/v1/operations/recommended-feed/*` 代理本区域 BFF 的公开编辑推荐流策展接口（仅面向非隐私公开资产，与用户私有域完全隔离）。所有代理路由必须实施严格 `Zod .strict()` 载荷校验、`RegionCode` 强锁定（跨区请求一律返回 `403 ADMIN_REGION_MISMATCH`）、写操作幂等锁与只追加 `admin_audit_logs` 审计记录（审计快照仅记录操作类型、资源 ID 与结构化元数据，严禁落盘正文或原始外链）。
   * **独立加密合规审计库物理断连**：法规要求独立留存的加密合规审计库与本管理后台网络及密钥完全物理隔离，本系统不配置任何指向该合规审计库的数据源连接或密钥读取权限（其司法合规调阅规程归口《安全工程与运维规范》）。
   * **外部权威归口领域**：后台业务范围与产品体验目标归口 `admin-console/docs/admin_prd.md`；主业务流式网关与安全编排引擎内部架构归口 `docs/sdd.md`；界面视觉规范、配色排版与微文案词表归口 `admin-console/design-system/`；订阅定价、月度配额精算真值与商业合同单价归口《商业化精算与配额配置表》。
 
 ### 1.2 文档元数据与版本履历
 
 * **文档名称**：Post&Comments Reader 管理后台系统设计文档 (Admin Console SDD)
-* **版本号**：v1.0.0
-* **权威上游基线**：`admin-console/docs/admin_prd.md`（v1.0.0）、`docs/sdd.md`（v2.6.0）及 `contracts/`、`contracts/admin/` 冻结契约
+* **版本号**：v1.1.0
+* **权威上游基线**：`admin-console/docs/admin_prd.md`（v1.1.0）、`docs/sdd.md`（v2.6.0）及 `contracts/`、`contracts/admin/` 冻结契约
 * **全栈技术基线**：
   * 管理端服务端（`admin-console/server`）：`Node.js` / `TypeScript` / `Hono` / `Zod`（复用本机 `pnpm`、`Biome`、`Vitest` 工具链）
   * 管理端 Web 前端（`admin-console/web`）：`React` / `TypeScript` / `Vite`（对接 `admin-console/design-system/` 设计规范与微文案契约）
@@ -30,6 +31,7 @@
 
 | 版本号 | 发布日期 | 变更类型 | 核心架构设计说明 |
 | :--- | :--- | :--- | :--- |
+| **v1.1.0** | 2026-11-24 | 安全基线与代理边界升级 | 启用 HS256 JWT 密码学验签、过期与吊销校验、登录/登出强审计、写接口 CSRF 校验与显式 CORS 白名单；补充公开推荐流策展代理的严格契约与区域强锁定约束；补充运行时参数字段组级 RBAC 与版本化费率表追加落库设计。 |
 | **v1.0.0** | 2026-11-20 | 初始创建 | 确立区域物理隔离零信任管理网关、同构 TypeScript 端口适配器分层架构、DDL 级异人复核与只追加审计约束、参数黄金集前置门禁及白名单日志导出架构。 |
 
 ### 1.3 自定义符号与外部依赖参数说明
@@ -98,10 +100,11 @@
 ### 3.1 零信任鉴权、区域强绑定与 RBAC 裁剪中间件
 
 每次管理 API 请求按以下确定性顺序执行前置拦截：
-* **令牌与多因素认证核验**：校验零信任网关签发的管理员 JWT 签名及有效期；若 `mfa_verified != true`，立即返回 `401 ADMIN_MFA_REQUIRED`；若距上次有效交互超过 $T_{\text{admin\_idle\_min}}$，销毁会话并返回 `401 ADMIN_SESSION_IDLE_EXPIRED`。
+* **令牌与多因素认证核验**：管理服务端通过 `POST /admin/v1/auth/login` 核验最小权限操作员口令与 6 位 MFA 动态码并签发带 `jti` 与过期时间的 HS256 JWT 及绑定 `X-Admin-CSRF` 令牌（登录与 `POST /admin/v1/auth/logout` 吊销均写入 `ADMIN_LOGIN` / `ADMIN_LOGOUT` 只追加审计日志）；每次请求均执行密码学签名、有效期、吊销表与写接口 CSRF 校验；若 `mfa_verified != true`，立即返回 `401 ADMIN_MFA_REQUIRED`；若距上次有效交互超过 $T_{\text{admin\_idle\_min}}$，拒绝会话并返回 `401 ADMIN_SESSION_IDLE_EXPIRED`。
 * **区域强绑定校验**：提取令牌声明的 `bound_region`、请求头 `X-Admin-Region` 与当前服务端实例配置的部署区域码；令牌区域、请求头区域与实例部署区域必须完全一致，任意失配立即阻断并返回 `403 ADMIN_REGION_MISMATCH`。
-* **RBAC 路由授权与敏感字段按角色掩码**：
+* **RBAC 路由、字段组授权与敏感字段按角色掩码**：
   * 对照 `admin_api_v1.openapi.yaml` 中声明的 `x-required-roles` 校验管理员角色集合，无交集立即返回 `403 ADMIN_RBAC_FORBIDDEN`；
+  * 针对 `RUNTIME_PARAMS` 变更申请，在通过 Schema 与黄金集门禁后按字段组校验写权限（`selection`、`reranker` 与 `synthesis.pause_*` 归属 `PM`；`ingestion`、`client_limits` 与其余 `synthesis` 字段归属 `DEVOPS`；`commercial` 归属 `OPERATIONS`），越权修改返回 `403 ADMIN_RBAC_FORBIDDEN`；
   * 当仅具备 `DEVOPS` 角色（不含 `PM`、`OPERATIONS`、`APPROVER`）的管理员访问 `/admin/v1/operations/overview` 或 `/admin/v1/operations/compute-costs` 时，领域层自动将 `financial_fields_visible` 置为 `false`，并将营收、单价与估算金额字段物理置为 `null`，仅保留纯用量与技术指标。
 
 ### 3.2 提交人与审批人职责分离状态机 (Maker-Checker)
