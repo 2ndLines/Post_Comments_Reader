@@ -30,3 +30,11 @@
 - [x] 播放列表排序与移除；半屏/全屏/下拉收起用系统 detents — `PlaylistView.swift`、`PlaylistViewModel.swift`；`PlaylistViewModelTests.testQueueOrderingAndRemoval`
 - [x] 锁屏信息内容断言（核心层过滤函数）— `testLockScreenMetadataHidesTitleWhenPrivate`；播报偏好仅开关 — `testPreferenceChangeRestartsCurrentPostWithClosedValues`
 - [ ] 缺口：核心 `PlaybackControlling` 无 resume/倍速，暂以界面层 `PlaybackResuming` 对接 PlaybackEngine（需 contract-request 才能入共享协议）；章节/进度条、播报模式与密度选择未做；播放控制目前接桩
+
+## 票 06 设置与站点登录
+- [x] 设置项不含已删除项 — `ios/App/Features/Settings/SettingsCopy.swift`；`SettingsViewModelTests.testSectionSetHasNoRemovedItems`
+- [x] 站点凭证只经钥匙串协议、静态扫描无 UserDefaults/SQLite/共享容器 — `KeychainSiteSessionManager.swift`；`testSiteSessionSourceUsesOnlyKeychainProtocol`
+- [x] 退出某站点只清该站点、不影响账号 — `testSiteSignOutClearsOnlyThatSiteAndKeepsAccount`
+- [x] 注销账号二次确认后才调用清除接口 — `SettingsViewModel.swift`；`testEraseNeedsConfirmation`
+- [x] 无站点时空状态 — `SiteLoginsView`（`SettingsView.swift`）；`testEmptySiteListWhenNoneSignedIn`
+- [ ] 缺口：除账号与站点登录外的分区页仅显示“即将提供”；站点登录的写入入口（应用内浏览器登录）属票 12

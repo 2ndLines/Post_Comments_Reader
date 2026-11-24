@@ -11,8 +11,10 @@ final class AppRootModel: ObservableObject {
   let addLink: AddLinkViewModel
   let shareIntents: ShareIntentCoordinator
   let nowPlaying: NowPlayingViewModel
+  let settings: SettingsViewModel
   let playlist: PlaylistViewModel
   @Published var isNowPlayingPresented = false
+  @Published var isSettingsPresented = false
   @Published var isPlaylistPresented = false
   @Published var isAddLinkPresented = false
   private let authenticator: any AccountAuthenticating
@@ -27,6 +29,9 @@ final class AppRootModel: ObservableObject {
     nowPlaying = NowPlayingViewModel(
       controller: controller, resumer: controller, epochMsProvider: epochMsProvider)
     playlist = PlaylistViewModel(queue: queue)
+    settings = SettingsViewModel(
+      account: authenticator,
+      siteSessions: KeychainSiteSessionManager(keychain: SystemKeychainVault()))
     let capturer = StubPostCapturer()
     let addLink = AddLinkViewModel(
       capturer: capturer, queue: queue, clipboard: SystemClipboard())
@@ -59,20 +64,26 @@ struct AppRootView: View {
       case .none:
         DSColor.background.ignoresSafeArea()
       case .some(let phase) where phase.isSignedIn:
-        HomeView(model: model.home, onAdd: { model.isAddLinkPresented = true })
-          .safeAreaInset(edge: .bottom) { miniBar }
-          .sheet(isPresented: $model.isNowPlayingPresented) {
-            NowPlayingView(
-              model: model.nowPlaying,
-              postTitle: model.home.title(forPostId: model.nowPlaying.display.postId),
-              onClose: { model.isNowPlayingPresented = false })
-          }
-          .sheet(isPresented: $model.isPlaylistPresented) {
-            PlaylistView(model: model.playlist, onClose: { model.isPlaylistPresented = false })
-          }
-          .sheet(isPresented: $model.isAddLinkPresented) {
-            AddLinkView(model: model.addLink, onClose: { model.isAddLinkPresented = false })
-          }
+        HomeView(
+          model: model.home, onAdd: { model.isAddLinkPresented = true },
+          onSettings: { model.isSettingsPresented = true }
+        )
+        .sheet(isPresented: $model.isSettingsPresented) {
+          SettingsView(model: model.settings, onClose: { model.isSettingsPresented = false })
+        }
+        .safeAreaInset(edge: .bottom) { miniBar }
+        .sheet(isPresented: $model.isNowPlayingPresented) {
+          NowPlayingView(
+            model: model.nowPlaying,
+            postTitle: model.home.title(forPostId: model.nowPlaying.display.postId),
+            onClose: { model.isNowPlayingPresented = false })
+        }
+        .sheet(isPresented: $model.isPlaylistPresented) {
+          PlaylistView(model: model.playlist, onClose: { model.isPlaylistPresented = false })
+        }
+        .sheet(isPresented: $model.isAddLinkPresented) {
+          AddLinkView(model: model.addLink, onClose: { model.isAddLinkPresented = false })
+        }
       case .some:
         AuthFlowView(model: model.signIn)
       }

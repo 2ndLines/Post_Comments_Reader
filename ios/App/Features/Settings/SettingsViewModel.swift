@@ -1,0 +1,48 @@
+import Combine
+import SharedKit
+
+@MainActor
+final class SettingsViewModel: ObservableObject {
+  @Published private(set) var sites: [SiteSessionSummary] = []
+  @Published private(set) var isConfirmingErase = false
+  @Published private(set) var errorMessage: String?
+
+  private let account: any AccountAuthenticating
+  private let siteSessions: any SiteSessionManaging
+
+  init(account: any AccountAuthenticating, siteSessions: any SiteSessionManaging) {
+    self.account = account
+    self.siteSessions = siteSessions
+  }
+
+  var sections: [SettingsSection] { SettingsSection.allCases }
+  var hasSites: Bool { !sites.isEmpty }
+
+  func refreshSites() async { sites = await siteSessions.signedInSites() }
+
+  func signOutOfSite(_ site: SiteSessionSummary) async {
+    do {
+      try await siteSessions.signOutOfSite(domain: site.domain)
+      errorMessage = nil
+    } catch {
+      errorMessage = SettingsCopy.failed
+    }
+    await refreshSites()
+  }
+
+  func signOut() async { await account.signOut() }
+
+  func requestErase() { isConfirmingErase = true }
+  func cancelErase() { isConfirmingErase = false }
+
+  func confirmErase() async {
+    guard isConfirmingErase else { return }
+    isConfirmingErase = false
+    do {
+      try await account.eraseAccountAndLocalData()
+      errorMessage = nil
+    } catch {
+      errorMessage = SettingsCopy.failed
+    }
+  }
+}

@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeView: View {
   @ObservedObject var model: HomeViewModel
   var onAdd: () -> Void = {}
+  var onSettings: () -> Void = {}
 
   var body: some View {
     ZStack {
@@ -30,6 +31,9 @@ struct HomeView: View {
       tabButton(.recommended, HomeCopy.recommendedTab)
       tabButton(.favorites, HomeCopy.favoritesTab)
       Spacer()
+      Button(action: onSettings) { Image(systemName: "gearshape").frame(width: 44, height: 44) }
+        .buttonStyle(.plain).background(DSColor.card, in: Circle())
+        .accessibilityLabel(SettingsCopy.title)
       Button(action: onAdd) { Image(systemName: "plus").frame(width: 44, height: 44) }
         .buttonStyle(.plain).background(DSColor.card, in: Circle())
         .accessibilityLabel(HomeCopy.addLabel)
