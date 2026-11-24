@@ -107,3 +107,4 @@
 - [x] 多语言：简体中文 + 英文，跟随系统语言，其余语言回落英文 — `AppShell/Localizable.xcstrings`、`ShareExtension/Localizable.xcstrings`、`project.yml`（developmentLanguage=en；用户已确认改动）。英文翻译为开发者撰写，待产品复核
 - 证据：`xcodebuild test`（FeaturesTests 83 例 0 失败）；swiftlint --strict、swift-format --strict 0 条；模拟器中英文截图
 - [x] 新增语言：繁体中文、日语、韩语、德语、法语、西班牙语（共 8 种，跟随系统语言，其余回落英文）— `ios/App/AppShell/Localizable.xcstrings`、`ios/ShareExtension/Localizable.xcstrings`、`ios/App/AppShell/InfoPlist.xcstrings`；复数键按语种分档（ja/ko/zh-Hant 仅 other，de/fr/es 含 one）— 证据：构建产物含 8 个 lproj；模拟器 `-AppleLanguages (de)/(fr)/(zh-Hant)` 首页与设置页无截断
+- [x] App 语言设置页：跟随系统 + 8 种语言（各以本语种命名），选择写入 `AppleLanguages`，重开 App 生效并给出提示 — `ios/App/Features/Settings/AppLanguage.swift`、`AppLanguagePage.swift`、`SettingsSection/Pages/View.swift`、`SettingsPreferences.swift`；`SettingsTests`（分区数 10）— 证据：模拟器选 한국어 后重启即为韩语

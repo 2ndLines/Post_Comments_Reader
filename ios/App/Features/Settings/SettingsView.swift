@@ -21,9 +21,7 @@ struct SettingsView: View {
         GroupedSection(title: SettingsCopy.groupGeneral) {
           navRow(.notifications, "bell", value: SettingsCopy.permissionAllowed)
           Divider().padding(.leading, 16)
-          ListRow(
-            label: SettingsCopy.appLanguage, value: SettingsCopy.appLanguageValue,
-            systemImage: "globe", action: openSystemSettings)
+          navRow(.appLanguage, "globe", value: model.preferences.appLanguage.title)
           Divider().padding(.leading, 16)
           navRow(.appearance, "paintpalette", value: model.preferences.appearance.title)
         }
@@ -84,7 +82,4 @@ struct SettingsView: View {
     .buttonStyle(.plain)
   }
 
-  private func openSystemSettings() {
-    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-  }
 }

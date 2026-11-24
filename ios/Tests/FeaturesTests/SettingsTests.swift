@@ -39,7 +39,7 @@ final class SettingsViewModelTests: XCTestCase {
     for text in SettingsCopy.allStrings {
       for word in banned { XCTAssertFalse(text.contains(word), "\(text) contains \(word)") }
     }
-    XCTAssertEqual(SettingsSection.allCases.count, 9)
+    XCTAssertEqual(SettingsSection.allCases.count, 10)
   }
 
   func testEmptySiteListWhenNoneSignedIn() async {

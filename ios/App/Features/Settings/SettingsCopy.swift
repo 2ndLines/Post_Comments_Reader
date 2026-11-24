@@ -9,7 +9,7 @@ enum SettingsCopy {
   static let groupPrivacy = String(localized: "隐私与数据")
   static let groupSupport = String(localized: "支持")
   static let appLanguage = String(localized: "App 语言")
-  static let appLanguageValue = String(localized: "简体中文")
+  static let appLanguageRestart = String(localized: "更改语言后，请重新打开 App 使其生效。")
   static let signOut = String(localized: "退出登录")
   static let deleteAccount = String(localized: "注销账号")
   static let deleteTitle = String(localized: "注销账号并删除所有数据？")
@@ -64,7 +64,7 @@ enum SettingsCopy {
   static var allStrings: [String] {
     SettingsSection.allCases.map(\.title) + [
       title, groupListening, groupGeneral, groupPrivacy, groupSupport, appLanguage,
-      appLanguageValue, signOut, deleteAccount, deleteTitle, deleteMessage, deleteConfirm, cancel,
+      appLanguageRestart, signOut, deleteAccount, deleteTitle, deleteMessage, deleteConfirm, cancel,
       signOutTitle, signOutMessage, clearCacheTitle, clearCacheMessage, clearLocalTitle,
       clearLocalMessage, clear,
       signInMethod, subscriptionPlan, targetLanguage, passthroughLanguage, groupPlayback,

@@ -3,6 +3,9 @@ import SwiftUI
 /// Local, non-secret app preferences shown in settings.
 struct SettingsPreferences: Equatable {
   var appearance: AppearanceMode = .light
+  var appLanguage = AppLanguage.stored {
+    didSet { appLanguage.store() }
+  }
   var targetLanguageCode = "zh-CN"
   var passthroughLanguageCodes: Set<String> = ["zh-CN", "zh-TW"]
   var defaultRate = 1.0
