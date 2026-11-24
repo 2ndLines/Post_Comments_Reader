@@ -11,9 +11,37 @@ struct StoredBffSession: Codable, Sendable, Equatable, CustomStringConvertible,
   let tier: SubscriptionTier
   let accessToken: String
   let hmacSigningKey: String
+  let signInMethod: AccountSignInMethod?
+  let accountIdentifier: String?
+
+  init(
+    accountId: String,
+    displayName: String,
+    homeRegion: RegionCode,
+    tier: SubscriptionTier,
+    accessToken: String,
+    hmacSigningKey: String,
+    signInMethod: AccountSignInMethod? = .email,
+    accountIdentifier: String? = nil
+  ) {
+    self.accountId = accountId
+    self.displayName = displayName
+    self.homeRegion = homeRegion
+    self.tier = tier
+    self.accessToken = accessToken
+    self.hmacSigningKey = hmacSigningKey
+    self.signInMethod = signInMethod
+    self.accountIdentifier = accountIdentifier
+  }
 
   var summary: AccountSummary {
-    AccountSummary(displayName: displayName, homeRegion: homeRegion, tier: tier)
+    AccountSummary(
+      displayName: displayName,
+      homeRegion: homeRegion,
+      tier: tier,
+      signInMethod: signInMethod ?? .email,
+      accountIdentifier: accountIdentifier
+    )
   }
 
   var description: String { "StoredBffSession(region: \(homeRegion.rawValue), <redacted>)" }
@@ -78,7 +106,9 @@ actor BffSessionStore: AccessTokenProviding, HmacSigningKeyProviding {
       homeRegion: homeRegion,
       tier: tier,
       accessToken: current.accessToken,
-      hmacSigningKey: current.hmacSigningKey
+      hmacSigningKey: current.hmacSigningKey,
+      signInMethod: current.signInMethod,
+      accountIdentifier: current.accountIdentifier
     )
     try? await saveSession(updated)
   }

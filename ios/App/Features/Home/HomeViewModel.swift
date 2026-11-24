@@ -159,6 +159,7 @@ final class HomeViewModel: ObservableObject {
       return
     case .localReading:
       await gate.startLocalReading(postId: pending.card.postId)
+      onOpenPlayer()
     case .upgrade:
       guard let target = pending.options.upgradeTarget else { return }
       if await gate.upgrade(to: target) {

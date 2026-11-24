@@ -75,7 +75,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     let body = try encodeRequest(
       BffVerifyEmailCodeRequest(email: email, code: code, homeRegion: config.defaultRegion))
     let (status, data) = try await postJSON(path: "/v2/auth/email-code/verify", body: body)
-    return try await handleAuthResponse(statusCode: status, data: data)
+    return try await handleAuthResponse(
+      statusCode: status, data: data, signInMethod: .email, accountIdentifier: email)
   }
 
   func signInWithApple(credential: AppleSignInCredential) async throws(SignInFailure)
@@ -95,7 +96,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
       )
     )
     let (status, data) = try await postJSON(path: "/v2/auth/apple", body: body)
-    return try await handleAuthResponse(statusCode: status, data: data)
+    return try await handleAuthResponse(
+      statusCode: status, data: data, signInMethod: .apple, accountIdentifier: nil)
   }
 
   func signOut() async {
@@ -148,16 +150,20 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     broadcast(.signedOut)
   }
 
-  private func handleAuthResponse(statusCode: Int, data: Data) async throws(SignInFailure)
-    -> AccountSummary
-  {
+  private func handleAuthResponse(
+    statusCode: Int,
+    data: Data,
+    signInMethod: AccountSignInMethod,
+    accountIdentifier: String?
+  ) async throws(SignInFailure) -> AccountSummary {
     guard statusCode == 200 else {
       throw mapSignInFailure(statusCode: statusCode, data: data)
     }
     guard let decoded = try? decoder.decode(BffAuthOutcomeWire.self, from: data) else {
       throw .rejected
     }
-    let session = decoded.toStoredSession()
+    let session = decoded.toStoredSession(
+      signInMethod: signInMethod, accountIdentifier: accountIdentifier)
     do {
       try await sessionStore.saveSession(session)
     } catch {
@@ -234,7 +240,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
       guard let decoded = try? decoder.decode(BffPasswordLoginOutcomeWire.self, from: data) else {
         throw .rejected
       }
-      let session = decoded.toStoredSession()
+      let session = decoded.toStoredSession(accountIdentifier: email)
       do {
         try await sessionStore.saveSession(session)
       } catch {

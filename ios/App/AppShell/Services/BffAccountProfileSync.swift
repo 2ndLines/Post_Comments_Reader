@@ -97,10 +97,13 @@ actor BffAccountProfileSync {
   private func applyDecodedProfile(_ decoded: BffAccountMeFullWire) async
     -> RemoteAccountProfileSnapshot
   {
+    let existing = await sessionStore.loadSession()
     let summary = AccountSummary(
       displayName: decoded.account.displayName,
       homeRegion: decoded.account.homeRegion,
-      tier: decoded.account.tier
+      tier: decoded.account.tier,
+      signInMethod: existing?.signInMethod ?? .email,
+      accountIdentifier: existing?.accountIdentifier
     )
     await sessionStore.updateAccountProfile(
       displayName: summary.displayName,
@@ -112,6 +115,7 @@ actor BffAccountProfileSync {
     }
     return RemoteAccountProfileSnapshot(
       summary: summary,
+      remainingQuotaMs: max(0, decoded.account.remainingQuotaMs),
       targetLanguageCode: decoded.iosPrefs?.languagePrefs?.targetLang,
       passthroughLanguageCodes: decoded.iosPrefs?.languagePrefs.map { Set($0.passthroughLangs) },
       perPostOverride: decoded.iosPrefs?.languagePrefs.flatMap {

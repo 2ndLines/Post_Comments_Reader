@@ -79,14 +79,19 @@ struct BffAuthOutcomeWire: Decodable, Sendable {
   let account: BffAccountSummaryWire
   let session: BffSessionCredentialsWire
 
-  func toStoredSession() -> StoredBffSession {
+  func toStoredSession(
+    signInMethod: AccountSignInMethod = .email,
+    accountIdentifier: String? = nil
+  ) -> StoredBffSession {
     StoredBffSession(
       accountId: account.accountId,
       displayName: account.displayName,
       homeRegion: session.homeRegion,
       tier: account.tier,
       accessToken: session.accessToken,
-      hmacSigningKey: session.hmacSigningKey
+      hmacSigningKey: session.hmacSigningKey,
+      signInMethod: signInMethod,
+      accountIdentifier: accountIdentifier
     )
   }
 }
@@ -115,14 +120,16 @@ struct BffAuthOutcomeWire: Decodable, Sendable {
     let user: BffUserPublicViewWire
     let session: BffSessionCredentialsWire
 
-    func toStoredSession() -> StoredBffSession {
+    func toStoredSession(accountIdentifier: String? = nil) -> StoredBffSession {
       StoredBffSession(
         accountId: user.accountId,
         displayName: user.username,
         homeRegion: session.homeRegion,
         tier: user.subscriptionTier,
         accessToken: session.accessToken,
-        hmacSigningKey: session.hmacSigningKey
+        hmacSigningKey: session.hmacSigningKey,
+        signInMethod: .email,
+        accountIdentifier: accountIdentifier
       )
     }
   }

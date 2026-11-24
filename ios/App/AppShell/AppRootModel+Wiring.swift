@@ -5,7 +5,7 @@ import SwiftUI
 extension AppRootModel {
   func wireCallbacks(services: AppServiceContainer, addLinkModel: AddLinkViewModel) {
     wirePlaybackCallbacks(services: services)
-    wireSettingsCallbacks()
+    wireSettingsCallbacks(services: services)
     addLinkModel.onPlayNow = { [weak self] postId in
       guard let self else { return }
       if let restart = services.restartPlaybackWithPreferences {
@@ -52,10 +52,13 @@ extension AppRootModel {
     }
   }
 
-  private func wireSettingsCallbacks() {
+  private func wireSettingsCallbacks(services: AppServiceContainer) {
     settings.onRefreshRemoteProfile = { [weak self] in
       await self?.syncRemoteProfileOnly()
     }
+    settings.onMeasureStorage = services.measureStorageUsage
+    settings.onClearAudioCache = services.clearAudioCache
+    settings.onClearLocalData = services.clearLocalData
     settings.onPreferencesChanged = { [weak self] prefs in
       guard let self else { return }
       let overrideMode = Self.toPerPostOverride(self.nowPlaying.readingMode)

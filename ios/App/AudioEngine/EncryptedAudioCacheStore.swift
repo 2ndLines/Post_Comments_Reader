@@ -173,6 +173,12 @@ public actor EncryptedAudioCacheStore {
     entries.values.reduce(0) { $0 + $1.byteSize }
   }
 
+  public func hasCompletedSegments(forPostId postId: String) -> Bool {
+    entries.values.contains { entry in
+      entry.postId == postId && FileManager.default.fileExists(atPath: entry.fileUrl.path)
+    }
+  }
+
   private func enforceLruBudget(nowEpochMs: Int64) async throws {
     shredIncompleteFragments()
     let sorted = entries.values.sorted { $0.lastAccessedEpochMs < $1.lastAccessedEpochMs }

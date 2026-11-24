@@ -31,11 +31,19 @@ struct StoragePage: View {
     ) {
       Button(SettingsCopy.cancel, role: .cancel) {}
       Button(SettingsCopy.clear, role: .destructive) {
-        if pending == .local { model.clearLocalData() } else { model.clearAudioCache() }
+        let choice = pending
+        Task {
+          if choice == .local {
+            await model.clearLocalData()
+          } else {
+            await model.clearAudioCache()
+          }
+        }
       }
     } message: {
       Text(pending == .local ? SettingsCopy.clearLocalMessage : SettingsCopy.clearCacheMessage)
     }
+    .task { await model.refreshStorageUsage() }
   }
 
   private func usageRow(_ label: String, used: Double, max: Double) -> some View {
@@ -43,7 +51,9 @@ struct StoragePage: View {
       HStack {
         Text(label).dsText(.listRow).foregroundStyle(DSColor.foreground)
         Spacer()
-        Text("\(Int(used)) / \(Int(max)) MB").dsText(.body).monospacedDigit()
+        let formattedUsed =
+          used <= 0.05 ? "0" : (used < 10 ? String(format: "%.1f", used) : "\(Int(used.rounded()))")
+        Text("\(formattedUsed) / \(Int(max)) MB").dsText(.body).monospacedDigit()
           .foregroundStyle(DSColor.mutedForeground)
       }
       GeometryReader { geo in

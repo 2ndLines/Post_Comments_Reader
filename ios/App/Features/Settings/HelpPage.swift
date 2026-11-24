@@ -60,7 +60,7 @@ struct HelpPage: View {
         }
       }
       GroupedSection {
-        ListRow(label: SettingsCopy.feedback) { model.onOpenDocument(.feedback) }
+        ListRow(label: SettingsCopy.feedback) { model.openDocument(.feedback) }
       }
     }
   }

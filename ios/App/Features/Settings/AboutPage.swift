@@ -11,7 +11,7 @@ struct AboutPage: View {
         let documents: [SettingsDocument] = [.terms, .privacy, .legal]
         ForEach(documents, id: \.self) { document in
           if document != documents.first { Divider().padding(.leading, 16) }
-          ListRow(label: document.title) { model.onOpenDocument(document) }
+          ListRow(label: document.title) { model.openDocument(document) }
         }
       }
     }

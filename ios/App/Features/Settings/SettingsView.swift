@@ -19,7 +19,7 @@ struct SettingsView: View {
           navRow(.playback, "headphones", value: model.preferences.targetLanguageTitle)
         }
         GroupedSection(title: SettingsCopy.groupGeneral) {
-          navRow(.notifications, "bell", value: SettingsCopy.permissionAllowed)
+          navRow(.notifications, "bell", value: model.notificationPermission.title)
           Divider().padding(.leading, 16)
           navRow(.appLanguage, "globe", value: model.preferences.appLanguage.title)
           Divider().padding(.leading, 16)
@@ -31,7 +31,9 @@ struct SettingsView: View {
             value: model.preferences.isLockScreenPrivacyEnabled
               ? SettingsCopy.lockScreenPrivacyOn : "")
           Divider().padding(.leading, 16)
-          navRow(.storage, "internaldrive", value: "\(Int(model.totalUsedMb)) MB")
+          navRow(
+            .storage, "internaldrive",
+            value: SettingsViewModel.formatMegabytes(model.totalUsedMb))
         }
         GroupedSection(title: SettingsCopy.groupSupport) {
           navRow(.help, "questionmark.circle", value: "")
@@ -49,6 +51,11 @@ struct SettingsView: View {
     .task {
       await model.loadAccount()
       await model.refreshSites()
+      await model.refreshStorageUsage()
+      await model.refreshNotificationPermission()
+    }
+    .sheet(item: $model.activeDocument) { document in
+      SettingsDocumentSheet(document: document) { model.activeDocument = nil }
     }
   }
 

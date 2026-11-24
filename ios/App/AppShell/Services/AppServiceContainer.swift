@@ -26,6 +26,9 @@ struct AppServiceContainer {
     (String, Set<String>, PerPostOverride, DirectorPreferences) async -> Void
   let applyEngineLanguagePreferences: (String, Set<String>, PerPostOverride) async -> Void
   let restartPlaybackWithPreferences: ((String, DirectorPreferences) async -> Void)?
+  let measureStorageUsage: () async -> StorageUsageSnapshot
+  let clearAudioCache: () async -> StorageUsageSnapshot
+  let clearLocalData: () async -> StorageUsageSnapshot
 
   static func makeDevelopmentStub(
     authenticator: any AccountAuthenticating,
@@ -38,6 +41,7 @@ struct AppServiceContainer {
       initialPostIds: StubPostLibrary.defaultFavorites.map(\.postId)
     )
     let starter = ControllerBackedPlayback(controller: controller)
+    let zeroStorage = StorageUsageSnapshot(audioCacheBytes: 0, totalLocalBytes: 0)
     return AppServiceContainer(
       authenticator: authenticator,
       library: library,
@@ -59,7 +63,10 @@ struct AppServiceContainer {
       fetchRemoteProfile: { nil },
       pushRemotePreferences: { _, _, _, _ in },
       applyEngineLanguagePreferences: { _, _, _ in },
-      restartPlaybackWithPreferences: nil
+      restartPlaybackWithPreferences: nil,
+      measureStorageUsage: { zeroStorage },
+      clearAudioCache: { zeroStorage },
+      clearLocalData: { zeroStorage }
     )
   }
 

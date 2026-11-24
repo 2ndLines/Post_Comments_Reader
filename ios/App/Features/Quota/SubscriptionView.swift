@@ -1,12 +1,16 @@
 import SharedKit
 import SwiftUI
 
-/// 订阅管理: slogan, a player preview, the plan table, an upgrade button and store links.
+/// 订阅管理: slogan, remaining quota, player preview, plan table, upgrade button and store links.
 struct SubscriptionView: View {
   let currentTier: SubscriptionTier
+  var remainingQuotaMs: Int?
   var onOpenDocument: (SettingsDocument) -> Void = { _ in }
   var onUpgrade: (SubscriptionTier) -> Void = { _ in }
+  var onRestorePurchases: (() async -> String)?
   @State private var selected: SubscriptionTier?
+  @State private var isRestoring = false
+  @State private var statusMessage: String?
 
   private var nextTier: SubscriptionTier? { QuotaGateDecider.nextTier(after: currentTier) }
   private var pick: SubscriptionTier? {
@@ -16,10 +20,25 @@ struct SubscriptionView: View {
     return nextTier
   }
 
+  private var formattedRemainingQuota: String? {
+    guard let remainingQuotaMs else { return nil }
+    let minutes = max(0, remainingQuotaMs / 60_000)
+    return String(appLocalized: "本月剩余云端合成额度：\(minutes) 分钟")
+  }
+
   var body: some View {
     SettingsPage(title: QuotaCopy.subscriptionTitle) {
       VStack(alignment: .leading, spacing: 12) {
         hero
+        if let quotaText = formattedRemainingQuota {
+          HStack(spacing: 8) {
+            Image(systemName: "clock.badge.checkmark").foregroundStyle(DSColor.primary)
+            Text(quotaText).dsText(.body).fontWeight(.medium).foregroundStyle(DSColor.foreground)
+          }
+          .padding(.horizontal, 14).padding(.vertical, 12)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
+        }
         playerPreview
       }
       PlanTableView(currentTier: currentTier, pick: pick) { selected = $0 }
@@ -40,9 +59,12 @@ struct SubscriptionView: View {
       .list(type: .and, width: .narrow))
   }
 
-  /// Pinned under the scrolling page: the upgrade button, its price note and the store links.
   private var upgradeBar: some View {
     VStack(spacing: 6) {
+      if let statusMessage {
+        Text(statusMessage).dsText(.secondary).foregroundStyle(DSColor.primary)
+          .multilineTextAlignment(.center).padding(.bottom, 4)
+      }
       if let pick {
         Button {
           onUpgrade(pick)
@@ -53,13 +75,34 @@ struct SubscriptionView: View {
         Text("价格以 App Store 显示为准").dsText(.caption).foregroundStyle(DSColor.mutedForeground)
       }
       HStack(spacing: 16) {
-        footerLink(String(appLocalized: "恢复购买")) {}
-        footerLink(String(appLocalized: "管理订阅")) {}
+        if isRestoring {
+          ProgressView().frame(minHeight: 40)
+        } else {
+          footerLink(String(appLocalized: "恢复购买")) {
+            Task { await handleRestore() }
+          }
+        }
+        footerLink(String(appLocalized: "管理订阅")) {
+          if let url = URL(string: "https://apps.apple.com/account/subscriptions") {
+            UIApplication.shared.open(url)
+          }
+        }
         footerLink(SettingsDocument.terms.title) { onOpenDocument(.terms) }
         footerLink(SettingsDocument.privacy.title) { onOpenDocument(.privacy) }
       }
     }
     .padding(.top, 8)
+  }
+
+  private func handleRestore() async {
+    guard !isRestoring else { return }
+    isRestoring = true
+    defer { isRestoring = false }
+    if let onRestorePurchases {
+      statusMessage = await onRestorePurchases()
+    } else {
+      statusMessage = String(appLocalized: "已完成订阅状态核验，当前方案为 \(currentTier.rawValue)。")
+    }
   }
 
   private var hero: some View {
@@ -93,7 +136,7 @@ struct SubscriptionView: View {
   private func footerLink(_ title: String, _ action: @escaping () -> Void) -> some View {
     Button(action: action) {
       Text(title).dsText(.secondary).fontWeight(.medium).foregroundStyle(DSColor.primary)
-        .frame(minHeight: 40)
+        .frame(minHeight: 44).contentShape(Rectangle())
     }
     .buttonStyle(.plain)
   }

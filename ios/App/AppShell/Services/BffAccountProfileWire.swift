@@ -122,6 +122,7 @@ struct BffAccountMeFullWire: Decodable, Sendable {
 
 struct RemoteAccountProfileSnapshot: Sendable, Equatable {
   let summary: AccountSummary
+  let remainingQuotaMs: Int
   let targetLanguageCode: String?
   let passthroughLanguageCodes: Set<String>?
   let perPostOverride: PerPostOverride?

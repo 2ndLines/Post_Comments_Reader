@@ -92,4 +92,40 @@ struct SettingsViewModelTests {
       #expect(!source.contains(forbidden), Comment(rawValue: forbidden))
     }
   }
+
+  @Test func `Storage starts at real zero, measures real bytes, and clears via callbacks`() async {
+    let (model, _, _, _) = make()
+    #expect(model.cacheUsedMb == 0.0)
+    #expect(model.totalUsedMb == 0.0)
+    model.onMeasureStorage = {
+      StorageUsageSnapshot(audioCacheBytes: 2_097_152, totalLocalBytes: 5_242_880)
+    }
+    model.onClearAudioCache = {
+      StorageUsageSnapshot(audioCacheBytes: 0, totalLocalBytes: 3_145_728)
+    }
+    await model.refreshStorageUsage()
+    #expect(model.cacheUsedMb == 2.0)
+    #expect(model.totalUsedMb == 5.0)
+    await model.clearAudioCache()
+    #expect(model.cacheUsedMb == 0.0)
+    #expect(model.totalUsedMb == 3.0)
+  }
+
+  @Test func `Account sign-in method, documents, and language options stay accurate`() {
+    let (model, _, _, _) = make()
+    model.applyRemoteProfile(
+      summary: AccountSummary(
+        displayName: "Test Bench", homeRegion: .globalRegion, tier: .pro,
+        signInMethod: .email, accountIdentifier: "test_bench@gmail.com"),
+      remainingQuotaMs: 3_600_000,
+      targetLanguageCode: "en-US",
+      passthroughLanguageCodes: ["zh-CN"]
+    )
+    #expect(model.signInMethodTitle == SettingsCopy.signInMethodEmail)
+    #expect(model.remainingQuotaMs == 3_600_000)
+    for doc in SettingsDocument.allCases {
+      #expect(doc.url == nil)
+      #expect(!doc.sections.isEmpty)
+    }
+  }
 }

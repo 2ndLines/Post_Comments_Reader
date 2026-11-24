@@ -1,15 +1,32 @@
 import Combine
 import SharedKit
 import SwiftUI
+import UserNotifications
+
+enum NotificationPermissionStatus: Equatable {
+  case notDetermined
+  case allowed
+  case denied
+
+  var title: String {
+    switch self {
+    case .notDetermined: return SettingsCopy.permissionNotDetermined
+    case .allowed: return SettingsCopy.permissionAllowed
+    case .denied: return SettingsCopy.permissionDenied
+    }
+  }
+}
 
 @MainActor
 final class SettingsViewModel: ObservableObject {
   @Published private(set) var sites: [SiteSessionSummary] = []
   @Published private(set) var isConfirmingErase = false
   @Published private(set) var isConfirmingSignOut = false
-  /// Development figures until real storage accounting is wired.
-  @Published private(set) var cacheUsedMb = 38.0
-  @Published private(set) var totalUsedMb = 126.0
+  @Published private(set) var cacheUsedMb = 0.0
+  @Published private(set) var totalUsedMb = 0.0
+  @Published private(set) var remainingQuotaMs: Int?
+  @Published private(set) var notificationPermission: NotificationPermissionStatus = .notDetermined
+  @Published var activeDocument: SettingsDocument?
   let cacheMaxMb = 100.0
   let totalMaxMb = 400.0
   @Published private(set) var errorMessage: String?
@@ -21,12 +38,24 @@ final class SettingsViewModel: ObservableObject {
     }
   }
   @Published private(set) var summary: AccountSummary?
-  /// Opens a legal or support page in the in-app browser.
+
   var onOpenDocument: (SettingsDocument) -> Void = { _ in }
   var onRefreshRemoteProfile: () async -> Void = {}
   var onPreferencesChanged: (SettingsPreferences) async -> Void = { _ in }
-  /// Development stand-in: the account service does not report how the user signed in yet.
-  var signInMethodTitle: String { SettingsCopy.signInMethodApple }
+  var onMeasureStorage: () async -> StorageUsageSnapshot = {
+    StorageUsageSnapshot(audioCacheBytes: 0, totalLocalBytes: 0)
+  }
+  var onClearAudioCache: () async -> StorageUsageSnapshot = {
+    StorageUsageSnapshot(audioCacheBytes: 0, totalLocalBytes: 0)
+  }
+  var onClearLocalData: () async -> StorageUsageSnapshot = {
+    StorageUsageSnapshot(audioCacheBytes: 0, totalLocalBytes: 0)
+  }
+
+  var signInMethodTitle: String {
+    summary?.signInMethod == .apple
+      ? SettingsCopy.signInMethodApple : SettingsCopy.signInMethodEmail
+  }
 
   private let account: any AccountAuthenticating
   private let siteSessions: any SiteSessionManaging
@@ -39,18 +68,62 @@ final class SettingsViewModel: ObservableObject {
 
   var sections: [SettingsSection] { SettingsSection.allCases }
   var preferredColorScheme: ColorScheme? { preferences.appearance.colorScheme }
+  var hasSites: Bool { !sites.isEmpty }
+
+  func openDocument(_ document: SettingsDocument) {
+    activeDocument = document
+    onOpenDocument(document)
+  }
 
   func loadAccount() async {
     await onRefreshRemoteProfile()
     if case .signedIn(let account) = await account.currentPhase() { summary = account }
   }
 
+  func refreshStorageUsage() async {
+    let usage = await onMeasureStorage()
+    cacheUsedMb = usage.audioCacheMb
+    totalUsedMb = usage.totalLocalMb
+  }
+
+  func refreshNotificationPermission() async {
+    let settings = await UNUserNotificationCenter.current().notificationSettings()
+    switch settings.authorizationStatus {
+    case .authorized, .provisional, .ephemeral:
+      notificationPermission = .allowed
+    case .denied:
+      notificationPermission = .denied
+    case .notDetermined:
+      notificationPermission = .notDetermined
+    @unknown default:
+      notificationPermission = .notDetermined
+    }
+  }
+
+  func handleNotificationPermissionTap() async {
+    if notificationPermission == .notDetermined {
+      _ = try? await UNUserNotificationCenter.current().requestAuthorization(
+        options: [.alert, .sound, .badge])
+      await refreshNotificationPermission()
+    } else if let url = URL(string: UIApplication.openSettingsURLString) {
+      await UIApplication.shared.open(url)
+    }
+  }
+
+  func restorePurchases() async -> String {
+    await loadAccount()
+    let tierName = summary?.tier.rawValue ?? SubscriptionTier.free.rawValue
+    return String(appLocalized: "已完成订阅状态核验，当前方案为 \(tierName)。")
+  }
+
   func applyRemoteProfile(
     summary nextSummary: AccountSummary,
+    remainingQuotaMs nextQuotaMs: Int? = nil,
     targetLanguageCode: String?,
     passthroughLanguageCodes: Set<String>?
   ) {
     summary = nextSummary
+    if let nextQuotaMs { remainingQuotaMs = max(0, nextQuotaMs) }
     isApplyingRemoteProfile = true
     defer { isApplyingRemoteProfile = false }
     if let targetLanguageCode, !targetLanguageCode.isEmpty,
@@ -64,7 +137,6 @@ final class SettingsViewModel: ObservableObject {
       preferences.passthroughLanguageCodes = passthroughLanguageCodes
     }
   }
-  var hasSites: Bool { !sites.isEmpty }
 
   func refreshSites() async { sites = await siteSessions.signedInSites() }
 
@@ -90,14 +162,16 @@ final class SettingsViewModel: ObservableObject {
     await account.signOut()
   }
 
-  func clearAudioCache() {
-    totalUsedMb = max(0, totalUsedMb - cacheUsedMb)
-    cacheUsedMb = 0
+  func clearAudioCache() async {
+    let usage = await onClearAudioCache()
+    cacheUsedMb = usage.audioCacheMb
+    totalUsedMb = usage.totalLocalMb
   }
 
-  func clearLocalData() {
-    cacheUsedMb = 0
-    totalUsedMb = 0
+  func clearLocalData() async {
+    let usage = await onClearLocalData()
+    cacheUsedMb = usage.audioCacheMb
+    totalUsedMb = usage.totalLocalMb
   }
 
   func requestErase() { isConfirmingErase = true }
@@ -108,11 +182,17 @@ final class SettingsViewModel: ObservableObject {
     isConfirmingErase = false
     do {
       try await account.eraseAccountAndLocalData()
-      clearLocalData()
+      await clearLocalData()
       preferences = SettingsPreferences()
       errorMessage = nil
     } catch {
       errorMessage = SettingsCopy.failed
     }
+  }
+
+  static func formatMegabytes(_ valueMb: Double) -> String {
+    if valueMb <= 0.05 { return "0 MB" }
+    if valueMb < 10 { return String(format: "%.1f MB", valueMb) }
+    return "\(Int(valueMb.rounded())) MB"
   }
 }

@@ -1,14 +1,29 @@
 import Foundation
 
+public enum AccountSignInMethod: String, Codable, Sendable, Equatable {
+  case email = "EMAIL"
+  case apple = "APPLE"
+}
+
 public struct AccountSummary: Sendable, Equatable {
   public let displayName: String
   public let homeRegion: RegionCode
   public let tier: SubscriptionTier
+  public let signInMethod: AccountSignInMethod
+  public let accountIdentifier: String?
 
-  public init(displayName: String, homeRegion: RegionCode, tier: SubscriptionTier) {
+  public init(
+    displayName: String,
+    homeRegion: RegionCode,
+    tier: SubscriptionTier,
+    signInMethod: AccountSignInMethod = .email,
+    accountIdentifier: String? = nil
+  ) {
     self.displayName = displayName
     self.homeRegion = homeRegion
     self.tier = tier
+    self.signInMethod = signInMethod
+    self.accountIdentifier = accountIdentifier
   }
 }
 

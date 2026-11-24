@@ -2,7 +2,11 @@ import Foundation
 
 enum SettingsCopy {
   static var signInMethodApple: String { String(appLocalized: "通过 Apple 登录") }
-  static var signInMethodEmail: String { String(appLocalized: "邮箱验证码") }
+  static var signInMethodEmail: String { String(appLocalized: "邮箱登录") }
+  static var accountName: String { String(appLocalized: "用户名") }
+  static var accountIdentifier: String { String(appLocalized: "账号邮箱") }
+  static var permissionNotDetermined: String { String(appLocalized: "未设置") }
+  static var permissionDenied: String { String(appLocalized: "未允许") }
   static var title: String { String(appLocalized: "设置") }
   static var groupListening: String { String(appLocalized: "收听") }
   static var groupGeneral: String { String(appLocalized: "通用") }

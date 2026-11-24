@@ -4,10 +4,12 @@ import ShareExtensionCore
 import SharedKit
 
 private struct ProductionStorageBundle {
+  let baseDir: URL
   let keychain: any KeychainStoring
   let postStore: any EncryptedPostStoring
   let audioCache: EncryptedAudioCacheStore?
   let bookmarkStore: (any BookmarkPersisting)?
+  let accounting: LocalStorageAccounting
 }
 
 private struct ProductionNetworkBundle {
@@ -69,7 +71,10 @@ extension AppServiceContainer {
       playback: playback,
       quota: BffQuotaGateService(
         config: network.config, transport: network.transport, sessionStore: network.sessionStore,
-        playbackController: playback.engine, postStore: storage.postStore, notices: notices),
+        playbackController: playback.engine, postStore: storage.postStore,
+        audioCache: storage.audioCache,
+        languagePrefsProvider: { await playback.engine.currentLanguagePreferences() },
+        notices: notices),
       capturer: makeCaptureService(
         sharedContainer: sharedContainer, storage: storage, library: library, notices: notices),
       notices: notices,
@@ -121,7 +126,10 @@ extension AppServiceContainer {
       },
       restartPlaybackWithPreferences: { postId, director in
         await starter.startPlayback(postId: postId, preferences: director)
-      }
+      },
+      measureStorageUsage: { await storage.accounting.measureUsage() },
+      clearAudioCache: { await storage.accounting.clearAudioCache() },
+      clearLocalData: { await storage.accounting.clearLocalData() }
     )
   }
 
@@ -142,8 +150,11 @@ extension AppServiceContainer {
       directory: baseDir.appendingPathComponent("bookmarks", isDirectory: true),
       keychain: keychain
     )
+    let accounting = LocalStorageAccounting(
+      baseDirectory: baseDir, audioCache: audioCache, postStore: postStore)
     return ProductionStorageBundle(
-      keychain: keychain, postStore: postStore, audioCache: audioCache, bookmarkStore: bookmarkStore
+      baseDir: baseDir, keychain: keychain, postStore: postStore, audioCache: audioCache,
+      bookmarkStore: bookmarkStore, accounting: accounting
     )
   }
 

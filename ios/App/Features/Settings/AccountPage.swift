@@ -7,11 +7,20 @@ struct AccountPage: View {
   var body: some View {
     SettingsPage(title: SettingsSection.account.title) {
       GroupedSection {
+        ListRow(label: SettingsCopy.accountName, value: model.summary?.displayName ?? "")
+        if let identifier = model.summary?.accountIdentifier, !identifier.isEmpty {
+          Divider().padding(.leading, 16)
+          ListRow(label: SettingsCopy.accountIdentifier, value: identifier)
+        }
+        Divider().padding(.leading, 16)
         ListRow(label: SettingsCopy.signInMethod, value: model.signInMethodTitle)
         Divider().padding(.leading, 16)
         NavigationLink {
           SubscriptionView(
-            currentTier: model.summary?.tier ?? .free, onOpenDocument: model.onOpenDocument)
+            currentTier: model.summary?.tier ?? .free,
+            remainingQuotaMs: model.remainingQuotaMs,
+            onOpenDocument: { model.openDocument($0) },
+            onRestorePurchases: { await model.restorePurchases() })
         } label: {
           ListRow(
             label: SettingsCopy.subscriptionPlan, value: model.summary?.tier.rawValue ?? "",

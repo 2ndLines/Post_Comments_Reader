@@ -10,6 +10,8 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
   private let sessionStore: BffSessionStore
   private let playbackController: any PlaybackControlling
   private let postStore: any EncryptedPostStoring
+  private let audioCache: EncryptedAudioCacheStore?
+  private let languagePrefsProvider: @Sendable () async -> LanguagePreferences
   private let notices: AppNoticeStore
   private let decoder = JSONDecoder()
 
@@ -22,6 +24,10 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
     sessionStore: BffSessionStore,
     playbackController: any PlaybackControlling,
     postStore: any EncryptedPostStoring,
+    audioCache: EncryptedAudioCacheStore? = nil,
+    languagePrefsProvider: @escaping @Sendable () async -> LanguagePreferences = {
+      LanguagePreferences()
+    },
     notices: AppNoticeStore
   ) {
     self.config = config
@@ -29,12 +35,15 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
     self.sessionStore = sessionStore
     self.playbackController = playbackController
     self.postStore = postStore
+    self.audioCache = audioCache
+    self.languagePrefsProvider = languagePrefsProvider
     self.notices = notices
   }
 
   func status(forPostId postId: String) async -> QuotaStatus {
     let snapshot = await refreshAccountSnapshot()
-    let hasLocalPost = (try? await postStore.loadPost(postId: postId)) != nil
+    let hasCachedAudio = await audioCache?.hasCompletedSegments(forPostId: postId) ?? false
+    let localAvailable = await evaluateLocalReadingAvailability(forPostId: postId)
     if snapshot.remainingQuotaMs == 0 {
       await notices.record(kind: .quotaExhausted, relatedDomain: nil)
     } else if snapshot.remainingQuotaMs <= Self.lowQuotaThresholdMs {
@@ -43,8 +52,8 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
     return QuotaStatus(
       remainingQuotaMs: snapshot.remainingQuotaMs,
       tier: snapshot.tier,
-      isCachedSameVersion: hasLocalPost,
-      isLocalReadingAvailable: true
+      isCachedSameVersion: hasCachedAudio,
+      isLocalReadingAvailable: localAvailable
     )
   }
 
@@ -57,8 +66,21 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
   }
 
   func upgrade(to tier: SubscriptionTier) async -> Bool {
-    // StoreKit 2 purchase verification is wired separately once App Store product IDs are finalized.
     false
+  }
+
+  private func evaluateLocalReadingAvailability(forPostId postId: String) async -> Bool {
+    guard let post = try? await postStore.loadPost(postId: postId) else {
+      return false
+    }
+    guard let sourceLang = post.detectedSourceLang?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !sourceLang.isEmpty
+    else {
+      return false
+    }
+    let prefs = await languagePrefsProvider()
+    if sourceLang == prefs.targetLang.rawValue { return true }
+    return prefs.passthroughLangs.map(\.rawValue).contains(sourceLang)
   }
 
   private func refreshAccountSnapshot() async -> (remainingQuotaMs: Int, tier: SubscriptionTier) {

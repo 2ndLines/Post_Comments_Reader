@@ -7,10 +7,11 @@ struct NotificationsPage: View {
   var body: some View {
     SettingsPage(title: SettingsSection.notifications.title) {
       GroupedSection {
-        ListRow(label: SettingsCopy.systemPermission, value: SettingsCopy.permissionAllowed) {
-          if let url = URL(string: UIApplication.openSettingsURLString) {
-            UIApplication.shared.open(url)
-          }
+        ListRow(
+          label: SettingsCopy.systemPermission,
+          value: model.notificationPermission.title
+        ) {
+          Task { await model.handleNotificationPermissionTap() }
         }
       }
       GroupedSection(title: SettingsCopy.groupReminders, footer: SettingsCopy.remindersFooter) {
@@ -28,5 +29,6 @@ struct NotificationsPage: View {
           label: SettingsCopy.notifyAnnouncements, isOn: $model.preferences.notifyAnnouncements)
       }
     }
+    .task { await model.refreshNotificationPermission() }
   }
 }
