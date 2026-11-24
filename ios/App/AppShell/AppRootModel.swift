@@ -57,6 +57,10 @@ final class AppRootModel: ObservableObject {
 extension AppRootModel {
   fileprivate func apply(_ next: AuthPhase) async {
     phase = next
+    FileSignInMarker(
+      directory: FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")
+    ).write(isSignedIn: next.isSignedIn)
     await shareIntents.phaseDidChange(next)
   }
 }

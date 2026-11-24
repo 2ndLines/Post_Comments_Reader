@@ -51,3 +51,10 @@
 - [x] 无语言包时本机朗读置灰并说明 — `testForeignPostWithoutPackDisablesLocalReading`
 - [x] 订阅页价格与额度全部标“待确认”、界面标注占位，文案无数值 — `SubscriptionView`；`testCopyMarksPlaceholderAndHasNoNumbers`
 - [ ] 缺口：外语帖在队列连播时的“跳过或顺延”未做（只在拦截层里置灰）；配额状态与升级为占位服务；订阅页载体待确认
+
+## 票 09 分享扩展浮层
+- [x] 静态扫描：扩展目录无 WebKit/Vision/SQLite，浮层目录无钥匙串与数据库 — `ios/Tests/FeaturesTests/ShareOverlayTests.swift::testExtensionSourcesStaticScan`
+- [x] 内存测量：渲染四种状态的内存增量低于 15 MB — `testOverlayRenderingStaysWithinMemoryBudget`（测试进程内测量，非扩展真机峰值）
+- [x] 已登录/未登录分支：未登录不抓取不入队、引导登录 — `ios/ShareExtension/UI/ShareOverlayModel.swift`；`testSignedOutDoesNotProcessLinkAndGuidesToSignIn`、`testSignedInProcessesAndMapsOutcomes`
+- [x] 浮层只用封闭状态文案 — `ShareOverlayState`；`testCopyIsClosedAndFreeOfLinkText`
+- [ ] 缺口：扩展入口 `ShareExtensionEntrypoint.swift` 不在 ios-ui 白名单，未接入浮层与登录标记，需 `@coordinator` 另派或授权；真实 15 MB 峰值需在扩展进程内实测；登录标记依赖 App Group（本机无签名时为空操作）；`project.yml` 增加了 `ShareExtension/UI` 到主 App 源（`project.yml` 不在白名单，需 Coordinator 确认）

@@ -80,6 +80,7 @@ targets:
       - path: App/AudioEngine
       - path: App/Features
       - path: App/AppShell
+      - path: ShareExtension/UI
     dependencies:
       - target: SharedKit
       - target: ShareExtensionCore
