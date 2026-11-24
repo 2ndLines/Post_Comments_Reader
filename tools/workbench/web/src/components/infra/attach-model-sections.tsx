@@ -14,7 +14,6 @@ import {
   LLM_BILLING_MODE_LABELS,
   LLM_ROLE_LABELS,
   TTS_BILLING_MODE_LABELS,
-  VOICE_SLOT_LABELS,
 } from "@/lib/ui-labels";
 import {
   CURRENCY_CODES,
@@ -29,10 +28,10 @@ import {
   type TtsBillingConfig,
   type TtsBillingMode,
   type TtsPresetVoiceOption,
-  VOICE_SLOTS,
-  type VoiceSlot,
+  type TtsProtocolKind,
+  VOICE_DISCOVERY_PROTOCOLS,
 } from "@/types/workbench";
-import { Plus } from "lucide-react";
+import { Plus, RefreshCw, X } from "lucide-react";
 import { useState } from "react";
 
 export function LanguageChipsEditor(props: {
@@ -287,14 +286,19 @@ export function TtsBillingFields(props: {
   );
 }
 
-export function TtsVoicesAndMappingEditor(props: {
+export function TtsVoiceLibraryEditor(props: {
+  protocol: TtsProtocolKind;
+  hasApiKey: boolean;
+  syncingVoices: boolean;
   voices: readonly TtsPresetVoiceOption[];
-  voiceMap: Readonly<Record<string, string>>;
   onVoicesChange: (next: TtsPresetVoiceOption[]) => void;
-  onVoiceMapChange: (next: Record<string, string>) => void;
+  onSyncVoices: () => void;
 }) {
   const [newVoiceId, setNewVoiceId] = useState("");
   const [newVoiceLabel, setNewVoiceLabel] = useState("");
+  const supportsVoiceApi = VOICE_DISCOVERY_PROTOCOLS.includes(props.protocol);
+  const isDashscope =
+    props.protocol === "dashscope_http_tts" || props.protocol === "dashscope_ws_tts";
 
   const handleAddVoice = () => {
     const id = newVoiceId.trim();
@@ -306,42 +310,73 @@ export function TtsVoicesAndMappingEditor(props: {
       setNewVoiceLabel("");
       return;
     }
-    const nextVoices: TtsPresetVoiceOption[] = [
-      ...props.voices,
-      { voice_id: id, label: newVoiceLabel.trim() || id },
-    ];
-    props.onVoicesChange(nextVoices);
-    if (!props.voiceMap.HOST_PRIMARY) {
-      props.onVoiceMapChange({ ...props.voiceMap, HOST_PRIMARY: id });
-    }
+    props.onVoicesChange([...props.voices, { voice_id: id, label: newVoiceLabel.trim() || id }]);
     setNewVoiceId("");
     setNewVoiceLabel("");
   };
 
-  const updateSlot = (slot: VoiceSlot, value: string) => {
-    props.onVoiceMapChange({ ...props.voiceMap, [slot]: value });
+  const handleRemoveVoice = (voiceId: string) => {
+    props.onVoicesChange(props.voices.filter((v) => v.voice_id !== voiceId));
   };
+
+  const syncButtonLabel = props.syncingVoices
+    ? "同步音色中..."
+    : isDashscope
+      ? "同步自定义音色"
+      : "从接口同步音色";
 
   return (
     <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium text-ink">
-          关联音色库（{props.voices.length} 个）与播客角色映射
-        </span>
+        <span className="text-xs font-medium text-ink">可用音色库（{props.voices.length} 个）</span>
+        {supportsVoiceApi ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 text-xs"
+            disabled={props.syncingVoices || !props.hasApiKey}
+            onClick={props.onSyncVoices}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={`size-3 ${props.syncingVoices ? "animate-spin" : ""}`}
+            />
+            {syncButtonLabel}
+          </Button>
+        ) : (
+          <span className="text-[11px] text-muted-foreground">
+            当前协议无公开音色查询接口，使用预置库或手动追加
+          </span>
+        )}
       </div>
 
       {props.voices.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
           {props.voices.map((v) => (
-            <Badge key={v.voice_id} variant="secondary" className="font-mono text-[10px]">
-              {v.voice_id}
-              {v.label && v.label !== v.voice_id ? ` · ${v.label}` : ""}
+            <Badge
+              key={v.voice_id}
+              variant="secondary"
+              className="gap-1 pr-1 font-mono text-[10px]"
+            >
+              <span>
+                {v.voice_id}
+                {v.label && v.label !== v.voice_id ? ` · ${v.label}` : ""}
+              </span>
+              <button
+                type="button"
+                aria-label={`移除音色 ${v.voice_id}`}
+                onClick={() => handleRemoveVoice(v.voice_id)}
+                className="rounded p-0.5 text-muted-foreground hover:bg-background hover:text-ink"
+              >
+                <X aria-hidden="true" className="size-2.5" />
+              </button>
             </Badge>
           ))}
         </div>
       ) : (
         <p className="text-[11px] text-muted-foreground">
-          当前模型暂无内置音色列表，可在下方手动添加音色编号或直接在角色栏输入。
+          当前模型暂无已存音色，可点击同步或手动添加音色 ID（保存后将持久化至模型库）。
         </p>
       )}
 
@@ -368,42 +403,6 @@ export function TtsVoicesAndMappingEditor(props: {
           <Plus aria-hidden="true" className="size-3.5" />
           加入音色库
         </Button>
-      </div>
-
-      <div className="grid gap-2.5 sm:grid-cols-2">
-        {VOICE_SLOTS.map((slot) => {
-          const current = props.voiceMap[slot] ?? "";
-          const hasVoiceOption = props.voices.some((v) => v.voice_id === current);
-          return (
-            <div key={slot} className="space-y-1">
-              <Label className="text-[11px]">{VOICE_SLOT_LABELS[slot]}</Label>
-              {props.voices.length > 0 ? (
-                <Select value={current} onValueChange={(v) => updateSlot(slot, v)}>
-                  <SelectTrigger className="h-8 font-mono text-xs">
-                    <SelectValue placeholder="选择音色" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {current && !hasVoiceOption ? (
-                      <SelectItem value={current}>{current}</SelectItem>
-                    ) : null}
-                    {props.voices.map((v) => (
-                      <SelectItem key={v.voice_id} value={v.voice_id}>
-                        {v.label || v.voice_id}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Input
-                  className="h-8 font-mono text-xs"
-                  placeholder="输入音色 ID"
-                  value={current}
-                  onChange={(e) => updateSlot(slot, e.target.value)}
-                />
-              )}
-            </div>
-          );
-        })}
       </div>
     </div>
   );

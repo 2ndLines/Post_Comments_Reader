@@ -215,4 +215,168 @@ describe("Unified Provider Hub & Model Metadata Registry", () => {
       ).toBe(true);
     });
   });
+
+  it("discovers voices via ElevenLabs, MiniMax, and DashScope customization APIs, blocks SSRF, and auto-derives voice_map when omitted", async () => {
+    await withTempDir(async (dir) => {
+      const providerHubStore = new PersistentProviderHubStore(dir);
+      const mockFetch: typeof fetch = async (input, init) => {
+        const url = String(input);
+        if (url.includes("api.elevenlabs.io/v2/voices")) {
+          const headers = new Headers(init?.headers);
+          expect(headers.get("xi-api-key")).toBe("sk-el-key-1234");
+          return Response.json({
+            voices: [
+              {
+                voice_id: "el_voice_01",
+                name: "Rachel",
+                labels: { gender: "female", accent: "american", language: "en-US" },
+              },
+            ],
+          });
+        }
+        if (url.endsWith("/v1/get_voice")) {
+          return Response.json({
+            base_resp: { status_code: 0, status_msg: "success" },
+            system_voice: [{ voice_id: "mm_sys_1", voice_name: "播客女声" }],
+            voice_cloning: [{ voice_id: "mm_clone_1", voice_name: "自建主播" }],
+          });
+        }
+        if (url.includes("/api/v1/services/audio/tts/customization")) {
+          return Response.json({
+            output: {
+              voice_list: [{ voice: "qwen_clone_host_01", target_model: "qwen3-tts-flash" }],
+            },
+          });
+        }
+        return new Response("not found", { status: 404 });
+      };
+
+      const ttsVendorStore = new PersistentTtsVendorStore(dir, "http://127.0.0.1:8788", mockFetch);
+      const app = new Hono();
+      registerProviderHubOpsRoutes(app, {
+        providerHubStore,
+        ttsVendorStore,
+        scriptSynthesis: {} as ScriptSynthesisService,
+        orchestratorUrl: "http://127.0.0.1:8788",
+        fetchImpl: mockFetch,
+      });
+
+      const elProv = providerHubStore.upsertProvider({
+        vendor_key: "elevenlabs",
+        display_name: "ElevenLabs",
+        region: "Global-Region",
+        api_key: "sk-el-key-1234",
+      });
+      const elResp = await app.request(`/v2/ops/providers/${elProv.id}/voices/discover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ protocol: "elevenlabs", model_id: "eleven_flash_v2_5" }),
+      });
+      const elJson = (await elResp.json()) as {
+        ok: boolean;
+        supported: boolean;
+        discovered_count: number;
+        voices: Array<{ voice_id: string }>;
+      };
+      expect(elJson.ok).toBe(true);
+      expect(elJson.supported).toBe(true);
+      expect(elJson.discovered_count).toBe(1);
+      expect(elJson.voices.some((v) => v.voice_id === "el_voice_01")).toBe(true);
+
+      const mmProv = providerHubStore.upsertProvider({
+        vendor_key: "minimax",
+        display_name: "MiniMax",
+        region: "CN-Region",
+        api_key: "sk-mm-key-5678",
+      });
+      const mmResp = await app.request(`/v2/ops/providers/${mmProv.id}/voices/discover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ protocol: "minimax_t2a", model_id: "speech-01-turbo" }),
+      });
+      const mmJson = (await mmResp.json()) as {
+        ok: boolean;
+        discovered_count: number;
+        voices: Array<{ voice_id: string }>;
+      };
+      expect(mmJson.ok).toBe(true);
+      expect(mmJson.discovered_count).toBe(2);
+      expect(mmJson.voices.some((v) => v.voice_id === "mm_clone_1")).toBe(true);
+
+      const qwenProv = providerHubStore.upsertProvider({
+        vendor_key: "qwen",
+        display_name: "千问",
+        region: "CN-Region",
+        api_key: "sk-qwen-key-9012",
+      });
+      const qwenResp = await app.request(`/v2/ops/providers/${qwenProv.id}/voices/discover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          protocol: "dashscope_http_tts",
+          base_url:
+            "https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation",
+          model_id: "qwen3-tts-flash",
+        }),
+      });
+      const qwenJson = (await qwenResp.json()) as {
+        ok: boolean;
+        voices: Array<{ voice_id: string }>;
+      };
+      expect(qwenJson.ok).toBe(true);
+      expect(qwenJson.voices.some((v) => v.voice_id === "Cherry")).toBe(true);
+      expect(qwenJson.voices.some((v) => v.voice_id === "qwen_clone_host_01")).toBe(true);
+
+      const unsupportedResp = await app.request(
+        `/v2/ops/providers/${qwenProv.id}/voices/discover`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ protocol: "openai_speech" }),
+        },
+      );
+      const unsupportedJson = (await unsupportedResp.json()) as {
+        ok: boolean;
+        supported: boolean;
+      };
+      expect(unsupportedJson.ok).toBe(true);
+      expect(unsupportedJson.supported).toBe(false);
+
+      const ssrfResp = await app.request(`/v2/ops/providers/${elProv.id}/voices/discover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ protocol: "elevenlabs", base_url: "http://127.0.0.1:9999" }),
+      });
+      const ssrfJson = (await ssrfResp.json()) as { ok: boolean };
+      expect(ssrfJson.ok).toBe(false);
+
+      const attachResp = await app.request(`/v2/ops/providers/${qwenProv.id}/models/attach`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          capability: "tts",
+          display_name: "千问 Flash 无手动角色映射",
+          protocol: "dashscope_http_tts",
+          base_url:
+            "https://cn-beijing.maas.qianwenaiapi.com/api/v1/services/aigc/multimodal-generation/generation",
+          model_id: "qwen3-tts-flash",
+          enabled: true,
+          priority: 10,
+          timeout_ms: 12000,
+          billing: { currency: "CNY", billing_mode: "PER_10K_CHARS", price_rate: 0.8 },
+          voice_map: {},
+          voices: [
+            { voice_id: "Cherry", label: "Cherry" },
+            { voice_id: "Ethan", label: "Ethan" },
+          ],
+        }),
+      });
+      expect(attachResp.status).toBe(200);
+      const attached = (await attachResp.json()) as {
+        vendor: { voice_map: Record<string, string> };
+      };
+      expect(attached.vendor.voice_map.HOST_PRIMARY).toBe("Cherry");
+      expect(attached.vendor.voice_map.OP_DEDICATED).toBe("Ethan");
+    });
+  });
 });

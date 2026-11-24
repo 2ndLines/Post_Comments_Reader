@@ -3,7 +3,7 @@ import {
   LlmBillingFields,
   LlmRoleSelector,
   TtsBillingFields,
-  TtsVoicesAndMappingEditor,
+  TtsVoiceLibraryEditor,
 } from "@/components/infra/attach-model-sections";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +31,7 @@ import {
   apiAttachProviderModel,
   apiAuditionProviderModel,
   apiDiscoverProviderModels,
+  apiDiscoverProviderVoices,
   apiProbeProviderModel,
 } from "@/lib/api-client";
 import { resolveAuditionPlayableUrl } from "@/lib/formatters";
@@ -530,7 +531,7 @@ async function submitAttachDraft(params: {
     priority: draft.priority,
     timeout_ms: draft.timeoutMs,
     billing: draft.ttsBilling,
-    voice_map: draft.voiceMap,
+    voice_map: buildDefaultVoiceMap(draft.voices),
     voices: draft.voices,
     supported_languages: draft.supportedLanguages,
   });
@@ -541,11 +542,13 @@ function AttachModelFormBody(props: {
   draft: AttachDraftState;
   isEditing: boolean;
   discovering: boolean;
+  syncingVoices: boolean;
   candidateModels: readonly StoredModelMetadata[];
   notice: { kind: "ok" | "err"; text: string } | null;
   auditionUrl: string | null;
   onCapabilitySwitch: (cap: ModelCapabilityKind) => void;
   onDiscover: () => void;
+  onSyncVoices: () => void;
   onSelectStoredModel: (modelId: string) => void;
   onPatch: (patch: Partial<AttachDraftState>) => void;
 }) {
@@ -687,11 +690,13 @@ function AttachModelFormBody(props: {
         </>
       ) : (
         <>
-          <TtsVoicesAndMappingEditor
+          <TtsVoiceLibraryEditor
+            protocol={draft.ttsProtocol}
+            hasApiKey={provider.has_api_key}
+            syncingVoices={props.syncingVoices}
             voices={draft.voices}
-            voiceMap={draft.voiceMap}
-            onVoicesChange={(v) => props.onPatch({ voices: v })}
-            onVoiceMapChange={(v) => props.onPatch({ voiceMap: v })}
+            onVoicesChange={(v) => props.onPatch({ voices: v, voiceMap: buildDefaultVoiceMap(v) })}
+            onSyncVoices={props.onSyncVoices}
           />
           <TtsBillingFields
             billing={draft.ttsBilling}
@@ -755,6 +760,7 @@ export function AttachModelDialog(props: AttachModelDialogProps) {
     voiceMap: buildDefaultVoiceMap([]),
   }));
   const [discovering, setDiscovering] = useState(false);
+  const [syncingVoices, setSyncingVoices] = useState(false);
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -836,6 +842,32 @@ export function AttachModelDialog(props: AttachModelDialogProps) {
     }
   };
 
+  const handleSyncVoices = async () => {
+    setSyncingVoices(true);
+    setNotice(null);
+    try {
+      const res = await apiDiscoverProviderVoices(provider.id, {
+        protocol: draft.ttsProtocol,
+        base_url: draft.baseUrl.trim(),
+        model_id: draft.modelId.trim(),
+      });
+      if (res.stored_models.length > 0) {
+        props.onStoredModelsUpdated(res.stored_models);
+      }
+      if (res.ok && res.voices.length > 0) {
+        patchDraft({ voices: res.voices, voiceMap: buildDefaultVoiceMap(res.voices) });
+      }
+      setNotice({
+        kind: res.ok ? "ok" : "err",
+        text: res.ok ? res.notice || "音色同步完成。" : res.error_detail || "音色列表拉取失败",
+      });
+    } catch (err) {
+      setNotice({ kind: "err", text: formatErr(err) });
+    } finally {
+      setSyncingVoices(false);
+    }
+  };
+
   const handleVerifyDraft = async () => {
     if (!draft.modelId.trim() || !draft.baseUrl.trim()) {
       setNotice({ kind: "err", text: "请先填写模型 ID 与接口 Base URL。" });
@@ -899,11 +931,13 @@ export function AttachModelDialog(props: AttachModelDialogProps) {
           draft={draft}
           isEditing={isEditing}
           discovering={discovering}
+          syncingVoices={syncingVoices}
           candidateModels={candidateModels}
           notice={notice}
           auditionUrl={auditionUrl}
           onCapabilitySwitch={handleCapabilitySwitch}
           onDiscover={() => void handleDiscover()}
+          onSyncVoices={() => void handleSyncVoices()}
           onSelectStoredModel={handleSelectStoredModel}
           onPatch={patchDraft}
         />

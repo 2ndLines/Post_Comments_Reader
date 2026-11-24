@@ -416,6 +416,24 @@ export interface ProviderModelDiscoverResult {
   error_detail?: string;
 }
 
+export const VOICE_DISCOVERY_PROTOCOLS: readonly TtsProtocolKind[] = [
+  "elevenlabs",
+  "minimax_t2a",
+  "dashscope_http_tts",
+  "dashscope_ws_tts",
+];
+
+export interface ProviderVoiceDiscoverResult {
+  ok: boolean;
+  supported: boolean;
+  latency_ms: number;
+  discovered_count: number;
+  voices: TtsPresetVoiceOption[];
+  stored_models: StoredModelMetadata[];
+  notice: string;
+  error_detail?: string;
+}
+
 export interface TtsPresetVoiceOption {
   voice_id: string;
   label: string;

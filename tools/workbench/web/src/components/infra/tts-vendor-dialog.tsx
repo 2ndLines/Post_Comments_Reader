@@ -27,7 +27,6 @@ import {
   TTS_BILLING_MODE_LABELS,
   TTS_CATEGORY_LABELS,
   TTS_PROTOCOL_LABELS,
-  VOICE_SLOT_LABELS,
 } from "@/lib/ui-labels";
 import {
   CACHE_DOMAINS,
@@ -558,25 +557,6 @@ export function TtsVendorDialog({
                 value={priceRateText}
                 onChange={(e) => setPriceRateText(e.target.value)}
               />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label className="text-xs font-semibold">播讲角色默认音色分配</Label>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {VOICE_SLOTS.map((slot) => (
-                <div key={slot} className="space-y-1">
-                  <Label htmlFor={`slot-${slot}`} className="text-[11px] text-ink-muted">
-                    {VOICE_SLOT_LABELS[slot]}
-                  </Label>
-                  <Input
-                    id={`slot-${slot}`}
-                    value={voiceMap[slot] ?? ""}
-                    onChange={(e) => setVoiceMap((prev) => ({ ...prev, [slot]: e.target.value }))}
-                    className="h-7 font-mono text-xs"
-                  />
-                </div>
-              ))}
             </div>
           </div>
 

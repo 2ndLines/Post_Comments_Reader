@@ -13,6 +13,7 @@ import type {
   ProviderAccountView,
   ProviderHubSnapshot,
   ProviderModelDiscoverResult,
+  ProviderVoiceDiscoverResult,
   PublicAudioCacheStats,
   RegionCode,
   RouteSimulationResponse,
@@ -155,6 +156,34 @@ export async function apiDiscoverProviderModels(
     discovered_count: typeof raw.discovered_count === "number" ? raw.discovered_count : 0,
     stored_models: Array.isArray(raw.stored_models) ? raw.stored_models : [],
     ...(raw.notice ? { notice: raw.notice } : {}),
+    ...(raw.error_detail ? { error_detail: raw.error_detail } : {}),
+  };
+}
+
+export async function apiDiscoverProviderVoices(
+  providerId: string,
+  payload: {
+    protocol: TtsProtocolKind;
+    base_url?: string;
+    model_id?: string;
+    timeout_ms?: number;
+  },
+): Promise<ProviderVoiceDiscoverResult> {
+  const raw = await requestJson<Partial<ProviderVoiceDiscoverResult>>(
+    `/v2/ops/providers/${encodeURIComponent(providerId)}/voices/discover`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+  return {
+    ok: raw.ok === true,
+    supported: raw.supported === true,
+    latency_ms: typeof raw.latency_ms === "number" ? raw.latency_ms : 0,
+    discovered_count: typeof raw.discovered_count === "number" ? raw.discovered_count : 0,
+    voices: Array.isArray(raw.voices) ? raw.voices : [],
+    stored_models: Array.isArray(raw.stored_models) ? raw.stored_models : [],
+    notice: typeof raw.notice === "string" ? raw.notice : "",
     ...(raw.error_detail ? { error_detail: raw.error_detail } : {}),
   };
 }

@@ -11,6 +11,7 @@ import {
   VoiceOptionSchema,
 } from "./persistent-provider-hub";
 import { type PersistentTtsVendorStore, TtsProtocolKindSchema } from "./persistent-tts-store";
+import { discoverProviderVoices, mergeVoiceLists } from "./provider-voice-discovery";
 import type { ScriptSynthesisService } from "./script-synthesis";
 
 export interface ProviderHubOpsDeps {
@@ -24,6 +25,13 @@ export interface ProviderHubOpsDeps {
 const DiscoverProviderModelsRequestSchema = z.object({
   base_url: z.string().trim().max(512).optional(),
   protocol: LlmProtocolKindSchema.optional(),
+  timeout_ms: z.number().int().min(1000).max(60_000).optional(),
+});
+
+const DiscoverProviderVoicesRequestSchema = z.object({
+  protocol: TtsProtocolKindSchema,
+  base_url: z.string().trim().max(512).optional(),
+  model_id: z.string().trim().max(200).optional(),
   timeout_ms: z.number().int().min(1000).max(60_000).optional(),
 });
 
@@ -357,12 +365,44 @@ async function handleAttachLlmModel(
   return c.json({ capability: "llm", vendor: payload.vendor, model_metadata: savedMeta }, 200);
 }
 
+const DEFAULT_TTS_VOICE_SLOTS = [
+  "HOST_PRIMARY",
+  "OP_DEDICATED",
+  "NETIZEN_SLOT_0",
+  "NETIZEN_SLOT_1",
+  "NETIZEN_SLOT_2",
+  "NETIZEN_SLOT_3",
+] as const;
+
+function resolveEffectiveVoiceMap(
+  explicit: Readonly<Record<string, string>>,
+  voices?: readonly { voice_id: string }[],
+): Record<string, string> {
+  if (Object.keys(explicit).length > 0) {
+    return { ...explicit };
+  }
+  const pool = (voices ?? []).map((v) => v.voice_id.trim()).filter(Boolean);
+  if (pool.length === 0) {
+    return {};
+  }
+  const out: Record<string, string> = {};
+  for (let i = 0; i < DEFAULT_TTS_VOICE_SLOTS.length; i += 1) {
+    const slot = DEFAULT_TTS_VOICE_SLOTS[i];
+    const picked = pool[i % pool.length];
+    if (slot && picked) {
+      out[slot] = picked;
+    }
+  }
+  return out;
+}
+
 async function handleAttachTtsModel(
   c: Context,
   deps: ProviderHubOpsDeps,
   provider: ProviderAccountRecord,
   input: z.infer<typeof AttachTtsModelRequestSchema>,
 ): Promise<Response> {
+  const effectiveVoiceMap = resolveEffectiveVoiceMap(input.voice_map, input.voices);
   const savedRes = await deps.ttsVendorStore.upsertVendor(
     {
       ...(input.id ? { id: input.id } : {}),
@@ -382,7 +422,7 @@ async function handleAttachTtsModel(
       timeout_ms: input.timeout_ms,
       billing: input.billing,
       linked_llm_vendor_id: null,
-      voice_map: input.voice_map,
+      voice_map: effectiveVoiceMap,
       ...(input.supported_languages ? { supported_languages: input.supported_languages } : {}),
     },
     "trc_provider_attach",
@@ -400,7 +440,7 @@ async function handleAttachTtsModel(
     base_url: input.base_url,
     ...(input.supported_languages ? { supported_languages: input.supported_languages } : {}),
     ...(input.voices ? { voices: input.voices } : {}),
-    default_voice_map: input.voice_map,
+    default_voice_map: effectiveVoiceMap,
     tts_billing: input.billing,
     source: "custom",
   });
@@ -474,6 +514,84 @@ async function handleAuditionProviderModel(
   return c.json(res.value, 200);
 }
 
+function persistDiscoveredVoices(
+  deps: ProviderHubOpsDeps,
+  provider: ProviderAccountRecord,
+  params: {
+    readonly modelId: string;
+    readonly protocol: z.infer<typeof TtsProtocolKindSchema>;
+    readonly baseUrl: string;
+    readonly voices: readonly { voice_id: string; label: string; lang?: string }[];
+  },
+): void {
+  if (!params.modelId || params.voices.length === 0) {
+    return;
+  }
+  const prior = deps.providerHubStore.findModelMetadata(provider.vendor_key, "tts", params.modelId);
+  deps.providerHubStore.upsertModelMetadata({
+    vendor_key: provider.vendor_key,
+    model_id: params.modelId,
+    label: prior?.label ?? params.modelId,
+    capability: "tts",
+    ...(prior?.tts_category ? { tts_category: prior.tts_category } : {}),
+    protocol: params.protocol,
+    base_url: params.baseUrl,
+    voices: [...params.voices],
+    default_voice_map: resolveEffectiveVoiceMap(prior?.default_voice_map ?? {}, params.voices),
+    source: prior?.source === "custom" ? "custom" : "discovered",
+  });
+}
+
+async function handleDiscoverProviderVoices(
+  c: Context,
+  deps: ProviderHubOpsDeps,
+): Promise<Response> {
+  const provider = deps.providerHubStore.getProviderRecord(c.req.param("providerId") ?? "");
+  if (!provider) {
+    return c.json({ ok: false, supported: false, error_detail: "未找到该厂商凭证" }, 404);
+  }
+  const parsed = DiscoverProviderVoicesRequestSchema.safeParse(await parseJsonOrNull(c));
+  if (!parsed.success) {
+    return c.json({ ok: false, supported: false, error_detail: "音色同步参数不完整" }, 400);
+  }
+  const modelId = parsed.data.model_id?.trim() ?? "";
+  const prior = modelId
+    ? deps.providerHubStore.findModelMetadata(provider.vendor_key, "tts", modelId)
+    : null;
+  const effectiveBaseUrl =
+    parsed.data.base_url?.trim() || prior?.base_url || provider.default_tts_base_url;
+  const outcome = await discoverProviderVoices({
+    protocol: parsed.data.protocol,
+    region: provider.region,
+    baseUrl: effectiveBaseUrl,
+    apiKey: provider.api_key,
+    timeoutMs: parsed.data.timeout_ms ?? 15_000,
+    fetchImpl: deps.fetchImpl,
+  });
+  const mergedVoices = mergeVoiceLists(prior?.voices ?? [], outcome.voices);
+  if (outcome.ok && outcome.voices.length > 0) {
+    persistDiscoveredVoices(deps, provider, {
+      modelId,
+      protocol: parsed.data.protocol,
+      baseUrl: effectiveBaseUrl,
+      voices: mergedVoices,
+    });
+  }
+  return c.json(
+    {
+      ok: outcome.ok,
+      supported: outcome.supported,
+      latency_ms: outcome.latency_ms,
+      discovered_count: outcome.voices.length,
+      voices: mergedVoices,
+      stored_models: deps.providerHubStore.getMergedModelsMetadata(),
+      notice: outcome.notice,
+      ...(outcome.error_detail ? { error_detail: outcome.error_detail } : {}),
+    },
+    200,
+  );
+}
+
 export function registerProviderHubOpsRoutes(app: Hono, deps: ProviderHubOpsDeps): void {
   app.get("/v2/ops/providers/hub", (c) =>
     c.json(
@@ -501,6 +619,10 @@ export function registerProviderHubOpsRoutes(app: Hono, deps: ProviderHubOpsDeps
 
   app.post("/v2/ops/providers/:providerId/models/discover", (c) =>
     handleDiscoverProviderModels(c, deps),
+  );
+
+  app.post("/v2/ops/providers/:providerId/voices/discover", (c) =>
+    handleDiscoverProviderVoices(c, deps),
   );
 
   app.post("/v2/ops/providers/:providerId/models/attach", async (c) => {
