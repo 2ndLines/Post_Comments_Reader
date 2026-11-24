@@ -63,7 +63,8 @@ final class HomeViewModel: ObservableObject {
   var isEmpty: Bool { phase == .loaded && posts.isEmpty }
 
   func menuActions(for card: PostCardModel) -> [PostMenuAction] {
-    PostMenuAction.actions(in: tab)
+    PostMenuAction.actions(
+      in: tab, allowsOriginalLink: !PlatformName.isInternalSampleDomain(card.sourceDomain))
   }
 
   func load() async {
@@ -106,6 +107,9 @@ final class HomeViewModel: ObservableObject {
       if await play(card) { onOpenPlayer() }
     case .playNext: await queue.insertNext(postId: card.postId)
     case .addToPlaylist: await queue.appendToQueue(postId: card.postId)
+    case .toggleFavorite:
+      try? await library.setFavorite(postId: card.postId, isFavorite: !card.isFavorite)
+      await load()
     case .viewOriginal: onViewOriginal(card)
     case .delete: pendingDelete = card
     }

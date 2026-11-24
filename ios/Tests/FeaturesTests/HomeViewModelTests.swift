@@ -58,12 +58,19 @@ struct HomeViewModelTests {
   }
 
   @Test func `Menu differs by tab and only favorites delete`() async {
-    let (model, _) = makeModel(recommended: [card("a")], favorites: [card("f")])
+    let internalSample = PostCardModel(
+      postId: "sample", title: "Sample", sourceDomain: "public.samples.internal", excerpt: "body",
+      mediaKind: .none, isSample: true, isFavorite: false)
+    let (model, _) = makeModel(recommended: [card("a"), internalSample], favorites: [card("f")])
     await model.load()
     #expect(
-      model.menuActions(for: card("a")) == [.addToPlaylist, .playNext, .viewOriginal, .playNow])
+      model.menuActions(for: card("a"))
+        == [.addToPlaylist, .playNext, .toggleFavorite, .viewOriginal, .playNow])
+    #expect(!model.menuActions(for: internalSample).contains(.viewOriginal))
+    await model.perform(.toggleFavorite, on: card("a"))
     await model.select(.favorites)
     #expect(model.menuActions(for: card("f")).contains(.delete))
+    #expect(model.posts.contains { $0.postId == "a" })
   }
 
   @Test func `Delete needs confirmation and cancel keeps post`() async {

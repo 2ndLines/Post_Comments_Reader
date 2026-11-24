@@ -16,6 +16,11 @@ final class SearchViewModel: ObservableObject {
 
   init(library: any PostLibraryProviding) { self.library = library }
 
+  func reset() {
+    query = ""
+    phase = .idle
+  }
+
   func runSearch() async {
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else {

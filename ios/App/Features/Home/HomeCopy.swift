@@ -24,10 +24,15 @@ enum HomeCopy {
   static var deleteCancel: String { String(appLocalized: "取消") }
   static var loadFailed: String { String(appLocalized: "推荐加载失败") }
 
-  static func title(for action: PostMenuAction) -> String {
+  static var favoriteAction: String { String(appLocalized: "收藏") }
+  static var unfavoriteAction: String { String(appLocalized: "取消收藏") }
+  static var imageAttachmentBadge: String { String(appLocalized: "含配图") }
+
+  static func title(for action: PostMenuAction, isFavorite: Bool = false) -> String {
     switch action {
     case .addToPlaylist: return String(appLocalized: "加入播放列表")
     case .playNext: return String(appLocalized: "接下来播放")
+    case .toggleFavorite: return isFavorite ? unfavoriteAction : favoriteAction
     case .viewOriginal: return String(appLocalized: "查看原文")
     case .playNow: return String(appLocalized: "立即播放")
     case .delete: return String(appLocalized: "删除")
@@ -41,7 +46,7 @@ enum HomeCopy {
       emptyFavoritesHint, moreLabel, addLabel, alreadyQueued, moreActionsLabel, expandBody,
       collapseBody, expand, collapse, deleteTitle, deleteConfirm,
       deleteCancel,
-      loadFailed,
-    ] + PostMenuAction.allCases.map(title(for:))
+      loadFailed, favoriteAction, unfavoriteAction, imageAttachmentBadge,
+    ] + PostMenuAction.allCases.map { title(for: $0) }
   }
 }

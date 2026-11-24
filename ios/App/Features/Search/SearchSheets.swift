@@ -9,21 +9,33 @@ struct SearchSheet: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      DSSheetHeader(title: SearchCopy.searchTitle, onClose: onClose)
+      DSSheetHeader(title: SearchCopy.searchTitle, onClose: handleClose)
       HStack(spacing: 8) {
         Image(systemName: "magnifyingglass").font(.system(size: 16))
           .foregroundStyle(DSColor.mutedForeground)
         TextField(SearchCopy.searchPlaceholder, text: $model.query)
           .dsText(.input).submitLabel(.search).autocorrectionDisabled()
           .textInputAutocapitalization(.never)
+        if !model.query.isEmpty {
+          Button {
+            model.reset()
+          } label: {
+            Image(systemName: "xmark.circle.fill").font(.system(size: 16))
+              .foregroundStyle(DSColor.mutedForeground)
+              .frame(width: 44, height: 44).contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel(String(appLocalized: "清空搜索"))
+        }
       }
-      .padding(.horizontal, 12).frame(height: 44)
+      .padding(.leading, 12).padding(.trailing, model.query.isEmpty ? 12 : 0).frame(height: 44)
       .background(DSColor.secondary, in: RoundedRectangle(cornerRadius: DSRadius.small))
       .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
       ScrollView { content.padding(.horizontal, 16).padding(.bottom, 40) }
     }
     .background(DSColor.background.ignoresSafeArea())
     .presentationDetents([.large])
+    .onDisappear { model.reset() }
     // A new query cancels the previous task, so a slow earlier search cannot overwrite a newer one.
     .task(id: model.query) {
       if !model.query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
@@ -57,5 +69,10 @@ struct SearchSheet: View {
         }
       }
     }
+  }
+
+  private func handleClose() {
+    model.reset()
+    onClose()
   }
 }

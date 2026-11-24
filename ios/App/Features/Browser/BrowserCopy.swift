@@ -11,11 +11,12 @@ enum BrowserCopy {
   static var titleOriginal: String { String(appLocalized: "原文") }
   static var titleHelp: String { String(appLocalized: "帮助") }
   static var titleSiteLogin: String { String(appLocalized: "站点登录") }
+  static var retry: String { String(appLocalized: "重试") }
 
   static var allStrings: [String] {
     [
       loading, loadFailed, close, finishSiteLogin, noCookies, storeFailed, titleOriginal,
-      titleHelp, titleSiteLogin,
+      titleHelp, titleSiteLogin, retry,
     ]
   }
 }

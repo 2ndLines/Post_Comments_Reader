@@ -42,7 +42,9 @@ struct InAppBrowserView: View {
       }
       .frame(maxWidth: .infinity, minHeight: 40)
       .background(DSColor.secondary, in: Capsule())
-      Color.clear.frame(width: 44, height: 44)
+      DSIconButton(systemName: "arrow.clockwise", label: BrowserCopy.retry) {
+        Task { await model.retry() }
+      }
     }
     .padding(.horizontal, 12).padding(.vertical, 8)
     .background(DSColor.background)
@@ -62,7 +64,15 @@ struct InAppBrowserView: View {
     switch model.phase {
     case .loading: ProgressView(BrowserCopy.loading)
     case .failed(let text):
-      Text(text).dsText(.body).foregroundStyle(DSColor.destructive).padding()
+      VStack(spacing: 14) {
+        Text(text).dsText(.body).foregroundStyle(DSColor.destructive)
+          .multilineTextAlignment(.center)
+        Button(BrowserCopy.retry) {
+          Task { await model.retry() }
+        }
+        .buttonStyle(.ds(.secondary))
+      }
+      .padding(24)
     default: EmptyView()
     }
   }

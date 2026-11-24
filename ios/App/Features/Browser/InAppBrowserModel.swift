@@ -48,6 +48,11 @@ final class InAppBrowserModel: ObservableObject {
     created.load(next.url)
   }
 
+  func retry() async {
+    guard let current = target else { return }
+    await open(current)
+  }
+
   func close() async {
     if case .siteLogin(let domain, _) = target { onSiteLoginAbandoned(domain) }
     await finish()

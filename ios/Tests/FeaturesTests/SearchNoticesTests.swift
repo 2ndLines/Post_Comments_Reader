@@ -24,6 +24,9 @@ struct SearchViewModelTests {
     model.query = "不存在"
     await model.runSearch()
     #expect(model.phase == .empty)
+    model.reset()
+    #expect(model.query.isEmpty)
+    #expect(model.phase == .idle)
   }
 
   @Test func `Results are ordinary cards with no counters`() async {

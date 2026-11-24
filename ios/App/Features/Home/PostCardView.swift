@@ -31,12 +31,9 @@ struct PostCardView: View, Equatable {
       Text(card.title).dsText(.cardTitle).foregroundStyle(DSColor.foreground)
         .lineLimit(2).multilineTextAlignment(.leading)
         .padding(.trailing, card.isSample ? 36 : 0)
-      HStack(alignment: .top, spacing: 12) {
-        Text(card.excerpt ?? "").dsText(.body).foregroundStyle(DSColor.mutedForeground)
-          .lineLimit(3).multilineTextAlignment(.leading)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        if card.mediaKind != .none { PostThumbnail(kind: card.mediaKind) }
-      }
+      Text(card.excerpt ?? "").dsText(.body).foregroundStyle(DSColor.mutedForeground)
+        .lineLimit(3).multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
     .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -44,13 +41,20 @@ struct PostCardView: View, Equatable {
   }
 
   private var footer: some View {
-    HStack {
+    HStack(spacing: 8) {
       Text(PlatformName.display(for: card.sourceDomain)).dsText(.caption).fontWeight(.medium)
         .foregroundStyle(DSColor.mutedForeground).lineLimit(1)
+      if card.mediaKind == .image {
+        Text(HomeCopy.imageAttachmentBadge).dsText(.caption)
+          .foregroundStyle(DSColor.mutedForeground)
+          .padding(.horizontal, 6).padding(.vertical, 2)
+          .background(DSColor.secondary, in: Capsule())
+      }
       Spacer(minLength: 8)
       Button(action: onMore) {
         Image(systemName: "ellipsis").font(.system(size: 18))
           .foregroundStyle(DSColor.mutedForeground).frame(width: 44, height: 44)
+          .contentShape(Rectangle())
       }
       .buttonStyle(DSPressStyle())
       .accessibilityLabel(HomeCopy.moreLabel)

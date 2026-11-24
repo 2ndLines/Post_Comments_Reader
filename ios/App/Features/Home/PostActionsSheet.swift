@@ -29,7 +29,7 @@ struct PostActionsSheet: View {
       Spacer()
     }
     .background(DSColor.background.ignoresSafeArea())
-    .presentationDetents([.height(actions.contains(.delete) ? 400 : 330)])
+    .presentationDetents([.height(actions.contains(.delete) ? 420 : 380)])
   }
 
   private func group(_ items: [PostMenuAction]) -> some View {
@@ -48,7 +48,7 @@ struct PostActionsSheet: View {
       onAction(action)
     } label: {
       HStack(spacing: 12) {
-        Image(systemName: Self.symbol(action)).frame(width: 20)
+        Image(systemName: Self.symbol(action, isFavorite: card.isFavorite)).frame(width: 20)
         Text(title(action)).dsText(.input)
         Spacer()
       }
@@ -62,13 +62,15 @@ struct PostActionsSheet: View {
   }
 
   private func title(_ action: PostMenuAction) -> String {
-    action == .addToPlaylist && isQueued ? HomeCopy.alreadyQueued : HomeCopy.title(for: action)
+    if action == .addToPlaylist && isQueued { return HomeCopy.alreadyQueued }
+    return HomeCopy.title(for: action, isFavorite: card.isFavorite)
   }
 
-  private static func symbol(_ action: PostMenuAction) -> String {
+  private static func symbol(_ action: PostMenuAction, isFavorite: Bool) -> String {
     switch action {
     case .addToPlaylist: return "text.append"
     case .playNext: return "text.insert"
+    case .toggleFavorite: return isFavorite ? "star.slash" : "star"
     case .viewOriginal: return "arrow.up.right.square"
     case .playNow: return "play"
     case .delete: return "trash"

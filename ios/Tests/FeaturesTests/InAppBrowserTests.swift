@@ -70,12 +70,15 @@ final class InAppBrowserModelTests {
     #expect(engines.count == 1)
   }
 
-  @Test func `Load failure is visible`() async {
+  @Test func `Load failure is visible and retry reloads current target`() async {
     let model = makeModel()
     await model.open(.originalPost(url))
     engines[0].onFail?()
     #expect(model.phase == .failed(BrowserCopy.loadFailed))
-    engines[0].onFinish?()
+    await model.retry()
+    #expect(model.phase == .loading)
+    #expect(engines.count == 2)
+    engines[1].onFinish?()
     #expect(model.phase == .loaded)
   }
 
