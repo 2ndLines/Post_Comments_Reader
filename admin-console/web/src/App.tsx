@@ -75,7 +75,7 @@ const ROUTE_COMPONENTS: Record<NavRoutePath, ComponentType<ViewCommonProps>> = {
 
 function resolveInstanceRegion(): RegionCode {
   const params = new URLSearchParams(window.location.search);
-  return params.get("instance_region") === "Global-Region" ? "Global-Region" : "CN-Region";
+  return params.get("instance_region") === "CN-Region" ? "CN-Region" : "Global-Region";
 }
 
 function resolveInitialRoute(defaultRoute: NavRoutePath): string {
@@ -121,10 +121,10 @@ export function App(): ReactNode {
   const instanceRegion = useMemo(resolveInstanceRegion, []);
   const personas = useMemo(() => createDemoAdminPersonas(instanceRegion), [instanceRegion]);
   const defaultPersona = personas[0] ?? {
-    admin_id: "adm_devops_lin",
-    display_name: "林值班",
+    admin_id: "adm_super_admin",
+    display_name: "超级管理员",
     bound_region: instanceRegion,
-    roles: ["DEVOPS"],
+    roles: ["DEVOPS", "PM", "OPERATIONS", "SUPPORT", "APPROVER"],
     mfa_verified: true,
     last_active_epoch_ms: Date.now(),
   };

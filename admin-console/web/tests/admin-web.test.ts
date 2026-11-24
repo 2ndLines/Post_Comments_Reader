@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   AdminApiClient,
   type AdminApiError,
+  createDemoAdminPersonas,
   decodeAdminBearerToken,
   encodeAdminBearerToken,
 } from "../src/protocols/api-client";
@@ -739,5 +740,39 @@ describe("Bearer Token UTF-8 Base64URL & Dual-Mode Adaptive API Client", () => {
         expect(raw.includes(word)).toBe(false);
       }
     }
+  });
+
+  it("provides default full-access super admin persona across all routes while preserving Maker-Checker self-approval guard", () => {
+    const personas = createDemoAdminPersonas("Global-Region");
+    const superAdmin = personas[0];
+    expect(superAdmin?.admin_id).toBe("adm_super_admin");
+    expect(superAdmin?.roles).toEqual(["DEVOPS", "PM", "OPERATIONS", "SUPPORT", "APPROVER"]);
+
+    const superRoles = superAdmin?.roles ?? [];
+    expect(getVisibleRoutePaths(superRoles)).toHaveLength(16);
+    expect(canViewFinancialMetrics(superRoles)).toBe(true);
+    expect(canEditRuntimeParamField(superRoles, "selection", "n_brief")).toBe(true);
+    expect(canEditRuntimeParamField(superRoles, "ingestion", "b_max_bytes")).toBe(true);
+    expect(canEditRuntimeParamField(superRoles, "commercial", "p_plus_usd")).toBe(true);
+    expect(canEditRuntimeParamField(superRoles, "synthesis", "k_voice")).toBe(true);
+
+    // Self-approval remains strictly blocked even for full-role super admin
+    const selfDecision = canApproveChangeRequest({
+      approverAdminId: "adm_super_admin",
+      approverRoles: superRoles,
+      proposedByAdminId: "adm_super_admin",
+      approvalStatus: "PENDING_APPROVAL",
+    });
+    expect(selfDecision.allowed).toBe(false);
+    expect(selfDecision.reason).toBe("SELF_APPROVAL_BLOCKED");
+
+    // Can approve change requests proposed by another admin
+    const peerDecision = canApproveChangeRequest({
+      approverAdminId: "adm_super_admin",
+      approverRoles: superRoles,
+      proposedByAdminId: "adm_ops_chen",
+      approvalStatus: "PENDING_APPROVAL",
+    });
+    expect(peerDecision.allowed).toBe(true);
   });
 });

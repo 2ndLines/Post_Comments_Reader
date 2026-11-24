@@ -266,9 +266,13 @@ export function GlobalStatusTopbar(props: {
           >
             {props.personas.map((p) => {
               const rCode = p.roles[0] ?? "DEVOPS";
+              const optionLabel =
+                p.roles.length >= 5
+                  ? `ALL · ${p.display_name} (全权限超级管理员)`
+                  : `${rCode} · ${p.display_name} (${ADMIN_ROLE_LABELS[rCode]})`;
               return (
                 <option key={p.admin_id} value={p.admin_id}>
-                  {`${rCode} · ${p.display_name} (${ADMIN_ROLE_LABELS[rCode]})`}
+                  {optionLabel}
                 </option>
               );
             })}

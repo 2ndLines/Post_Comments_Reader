@@ -120,6 +120,14 @@ export function createDemoAdminPersonas(region: RegionCode): readonly AdminBeare
   const now = Date.now();
   return [
     {
+      admin_id: "adm_super_admin",
+      display_name: "超级管理员",
+      bound_region: region,
+      roles: ["DEVOPS", "PM", "OPERATIONS", "SUPPORT", "APPROVER"] satisfies readonly AdminRole[],
+      mfa_verified: true,
+      last_active_epoch_ms: now,
+    },
+    {
       admin_id: "adm_devops_lin",
       display_name: "林值班",
       bound_region: region,
