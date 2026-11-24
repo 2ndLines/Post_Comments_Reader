@@ -151,7 +151,7 @@ function AttachedTtsRow(props: {
             {TTS_PROTOCOL_LABELS[model.protocol]}
           </Badge>
           <Badge variant="secondary" className="font-mono text-[10px]">
-            主音色 {hostVoice}
+            默认音色 {hostVoice}
           </Badge>
           {props.check ? (
             <Badge variant={props.check.ok ? "ok" : "destructive"} className="text-[10px]">

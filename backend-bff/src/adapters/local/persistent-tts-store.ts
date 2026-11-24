@@ -596,6 +596,50 @@ function toPublicVendorView(record: PersistedTtsVendorRecord): TtsVendorPublicVi
   };
 }
 
+const LEGACY_INVALID_VOICES_BY_MODEL: Readonly<
+  Record<string, { readonly invalid: ReadonlySet<string>; readonly replacement: string }>
+> = {
+  "qwen-audio-3.0-tts-flash": {
+    invalid: new Set(["longanyang", "longanhuan"]),
+    replacement: "longanfengyue",
+  },
+  "qwen-audio-3.0-tts-plus": {
+    invalid: new Set(["longanyang", "longanhuan"]),
+    replacement: "longanlingxin",
+  },
+  "qwen-audio-3.1-tts-plus": {
+    invalid: new Set(["longanqian_v3.1", "longanyang_v3.1", "longcheng_v3.1"]),
+    replacement: "longanlingxin_v3.1",
+  },
+};
+
+function migrateLegacyTtsVendorRecord(item: PersistedTtsVendorRecord): {
+  readonly record: PersistedTtsVendorRecord;
+  readonly changed: boolean;
+} {
+  const rule = LEGACY_INVALID_VOICES_BY_MODEL[item.model_id.trim().toLowerCase()];
+  if (!rule) {
+    return { record: item, changed: false };
+  }
+  let changed = false;
+  const nextVoiceMap: Record<string, string> = {};
+  for (const [slot, val] of Object.entries(item.voice_map)) {
+    if (rule.invalid.has(val)) {
+      nextVoiceMap[slot] = rule.replacement;
+      changed = true;
+    } else {
+      nextVoiceMap[slot] = val;
+    }
+  }
+  if (!changed) {
+    return { record: item, changed: false };
+  }
+  return {
+    record: { ...item, voice_map: nextVoiceMap },
+    changed: true,
+  };
+}
+
 export class PersistentTtsVendorStore {
   private readonly filePath: string;
   private readonly vendorsById = new Map<string, PersistedTtsVendorRecord>();
@@ -620,10 +664,18 @@ export class PersistentTtsVendorStore {
       return;
     }
     const rawList = (parsed as { vendors: PersistedTtsVendorRecord[] }).vendors;
+    let mutated = false;
     for (const item of rawList) {
       if (item && typeof item.id === "string" && typeof item.protocol === "string") {
-        this.vendorsById.set(item.id, item);
+        const migrated = migrateLegacyTtsVendorRecord(item);
+        this.vendorsById.set(item.id, migrated.record);
+        if (migrated.changed) {
+          mutated = true;
+        }
       }
+    }
+    if (mutated) {
+      this.flushToDisk();
     }
   }
 
