@@ -48,6 +48,8 @@ final class AppRootModel: ObservableObject {
     self.browser = browser
     let gated = SiteGatedCaptureCoordinator(capturer: capturer, queue: queue)
     siteGated = gated
+    gated.observePlayback(
+      isPlaying: nowPlaying.$display.map(\.isPlaying).eraseToAnyPublisher())
     gated.onNeedsSiteLogin = { domain in
       guard let url = URL(string: "https://\(domain)/") else { return }
       Task { await browser.open(.siteLogin(domain: domain, url: url)) }

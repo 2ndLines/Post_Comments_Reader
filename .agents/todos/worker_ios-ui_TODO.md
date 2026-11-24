@@ -73,3 +73,9 @@
 - [x] 前台/后台信号只经 `PostCapturing` 协议发出 — `testForegroundAndBackgroundSignalsReachCapture`；界面层不 import 采集模块 — `testFeaturesDoNotImportIngestKit`
 - [x] 预取参数独立成 `PrefetchParameters`（不写死常量）
 - [ ] 缺口：预取与评论上限的参数目前没有协议通道传给采集模块（协议无此入口，需 contract-request）；抓取失败/站点登录失效在添加页已有状态，通知开关未做；退后台“销毁网页引擎并清缓存”由浏览器弹层完成，前台抓取引擎属采集模块
+
+## 票 14 后台采集（界面层部分）
+- [x] 仅在音频播放时向采集模块发“后台音频播放中”信号，且只在变化时发送 — `SiteGatedCaptureCoordinator.observePlayback`；`BackgroundCaptureSignalTests.testPlaybackStateIsForwardedOnlyOnChange`
+- [x] 退后台时界面层路径不创建网页引擎（假工厂零创建）— `testNoWebEngineIsCreatedByBackgroundSignals`；界面层不引用采集模块 — `testFeaturesDoNotImportIngestKit`
+- [x] 不注册任何系统后台任务（界面层无 BGTaskScheduler 引用）
+- [ ] 不属于 ios-ui 白名单、未做：后台原生网络栈采集本体、“待前台采集”判定与回前台自动续抓、链接校验/重定向/体积上限、后台内存测量——均在采集模块（`ios/IngestKit`），需另派 Worker；界面层只显示 `awaitingForegroundCapture` 状态（添加页）

@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SharedKit
 
@@ -18,6 +19,7 @@ final class SiteGatedCaptureCoordinator {
   private var resumedCaptureIds: Set<String> = []
   private var waitingIdsByDomain: [String: Set<String>] = [:]
   private var updatesTask: Task<Void, Never>?
+  private var playbackSubscription: AnyCancellable?
 
   init(capturer: any PostCapturing, queue: any PlaybackQueueManaging) {
     self.capturer = capturer
@@ -66,6 +68,14 @@ final class SiteGatedCaptureCoordinator {
   func foregroundScreenChanged(isActive: Bool) async {
     await capturer.setForegroundScreenActive(isActive)
     if !isActive { await capturer.handleDidEnterBackground() }
+  }
+
+  /// Tells capture whether audio is playing; only then may it prefetch while the app is in the background.
+  func observePlayback(isPlaying: AnyPublisher<Bool, Never>) {
+    playbackSubscription = isPlaying.removeDuplicates().sink { [weak self] value in
+      guard let self else { return }
+      Task { await self.backgroundAudioChanged(isPlaying: value) }
+    }
   }
 
   func backgroundAudioChanged(isPlaying: Bool) async {

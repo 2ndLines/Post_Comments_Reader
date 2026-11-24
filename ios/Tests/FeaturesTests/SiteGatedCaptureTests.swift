@@ -1,3 +1,4 @@
+import Combine
 import SharedKit
 import XCTest
 
@@ -126,6 +127,75 @@ final class SiteGatedCaptureTests: XCTestCase {
 
 @MainActor
 private final class StubEngine: BrowserEngine {
+  let hostedView = UIView()
+  var onFinish: (() -> Void)?
+  var onFail: (() -> Void)?
+  func load(_ url: URL) {}
+  func cookies(forDomain domain: String) async -> [SiteCookie] { [] }
+  func teardown() async {}
+}
+
+@MainActor
+final class BackgroundCaptureSignalTests: XCTestCase {
+  func testPlaybackStateIsForwardedOnlyOnChange() async throws {
+    let capturer = RecordingCapturerForBackground()
+    let coordinator = SiteGatedCaptureCoordinator(capturer: capturer, queue: BackgroundQueue())
+    let subject = PassthroughSubject<Bool, Never>()
+    coordinator.observePlayback(isPlaying: subject.eraseToAnyPublisher())
+    subject.send(true)
+    subject.send(true)
+    subject.send(false)
+    try await Task.sleep(nanoseconds: 100_000_000)
+    let calls = await capturer.calls
+    XCTAssertEqual(calls, ["bgAudio:true", "bgAudio:false"])
+  }
+
+  func testNoWebEngineIsCreatedByBackgroundSignals() async {
+    var created = 0
+    let model = InAppBrowserModel(
+      siteSessions: KeychainSiteSessionManager(keychain: InMemoryKeychainVault()),
+      epochMsProvider: { 0 },
+      makeEngine: {
+        created += 1
+        return NeverEngine()
+      })
+    await model.handleDidEnterBackground()
+    let coordinator = SiteGatedCaptureCoordinator(
+      capturer: RecordingCapturerForBackground(), queue: BackgroundQueue())
+    await coordinator.foregroundScreenChanged(isActive: false)
+    XCTAssertEqual(created, 0)
+  }
+}
+
+private actor RecordingCapturerForBackground: PostCapturing {
+  private(set) var calls: [String] = []
+  func submitLink(_ url: URL, origin: LinkOrigin) async throws(LinkRejection) -> PostCaptureEntry {
+    throw .invalidLink
+  }
+  func currentCaptures() async -> [PostCaptureEntry] { [] }
+  nonisolated func captureUpdates() -> AsyncStream<[PostCaptureEntry]> {
+    AsyncStream { $0.finish() }
+  }
+  func resumeAfterSiteLogin(domain: String) async {}
+  func abandon(captureId: String) async {}
+  func setForegroundScreenActive(_ isActive: Bool) async {}
+  func setBackgroundAudioPlaybackActive(_ isActive: Bool) async {
+    calls.append("bgAudio:\(isActive)")
+  }
+  func handleDidEnterBackground() async {}
+}
+
+private actor BackgroundQueue: PlaybackQueueManaging {
+  func queue() async -> [PostCardModel] { [] }
+  nonisolated func queueUpdates() -> AsyncStream<[PostCardModel]> { AsyncStream { $0.finish() } }
+  func appendToQueue(postId: String) async {}
+  func insertNext(postId: String) async {}
+  func removeFromQueue(postId: String) async {}
+  func moveInQueue(postId: String, toIndex: Int) async {}
+}
+
+@MainActor
+private final class NeverEngine: BrowserEngine {
   let hostedView = UIView()
   var onFinish: (() -> Void)?
   var onFail: (() -> Void)?
