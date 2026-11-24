@@ -121,6 +121,17 @@ final class SignInViewModelTests: XCTestCase {
     XCTAssertTrue(model.canRequestCode)
   }
 
+  func testCodeHintAsksToRequestCodeFirstAndCodeInputIsLockedUntilSent() async {
+    let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
+    let model = makeModel(auth)
+    model.email = "a@b.co"
+    XCTAssertEqual(model.codeHint, "请先获取验证码")
+    XCTAssertFalse(model.isCountingDown)
+    await model.requestCode()
+    XCTAssertTrue(model.isCountingDown)
+    XCTAssertNotEqual(model.codeHint, "请先获取验证码")
+  }
+
   func testAppleGrantedCancelledFailed() async {
     let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
     let model = makeModel(auth)

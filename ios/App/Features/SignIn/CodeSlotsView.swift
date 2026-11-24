@@ -19,8 +19,17 @@ struct CodeSlotsView: View {
         .textContentType(.oneTimeCode)
         .focused($isFocused)
         .disabled(isDisabled)
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .foregroundStyle(.clear)
+        .tint(.clear)
         .opacity(0.02)
         .accessibilityLabel("验证码")
+    }
+    // The whole slot row is the tap target, and focus moves here once a code has been requested.
+    .contentShape(Rectangle())
+    .onTapGesture { if !isDisabled { isFocused = true } }
+    .onChange(of: isDisabled) { disabled in
+      if !disabled { isFocused = true }
     }
   }
 

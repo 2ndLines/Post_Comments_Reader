@@ -64,7 +64,7 @@ final class SignInViewModel: ObservableObject {
 
   /// Hint under the code slots; the validity minutes come from the issued challenge.
   var codeHint: String? {
-    guard let challenge else { return nil }
+    guard let challenge else { return "请先获取验证码" }
     if isCodeExpired { return "验证码已过期，请重新获取" }
     return "验证码已发送，\(challenge.resendCooldownSec / 60) 分钟内有效"
   }

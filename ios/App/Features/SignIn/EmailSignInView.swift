@@ -20,10 +20,13 @@ struct EmailSignInView: View {
       }
       .padding(.top, 32)
       Spacer(minLength: 24)
-      Button("继续") { Task { await model.confirm() } }
-        .buttonStyle(.ds(.primary))
-        .frame(maxWidth: .infinity)
-        .disabled(!model.canConfirm)
+      Button {
+        Task { await model.confirm() }
+      } label: {
+        Text("继续").frame(maxWidth: .infinity)
+      }
+      .buttonStyle(.ds(.primary))
+      .disabled(!model.canConfirm)
     }
     .padding(.horizontal, 20)
     .padding(.bottom, 20)
