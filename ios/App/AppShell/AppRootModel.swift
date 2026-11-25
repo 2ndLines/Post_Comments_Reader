@@ -30,6 +30,7 @@ final class AppRootModel: ObservableObject {
   let pushRemotePreferences:
     (String, Set<String>, PerPostOverride, DirectorPreferences) async -> Void
   let applyEngineLanguagePreferences: (String, Set<String>, PerPostOverride) async -> Void
+  let applyTelemetryRegion: (RegionCode) async -> Void
   var libraryObservationTask: Task<Void, Never>?
   var forwardChanges: [AnyCancellable] = []
 
@@ -43,6 +44,7 @@ final class AppRootModel: ObservableObject {
     self.fetchRemoteProfile = services.fetchRemoteProfile
     self.pushRemotePreferences = services.pushRemotePreferences
     self.applyEngineLanguagePreferences = services.applyEngineLanguagePreferences
+    self.applyTelemetryRegion = services.applyTelemetryRegion
 
     home = HomeViewModel(
       library: services.library, queue: services.queue, playback: services.playbackStarter,

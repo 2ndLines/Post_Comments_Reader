@@ -43,6 +43,8 @@ public enum SignInFailure: Error, Sendable, Equatable {
   case codeExpired
   case tooManyRequests
   case networkUnavailable
+  case serviceUnavailable
+  case securityCheckFailed
   case cancelled
   case rejected
 }

@@ -142,10 +142,12 @@ struct BffAccountMeWire: Decodable, Sendable {
 struct BffErrorWire: Decodable, Sendable {
   let errorCode: String
   let message: String?
+  let traceId: String?
 
   enum CodingKeys: String, CodingKey {
     case errorCode = "error_code"
     case message
+    case traceId = "trace_id"
   }
 }
 

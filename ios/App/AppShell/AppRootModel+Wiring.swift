@@ -59,6 +59,10 @@ extension AppRootModel {
     settings.onMeasureStorage = services.measureStorageUsage
     settings.onClearAudioCache = services.clearAudioCache
     settings.onClearLocalData = services.clearLocalData
+    settings.onRunConnectivityCheck = services.runConnectivityCheck
+    settings.onLoadDiagnosticEvents = services.loadDiagnosticEvents
+    settings.onExportDiagnosticSummary = services.exportDiagnosticSummary
+    settings.onClearDiagnosticEvents = services.clearDiagnosticEvents
     settings.onPreferencesChanged = { [weak self] prefs in
       guard let self else { return }
       let overrideMode = Self.toPerPostOverride(self.nowPlaying.readingMode)
@@ -122,6 +126,9 @@ extension AppRootModel {
     if case .signedIn(let summary) = next {
       OnboardingState.hasCompleted = true
       nowPlaying.updateSubscriptionTier(summary.tier)
+      await applyTelemetryRegion(summary.homeRegion)
+    } else {
+      await applyTelemetryRegion(.cnRegion)
     }
     if !next.isSignedIn {
       sheet = nil

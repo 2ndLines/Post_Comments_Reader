@@ -35,6 +35,7 @@ private struct ProductionFeatureServices {
   let notices: AppNoticeStore
   let profileSync: BffAccountProfileSync
   let inboxBootstrap: InboxKeyBootstrap
+  let diagnostics: ProductionDiagnosticsBundle
 }
 
 extension AppServiceContainer {
@@ -60,12 +61,18 @@ extension AppServiceContainer {
       postStore: storage.postStore, epochMsProvider: epochMsProvider)
     let notices = AppNoticeStore(epochMsProvider: epochMsProvider)
     let playback = makePlaybackEngine(storage: storage, network: network, library: library)
+    let diagnostics = makeDiagnosticsBundle(
+      DiagnosticsBundleDependencies(
+        config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+        networkMonitor: playback.networkMonitor, storageDirectory: storage.baseDir,
+        epochMsProvider: epochMsProvider))
     let sharedContainer = FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")
     return ProductionFeatureServices(
       authenticator: BffAccountAuthenticator(
         config: network.config, transport: network.transport, sessionStore: network.sessionStore,
-        signer: network.signer, postStore: storage.postStore, epochMsProvider: epochMsProvider),
+        signer: network.signer, postStore: storage.postStore, epochMsProvider: epochMsProvider,
+        networkMonitor: playback.networkMonitor, diagnostics: diagnostics.store),
       library: library,
       queue: PersistentPlaybackQueue(library: library),
       playback: playback,
@@ -82,7 +89,8 @@ extension AppServiceContainer {
         config: network.config, transport: network.transport, sessionStore: network.sessionStore,
         playbackEngine: playback.engine),
       inboxBootstrap: InboxKeyBootstrap(
-        keychain: storage.keychain, sharedContainerDirectory: sharedContainer)
+        keychain: storage.keychain, sharedContainerDirectory: sharedContainer),
+      diagnostics: diagnostics
     )
   }
 
@@ -102,20 +110,8 @@ extension AppServiceContainer {
       siteSessions: KeychainSiteSessionManager(keychain: storage.keychain),
       makeBrowserEngine: { WKBrowserEngine() }, epochMsProvider: epochMsProvider,
       favoriteStatus: { postId in await services.library.isFavorite(postId: postId) },
-      onAppLaunch: {
-        await services.playback.networkMonitor.startMonitoring()
-        await services.playback.remoteRouter.setRestartHandler { postId in
-          await starter.startPlayback(postId: postId)
-        }
-        services.playback.remoteRouter.bindSystemRemoteCommandCenter()
-        await services.inboxBootstrap.ensurePublicKeyExported()
-      },
-      onSignedInRefresh: {
-        await services.library.refreshRecommendedFeed()
-        let accountPosts = await services.library.refreshAccountPosts()
-        await services.queue.syncAccountPosts(accountPosts)
-        _ = await services.capturer.ingestSharedInboxEnvelopes()
-      },
+      onAppLaunch: { await performAppLaunch(services: services, starter: starter) },
+      onSignedInRefresh: { await performSignedInRefresh(services: services) },
       fetchRemoteProfile: { await services.profileSync.fetchRemoteProfile() },
       pushRemotePreferences: { targetLang, passthrough, overrideMode, director in
         await services.profileSync.pushPreferences(
@@ -127,13 +123,39 @@ extension AppServiceContainer {
           targetLanguageCode: targetLang, passthroughLanguageCodes: passthrough,
           perPostOverride: overrideMode)
       },
-      restartPlaybackWithPreferences: { postId, director in
-        await starter.startPlayback(postId: postId, preferences: director)
-      },
+      restartPlaybackWithPreferences: { await starter.startPlayback(postId: $0, preferences: $1) },
       measureStorageUsage: { await storage.accounting.measureUsage() },
       clearAudioCache: { await storage.accounting.clearAudioCache() },
-      clearLocalData: { await storage.accounting.clearLocalData() }
+      clearLocalData: { await storage.accounting.clearLocalData() },
+      applyTelemetryRegion: {
+        await services.diagnostics.crashTelemetry.applyRegionPolicy(region: $0)
+      },
+      runConnectivityCheck: { await services.diagnostics.prober.runCheck() },
+      loadDiagnosticEvents: { await services.diagnostics.store.recentEvents(limit: 30) },
+      exportDiagnosticSummary: {
+        await services.diagnostics.store.exportSanitizedSummary(region: $0, check: $1)
+      },
+      clearDiagnosticEvents: { await services.diagnostics.store.clear() }
     )
+  }
+
+  private static func performAppLaunch(
+    services: ProductionFeatureServices, starter: ControllerBackedPlayback
+  ) async {
+    await services.playback.networkMonitor.startMonitoring()
+    services.diagnostics.metricKit.start()
+    await services.playback.remoteRouter.setRestartHandler {
+      await starter.startPlayback(postId: $0)
+    }
+    services.playback.remoteRouter.bindSystemRemoteCommandCenter()
+    await services.inboxBootstrap.ensurePublicKeyExported()
+  }
+
+  private static func performSignedInRefresh(services: ProductionFeatureServices) async {
+    await services.library.refreshRecommendedFeed()
+    let accountPosts = await services.library.refreshAccountPosts()
+    await services.queue.syncAccountPosts(accountPosts)
+    _ = await services.capturer.ingestSharedInboxEnvelopes()
   }
 
   private static func makeStorageBundle() -> ProductionStorageBundle {
@@ -143,7 +165,7 @@ extension AppServiceContainer {
       let keychain: any KeychainStoring = SystemKeychainVault()
     #endif
     let baseDir = resolveAppStorageDirectory()
-    let postStore = makePostStore(baseDir: baseDir, keychain: keychain)
+    let postStore = makePersistentPostStore(baseDir: baseDir, keychain: keychain)
     let audioCache = try? EncryptedAudioCacheStore(
       cacheDirectory: baseDir.appendingPathComponent("audio_cache", isDirectory: true),
       keychain: keychain,
@@ -227,27 +249,5 @@ extension AppServiceContainer {
         await notices.record(kind: .postReady, relatedDomain: post.sourceDomain)
       }
     )
-  }
-
-  private static func makePostStore(baseDir: URL, keychain: any KeychainStoring)
-    -> any EncryptedPostStoring
-  {
-    let postDir = baseDir.appendingPathComponent("posts", isDirectory: true)
-    if let diskStore = try? EncryptedPostStore(rootDirectory: postDir, keychain: keychain) {
-      return diskStore
-    }
-    let fallbackDir = FileManager.default.temporaryDirectory
-      .appendingPathComponent("pcr_posts_fallback", isDirectory: true)
-    if let tempStore = try? EncryptedPostStore(rootDirectory: fallbackDir, keychain: keychain) {
-      return tempStore
-    }
-    return InMemoryFallbackPostStore()
-  }
-
-  private static func resolveAppStorageDirectory() -> URL {
-    let root =
-      FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-      ?? FileManager.default.temporaryDirectory
-    return root.appendingPathComponent("PostCommentsReader", isDirectory: true)
   }
 }

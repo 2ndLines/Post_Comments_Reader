@@ -1,6 +1,6 @@
 # Post&Comments Reader — 容器化开发联调与云端部署规范
 
-* **文档版本**：v1.0.0
+* **文档版本**：v1.1.0
 * **适用范围**：本机 Docker 联调环境、预发测试环境（Staging）与云端生产环境（`Global-Region` / `CN-Region`）
 
 ---
@@ -39,6 +39,8 @@
 | `PCR_OIDC_JWKS_VERIFY` | Apple / Google OIDC 公钥强制验签开关 | 生产环境强制 `"1"`；本地无网单测可为 `"0"` | `docs/sdd.md` |
 | `PCR_DOCKER_BFF_PORT` / `PCR_DOCKER_ORCHESTRATOR_PORT` / `PCR_DOCKER_WORKBENCH_PORT` | 宿主机映射端口覆盖变量 | 默认 `8787` / `8788` / `5179`；并发验证时可覆盖为非冲突端口 | 本文档 |
 | `PCR_WORKBENCH_HOST` / `PCR_BFF_PROXY_TARGET` | 测试台架 Vite 监听地址与反向代理目标 | 宿主机默认 `127.0.0.1` 与 `http://127.0.0.1:8787`；容器内分别设为 `0.0.0.0` 与 `http://backend-bff:8787` | 本文档 |
+| `PCR_SENTRY_DSN_BFF` / `PCR_SENTRY_DSN_ORCHESTRATOR` | BFF 与编排服务对接本区自建 GlitchTip 的 Sentry 协议 DSN | 双区独立配置，严禁跨区混用或硬编码入镜像；未配置时默认静默关闭云端错误上报 | 本文档 / `docs/sdd.md` |
+| `PCR_CRASHLYTICS_ENABLED` | iOS 客户端区域构建或运行期 Firebase Crashlytics 采集开关 | 仅 `Global-Region` 允许开启；`CN-Region` 强制关闭（`"0"`） | `docs/sdd.md` |
 | 声学与业务阈值参数（如 $L_{\text{target}}$、$T_{\text{hedge}}$、配额额度） | 运行期算法与声学参数 | 不在本规范固化常量，按运行时配置文件加载 | `contracts/runtime_params.default.json` |
 
 ---
@@ -59,6 +61,7 @@
 * **单一镜像多区复用**：`backend-bff` 与 `backend-orchestrator` 采用同一套 Dockerfile 构建逻辑，通过启动环境变量区分 `Global-Region` 与 `CN-Region`，严禁为不同区域分叉维护不兼容的业务镜像。
 * **无共享状态隔离**：`Global-Region`（海外云 + Cloudflare 边缘与 R2）与 `CN-Region`（中国大陆境内云 + 境内对象存储与加密审计库）严禁共享数据库、Redis 实例、对象存储桶或跨区内网互通。
 * **本机与云端依赖映射**：本机 Docker 可按需启用 `infra` profile 运行 `PostgreSQL`、`Redis` 与兼容 S3 协议的 `MinIO`（平替 Cloudflare R2 / 云对象存储）；迁移至云端时仅替换连接端点与密钥环境变量，不改写业务路径。
+* **双区独立可观测性后端（GlitchTip）**：`Global-Region` 与 `CN-Region` 各自独立部署自建开源 `GlitchTip` 实例，后端通过 Sentry 官方开源 SDK 读取本区 `PCR_SENTRY_DSN_BFF` / `PCR_SENTRY_DSN_ORCHESTRATOR` 上报；`CN-Region` 后端异常与客户端遥测数据严禁流向境外服务节点。
 
 ### 3.4 本机标准端口互斥纪律
 * 本机 Docker 默认映射端口与宿主机 `make workbench` 共用标准端口（`8787` / `8788` / `5179`），日常使用时须**二选一互斥运行**，禁止同时抢占同一端口。
@@ -106,3 +109,4 @@
 * **OIDC 强制验签开启**：确认生产环境变量已配置 `PCR_OIDC_JWKS_VERIFY=1` 及对应正式 `appleAudiences` / `googleAudiences` / X `client_id` 与回调地址。
 * **真实发信域名认证**：自有域名已在目标邮件/短信服务商（如 Resend / AWS SES）完成 SPF、DKIM、DMARC 解析校验，并实测向外部邮箱发送验证码成功。
 * **真机端到端与支付沙盒验收**：在绑定正式域名的 TestFlight 真机环境下，完成 Sign in with Apple / Google / X 登录、StoreKit 2 沙盒订阅购买与服务端验签、真实音频流播报与账号彻底擦除验收。
+* **分区域崩溃与错误追踪验收**：核验 `CN-Region` 客户端未向境外 Firebase Crashlytics 发送任何遥测请求，且 `Global-Region` 与 `CN-Region` 后端异常分别上报至本区独立 `GlitchTip` 实例，并确认 `beforeSend` 脱敏钩子未泄漏原帖正文、原始外链、邮箱或登录凭证。

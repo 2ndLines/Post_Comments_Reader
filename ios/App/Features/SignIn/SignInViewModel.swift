@@ -152,6 +152,11 @@ final class SignInViewModel: ObservableObject {
       return SignInError(target: fallback, message: String(appLocalized: "操作太频繁，请稍后再试"))
     case .networkUnavailable:
       return SignInError(target: fallback, message: String(appLocalized: "网络不可用，请检查网络后重试"))
+    case .serviceUnavailable:
+      return SignInError(target: fallback, message: String(appLocalized: "服务暂时不可用，请稍后重试"))
+    case .securityCheckFailed:
+      return SignInError(
+        target: fallback, message: String(appLocalized: "安全连接校验失败，请检查系统时间或网络代理"))
     case .rejected: return SignInError(target: fallback, message: String(appLocalized: "登录被拒绝，请重试"))
     }
   }

@@ -29,6 +29,11 @@ struct AppServiceContainer {
   let measureStorageUsage: () async -> StorageUsageSnapshot
   let clearAudioCache: () async -> StorageUsageSnapshot
   let clearLocalData: () async -> StorageUsageSnapshot
+  let applyTelemetryRegion: (RegionCode) async -> Void
+  let runConnectivityCheck: () async -> ConnectivityCheckSnapshot
+  let loadDiagnosticEvents: () async -> [SanitizedDiagnosticEvent]
+  let exportDiagnosticSummary: (RegionCode, ConnectivityCheckSnapshot?) async -> String
+  let clearDiagnosticEvents: () async -> Void
 
   static func makeDevelopmentStub(
     authenticator: any AccountAuthenticating,
@@ -66,7 +71,14 @@ struct AppServiceContainer {
       restartPlaybackWithPreferences: nil,
       measureStorageUsage: { zeroStorage },
       clearAudioCache: { zeroStorage },
-      clearLocalData: { zeroStorage }
+      clearLocalData: { zeroStorage },
+      applyTelemetryRegion: { _ in },
+      runConnectivityCheck: { makeDefaultConnectivitySnapshot() },
+      loadDiagnosticEvents: { [] },
+      exportDiagnosticSummary: { region, _ in
+        "PostCommentsReader Sanitized Diagnostics\nregion=\(region.rawValue)\nevents=none"
+      },
+      clearDiagnosticEvents: {}
     )
   }
 

@@ -38,6 +38,10 @@ final class SettingsViewModel: ObservableObject {
     }
   }
   @Published private(set) var summary: AccountSummary?
+  @Published private(set) var connectivityCheck: ConnectivityCheckSnapshot?
+  @Published private(set) var diagnosticEvents: [SanitizedDiagnosticEvent] = []
+  @Published private(set) var isCheckingConnectivity = false
+  @Published private(set) var diagnosticsNotice: String?
 
   var onOpenDocument: (SettingsDocument) -> Void = { _ in }
   var onRefreshRemoteProfile: () async -> Void = {}
@@ -51,6 +55,24 @@ final class SettingsViewModel: ObservableObject {
   var onClearLocalData: () async -> StorageUsageSnapshot = {
     StorageUsageSnapshot(audioCacheBytes: 0, totalLocalBytes: 0)
   }
+  var onRunConnectivityCheck: () async -> ConnectivityCheckSnapshot = {
+    ConnectivityCheckSnapshot(
+      checkedAtEpochMs: 0,
+      networkState: .healthy,
+      networkSummary: String(appLocalized: "已连接网络"),
+      serviceState: .healthy,
+      serviceSummary: String(appLocalized: "服务连接正常"),
+      serviceLatencyMs: 0,
+      storageState: .healthy,
+      storageSummary: String(appLocalized: "本机加密存储正常"),
+      activeRegion: .cnRegion,
+      telemetryModeSummary: String(appLocalized: "仅本机 MetricKit（境内合规）")
+    )
+  }
+  var onLoadDiagnosticEvents: () async -> [SanitizedDiagnosticEvent] = { [] }
+  var onExportDiagnosticSummary: (RegionCode, ConnectivityCheckSnapshot?) async -> String =
+    SettingsViewModel.defaultDiagnosticExport
+  var onClearDiagnosticEvents: () async -> Void = {}
 
   var signInMethodTitle: String {
     summary?.signInMethod == .apple
@@ -194,5 +216,34 @@ final class SettingsViewModel: ObservableObject {
     if valueMb <= 0.05 { return "0 MB" }
     if valueMb < 10 { return String(format: "%.1f MB", valueMb) }
     return "\(Int(valueMb.rounded())) MB"
+  }
+
+  private static func defaultDiagnosticExport(
+    _ region: RegionCode, _ check: ConnectivityCheckSnapshot?
+  ) async -> String {
+    _ = region
+    _ = check
+    return ""
+  }
+
+  func refreshDiagnostics() async {
+    isCheckingConnectivity = true
+    diagnosticsNotice = nil
+    defer { isCheckingConnectivity = false }
+    connectivityCheck = await onRunConnectivityCheck()
+    diagnosticEvents = await onLoadDiagnosticEvents()
+  }
+
+  func copyDiagnosticsSummary() async {
+    let region = summary?.homeRegion ?? connectivityCheck?.activeRegion ?? .cnRegion
+    let text = await onExportDiagnosticSummary(region, connectivityCheck)
+    UIPasteboard.general.string = text
+    diagnosticsNotice = SettingsCopy.copiedDiagnosticsHint
+  }
+
+  func clearDiagnostics() async {
+    await onClearDiagnosticEvents()
+    diagnosticEvents = await onLoadDiagnosticEvents()
+    diagnosticsNotice = nil
   }
 }

@@ -59,6 +59,24 @@ enum SettingsCopy {
   static var siteSignOut: String { String(appLocalized: "退出登录") }
   static var groupFAQ: String { String(appLocalized: "常见问题") }
   static var feedback: String { String(appLocalized: "意见反馈") }
+  static var diagnostics: String { String(appLocalized: "连接与故障诊断") }
+  static var groupSelfCheck: String { String(appLocalized: "连通性与状态自检") }
+  static var deviceNetwork: String { String(appLocalized: "本机网络") }
+  static var backendService: String { String(appLocalized: "后端服务") }
+  static var localStorage: String { String(appLocalized: "本机存储") }
+  static var crashTelemetry: String { String(appLocalized: "崩溃遥测") }
+  static var runSelfCheck: String { String(appLocalized: "重新检测") }
+  static var checkingNow: String { String(appLocalized: "正在检测…") }
+  static var groupRecentFaults: String { String(appLocalized: "近期脱敏异常记录") }
+  static var noRecentFaults: String { String(appLocalized: "近期无异常记录") }
+  static var copyDiagnosticsSummary: String { String(appLocalized: "复制脱敏诊断摘要") }
+  static var clearDiagnostics: String { String(appLocalized: "清空诊断记录") }
+  static var copiedDiagnosticsHint: String {
+    String(appLocalized: "已复制脱敏诊断摘要（不含原帖、外链或凭证）")
+  }
+  static var diagnosticsPrivacyFooter: String {
+    String(appLocalized: "诊断记录仅保存在本机，不包含原帖正文、外链、邮箱或登录凭证。")
+  }
   static var version: String { String(appLocalized: "版本") }
   static var notAvailableYet: String { String(appLocalized: "这一项即将提供") }
   static var failed: String { String(appLocalized: "操作失败，请稍后重试") }

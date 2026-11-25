@@ -1,4 +1,4 @@
-# Post&Comments Reader - 系统设计文档 (SDD v2.7)
+# Post&Comments Reader - 系统设计文档 (SDD v2.8)
 
 ---
 
@@ -14,7 +14,7 @@
 
 ### 1.2 文档元数据与版本履历
 * **文档名称**：Post&Comments Reader 系统设计文档 (System Design Document, SDD)
-* **版本号**：v2.7.0
+* **版本号**：v2.8.0
 * **权威需求基线**：《Post&Comments Reader 产品需求文档 (PRD v2.6.0)》
 * **目标客户端技术栈**：
   * iOS 16.0+：`Swift` / `WebKit` / `AVAudioEngine` / `SQLCipher` / `Keychain Services`
@@ -34,6 +34,7 @@
 | **v2.5.0** | 2026-11-20 | 架构评审闭环修订 | 1. 引入主帖首包前置并发快轨保障 `TTFA P95 <= 1500 ms`。<br>2. 外语视频改由端侧本地识别提取 `VIDEO_TRANSCRIPT` 上行；补齐 SSE 断点续传与纯图/视频事件。<br>3. 落地会话级冲突图着色声线分配；对齐本地 `100 MB` 加密缓存与复听免扣生命周期。<br>4. 采用公钥单向密封信封隔离主程序钥匙串组；补齐防重绑 SSRF IP 绑定与字素簇香农熵信息密度公式。 |
 | **v2.6.0** | 2026-11-20 | 同步 PRD v2.5 修订 | 1. 确立按账户注册归属区（`home_region`）固定绑定区域网关路由机制，消除跨国漫游跨库失联问题。<br>2. BFF 放行全档位使用 `BRIEF / STANDARD` 密度控制（仅 `DEEP` 校验 `Pro` 权限）；新增 SSE `quota_exhausted_handover` 信令支撑单帖播报中途配额归零时无缝切本机离线语音读完剩余单元。<br>3. 补齐客户端无网直读预取库离线朗读、无赞数/全零赞评论顺序回退截取，以及未译外语帖离线调用系统翻译或自动跳过顺延机制。 |
 | **v2.7.0** | 2026-11-20 | **同步 PRD v2.6 强制登录重构** | **1. 全端前置强制登录与样帖鉴权收敛**：移除免登开箱模式（iOS 与 Android 客户端均严禁未登录状态进入主界面或试听样帖）；`GET /v2/onboarding/samples` 纳入强制 `Bearer` 登录令牌与 `home_region` 鉴权（试听静态样帖零配额扣减）；补齐首屏账户配额依赖说明、iOS `Sign in with Apple` 与设置内自助账号注销擦除闭环。<br>**2. Share Extension 未登录拦截与完整登录后入队架构**：主程序仅在本 App 账号已登录且加密主库密钥就绪时向 `App Groups` 导出收件箱公钥与非敏感就绪标记（登出即清除）；未登录态触发 `ShareExtension` 时零网络请求、零信封落盘入队，先唤起主程序引导完整完成注册登录后，再执行校验抓取并写入正式播放队列。 |
+| **v2.8.0** | 2026-11-25 | **全栈错误归类与双区域可观测性定案** | **1. 端侧统一故障归类与本机脱敏自检**：建立统一故障分类层（明确区分本机断网、后端服务不可达或 5xx、TLS/安全校验、会话鉴权、权益配额、频控限流、契约/完整性与本机存储异常），落盘定长本机脱敏诊断环形缓存与帮助中心自检页。<br>**2. 双区域合规崩溃与错误追踪**：iOS 端全区接入系统级 `MetricKit`（配 Apple Organizer），仅 `Global-Region` 按区域策略开启 Firebase Crashlytics（`CN-Region` 显式关闭，保障数据不出境）；后端双区各自独立部署轻量开源 GlitchTip，通过 Sentry 官方开源 SDK 与 `beforeSend` 强脱敏上报。 |
 
 ### 1.3 自定义符号与外部依赖参数说明
 本文档引用的跨规范参数、待实验标定超参数及自定义工程符号统一定义如下，正文中严禁将未标定参数早熟固化为硬编码常量：
@@ -778,3 +779,12 @@ public final class SecureStorageGovernor {
 | **`online_guard_injection_hit_total`** | Counter | 线上实时拦截 $100\%$ | P1：高频命中串场词污染或跨语种谐音引流尝试，触发源域名风控审计 |
 | **`pal_public_cache_hit_ratio`** | Gauge | $\ge \eta_{\text{pub}}$ | P2：公开域缓存命中率持续低于目标基线 |
 | **`pal_hedged_failover_rate`** | Gauge | $< 1\%$ | P1：1 分钟内触发主备对冲切换比例 $> 5\%$ 或全线降级 $> 0.1\%$ |
+
+#### 9.2.1 全栈错误归类与双区域崩溃/错误追踪架构
+* **客户端统一故障归类与反误报约束**：客户端所有网络传输与业务调用异常必须先经统一故障分类器归一化，严禁将服务端连接被拒、网关超时或 HTTP `5xx` 统一误报为“网络不可用”。故障分类维度涵盖：本机离线断网（`OFFLINE`）、后端服务不可达或服务端故障（`SERVICE_UNAVAILABLE`）、TLS/证书或安全策略校验失败（`SECURITY_CHECK_FAILED`）、会话鉴权失效（`AUTH_EXPIRED`）、权益或配额不足（`ENTITLEMENT_OR_QUOTA`）、频控限流（`RATE_LIMITED`）、契约解析或完整性校验异常（`CONTRACT_OR_DATA`）及本机加密存储/设备运行异常（`LOCAL_STORAGE_OR_DEVICE`）。
+* **客户端本机脱敏诊断缓存与帮助中心自检页**：
+  1. 客户端在本地维护定长脱敏诊断环形缓冲（容量上限 `100` 条），仅白名单写入发生时间戳（`ms`）、模块标识、故障分类枚举、标准错误码、HTTP 状态码、`X-Trace-ID` 及应用/系统版本；入库与导出前均执行强脱敏清洗，严禁记录原帖/评论正文、原始外链、邮箱、`user_id`、Cookie 或访问令牌。
+  2. 帮助中心提供“连接与故障诊断”自检入口，按需检测本机网络状态、目标区域 BFF `/healthz` 连通性与响应耗时（`ms`）、本机加密存储可用性及当前区域遥测策略，支持一键复制脱敏诊断摘要供排查定位。
+* **双区域合规崩溃与错误追踪分工**：
+  1. **iOS 客户端**：全区通过 Apple 官方 `Xcode Organizer` 与系统级 `MetricKit`（`MXMetricManagerSubscriber`）被动采集崩溃、主线程卡顿、CPU 与磁盘异常诊断，并将脱敏摘要写入本机诊断缓存。海外合规区（`Global-Region`）按区域策略开启 **Firebase Crashlytics**（严格匿名化，严禁绑定用户真实身份标识或附加正文/外链上下文）；中国大陆合规区（`CN-Region`）在运行期显式关闭 Crashlytics 采集，确保不发生遥测数据跨境出境。
+  2. **后端微服务（`backend-bff` 与 `backend-orchestrator`）**：`Global-Region` 与 `CN-Region` 各自独立部署轻量开源 **GlitchTip** 实例，统一使用 **Sentry 官方开源 SDK** 接入，并在 `beforeSend` 钩子执行强制白名单清洗（仅上报异常堆栈、服务/模块名、标准错误码、区域标识与 `X-Trace-ID`，剥离请求体、正文、原始外链、Cookie、Authorization 头与真实身份标识）。具体容器配置与环境变量契约归口于 `docs/deployment_and_docker_spec.md`。

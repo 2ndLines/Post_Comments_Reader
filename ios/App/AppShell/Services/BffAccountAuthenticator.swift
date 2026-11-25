@@ -5,12 +5,14 @@ import SharedKit
 actor BffAccountAuthenticator: AccountAuthenticating {
   private let config: BffRuntimeConfig
   private let transport: any StreamingHttpTransport
-  private let sessionStore: BffSessionStore
+  let sessionStore: BffSessionStore
   private let signer: RequestHmacSigner
   private let postStore: any EncryptedPostStoring
   private let epochMsProvider: @Sendable () -> Int64
+  private let networkMonitor: (any NetworkStatusMonitoring)?
+  private let diagnostics: SanitizedDiagnosticsStore?
   private let encoder = JSONEncoder()
-  private let decoder = JSONDecoder()
+  let decoder = JSONDecoder()
 
   private var continuations: [UUID: AsyncStream<AuthPhase>.Continuation] = [:]
 
@@ -20,7 +22,9 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     sessionStore: BffSessionStore,
     signer: RequestHmacSigner,
     postStore: any EncryptedPostStoring,
-    epochMsProvider: @escaping @Sendable () -> Int64
+    epochMsProvider: @escaping @Sendable () -> Int64,
+    networkMonitor: (any NetworkStatusMonitoring)? = nil,
+    diagnostics: SanitizedDiagnosticsStore? = nil
   ) {
     self.config = config
     self.transport = transport
@@ -28,6 +32,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     self.signer = signer
     self.postStore = postStore
     self.epochMsProvider = epochMsProvider
+    self.networkMonitor = networkMonitor
+    self.diagnostics = diagnostics
   }
 
   func currentPhase() async -> AuthPhase {
@@ -52,7 +58,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
       BffSendEmailCodeRequest(email: email, homeRegion: config.defaultRegion))
     let (status, data) = try await postJSON(path: "/v2/auth/email-code/send", body: body)
     guard status == 200 else {
-      throw mapSignInFailure(statusCode: status, data: data)
+      throw await mapAndRecordSignInFailure(statusCode: status, data: data)
     }
     guard let decoded = try? decoder.decode(BffSendEmailCodeResponse.self, from: data) else {
       throw .rejected
@@ -136,6 +142,9 @@ actor BffAccountAuthenticator: AccountAuthenticating {
         url: url, method: "DELETE", headers: headers, body: Data())
       status = result.statusCode
     } catch {
+      let isOnline = await networkMonitor?.isConnected() ?? true
+      let fault = AppFaultClassifier.classify(error: error, isNetworkConnected: isOnline)
+      await diagnostics?.record(module: "account_erasure", fault: fault)
       throw .networkUnavailable
     }
     guard (200...299).contains(status) else {
@@ -157,7 +166,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     accountIdentifier: String?
   ) async throws(SignInFailure) -> AccountSummary {
     guard statusCode == 200 else {
-      throw mapSignInFailure(statusCode: statusCode, data: data)
+      throw await mapAndRecordSignInFailure(statusCode: statusCode, data: data)
     }
     guard let decoded = try? decoder.decode(BffAuthOutcomeWire.self, from: data) else {
       throw .rejected
@@ -174,14 +183,14 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     return summary
   }
 
-  private func encodeRequest<T: Encodable>(_ value: T) throws(SignInFailure) -> Data {
+  func encodeRequest<T: Encodable>(_ value: T) throws(SignInFailure) -> Data {
     guard let encoded = try? encoder.encode(value) else {
       throw .rejected
     }
     return encoded
   }
 
-  private func postJSON(path: String, body: Data) async throws(SignInFailure)
+  func postJSON(path: String, body: Data) async throws(SignInFailure)
     -> (statusCode: Int, data: Data)
   {
     let trimmedPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
@@ -195,19 +204,27 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     do {
       return try await transport.fetchData(url: url, method: "POST", headers: headers, body: body)
     } catch {
-      throw .networkUnavailable
+      let isOnline = await networkMonitor?.isConnected() ?? true
+      let classified = AppFaultClassifier.classifySignInTransportError(
+        error, isNetworkConnected: isOnline)
+      await diagnostics?.record(module: "auth", fault: classified.fault)
+      throw classified.failure
     }
   }
 
-  private func mapSignInFailure(statusCode: Int, data: Data) -> SignInFailure {
-    let code = (try? decoder.decode(BffErrorWire.self, from: data))?.errorCode ?? ""
+  func mapAndRecordSignInFailure(statusCode: Int, data: Data) async -> SignInFailure {
+    let wire = try? decoder.decode(BffErrorWire.self, from: data)
+    let code = wire?.errorCode ?? ""
+    let fault = AppFaultClassifier.classifyHttpStatus(
+      statusCode, errorCode: code, traceId: wire?.traceId)
+    await diagnostics?.record(module: "auth", fault: fault)
     if statusCode == 429 || code.contains("RATE_LIMIT") || code.contains("TOO_MANY") {
       return .tooManyRequests
     }
     if code == "INVALID_EMAIL" { return .invalidEmail }
     if code.contains("EXPIRED") { return .codeExpired }
     if code.contains("INVALID_EMAIL_CODE") || code.contains("CODE_MISMATCH") { return .invalidCode }
-    if statusCode >= 500 { return .networkUnavailable }
+    if statusCode >= 500 { return .serviceUnavailable }
     return .rejected
   }
 
@@ -220,35 +237,9 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     continuations.removeValue(forKey: id)
   }
 
-  private func broadcast(_ phase: AuthPhase) {
+  func broadcast(_ phase: AuthPhase) {
     for continuation in continuations.values {
       continuation.yield(phase)
     }
   }
 }
-
-#if DEBUG
-  extension BffAccountAuthenticator: DebugPasswordSignInSupporting {
-    func signInWithPassword(email: String, password: String) async throws(SignInFailure)
-      -> AccountSummary
-    {
-      let body = try encodeRequest(BffPasswordLoginRequest(email: email, password: password))
-      let (status, data) = try await postJSON(path: "/v2/auth/login", body: body)
-      guard status == 200 else {
-        throw mapSignInFailure(statusCode: status, data: data)
-      }
-      guard let decoded = try? decoder.decode(BffPasswordLoginOutcomeWire.self, from: data) else {
-        throw .rejected
-      }
-      let session = decoded.toStoredSession(accountIdentifier: email)
-      do {
-        try await sessionStore.saveSession(session)
-      } catch {
-        throw .rejected
-      }
-      let summary = session.summary
-      broadcast(.signedIn(summary))
-      return summary
-    }
-  }
-#endif

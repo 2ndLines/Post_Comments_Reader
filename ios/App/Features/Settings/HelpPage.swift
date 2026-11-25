@@ -60,6 +60,13 @@ struct HelpPage: View {
         }
       }
       GroupedSection {
+        NavigationLink {
+          DiagnosticsPage(model: model)
+        } label: {
+          ListRow(label: SettingsCopy.diagnostics, systemImage: "stethoscope", isNavigation: true)
+        }
+        .buttonStyle(.plain)
+        Divider().padding(.leading, 16)
         ListRow(label: SettingsCopy.feedback) { model.openDocument(.feedback) }
       }
     }
