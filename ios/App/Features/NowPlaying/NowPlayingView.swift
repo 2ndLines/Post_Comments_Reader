@@ -160,9 +160,17 @@ struct NowPlayingView: View {
 
   private var loadingPlaceholder: some View {
     HStack(spacing: 10) {
-      ProgressView()
-      Text(NowPlayingCopy.loadingTranscript).dsText(.secondary)
-        .foregroundStyle(DSColor.mutedForeground)
+      if model.isPlaybackFailed {
+        Image(systemName: "exclamationmark.circle").foregroundStyle(DSColor.mutedForeground)
+          .accessibilityHidden(true)
+      } else {
+        ProgressView()
+      }
+      Text(
+        model.isPlaybackFailed ? NowPlayingCopy.playbackFailed : NowPlayingCopy.loadingTranscript
+      )
+      .dsText(.secondary)
+      .foregroundStyle(DSColor.mutedForeground)
     }
     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
     .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))

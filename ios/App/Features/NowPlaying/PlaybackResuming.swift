@@ -9,4 +9,6 @@ protocol PlaybackResuming: Sendable {
   /// The playback core decides what a tap means from its live transport state, never from a
   /// screen snapshot that may be half a second old.
   func togglePlayPause() async -> PlaybackToggleOutcome
+  /// Whether the last start failed and a tap on play will start the post again.
+  func playbackNeedsRetry() async -> Bool
 }

@@ -11853,6 +11853,76 @@
         }
       }
     },
+    "播报生成失败，点播放重试" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "تعذّر إنشاء السرد، اضغط تشغيل لإعادة المحاولة"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Audio konnte nicht erzeugt werden. Zum Wiederholen auf Wiedergabe tippen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Couldn't generate audio. Tap play to retry."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "No se pudo generar el audio. Toca reproducir para reintentar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Impossible de générer l'audio. Touchez lecture pour réessayer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Impossibile generare l'audio. Tocca riproduci per riprovare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "音声を生成できませんでした。再生をタップして再試行してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "오디오를 생성하지 못했습니다. 재생을 눌러 다시 시도하세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Não foi possível gerar o áudio. Toque em reproduzir para tentar de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Не удалось создать аудио. Нажмите «Воспроизвести», чтобы повторить."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "播報產生失敗，點播放重試"
+          }
+        }
+      }
+    },
     "播报设置" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -186,6 +186,7 @@ struct PlaybackTransportRegressionTests {
     #expect(
       await engine.currentState() == .paused(postId: "post_t", chapterId: "ch_01", elapsedMs: 0))
     #expect(await engine.togglePlayPause() == .restartRequired(postId: "post_t"))
+    #expect(await engine.playbackNeedsRetry())
   }
 
   @Test
@@ -262,6 +263,9 @@ struct PlaybackTransportRegressionTests {
       if case .playingCloudPrimary = $0 { true } else { false }
     }
     #expect(reachedPlaying)
+    #expect(!(await engine.playbackNeedsRetry()))
+    await model.refresh()
+    #expect(!model.isPlaybackFailed)
   }
 
   private static func waitForState(

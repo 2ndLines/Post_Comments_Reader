@@ -9,6 +9,9 @@ private actor SpyController: PlaybackControlling, PlaybackResuming, PlaybackSeek
   var entries: [PlaybackTranscriptEntry] = []
   var domain: String?
   var sourceLang: String?
+  var needsRetry = false
+  func setNeedsRetry(_ value: Bool) { needsRetry = value }
+  func playbackNeedsRetry() async -> Bool { needsRetry }
   private(set) var calls: [String] = []
   func set(_ value: PlaybackSessionState) { state = value }
   func setEntries(_ value: [PlaybackTranscriptEntry]) { entries = value }
@@ -89,6 +92,18 @@ struct NowPlayingViewModelTests {
       calls == [
         "resume", "pause", "next", "prev:3.0:10.0", "rate:1.5", "privacy:true",
       ])
+  }
+
+  /// Regression: a failed stream kept the "generating" spinner, so tapping play looked dead.
+  @Test func `Failed playback replaces the generating placeholder`() async {
+    let (model, spy) = await make(withSampleEntries: false)
+    await spy.set(.paused(postId: "p", chapterId: "c", elapsedMs: 0))
+    await spy.setNeedsRetry(true)
+    await model.refresh()
+    #expect(model.isPlaybackFailed)
+    await spy.setNeedsRetry(false)
+    await model.refresh()
+    #expect(!model.isPlaybackFailed)
   }
 
   @Test func `Tapping during buffering pauses instead of restarting the stream`() async {

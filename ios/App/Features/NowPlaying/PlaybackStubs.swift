@@ -34,6 +34,8 @@ actor StubPlaybackController: PlaybackControlling, PlaybackResuming, PlaybackSee
     resumedAt = Date()
   }
 
+  func playbackNeedsRetry() async -> Bool { false }
+
   func togglePlayPause() async -> PlaybackToggleOutcome {
     guard postId != nil else { return .ignored }
     if resumedAt != nil {

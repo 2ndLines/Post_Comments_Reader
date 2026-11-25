@@ -59,6 +59,15 @@ extension PlaybackEngine {
     return session.postId != nil && session.intent == .paused
   }
 
+  /// The stream failed and nothing is left to play: only starting the post again can help.
+  /// `PlaybackSessionState` (a shared contract) has no failure case, so screens ask for this.
+  public func playbackNeedsRetry() async -> Bool {
+    let snapshot = await refreshTransport()
+    guard session.mode == .cloud, session.phase == .failed else { return false }
+    if case .restartStream = session.resumeAction(snapshot: snapshot) { return true }
+    return false
+  }
+
   public func resumePlayback() async {
     _ = await resumeOrRequestRestart()
   }

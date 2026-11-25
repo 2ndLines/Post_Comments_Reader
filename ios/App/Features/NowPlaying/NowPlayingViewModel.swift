@@ -17,6 +17,8 @@ final class NowPlayingViewModel: ObservableObject {
   @Published private(set) var readingMode: ReadingMode = .auto
   @Published private(set) var isLockScreenPrivate = false
   @Published private(set) var errorMessage: String?
+  /// The stream failed with nothing to play; the screen shows a retry hint instead of a spinner.
+  @Published private(set) var isPlaybackFailed = false
   @Published private(set) var isTranslationShown = false
   @Published private(set) var isFavorite = false
   @Published private(set) var isProUser = false
@@ -144,6 +146,8 @@ final class NowPlayingViewModel: ObservableObject {
     let line = transcript.last { $0.startMs <= effectiveElapsed }?.id ?? 0
     if line != activeLineIndex { activeLineIndex = line }
     if !next.isEqualIgnoringElapsed(to: display) { display = next }
+    let needsRetry = next.postId != nil ? await resumer.playbackNeedsRetry() : false
+    if needsRetry != isPlaybackFailed { isPlaybackFailed = needsRetry }
     if let postId = display.postId, postId != previousPostId {
       isFavorite = await favoriteStatus(postId)
     }
