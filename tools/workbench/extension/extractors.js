@@ -1004,7 +1004,13 @@
   }
 
   function clickSafeExpandButtons(platformKey) {
-    if (platformKey !== "X" && platformKey !== "REDDIT" && platformKey !== "SUBSTACK") {
+    if (
+      platformKey !== "X" &&
+      platformKey !== "REDDIT" &&
+      platformKey !== "SUBSTACK" &&
+      platformKey !== "BLUESKY" &&
+      platformKey !== "PRODUCTHUNT"
+    ) {
       return false;
     }
     const buttons = Array.from(document.querySelectorAll('button, [role="button"]'));
@@ -1018,7 +1024,8 @@
         txt === "显示更多回复" ||
         txt === "More replies" ||
         txt === "Load more comments" ||
-        txt === "Show more comments"
+        txt === "Show more comments" ||
+        txt === "View more replies"
       ) {
         const rect = btn.getBoundingClientRect();
         if (rect.top >= 0 && rect.top <= window.innerHeight + 200) {

@@ -85,6 +85,12 @@
     if (host === "weibo.com" || host.endsWith(".weibo.com") || host === "m.weibo.cn") {
       return "WEIBO";
     }
+    if (host === "bsky.app" || host.endsWith(".bsky.app")) {
+      return "BLUESKY";
+    }
+    if (host === "producthunt.com" || host.endsWith(".producthunt.com")) {
+      return "PRODUCTHUNT";
+    }
     if (isSubstackPage()) {
       return "SUBSTACK";
     }
@@ -100,6 +106,8 @@
     if (key === "DOUBAN") return "豆瓣";
     if (key === "WECHAT") return "微信公众号";
     if (key === "WEIBO") return "微博";
+    if (key === "BLUESKY") return "Bluesky";
+    if (key === "PRODUCTHUNT") return "Product Hunt";
     return null;
   }
 
@@ -109,7 +117,9 @@
       key === "HACKERNEWS" ||
       key === "LOBSTERS" ||
       key === "YOUTUBE" ||
-      key === "WECHAT"
+      key === "WECHAT" ||
+      key === "BLUESKY" ||
+      key === "PRODUCTHUNT"
     ) {
       return "PUBLIC";
     }
@@ -864,6 +874,255 @@
     return { root, rootMeta, comments, hitEndBoundary: false };
   }
 
+  // ---------- 9. Bluesky ----------
+
+  function parseBlueskyThreadItem(el, idx) {
+    const textEl = el.querySelector('[data-testid="postText"]');
+    const rawText = (textEl?.innerText || "").trim();
+    const cleaned = cleanText(rawText);
+    const hasImage = Boolean(
+      el.querySelector('img[src*="cdn.bsky.app/img/feed_"], [data-testid="contentMedia"] img, video'),
+    );
+    if (!cleaned && !hasImage) {
+      return null;
+    }
+
+    const testId = el.getAttribute("data-testid") || "";
+    const byMatch = /^postThreadItem-by-(.+)$/.exec(testId);
+    const profileLink = el.querySelector('a[href^="/profile/"]');
+    const profileHref = profileLink?.getAttribute("href") || "";
+    const hrefHandleMatch = /^\/profile\/([^/?#]+)/.exec(profileHref);
+    const handle = cleanText(byMatch?.[1] || hrefHandleMatch?.[1] || "").toLowerCase();
+
+    const displayName = cleanText(profileLink?.textContent || "");
+    const authorLabel =
+      displayName && handle && displayName.toLowerCase() !== `@${handle}` && displayName.toLowerCase() !== handle
+        ? `${displayName} (@${handle})`
+        : handle
+          ? `@${handle}`
+          : displayName || "Bluesky 用户";
+
+    const postLink = el.querySelector('a[href*="/post/"]');
+    const postHref = postLink?.getAttribute("href") || "";
+    const rkeyMatch = /\/post\/([^/?#]+)/.exec(postHref);
+    const rkey = rkeyMatch ? rkeyMatch[1] : "";
+    const timeEl = el.querySelector("time[datetime]");
+    const timeMs = parseIsoMs(timeEl?.getAttribute("datetime") || "");
+
+    return {
+      rkey,
+      handle,
+      authorLabel,
+      rawText: rawText || "[仅图片/视频动态]",
+      cleanText: cleaned || "[仅图片/视频动态]",
+      timeMs,
+      hasImage,
+      fallbackId: `bsky_${rkey || simpleHash(`${handle}:${cleaned.slice(0, 80)}:${idx}`)}`,
+    };
+  }
+
+  function scanBlueskyDom(lockedRootMeta) {
+    const pathMatch = /\/profile\/([^/]+)\/post\/([^/?#]+)/.exec(window.location.pathname);
+    const targetHandle = (pathMatch?.[1] || "").toLowerCase();
+    const targetRkey = pathMatch?.[2] || "";
+
+    const itemNodes = Array.from(
+      document.querySelectorAll('[data-testid^="postThreadItem"], [data-testid^="feedItem"]'),
+    );
+    const parsed = [];
+    for (let i = 0; i < itemNodes.length; i += 1) {
+      const item = parseBlueskyThreadItem(itemNodes[i], i);
+      if (item) {
+        parsed.push(item);
+      }
+    }
+
+    let root = null;
+    let rootMeta = lockedRootMeta || null;
+    let commentSource = [];
+
+    if (!rootMeta && parsed.length > 0) {
+      let rootIdx = -1;
+      if (targetRkey) {
+        rootIdx = parsed.findIndex((p) => p.rkey === targetRkey);
+      }
+      if (rootIdx < 0 && targetHandle) {
+        rootIdx = parsed.findIndex((p) => p.handle === targetHandle && !p.rkey);
+      }
+      if (rootIdx < 0 && targetHandle) {
+        rootIdx = parsed.findIndex((p) => p.handle === targetHandle);
+      }
+      if (rootIdx < 0 && window.scrollY < 100) {
+        rootIdx = 0;
+      }
+
+      if (rootIdx >= 0) {
+        const r = parsed[rootIdx];
+        const rootUnitId = targetRkey ? `bsky_${targetRkey}` : r.fallbackId;
+        const firstLine = r.cleanText.split("\n")[0] || document.title || "Bluesky 贴文";
+        root = {
+          unit_id: rootUnitId,
+          unit_kind: "POST_BODY",
+          author_label: r.authorLabel,
+          is_op: true,
+          parent_id: null,
+          depth: 0,
+          published_offset_hours: 0,
+          raw_text: r.rawText.slice(0, 16_000),
+          clean_text: r.cleanText.slice(0, 16_000),
+          has_image: r.hasImage,
+        };
+        rootMeta = {
+          rootUnitId,
+          rootRkey: targetRkey || r.rkey,
+          rootHandle: r.handle,
+          rootAuthor: r.authorLabel,
+          rootTimeMs: r.timeMs,
+          title: `${r.authorLabel.slice(0, 36)}：${firstLine.slice(0, 64)}`,
+        };
+        commentSource = parsed.slice(rootIdx + 1);
+      }
+    } else if (rootMeta) {
+      const mountedRootIdx = parsed.findIndex(
+        (p) =>
+          (rootMeta.rootRkey && p.rkey === rootMeta.rootRkey) ||
+          p.fallbackId === rootMeta.rootUnitId,
+      );
+      commentSource =
+        mountedRootIdx >= 0
+          ? parsed.slice(mountedRootIdx + 1)
+          : parsed.filter((p) => p.fallbackId !== rootMeta.rootUnitId);
+    }
+
+    const comments = [];
+    if (rootMeta) {
+      for (const item of commentSource) {
+        if (
+          (rootMeta.rootRkey && item.rkey === rootMeta.rootRkey) ||
+          item.fallbackId === rootMeta.rootUnitId
+        ) {
+          continue;
+        }
+        const isOp = Boolean(
+          rootMeta.rootHandle && item.handle && rootMeta.rootHandle === item.handle,
+        );
+        comments.push({
+          unit_id: item.fallbackId,
+          unit_kind: "COMMENT",
+          author_label: item.authorLabel,
+          is_op: isOp,
+          parent_id: rootMeta.rootUnitId,
+          depth: 1,
+          published_offset_hours: offsetHours(item.timeMs, rootMeta.rootTimeMs),
+          raw_text: item.rawText.slice(0, 16_000),
+          clean_text: item.cleanText.slice(0, 16_000),
+          has_image: item.hasImage,
+        });
+      }
+    }
+
+    return { root, rootMeta, comments, hitEndBoundary: false };
+  }
+
+  // ---------- 10. Product Hunt ----------
+
+  function scanProductHuntDom(lockedRootMeta) {
+    let root = null;
+    let rootMeta = lockedRootMeta || null;
+
+    if (!rootMeta) {
+      const titleEl = document.querySelector("h1");
+      const title = cleanText(titleEl?.innerText || "") || document.title || "Product Hunt";
+      const tagline = cleanText(
+        document.querySelector('[data-test="post-tagline"], main h2, header h2')?.innerText || "",
+      );
+      const desc = cleanText(
+        document.querySelector('[data-test="post-description"], [data-test="product-description"]')
+          ?.innerText ||
+          document.querySelector('meta[name="description"]')?.getAttribute("content") ||
+          "",
+      );
+      if (titleEl || desc) {
+        const author =
+          cleanText(
+            document.querySelector('[data-test="maker-name"], [data-test="hunter-name"], main a[href^="/@"]')
+              ?.textContent || "",
+          ) || "Product Hunt Maker";
+        const slug =
+          /\/(?:posts|products)\/([^/?#]+)/.exec(window.location.pathname)?.[1] ||
+          simpleHash(title);
+        const rootUnitId = `ph_${slug.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48)}`;
+        const bodyParts = [...new Set([title, tagline, desc].filter(Boolean))];
+        const fullText = bodyParts.join("\n\n");
+
+        root = {
+          unit_id: rootUnitId,
+          unit_kind: "POST_BODY",
+          author_label: author,
+          is_op: true,
+          parent_id: null,
+          depth: 0,
+          published_offset_hours: 0,
+          raw_text: fullText.slice(0, 16_000),
+          clean_text: fullText.slice(0, 16_000),
+          has_image: Boolean(document.querySelector('main img, [data-test="gallery-image"]')),
+        };
+        rootMeta = {
+          rootUnitId,
+          rootAuthor: author,
+          rootTimeMs: 0,
+          title: title.slice(0, 200),
+        };
+      }
+    }
+
+    const comments = [];
+    if (rootMeta) {
+      const commentNodes = Array.from(
+        document.querySelectorAll(
+          '[data-test="comment-item"], [data-test="comment"], div[id^="comment-"]',
+        ),
+      );
+      for (let i = 0; i < commentNodes.length; i += 1) {
+        const node = commentNodes[i];
+        const bodyEl = node.querySelector('[data-test="comment-body"], .styles_htmlText__, p');
+        const raw = (bodyEl?.innerText || "").trim();
+        const cleaned = cleanText(raw);
+        if (!cleaned) {
+          continue;
+        }
+        const author =
+          cleanText(node.querySelector('[data-test="comment-author"], a[href^="/@"]')?.textContent || "") ||
+          "PH User";
+        const hasMakerBadge = Boolean(node.querySelector('[data-test="maker-badge"]'));
+        const isNested = Boolean(node.closest('[data-test="comment-replies"], .comment-replies'));
+        const rawId = (node.getAttribute("id") || node.getAttribute("data-comment-id") || "").replace(
+          /[^a-zA-Z0-9_-]/g,
+          "",
+        );
+        const stableId = rawId
+          ? `ph_${rawId.slice(0, 48)}`
+          : `ph_c_${simpleHash(`${author}:${cleaned.slice(0, 80)}`)}`;
+        const cTimeMs = parseIsoMs(node.querySelector("time[datetime]")?.getAttribute("datetime") || "");
+
+        comments.push({
+          unit_id: stableId,
+          unit_kind: "COMMENT",
+          author_label: author,
+          is_op: hasMakerBadge || author.toLowerCase() === rootMeta.rootAuthor.toLowerCase(),
+          parent_id: rootMeta.rootUnitId,
+          depth: isNested ? 2 : 1,
+          published_offset_hours: offsetHours(cTimeMs, rootMeta.rootTimeMs),
+          raw_text: raw.slice(0, 16_000),
+          clean_text: cleaned.slice(0, 16_000),
+          has_image: Boolean(bodyEl?.querySelector("img")),
+        });
+      }
+    }
+
+    return { root, rootMeta, comments, hitEndBoundary: false };
+  }
+
   function scanP0PlatformDom(platformKey, lockedRootMeta) {
     if (platformKey === "V2EX") return scanV2exDom(lockedRootMeta);
     if (platformKey === "HACKERNEWS") return scanHackerNewsDom(lockedRootMeta);
@@ -873,6 +1132,8 @@
     if (platformKey === "DOUBAN") return scanDoubanDom(lockedRootMeta);
     if (platformKey === "WECHAT") return scanWeChatDom(lockedRootMeta);
     if (platformKey === "WEIBO") return scanWeiboDom(lockedRootMeta);
+    if (platformKey === "BLUESKY") return scanBlueskyDom(lockedRootMeta);
+    if (platformKey === "PRODUCTHUNT") return scanProductHuntDom(lockedRootMeta);
     return null;
   }
 
