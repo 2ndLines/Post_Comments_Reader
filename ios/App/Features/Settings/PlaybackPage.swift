@@ -44,6 +44,7 @@ struct PlaybackPage: View {
           }
         }
       }
+      GroupedSection { languagePacksLink }
       GroupedSection(title: SettingsCopy.groupPlayback) {
         VStack(alignment: .leading, spacing: 8) {
           Text(SettingsCopy.defaultRate).dsText(.listRow).foregroundStyle(DSColor.foreground)
@@ -59,6 +60,18 @@ struct PlaybackPage: View {
         ToggleRow(label: SettingsCopy.autoPlayNext, isOn: $model.preferences.isAutoPlayNextEnabled)
       }
     }
+  }
+
+  private var languagePacksLink: some View {
+    NavigationLink {
+      LanguagePacksPage(
+        targetLanguageCode: model.preferences.targetLanguageCode,
+        passthroughLanguageCodes: model.preferences.passthroughLanguageCodes)
+    } label: {
+      ListRow(label: SettingsCopy.localLanguagePacks, isNavigation: true)
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("settings.row.languagePacks")
   }
 
   private func disclosure(_ label: String, _ value: String, _ isOpen: Binding<Bool>) -> some View {

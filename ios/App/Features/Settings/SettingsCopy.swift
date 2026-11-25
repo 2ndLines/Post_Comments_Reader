@@ -82,6 +82,24 @@ enum SettingsCopy {
   static var failed: String { String(appLocalized: "操作失败，请稍后重试") }
   static var siteLoginsEmpty: String { String(appLocalized: "还没有登录过任何站点") }
 
+  static var localLanguagePacks: String { String(appLocalized: "本地朗读语言包") }
+  static var languagePackInstalled: String { String(appLocalized: "已安装") }
+  static var languagePackDownload: String { String(appLocalized: "下载") }
+  static var languagePackUnsupported: String { String(appLocalized: "暂不支持") }
+  static var languagePacksEmpty: String { String(appLocalized: "没有需要翻译的语言") }
+  static var languagePacksFooter: String {
+    String(appLocalized: "本地朗读时，外语帖子会在本机翻译成播报语言。下载语言包后，没有网络也能翻译。")
+  }
+  static var languagePacksNeedNewerSystem: String {
+    String(appLocalized: "本地翻译需要 iOS 26 或更高版本。")
+  }
+  static var languagePackStrings: [String] {
+    [
+      localLanguagePacks, languagePackInstalled, languagePackDownload, languagePackUnsupported,
+      languagePacksEmpty, languagePacksFooter, languagePacksNeedNewerSystem,
+    ]
+  }
+
   static var allStrings: [String] {
     SettingsSection.allCases.map(\.title) + [
       title, groupListening, groupGeneral, groupPrivacy, groupSupport, appLanguage,
@@ -95,6 +113,6 @@ enum SettingsCopy {
       clearLocalData, groupSiteLogins, siteLoginsFooter, clearAllSiteLogins, groupLockScreen,
       lockScreenPrivacy, lockScreenPrivacyOn, site, loginStatus, siteSignedIn, siteSignOut,
       groupFAQ, feedback, version, notAvailableYet, failed, siteLoginsEmpty,
-    ] + AppearanceMode.allCases.map(\.title)
+    ] + AppearanceMode.allCases.map(\.title) + languagePackStrings
   }
 }
