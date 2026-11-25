@@ -63,3 +63,19 @@ def test_local_preflight_matches_legacy_cors(origin: str, allowed: bool) -> None
     assert response.status_code == 204
     assert response.content == b""
     assert response.headers.get("access-control-allow-origin") == (origin if allowed else None)
+
+
+@pytest.mark.parametrize("path", ["/v2/feed/recommended", "/v2/account/posts"])
+def test_compatibility_reads_from_legacy_without_shared_directory(path: str) -> None:
+    settings = RuntimeSettings(
+        dynamic_region_routing=False,
+        legacy_upstream_url="http://127.0.0.1:8877",
+        auth_secrets={"Global-Region": "fixture-key"},
+    )
+    payload = {"items": [{"post_id": "existing_legacy_post"}]}
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=payload))
+    with TestClient(create_app(settings, legacy_transport=transport)) as client:
+        response = client.get(path)
+
+    assert response.status_code == 200
+    assert response.json() == payload

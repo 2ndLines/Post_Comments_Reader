@@ -13,7 +13,7 @@ PCR_BFF_PORT=0 uv run --locked python -m pcr_bff
 
 Uvicorn 会输出系统分配的本机端口。设置 `PCR_BFF_DATA_DIR` 可读取现有格式的数据副本。受保护接口要求按区域配置 `PCR_BFF_AUTH_SECRET_CN` 和 `PCR_BFF_AUTH_SECRET_GLOBAL`。请求 HMAC 的配置键为 `PCR_BFF_HMAC_SECRET_CN` 和 `PCR_BFF_HMAC_SECRET_GLOBAL`。固定区域运行可用 `PCR_BFF_DYNAMIC_REGION_ROUTING=0` 和 `PCR_DEPLOY_REGION`。
 
-对照测试可在独立的回环端口启动现有 TypeScript BFF，再把其 HTTP 来源设为 `PCR_BFF_PYTHON_UPSTREAM_URL`。Python 入口接收请求，并流式转发尚未移植的路由。提供两端一致的区域鉴权密钥后，Python 可直接处理受保护的只读路由。共享数据时，兼容模式由 TypeScript 独占账本写入。
+对照测试可在独立的回环端口启动现有 TypeScript BFF，再把其 HTTP 来源设为 `PCR_BFF_PYTHON_UPSTREAM_URL`。使用标准 TypeScript 启动命令时，省略 Python 区域鉴权密钥以转发受保护请求。需要对照 Python 原生只读路由时，使用 `createBffServer` 为 TypeScript 注入 `appConfigOverrides.authSecrets`，并为两端提供相同的密钥和数据目录。兼容模式由 TypeScript 独占账本写入。
 
 ## 测试
 

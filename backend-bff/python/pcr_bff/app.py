@@ -73,10 +73,12 @@ def create_app(
     )
     regions = REGIONS if config.dynamic_region_routing else (config.deploy_region,)
     keys = config.auth_secrets or {}
-    if upstream is None or all(keys.get(region) for region in regions):
+    shared_data_dir = config.data_dir is not None
+    native_reads = upstream is None or (shared_data_dir and all(keys.get(r) for r in regions))
+    if native_reads:
         register_public_routes(app, config, security)
         register_account_post_routes(app, config, security)
-    if upstream is None or config.data_dir is not None:
+    if upstream is None or shared_data_dir:
         register_public_audio_route(app, config)
     if upstream is None:
         register_account_routes(app, config, security)
