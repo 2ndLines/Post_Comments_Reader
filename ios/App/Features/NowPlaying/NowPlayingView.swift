@@ -69,11 +69,13 @@ struct NowPlayingView: View {
           .background(
             GeometryReader { geo in
               Color.clear.preference(
-                key: ScrollOffsetKey.self, value: -geo.frame(in: .named("playerScroll")).minY)
+                key: ScrollOffsetKey.self,
+                value: -geo.frame(in: .named(PlayerScrollSpace.name)).minY)
             }
           )
         }
-        .coordinateSpace(name: "playerScroll")
+        .coordinateSpace(name: PlayerScrollSpace.name)
+        .modifier(HoldsPlaceOnFold())
         .accessibilityIdentifier("player.scrollView")
         .onPreferenceChange(ScrollOffsetKey.self) { updateCompact(offset: $0) }
         .modifier(ScrollOffsetObserver(onChange: updateCompact(offset:)))

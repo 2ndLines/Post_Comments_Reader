@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The post body: avatar and author, the text collapsed to five lines with a fade, 展开全文 and 查看原帖.
+/// The post body: avatar and author, text over `TextFold.limitChars` folded, 展开全文 and 查看原帖.
 /// The whole block is one button: tapping it plays from the start of the post.
 struct PostBodyBlockView: View {
   let author: String
@@ -12,29 +12,14 @@ struct PostBodyBlockView: View {
   let onSelect: () -> Void
   let onOpenOriginal: (() -> Void)?
   @State private var isExpanded = false
-  @State private var fullHeight: CGFloat = 0
 
-  private var isLong: Bool { fullHeight > lineHeightPt * CGFloat(collapsedLineCount) + 1 }
-  private var isClamped: Bool { isLong && !isExpanded }
+  private var isLong: Bool { TextFold.isLong(text) }
 
   var body: some View {
     ZStack(alignment: .topTrailing) {
       VStack(alignment: .leading, spacing: 0) {
         Button(action: onSelect) { content }.buttonStyle(.plain)
-        if isLong {
-          Button {
-            isExpanded.toggle()
-          } label: {
-            HStack(spacing: 2) {
-              Text(isExpanded ? HomeCopy.collapseBody : HomeCopy.expandBody)
-              Image(systemName: isExpanded ? "chevron.up" : "chevron.down").font(
-                .caption.weight(.semibold))
-            }
-            .dsText(.body).fontWeight(.medium).foregroundStyle(DSColor.primary)
-            .padding(.horizontal, 16).frame(minHeight: DSButtonStyle.minHeightPt)
-          }
-          .buttonStyle(.plain)
-        }
+        if isLong { TextFoldToggle(isExpanded: $isExpanded) }
       }
       if let onOpenOriginal {
         Button(action: onOpenOriginal) {
@@ -47,6 +32,7 @@ struct PostBodyBlockView: View {
     }
     .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
     .overlay(activeRing(isActive))
+    .modifier(FoldWhenScrolledAbove(isExpanded: $isExpanded))
   }
 
   private var content: some View {
@@ -60,37 +46,18 @@ struct PostBodyBlockView: View {
         if isSpeaking { DSSpeakingWave() }
       }
       .padding(.trailing, 88)
-      Text(text).dsText(.cardTitle).fontWeight(.regular).lineSpacing(5)
+      Text(TextFold.displayed(text, isExpanded: isExpanded)).dsText(.cardTitle)
+        .fontWeight(.regular).lineSpacing(5)
         .foregroundStyle(DSColor.foreground)
-        .lineLimit(isExpanded ? nil : collapsedLineCount)
         .multilineTextAlignment(.leading)
-        .mask(
-          LinearGradient(
-            colors: [.black, .black, isClamped ? .clear : .black], startPoint: .top,
-            endPoint: .bottom)
-        )
-        .background(measure)
       if showsSource, !sourceText.isEmpty {
-        Text(sourceText).dsText(.body).foregroundStyle(DSColor.mutedForeground)
-          .multilineTextAlignment(.leading)
+        Text(TextFold.displayed(sourceText, isExpanded: isExpanded)).dsText(.body).foregroundStyle(
+          DSColor.mutedForeground
+        )
+        .multilineTextAlignment(.leading)
       }
     }
     .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, isLong ? 4 : 16)
     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
   }
-
-  /// Measures the text at full height to decide whether it needs the collapse control.
-  private var measure: some View {
-    Text(text).dsText(.cardTitle).fontWeight(.regular).lineSpacing(5)
-      .fixedSize(horizontal: false, vertical: true).hidden()
-      .background(
-        GeometryReader { geo in
-          Color.clear.preference(key: FullTextHeightKey.self, value: geo.size.height)
-        }
-      )
-      .onPreferenceChange(FullTextHeightKey.self) { fullHeight = $0 }
-  }
 }
-
-private let lineHeightPt: CGFloat = 27
-private let collapsedLineCount = 5
