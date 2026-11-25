@@ -23,6 +23,10 @@ extension AppRootModel {
     }
     nowPlaying.favoriteStatus = services.favoriteStatus
     nowPlaying.onRestartPlayback = services.restartPlaybackWithPreferences
+    nowPlaying.onJumpToUnit = { [weak self] postId, unitId, prefs in
+      guard let starter = self?.playbackStarter as? ControllerBackedPlayback else { return }
+      await starter.startPlayback(postId: postId, preferences: prefs, startUnitId: unitId)
+    }
     nowPlaying.onPreferencesUpdated = { [weak self] directorPrefs in
       guard let self else { return }
       if let starter = self.playbackStarter as? ControllerBackedPlayback {

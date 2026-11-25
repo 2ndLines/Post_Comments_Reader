@@ -188,13 +188,14 @@ struct NowPlayingView: View {
     if line.role == .postBody {
       PostBodyBlockView(
         author: line.speaker, text: line.text.isEmpty ? postBody : line.text, isActive: isActive,
-        isSpeaking: isSpeaking, sourceText: line.sourceText, showsSource: model.isTranslationShown,
+        isSpeaking: isSpeaking, isAwaitingAudio: model.isAwaitingAudio(line),
+        sourceText: line.sourceText, showsSource: model.isTranslationShown,
         onSelect: { Task { await model.selectLine(line) } },
         onOpenOriginal: showsOriginalAction ? onOpenOriginal : nil)
     } else {
       TranscriptLineView(
         line: line, isActive: isActive, isSpeaking: isSpeaking,
-        showsSource: model.isTranslationShown,
+        isAwaitingAudio: model.isAwaitingAudio(line), showsSource: model.isTranslationShown,
         onSelect: { Task { await model.selectLine(line) } })
     }
   }

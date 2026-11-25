@@ -27,6 +27,10 @@ struct TranscriptLine: Identifiable, Equatable {
   let startMs: Int
   /// The untranslated source text, shown under the translation by 翻译.
   var sourceText = ""
+  /// The unit this line reads, used to start synthesis there when its audio isn't ready.
+  var unitId: String?
+  /// False until the line's audio has been synthesized; `startMs` is only meaningful once true.
+  var isAudioReady = true
 
   var isImageOnly: Bool { role == .imageOnly }
   var isIndented: Bool { role == .reply }
@@ -44,6 +48,7 @@ extension TranscriptLine {
       }
     self.init(
       id: entry.id, speaker: entry.speaker, text: entry.text, role: mappedRole,
-      startMs: entry.startMs, sourceText: entry.sourceText)
+      startMs: entry.startMs, sourceText: entry.sourceText, unitId: entry.unitId,
+      isAudioReady: entry.isAudioReady)
   }
 }

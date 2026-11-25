@@ -6,6 +6,7 @@ struct StreamRequestParameters: Sendable {
   let languagePrefs: LanguagePreferences
   let directorPrefs: DirectorPreferences
   let tokenRegion: RegionCode?
+  var startUnitId: String?
 }
 
 private struct TranscriptCardFields {

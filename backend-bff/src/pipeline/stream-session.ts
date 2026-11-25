@@ -300,6 +300,31 @@ interface UtteranceLoopState {
   openChapterId: string | null;
   chapterIndex: number;
   completedWithoutFallback: boolean;
+  /** Items are skipped (not synthesized) until one belongs to this unit; null once reached. */
+  skipUntilUnitId: string | null;
+}
+
+/** The requested start unit, or null when absent or not part of this post (play from the top). */
+export function resolveStartUnitId(request: OrchestrateRequest): string | null {
+  const startUnitId = request.start_unit_id;
+  if (!startUnitId) {
+    return null;
+  }
+  return request.units.some((u) => u.unit_id === startUnitId) ? startUnitId : null;
+}
+
+/** True when the item lies before the requested start unit and must not be synthesized. */
+function skipsBeforeStartUnit(item: PlannedVoiceUtterance, state: UtteranceLoopState): boolean {
+  if (state.skipUntilUnitId === null) {
+    return false;
+  }
+  if (item.unitId === state.skipUntilUnitId) {
+    state.skipUntilUnitId = null;
+    return false;
+  }
+  // A session that skipped part of the post is not a complete relisten receipt.
+  state.completedWithoutFallback = false;
+  return true;
 }
 
 function isFastTrackChapterDraft(draft: VerifiedDraftUtterance): boolean {
@@ -1137,6 +1162,7 @@ export class StreamOrchestrationService {
       openChapterId: null,
       chapterIndex: 0,
       completedWithoutFallback: true,
+      skipUntilUnitId: resolveStartUnitId(params.request),
     };
 
     let pendingItems: PlannedVoiceUtterance[] = [];
@@ -1368,7 +1394,10 @@ export class StreamOrchestrationService {
     const pushEvent = createSseEventPusher(params.controller, params.isCancelled, recordedEvents);
 
     this.emitOpeningEvents(params, pushEvent);
-    const loopResult = await this.streamUtteranceLoop(params, pushEvent);
+    const loopResult = await this.streamUtteranceLoop(
+      { ...params, startUnitId: resolveStartUnitId(params.request) },
+      pushEvent,
+    );
 
     if (this.deps.onStreamSynthesizedPost && loopResult.persistedSlices.length > 0) {
       this.deps.onStreamSynthesizedPost({
@@ -1452,6 +1481,7 @@ export class StreamOrchestrationService {
       readonly initialBilledDurationMs?: number;
       readonly initialOpenChapterId?: string | null;
       readonly initialChapterIndex?: number;
+      readonly startUnitId?: string | null;
     },
     pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
   ): Promise<{
@@ -1473,6 +1503,7 @@ export class StreamOrchestrationService {
       openChapterId: params.initialOpenChapterId ?? null,
       chapterIndex: params.initialChapterIndex ?? 0,
       completedWithoutFallback: true,
+      skipUntilUnitId: params.startUnitId ?? null,
     };
 
     const processedCount = await this.executeUtteranceItemsWithState(params, state, pushEvent);
@@ -1546,6 +1577,9 @@ export class StreamOrchestrationService {
     pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
     resolveRemainingOnExhausted?: () => Promise<readonly PlannedVoiceUtterance[]>,
   ): Promise<"CONTINUE" | "CANCELLED" | "STOP_DONE"> {
+    if (skipsBeforeStartUnit(item, state)) {
+      return params.isCancelled() ? "CANCELLED" : "CONTINUE";
+    }
     const synthResult = await this.obtainOrSynthesizeSlice({
       item,
       effectiveCacheDomain: params.effectiveCacheDomain,

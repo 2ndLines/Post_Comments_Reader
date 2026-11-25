@@ -154,7 +154,8 @@ extension PlaybackEngine {
     let cards = timeline.activePostId == postId ? await sseClient.transcriptCards() : []
     let timings = timeline.activePostId == postId ? transcriptTimings() : []
     let post = try? await postStore.loadPost(postId: postId)
-    return PlaybackEngineTranscriptMapper.buildEntries(cards: cards, timings: timings, post: post)
+    return PlaybackEngineTranscriptMapper.buildEntries(
+      cards: cards, timings: timings, post: post, isStreamingCloud: session.mode == .cloud)
   }
 
   public func currentChapterTitle() async -> String? {

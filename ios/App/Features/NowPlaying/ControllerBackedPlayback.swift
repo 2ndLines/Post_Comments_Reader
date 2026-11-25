@@ -23,13 +23,16 @@ actor ControllerBackedPlayback: PostPlaybackStarting {
     await startPlayback(postId: postId, preferences: activePreferences)
   }
 
-  func startPlayback(postId: String, preferences: DirectorPreferences) async {
+  func startPlayback(
+    postId: String, preferences: DirectorPreferences, startUnitId: String? = nil
+  ) async {
     activePreferences = preferences
     activeTask?.cancel()
     await controller.preparePlayback(postId: postId)
     let targetController = controller
     activeTask = Task {
-      try? await targetController.startPlayback(postId: postId, preferences: preferences)
+      try? await targetController.startPlayback(
+        postId: postId, preferences: preferences, startUnitId: startUnitId)
     }
   }
 }

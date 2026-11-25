@@ -145,6 +145,7 @@ export const OrchestrateRequestSchema = z
       })
       .strict()
       .optional(),
+    start_unit_id: z.string().min(1).max(128).optional(),
     units: z.array(CanonicalUnitSchema).min(1).max(200),
   })
   .strict();

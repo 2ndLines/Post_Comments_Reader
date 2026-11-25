@@ -209,13 +209,16 @@ public struct OrchestrateRequestWire: Codable, Sendable, Equatable {
   public let directorPrefs: DirectorPrefsWire
   public let videoChapter: VideoChapterWire
   public let resumeCursor: ResumeCursorWire?
+  /// Synthesis starts at this unit; nil plays from the top.
+  public let startUnitId: String?
   public let units: [CanonicalUnitWire]
 
   public init(
     post: CanonicalPost,
     languagePrefs: LanguagePreferences,
     directorPrefs: DirectorPreferences,
-    resumeCursor: ResumeCursorWire?
+    resumeCursor: ResumeCursorWire?,
+    startUnitId: String? = nil
   ) {
     self.postId = post.postId
     self.sourceDomain = post.sourceDomain
@@ -224,6 +227,7 @@ public struct OrchestrateRequestWire: Codable, Sendable, Equatable {
     self.directorPrefs = DirectorPrefsWire(from: directorPrefs)
     self.videoChapter = VideoChapterWire(from: post.videoChapter)
     self.resumeCursor = resumeCursor
+    self.startUnitId = startUnitId
     self.units = post.units.map { CanonicalUnitWire(from: $0) }
   }
 
@@ -235,24 +239,7 @@ public struct OrchestrateRequestWire: Codable, Sendable, Equatable {
     case directorPrefs = "director_prefs"
     case videoChapter = "video_chapter"
     case resumeCursor = "resume_cursor"
+    case startUnitId = "start_unit_id"
     case units
-  }
-}
-
-public struct AudioDescriptor: Codable, Sendable, Equatable {
-  public let streamUrl: String
-  public let durationMs: Int
-  public let audioSha256: String
-
-  public init(streamUrl: String, durationMs: Int, audioSha256: String) {
-    self.streamUrl = streamUrl
-    self.durationMs = durationMs
-    self.audioSha256 = audioSha256
-  }
-
-  enum CodingKeys: String, CodingKey {
-    case streamUrl = "stream_url"
-    case durationMs = "duration_ms"
-    case audioSha256 = "audio_sha256"
   }
 }

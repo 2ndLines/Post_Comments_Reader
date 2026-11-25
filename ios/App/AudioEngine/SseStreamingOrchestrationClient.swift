@@ -66,13 +66,15 @@ public actor SseStreamingOrchestrationClient {
     languagePrefs: LanguagePreferences,
     directorPrefs: DirectorPreferences,
     tokenRegion: RegionCode? = nil,
+    startUnitId: String? = nil,
     onTuningWaitEarconRequired: (@Sendable () async -> Void)? = nil
   ) -> AsyncThrowingStream<OrchestrationStreamItem, Error> {
     let params = StreamRequestParameters(
       post: post,
       languagePrefs: languagePrefs,
       directorPrefs: directorPrefs,
-      tokenRegion: tokenRegion
+      tokenRegion: tokenRegion,
+      startUnitId: startUnitId
     )
     return AsyncThrowingStream { continuation in
       let task = Task {
@@ -154,7 +156,8 @@ public actor SseStreamingOrchestrationClient {
       post: params.post,
       languagePrefs: params.languagePrefs,
       directorPrefs: params.directorPrefs,
-      resumeCursor: cursor
+      resumeCursor: cursor,
+      startUnitId: cursor == nil ? params.startUnitId : nil
     )
     return try JSONEncoder().encode(payload)
   }

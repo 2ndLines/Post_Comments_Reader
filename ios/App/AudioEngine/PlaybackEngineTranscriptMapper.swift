@@ -6,18 +6,48 @@ enum PlaybackEngineTranscriptMapper {
   private static let fallbackCharsPerSecond = 6
   private static let minimumLineDurationMs = 3_000
 
+  /// With the post known, every unit is listed in post order and marked ready once its audio
+  /// has arrived, so the listener sees the whole thread and can tap any block. `isStreamingCloud`
+  /// is false for on-device reading, where every line can be spoken at once.
   static func buildEntries(
     cards: [TranscriptCardEntry],
     timings: [UtteranceTimingEntry],
-    post: CanonicalPost?
+    post: CanonicalPost?,
+    isStreamingCloud: Bool = false
   ) -> [PlaybackTranscriptEntry] {
-    if !cards.isEmpty {
-      return mapStreamingCards(cards, timings: timings, post: post)
-    }
-    guard let post else { return [] }
-    return mapCanonicalPost(post)
+    guard let post else { return mapStreamingCards(cards, timings: timings, post: nil) }
+    if cards.isEmpty { return mapCanonicalPost(post, isAudioReady: !isStreamingCloud) }
+    return mergeReadyCards(mapStreamingCards(cards, timings: timings, post: post), into: post)
   }
 
+  /// Ready lines take their unit's place in post order; a host line sits just before the unit
+  /// it introduces. Units with no audio yet keep their text and are marked not ready.
+  private static func mergeReadyCards(
+    _ ready: [PlaybackTranscriptEntry], into post: CanonicalPost
+  ) -> [PlaybackTranscriptEntry] {
+    var readyByUnit: [String: [PlaybackTranscriptEntry]] = [:]
+    var pendingHosts: [PlaybackTranscriptEntry] = []
+    for entry in ready {
+      guard let unitId = entry.unitId, entry.role != .host else {
+        pendingHosts.append(entry)
+        continue
+      }
+      readyByUnit[unitId, default: []].append(contentsOf: pendingHosts + [entry])
+      pendingHosts = []
+    }
+    let trailing = pendingHosts
+    var merged: [PlaybackTranscriptEntry] = []
+    for unit in post.units {
+      if let lines = readyByUnit.removeValue(forKey: unit.unitId) {
+        merged.append(contentsOf: lines)
+      } else {
+        merged.append(canonicalEntry(for: unit, id: 0, startMs: 0, isAudioReady: false))
+      }
+    }
+    // Ready lines whose unit isn't in the stored post (should not happen) stay visible.
+    merged.append(contentsOf: readyByUnit.values.flatMap { $0 } + trailing)
+    return merged.enumerated().map { index, entry in entry.withId(index) }
+  }
   private static func mapStreamingCards(
     _ cards: [TranscriptCardEntry],
     timings: [UtteranceTimingEntry],
@@ -43,39 +73,48 @@ enum PlaybackEngineTranscriptMapper {
         sourceText: card.translatedText == nil ? "" : (card.originalText ?? ""),
         role: speakerRole(for: card, unit: unit),
         startMs: startMs,
-        durationMs: durationMs
+        durationMs: durationMs,
+        isAudioReady: timing != nil
       )
     }
   }
 
-  private static func mapCanonicalPost(_ post: CanonicalPost) -> [PlaybackTranscriptEntry] {
+  private static func mapCanonicalPost(_ post: CanonicalPost, isAudioReady: Bool)
+    -> [PlaybackTranscriptEntry]
+  {
     var cursorMs = 0
     return post.units.enumerated().map { index, unit in
-      let durationMs = estimateDurationMs(for: unit.cleanText)
-      let role: TranscriptSpeakerRole =
-        if unit.unitKind == .postBody || unit.unitKind == .videoTranscript {
-          .postBody
-        } else if unit.mediaOnlyType == .image {
-          .imageOnly
-        } else if unit.parentId != nil {
-          .reply
-        } else {
-          .commenter
-        }
-      let speaker = unit.isAnonymous ? "匿名作者" : unit.authorId
-      let entry = PlaybackTranscriptEntry(
-        id: index,
-        unitId: unit.unitId,
-        speaker: speaker,
-        text: unit.cleanText,
-        sourceText: "",
-        role: role,
-        startMs: cursorMs,
-        durationMs: durationMs
-      )
-      cursorMs += durationMs
+      let entry = canonicalEntry(
+        for: unit, id: index, startMs: cursorMs, isAudioReady: isAudioReady)
+      cursorMs += entry.durationMs
       return entry
     }
+  }
+
+  private static func canonicalEntry(
+    for unit: CanonicalUnit, id: Int, startMs: Int, isAudioReady: Bool
+  ) -> PlaybackTranscriptEntry {
+    let role: TranscriptSpeakerRole =
+      if unit.unitKind == .postBody || unit.unitKind == .videoTranscript {
+        .postBody
+      } else if unit.mediaOnlyType == .image {
+        .imageOnly
+      } else if unit.parentId != nil {
+        .reply
+      } else {
+        .commenter
+      }
+    return PlaybackTranscriptEntry(
+      id: id,
+      unitId: unit.unitId,
+      speaker: unit.isAnonymous ? "匿名作者" : unit.authorId,
+      text: unit.cleanText,
+      sourceText: "",
+      role: role,
+      startMs: startMs,
+      durationMs: estimateDurationMs(for: unit.cleanText),
+      isAudioReady: isAudioReady
+    )
   }
 
   private static func speakerRole(for card: TranscriptCardEntry, unit: CanonicalUnit?)
@@ -106,5 +145,13 @@ enum PlaybackEngineTranscriptMapper {
   private static func estimateDurationMs(for text: String) -> Int {
     let charCount = max(1, text.count)
     return max(minimumLineDurationMs, (charCount * 1_000) / fallbackCharsPerSecond)
+  }
+}
+
+extension PlaybackTranscriptEntry {
+  fileprivate func withId(_ newId: Int) -> PlaybackTranscriptEntry {
+    PlaybackTranscriptEntry(
+      id: newId, unitId: unitId, speaker: speaker, text: text, sourceText: sourceText, role: role,
+      startMs: startMs, durationMs: durationMs, isAudioReady: isAudioReady)
   }
 }

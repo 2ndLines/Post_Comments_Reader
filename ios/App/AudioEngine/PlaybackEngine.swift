@@ -107,6 +107,12 @@ public actor PlaybackEngine: PlaybackControlling {
   }
 
   public func startPlayback(postId: String, preferences: DirectorPreferences) async throws {
+    try await startPlayback(postId: postId, preferences: preferences, startUnitId: nil)
+  }
+
+  public func startPlayback(
+    postId: String, preferences: DirectorPreferences, startUnitId: String?
+  ) async throws {
     // A pause tapped after `preparePlayback` but before this start is the listener's intent.
     let keepsPreparedPause =
       session.postId == postId && session.intent == .paused && session.phase == .idle
@@ -132,7 +138,8 @@ public actor PlaybackEngine: PlaybackControlling {
     await mixer.setPlaybackRate(playbackRate)
     await publishNowPlayingMetadata()
     do {
-      try await streamAndVerifyPost(post: post, preferences: preferences, generation: generation)
+      try await streamAndVerifyPost(
+        post: post, preferences: preferences, startUnitId: startUnitId, generation: generation)
       if generation == activeGeneration, session.phase == .streaming {
         session.phase = .finished
         await pumpRendering(generation: generation)  // flushes a trailing chapter cue
@@ -174,11 +181,13 @@ public actor PlaybackEngine: PlaybackControlling {
   }
 
   private func streamAndVerifyPost(
-    post: CanonicalPost, preferences: DirectorPreferences, generation: UInt64
+    post: CanonicalPost, preferences: DirectorPreferences, startUnitId: String?,
+    generation: UInt64
   ) async throws {
     let activeMixer = mixer
     let stream = sseClient.streamOrchestration(
       post: post, languagePrefs: languagePrefs, directorPrefs: preferences,
+      startUnitId: startUnitId,
       onTuningWaitEarconRequired: { await activeMixer.playEarcon(.tuningWait) }
     )
     for try await item in stream {

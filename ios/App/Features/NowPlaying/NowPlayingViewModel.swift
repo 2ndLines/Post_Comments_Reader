@@ -34,6 +34,10 @@ final class NowPlayingViewModel: ObservableObject {
   var onPreferencesUpdated: (DirectorPreferences) async -> Void = { _ in }
   var onReadingModeChanged: (ReadingMode) async -> Void = { _ in }
   var onRestartPlayback: ((String, DirectorPreferences) async -> Void)?
+  /// Restarts synthesis at a tapped block whose audio isn't ready (post id, unit id, prefs).
+  var onJumpToUnit: ((String, String, DirectorPreferences) async -> Void)?
+  /// The tapped block waiting for its audio; it shows a loading mark until that arrives.
+  @Published var pendingJumpUnitId: String?
 
   let clock = PlaybackClock()
   @Published private(set) var activeLineIndex = 0
@@ -66,6 +70,8 @@ final class NowPlayingViewModel: ObservableObject {
 
   func selectLine(_ line: TranscriptLine) async {
     guard display.controlsEnabled else { return }
+    guard line.isAudioReady else { return await jump(to: line) }
+    pendingJumpUnitId = nil
     await seeker?.seek(toMilliseconds: line.startMs)
     if display.isPaused { await resumer.resumePlayback() }
     await refresh()
@@ -104,7 +110,7 @@ final class NowPlayingViewModel: ObservableObject {
     }
   }
 
-  private let controller: any PlaybackControlling
+  let controller: any PlaybackControlling
   private let resumer: any PlaybackResuming
   private let seeker: (any PlaybackSeeking)?
   private let epochMsProvider: @Sendable () -> Int64
@@ -143,7 +149,7 @@ final class NowPlayingViewModel: ObservableObject {
     let rawElapsed = await controller.currentElapsedMs() ?? next.elapsedMs
     let effectiveElapsed = totalDurationMs > 0 ? min(rawElapsed, totalDurationMs) : rawElapsed
     if clock.elapsedMs != effectiveElapsed { clock.elapsedMs = effectiveElapsed }
-    let line = transcript.last { $0.startMs <= effectiveElapsed }?.id ?? 0
+    let line = activeLineId(atElapsedMs: effectiveElapsed)
     if line != activeLineIndex { activeLineIndex = line }
     if !next.isEqualIgnoringElapsed(to: display) { display = next }
     let needsRetry = next.postId != nil ? await resumer.playbackNeedsRetry() : false

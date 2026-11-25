@@ -7,6 +7,7 @@ struct PostBodyBlockView: View {
   let text: String
   let isActive: Bool
   let isSpeaking: Bool
+  var isAwaitingAudio = false
   var sourceText = ""
   var showsSource = false
   let onSelect: () -> Void
@@ -43,7 +44,7 @@ struct PostBodyBlockView: View {
           .background(DSColor.secondary, in: Circle())
         Text(author).dsText(.listRow).fontWeight(.semibold)
           .foregroundStyle(isActive ? DSColor.primary : DSColor.foreground).lineLimit(1)
-        if isSpeaking { DSSpeakingWave() }
+        SpeakingStatusMark(isSpeaking: isSpeaking, isAwaitingAudio: isAwaitingAudio)
       }
       .padding(.trailing, 88)
       Text(TextFold.displayed(text, isExpanded: isExpanded)).dsText(.cardTitle)

@@ -4,7 +4,7 @@ import Testing
 
 @testable import PostCommentsReader
 
-private actor SpyController: PlaybackControlling, PlaybackResuming, PlaybackSeeking {
+actor SpyController: PlaybackControlling, PlaybackResuming, PlaybackSeeking {
   var state: PlaybackSessionState = .paused(postId: "p", chapterId: "c", elapsedMs: 1_000)
   var entries: [PlaybackTranscriptEntry] = []
   var domain: String?
@@ -17,6 +17,7 @@ private actor SpyController: PlaybackControlling, PlaybackResuming, PlaybackSeek
   func setEntries(_ value: [PlaybackTranscriptEntry]) { entries = value }
   func setDomain(_ value: String?) { domain = value }
   func setSourceLang(_ value: String?) { sourceLang = value }
+  func record(_ call: String) { calls.append(call) }
   func currentState() async -> PlaybackSessionState { state }
   func startPlayback(postId: String, preferences: DirectorPreferences) async throws {
     calls.append("start:\(postId)")

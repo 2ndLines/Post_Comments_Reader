@@ -98,3 +98,19 @@ private struct FoldOffsetKeeper<Content: View>: View {
       }
   }
 }
+
+/// Beside the speaker name: a spinner while a tapped block waits for its audio, the speaking
+/// wave while it plays, nothing otherwise.
+struct SpeakingStatusMark: View {
+  let isSpeaking: Bool
+  let isAwaitingAudio: Bool
+
+  var body: some View {
+    if isAwaitingAudio {
+      ProgressView().controlSize(.mini)
+        .accessibilityLabel(NowPlayingCopy.loadingTranscript)
+    } else if isSpeaking {
+      DSSpeakingWave()
+    }
+  }
+}

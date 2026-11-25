@@ -116,6 +116,8 @@ public struct PlaybackTranscriptEntry: Sendable, Equatable, Identifiable {
   public let role: TranscriptSpeakerRole
   public let startMs: Int
   public let durationMs: Int
+  /// False while the line's audio has not been synthesized yet; `startMs` is then meaningless.
+  public let isAudioReady: Bool
 
   public init(
     id: Int,
@@ -125,7 +127,8 @@ public struct PlaybackTranscriptEntry: Sendable, Equatable, Identifiable {
     sourceText: String = "",
     role: TranscriptSpeakerRole,
     startMs: Int,
-    durationMs: Int = 0
+    durationMs: Int = 0,
+    isAudioReady: Bool = true
   ) {
     self.id = id
     self.unitId = unitId
@@ -135,6 +138,7 @@ public struct PlaybackTranscriptEntry: Sendable, Equatable, Identifiable {
     self.role = role
     self.startMs = max(0, startMs)
     self.durationMs = max(0, durationMs)
+    self.isAudioReady = isAudioReady
   }
 }
 
@@ -142,6 +146,9 @@ public protocol PlaybackControlling: Sendable {
   func currentState() async -> PlaybackSessionState
   func preparePlayback(postId: String) async
   func startPlayback(postId: String, preferences: DirectorPreferences) async throws
+  /// Starts the post with synthesis beginning at `startUnitId` (the listener tapped that block).
+  func startPlayback(postId: String, preferences: DirectorPreferences, startUnitId: String?)
+    async throws
   func pausePlayback() async
   func resumePlayback() async
   func setPlaybackRate(_ rate: Double) async
@@ -160,6 +167,12 @@ public protocol PlaybackControlling: Sendable {
 
 extension PlaybackControlling {
   public func preparePlayback(postId: String) async {}
+
+  public func startPlayback(
+    postId: String, preferences: DirectorPreferences, startUnitId: String?
+  ) async throws {
+    try await startPlayback(postId: postId, preferences: preferences)
+  }
 
   public func transcriptEntries(forPostId postId: String) async -> [PlaybackTranscriptEntry] {
     []

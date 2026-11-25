@@ -6,6 +6,8 @@ struct TranscriptLineView: View {
   let line: TranscriptLine
   let isActive: Bool
   let isSpeaking: Bool
+  /// Tapped, but its audio is still being synthesized: a spinner stands in for the wave.
+  var isAwaitingAudio = false
   var showsSource = false
   let onSelect: () -> Void
   @State private var isExpanded = false
@@ -28,9 +30,7 @@ struct TranscriptLineView: View {
       HStack(spacing: 6) {
         Text(line.speaker).dsText(.secondary).fontWeight(.medium)
           .foregroundStyle(isActive ? DSColor.primary : DSColor.mutedForeground)
-        if isSpeaking {
-          DSSpeakingWave()
-        }
+        SpeakingStatusMark(isSpeaking: isSpeaking, isAwaitingAudio: isAwaitingAudio)
       }
       if line.isImageOnly {
         Label(NowPlayingCopy.imageOnlyComment, systemImage: "photo").dsText(.input)
