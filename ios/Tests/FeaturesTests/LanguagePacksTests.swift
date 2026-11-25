@@ -48,6 +48,29 @@ struct LanguagePacksViewModelTests {
     #expect(sources.map(\.code) == ["en-US", "ja-JP", "ko-KR"])
   }
 
+  @Test func `A passthrough language hides every regional variant`() {
+    let variants = options + [LanguageOption(code: "en-GB", title: "英语 英国")]
+    let sources = LanguagePacksViewModel.sourceOptions(
+      targetCode: "zh-CN", passthroughCodes: ["en-US"], options: variants)
+    #expect(!sources.contains { $0.code.hasPrefix("en") }, "\(sources.map(\.code))")
+    #expect(sources.map(\.code) == ["zh-TW", "ja-JP", "ko-KR"], "Hant stays apart from Hans")
+  }
+
+  @Test func `The target language hides its regional variants`() {
+    let variants = options + [LanguageOption(code: "en-GB", title: "英语 英国")]
+    let sources = LanguagePacksViewModel.sourceOptions(
+      targetCode: "en-US", passthroughCodes: [], options: variants)
+    #expect(!sources.contains { $0.code.hasPrefix("en") })
+    #expect(sources.map(\.code).contains("zh-CN"))
+  }
+
+  @Test func `Spoken language keeps Chinese scripts apart and ignores region`() {
+    #expect(LanguagePacksViewModel.spokenLanguage(of: "en-US") == "en-Latn")
+    #expect(LanguagePacksViewModel.spokenLanguage(of: "en-GB") == "en-Latn")
+    #expect(LanguagePacksViewModel.spokenLanguage(of: "zh-CN") == "zh-Hans")
+    #expect(LanguagePacksViewModel.spokenLanguage(of: "zh-TW") == "zh-Hant")
+  }
+
   @Test func `Refresh shows each pair's status`() async {
     let provider = FakePackStatusProvider([
       "en-US": .installed, "ja-JP": .downloadable, "ko-KR": .unsupported,
