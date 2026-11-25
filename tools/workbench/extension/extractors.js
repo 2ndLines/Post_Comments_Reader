@@ -194,6 +194,10 @@
     if (host.includes("zhihu.com")) {
       return "ZHIHU";
     }
+    const p0Key = window.__PCR_P0_EXTRACTORS__?.detectPlatformKey?.();
+    if (p0Key) {
+      return p0Key;
+    }
     if (isDiscoursePage()) {
       return "DISCOURSE";
     }
@@ -205,6 +209,10 @@
     if (key === "REDDIT") return "Reddit";
     if (key === "XHS") return "小红书";
     if (key === "ZHIHU") return "知乎";
+    const p0Label = window.__PCR_P0_EXTRACTORS__?.platformLabel?.(key);
+    if (p0Label) {
+      return p0Label;
+    }
     if (key === "DISCOURSE") {
       const host = window.location.hostname.toLowerCase();
       return host === "linux.do" || host.endsWith(".linux.do") ? "Linux.do" : "Discourse";
@@ -921,6 +929,10 @@
     if (platformKey === "XHS") return scanXiaohongshuDom(lockedRootMeta);
     if (platformKey === "ZHIHU") return scanZhihuDom(lockedRootMeta);
     if (platformKey === "DISCOURSE") return scanDiscourseDom(lockedRootMeta);
+    const p0Scanned = window.__PCR_P0_EXTRACTORS__?.scanPlatformDom?.(platformKey, lockedRootMeta);
+    if (p0Scanned) {
+      return p0Scanned;
+    }
     return scanGenericDom(lockedRootMeta);
   }
 
@@ -992,7 +1004,7 @@
   }
 
   function clickSafeExpandButtons(platformKey) {
-    if (platformKey !== "X" && platformKey !== "REDDIT") {
+    if (platformKey !== "X" && platformKey !== "REDDIT" && platformKey !== "SUBSTACK") {
       return false;
     }
     const buttons = Array.from(document.querySelectorAll('button, [role="button"]'));
@@ -1001,7 +1013,13 @@
         continue;
       }
       const txt = cleanText(btn.textContent || "");
-      if (txt === "Show more replies" || txt === "显示更多回复" || txt === "More replies") {
+      if (
+        txt === "Show more replies" ||
+        txt === "显示更多回复" ||
+        txt === "More replies" ||
+        txt === "Load more comments" ||
+        txt === "Show more comments"
+      ) {
         const rect = btn.getBoundingClientRect();
         if (rect.top >= 0 && rect.top <= window.innerHeight + 200) {
           btn.click();
@@ -1042,11 +1060,15 @@
       const curUrl = window.location.href;
       const matchingLastState =
         this.lastState && this.lastState.sourceUrl === curUrl ? this.lastState : null;
+      const defaultCacheDomain =
+        platformKey === "GENERIC"
+          ? "PUBLIC"
+          : window.__PCR_P0_EXTRACTORS__?.defaultCacheDomain?.(platformKey) || "PRIVATE";
       return {
         platformKey,
         platform: platformLabel(platformKey),
         source_url: curUrl,
-        default_cache_domain: platformKey === "GENERIC" ? "PUBLIC" : "PRIVATE",
+        default_cache_domain: defaultCacheDomain,
         rootCurrentlyVisible: Boolean(scanned.root),
         titlePreview: scanned.rootMeta?.title || document.title || curUrl,
         visibleCommentCount: scanned.comments.length,

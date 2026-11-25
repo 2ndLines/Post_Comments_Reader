@@ -217,7 +217,7 @@ function renderLiveState(state) {
 async function ensureContentScriptInjected(tabId) {
   await chrome.scripting.executeScript({
     target: { tabId },
-    files: ["extractors.js"],
+    files: ["site_extractors_p0.js", "extractors.js"],
   });
 }
 
