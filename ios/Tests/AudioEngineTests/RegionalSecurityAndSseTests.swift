@@ -201,6 +201,68 @@ struct RegionalSecurityAndSseTests {
     }
   }
 
+  @Test func `Replayed utterance after a drop is yielded once even before the consumer acks`()
+    async throws
+  {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "pcr_sse_lag_\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let postStore = try EncryptedPostStore(rootDirectory: dir, keychain: InMemoryKeychainVault())
+    let unit = CanonicalUnit(
+      unitId: "u_main", unitKind: .postBody, authorId: "op_1", isAnonymous: false,
+      parentId: nil, rawText: "主帖")
+    let post = CanonicalPost(
+      postId: "post_sse_lag", sourceUrl: "https://www.zhihu.com/question/1",
+      sourceDomain: "www.zhihu.com", clientCacheDomain: .privateDomain,
+      detectedSourceLang: "zh-CN",
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: false, videoChapterMode: .nativeTrack, detectedAudioLang: "zh-CN"),
+      units: [unit])
+    try await postStore.savePost(post, nowEpochMs: 1_000_000)
+
+    func host(_ seq: Int) -> String {
+      sseLine(
+        """
+        {"event":"utterance_ready","utterance_seq":\(seq),"utterance_id":"utt_\(seq)","chapter_id":"ch_01","utterance_kind":"HOST_TRANSITION","voice_slot":"HOST_PRIMARY","emotion":"NEUTRAL","pause_before_ms":100,"host_text":"第\(seq)句。","audio_descriptor":{"stream_url":"https://cn-edge.reader.internal/a\(seq).pcm","duration_ms":1000,"audio_sha256":"\(String(repeating: "a", count: 64))"}}
+        """)
+    }
+    let meta = sseLine(
+      """
+      {"event":"session_meta","ephemeral_task_id":"tsk_lag","detected_source_lang":"zh-CN","effective_target_lang":"zh-CN","need_translation":false,"effective_cache_domain":"PRIVATE","compliance_flags":{"ai_generated_disclosure":true,"deep_synthesis_watermark":true},"override_rejected_reason":null}
+      """)
+    let transport = MockStreamingTransport(attempts: [
+      .stream(
+        chunks: [Data((meta + host(1) + host(2)).utf8)], dropAfterLastChunk: true,
+        initialDelayMs: 0),
+      .stream(
+        chunks: [Data((host(2) + host(3)).utf8)], dropAfterLastChunk: false, initialDelayMs: 0),
+    ])
+    let client = SseStreamingOrchestrationClient(
+      router: RegionalEndpointRouter(homeRegion: .cnRegion),
+      signer: RequestHmacSigner(
+        signingKey: SymmetricKey(size: .bits256),
+        accessTokenProvider: StaticAccessTokenProvider(token: "t"),
+        deviceAttestProvider: StaticDeviceAttestProvider(token: "a")),
+      transport: transport, postStore: postStore,
+      clock: SimulatedAudioClock(initialEpochMs: 1_763_600_000_000))
+
+    var seqs: [Int] = []
+    let stream = client.streamOrchestration(
+      post: post,
+      languagePrefs: LanguagePreferences(
+        targetLang: .zhCn, passthroughLangs: [.zhCn], perPostOverride: .auto),
+      directorPrefs: DirectorPreferences())
+    // The consumer never acks: the player has not finished any utterance yet.
+    for try await item in stream {
+      if case .utteranceReady(let utt) = item.event { seqs.append(utt.utteranceSeq) }
+    }
+
+    #expect(seqs == [1, 2, 3])
+    let bodies = await transport.capturedBodies
+    let reconnect = try JSONDecoder().decode(OrchestrateRequestWireSpy.self, from: bodies[1])
+    #expect(reconnect.resumeCursor?.lastAckUtteranceSeq == 0)
+  }
+
   @Test func `SSE streaming parses all events, triggers tuning earcon, and resumes losslessly`()
     async throws
   {
@@ -298,10 +360,13 @@ struct RegionalSecurityAndSseTests {
         """),
     ]
 
+    // Hold the drop until the consumer has acked seq 2, so the reconnect cursor is deterministic.
+    let acks = AckLatch()
     let transport = MockStreamingTransport(attempts: [
       .stream(
         chunks: chunkUtf8Split(firstStreamEvents.joined(), chunkSizeBytes: 17),
-        dropAfterLastChunk: true, initialDelayMs: 600),
+        dropAfterLastChunk: true, initialDelayMs: 600,
+        beforeDrop: { await acks.wait(untilSeq: 2) }),
       .stream(
         chunks: [Data(reconnectEvents.joined().utf8)], dropAfterLastChunk: false, initialDelayMs: 10
       ),
@@ -341,6 +406,7 @@ struct RegionalSecurityAndSseTests {
       receivedEvents.append(item.event)
       if case .utteranceReady(let utt) = item.event {
         await client.acknowledgeUtterance(seq: utt.utteranceSeq)
+        await acks.ack(utt.utteranceSeq)
       }
     }
 
@@ -405,6 +471,24 @@ private func chunkUtf8Split(_ text: String, chunkSizeBytes: Int) -> [Data] {
     idx = end
   }
   return chunks
+}
+
+/// Records acknowledged sequence numbers and lets a waiter suspend until one is reached.
+private actor AckLatch {
+  private var highestSeq = 0
+  private var waiters: [(seq: Int, continuation: CheckedContinuation<Void, Never>)] = []
+
+  func ack(_ seq: Int) {
+    highestSeq = max(highestSeq, seq)
+    let ready = waiters.filter { $0.seq <= highestSeq }
+    waiters.removeAll { $0.seq <= highestSeq }
+    for waiter in ready { waiter.continuation.resume() }
+  }
+
+  func wait(untilSeq seq: Int) async {
+    if highestSeq >= seq { return }
+    await withCheckedContinuation { waiters.append((seq, $0)) }
+  }
 }
 
 private actor LockedFlag {

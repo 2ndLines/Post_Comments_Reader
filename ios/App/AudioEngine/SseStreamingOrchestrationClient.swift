@@ -19,6 +19,9 @@ public actor SseStreamingOrchestrationClient {
 
   private var ephemeralTaskId: String?
   private var lastAckUtteranceSeq = 0
+  /// Highest seq already handed to the consumer. A resume replays everything after the last
+  /// *ack*, which can trail what was yielded, so replays are deduplicated against this instead.
+  private var lastYieldedUtteranceSeq = 0
   private var cards: [TranscriptCardEntry] = []
   private var sawFirstAudio = false
 
@@ -53,6 +56,7 @@ public actor SseStreamingOrchestrationClient {
   public func resetSession() {
     ephemeralTaskId = nil
     lastAckUtteranceSeq = 0
+    lastYieldedUtteranceSeq = 0
     cards = []
     sawFirstAudio = false
   }
@@ -179,7 +183,7 @@ public actor SseStreamingOrchestrationClient {
     }
     var card: TranscriptCardEntry?
     if case .utteranceReady(let utt) = event {
-      if utt.utteranceSeq <= lastAckUtteranceSeq { return }
+      if utt.utteranceSeq <= lastYieldedUtteranceSeq { return }
       if !sawFirstAudio {
         sawFirstAudio = true
         tuningTask?.cancel()
@@ -189,6 +193,7 @@ public actor SseStreamingOrchestrationClient {
       cards.append(built)
       card = built
     }
+    if case .utteranceReady(let utt) = event { lastYieldedUtteranceSeq = utt.utteranceSeq }
     continuation.yield(OrchestrationStreamItem(event: event, transcriptCard: card))
   }
 

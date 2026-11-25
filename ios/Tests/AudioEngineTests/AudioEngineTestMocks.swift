@@ -45,7 +45,11 @@ final actor MockOnboardingTransport: StreamingHttpTransport {
 }
 
 enum MockStreamAttempt: Sendable {
-  case stream(chunks: [Data], dropAfterLastChunk: Bool, initialDelayMs: Int)
+  /// `beforeDrop` runs after the last chunk and before the injected drop, so a test can hold
+  /// the drop until the consumer has acknowledged what it received.
+  case stream(
+    chunks: [Data], dropAfterLastChunk: Bool, initialDelayMs: Int,
+    beforeDrop: (@Sendable () async -> Void)? = nil)
   case httpError(statusCode: Int, jsonBody: String)
   case transportFailure(AudioEngineError)
 }
@@ -75,7 +79,7 @@ final actor MockStreamingTransport: StreamingHttpTransport {
     return AsyncThrowingStream { continuation in
       Task {
         switch next {
-        case .stream(let chunks, let dropAfterLastChunk, let initialDelayMs):
+        case .stream(let chunks, let dropAfterLastChunk, let initialDelayMs, let beforeDrop):
           if initialDelayMs > 0 {
             try? await Task.sleep(nanoseconds: UInt64(initialDelayMs) * 1_000_000)
           }
@@ -83,6 +87,7 @@ final actor MockStreamingTransport: StreamingHttpTransport {
             continuation.yield(chunk)
           }
           if dropAfterLastChunk {
+            await beforeDrop?()
             continuation.finish(throwing: AudioEngineError.streamInterrupted)
           } else {
             continuation.finish()
