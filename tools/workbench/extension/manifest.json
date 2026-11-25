@@ -1,12 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Post&Comments Reader 端侧贴文采集器",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "模拟 iOS 端侧引擎自动锁定主帖并下滑抓取后续评论，支持增量流式或一次性推送至本机测试台架（不读取或上传任何登录凭证 Cookie）。",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [
     "http://127.0.0.1:8787/*",
-    "http://localhost:8787/*"
+    "http://localhost:8787/*",
+    "http://127.0.0.1:8791/*",
+    "http://localhost:8791/*"
   ],
   "background": {
     "service_worker": "background.js"

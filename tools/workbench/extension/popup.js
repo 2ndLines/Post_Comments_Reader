@@ -1,8 +1,17 @@
 const DEFAULT_BFF_URL = "http://127.0.0.1:8787";
+const DEFAULT_ADMIN_URL = "http://127.0.0.1:8791";
+const WORKBENCH_WEB_URL = "http://127.0.0.1:5179/?tab=accounts";
+const ADMIN_PRESET_DEMOS_URL = "http://127.0.0.1:5178/business/preset-demos";
+const RANDOM_COMMENTS_MODE = "RANDOM_10_30";
+
 const STORAGE_KEY_BFF_URL = "pcr_workbench_bff_url";
 const STORAGE_KEY_ACCOUNT_ID = "pcr_workbench_account_id";
 const STORAGE_KEY_PUSH_MODE = "pcr_workbench_push_mode";
-const STORAGE_KEY_MAX_COMMENTS = "pcr_workbench_max_comments";
+const STORAGE_KEY_MAX_COMMENTS = "pcr_workbench_max_comments_v2";
+const STORAGE_KEY_TARGET_MODE = "pcr_capture_target_mode_v1";
+const STORAGE_KEY_ADMIN_URL = "pcr_admin_console_url_v1";
+const STORAGE_KEY_ADMIN_ID = "pcr_admin_console_id_v1";
+const STORAGE_KEY_ADMIN_AUTO_SUMMARIZE = "pcr_admin_auto_summarize_v1";
 
 const platformBadge = document.getElementById("platform-badge");
 const phasePill = document.getElementById("phase-pill");
@@ -12,17 +21,37 @@ const postStatsEl = document.getElementById("post-stats");
 const progressWrap = document.getElementById("progress-wrap");
 const progressFill = document.getElementById("progress-fill");
 const previewListEl = document.getElementById("preview-list");
+
+const targetModeSelect = document.getElementById("target-mode-select");
+const workbenchTargetSection = document.getElementById("workbench-target-section");
+const adminTargetSection = document.getElementById("admin-target-section");
+
 const accountSelect = document.getElementById("account-select");
 const pushModeSelect = document.getElementById("push-mode-select");
 const maxCommentsSelect = document.getElementById("max-comments-select");
 const cacheDomainSelect = document.getElementById("cache-domain-select");
 const bffUrlInput = document.getElementById("bff-url-input");
+
+const adminUrlInput = document.getElementById("admin-url-input");
+const adminSessionBar = document.getElementById("admin-session-bar");
+const adminSessionLabel = document.getElementById("admin-session-label");
+const adminLogoutBtn = document.getElementById("admin-logout-btn");
+const adminLoginBox = document.getElementById("admin-login-box");
+const adminIdInput = document.getElementById("admin-id-input");
+const adminPasswordInput = document.getElementById("admin-password-input");
+const adminMfaInput = document.getElementById("admin-mfa-input");
+const adminLoginBtn = document.getElementById("admin-login-btn");
+const adminAutoSummarizeCheckbox = document.getElementById("admin-auto-summarize-checkbox");
+const adminPublicConfirmCheckbox = document.getElementById("admin-public-confirm-checkbox");
+
 const captureBtn = document.getElementById("capture-btn");
+const openWorkbenchLink = document.getElementById("open-workbench-link");
 
 let activeTabId = null;
 let canCapturePage = false;
 let isRunning = false;
 let pollTimerId = null;
+let adminSession = null;
 
 function showAlert(kind, text) {
   alertBox.textContent = text;
@@ -36,6 +65,14 @@ function clearAlert() {
 
 function getBffBaseUrl() {
   return (bffUrlInput.value || DEFAULT_BFF_URL).trim().replace(/\/+$/, "");
+}
+
+function getAdminBaseUrl() {
+  return (adminUrlInput.value || DEFAULT_ADMIN_URL).trim().replace(/\/+$/, "");
+}
+
+function getTargetMode() {
+  return targetModeSelect.value === "ADMIN_SAMPLE_DRAFT" ? "ADMIN_SAMPLE_DRAFT" : "WORKBENCH_USER";
 }
 
 function setPhasePill(phase) {
@@ -81,6 +118,35 @@ function renderPreviewUnits(units) {
   }
 }
 
+function renderAdminSessionUI() {
+  if (adminSession && adminSession.profile) {
+    const p = adminSession.profile;
+    adminSessionLabel.textContent = `${p.display_name || p.admin_id} · ${p.bound_region} · OPERATIONS`;
+    adminSessionBar.classList.remove("hidden");
+    adminLoginBox.classList.add("hidden");
+  } else {
+    adminSessionBar.classList.add("hidden");
+    adminLoginBox.classList.remove("hidden");
+  }
+  updateCaptureButtonState();
+}
+
+function renderTargetModeUI() {
+  const isAdminDraft = getTargetMode() === "ADMIN_SAMPLE_DRAFT";
+  if (isAdminDraft) {
+    workbenchTargetSection.classList.add("hidden");
+    adminTargetSection.classList.remove("hidden");
+    openWorkbenchLink.href = ADMIN_PRESET_DEMOS_URL;
+    openWorkbenchLink.textContent = "打开管理后台";
+  } else {
+    workbenchTargetSection.classList.remove("hidden");
+    adminTargetSection.classList.add("hidden");
+    openWorkbenchLink.href = WORKBENCH_WEB_URL;
+    openWorkbenchLink.textContent = "打开测试台架";
+  }
+  updateCaptureButtonState();
+}
+
 function updateCaptureButtonState() {
   if (isRunning) {
     captureBtn.disabled = false;
@@ -89,6 +155,12 @@ function updateCaptureButtonState() {
     return;
   }
   captureBtn.className = "btn-primary";
+  if (getTargetMode() === "ADMIN_SAMPLE_DRAFT") {
+    captureBtn.textContent = "采集并推送样帖草稿";
+    captureBtn.disabled =
+      !canCapturePage || !adminSession || !adminPublicConfirmCheckbox.checked;
+    return;
+  }
   captureBtn.textContent = "一键自动采集并推送";
   captureBtn.disabled = !canCapturePage || !accountSelect.value;
 }
@@ -107,12 +179,18 @@ function renderLiveState(state) {
     postTitleEl.textContent = state.title;
   }
 
-  const maxC = Math.max(1, Number(state.maxComments || 60));
+  const maxC = Math.max(1, Number(state.maxComments || 30));
   const curC = Number(state.commentCount || 0);
   const pushedBatches = Number(state.pushedBatches || 0);
   const bodyLabel = state.rootLocked ? "主帖已锁定" : "定位主帖中";
-  const modeLabel = state.pushMode === "ONE_SHOT" ? "一次性推送" : "增量流式推送";
-  postStatsEl.textContent = `${bodyLabel} · 已采集评论 ${curC} / ${maxC} 条 · ${modeLabel}（已推送 ${pushedBatches} 批）`;
+  const limitLabel = state.isRandomLimit ? `随机目标 ${maxC} 条` : `上限 ${maxC} 条`;
+  const modeLabel =
+    state.targetMode === "ADMIN_SAMPLE_DRAFT"
+      ? "管理后台样帖草稿"
+      : state.pushMode === "ONE_SHOT"
+        ? "一次性推送"
+        : "增量流式推送";
+  postStatsEl.textContent = `${bodyLabel} · 已采集评论 ${curC} / ${limitLabel} · ${modeLabel}（已推送 ${pushedBatches} 批）`;
 
   if (isRunning || phase === "DONE") {
     progressWrap.className = "progress-wrap";
@@ -198,13 +276,29 @@ async function probeActiveTab() {
     }
 
     setPhasePill("IDLE");
+    if (probe.platformKey === "X") {
+      showAlert(
+        "warn",
+        "风险提示：X 平台对登录态自动采集风控严格，请低频使用且勿用主力账号。当前默认启用随机 10–30 条与按阅读速度降频停顿。",
+      );
+    }
     postStatsEl.textContent = probe.rootCurrentlyVisible
-      ? `主帖在视口内（首屏可见 ${probe.visibleCommentCount} 条评论）· 点击开始后将自动下滑抓取后续评论`
-      : "当前视口位于评论区 · 点击开始后将自动回顶锁定主帖，再下滑抓取完整评论";
+      ? `主帖在视口内（首屏可见 ${probe.visibleCommentCount} 条评论）· 点击开始后将按阅读速度降频下滑采集`
+      : "当前视口位于评论区 · 点击开始后将先回顶锁定主帖，再按阅读速度降频下滑采集";
     updateCaptureButtonState();
   } catch (err) {
     showAlert("err", `页面检测失败：${err instanceof Error ? err.message : String(err)}`);
   }
+}
+
+async function refreshAdminSession() {
+  try {
+    const resp = await chrome.runtime.sendMessage({ type: "PCR_ADMIN_GET_SESSION" });
+    adminSession = resp?.session || null;
+  } catch {
+    adminSession = null;
+  }
+  renderAdminSessionUI();
 }
 
 async function loadAccountsAndPrefs() {
@@ -213,16 +307,41 @@ async function loadAccountsAndPrefs() {
     STORAGE_KEY_ACCOUNT_ID,
     STORAGE_KEY_PUSH_MODE,
     STORAGE_KEY_MAX_COMMENTS,
+    STORAGE_KEY_TARGET_MODE,
+    STORAGE_KEY_ADMIN_URL,
+    STORAGE_KEY_ADMIN_ID,
+    STORAGE_KEY_ADMIN_AUTO_SUMMARIZE,
   ]);
   if (typeof saved[STORAGE_KEY_BFF_URL] === "string" && saved[STORAGE_KEY_BFF_URL].trim()) {
     bffUrlInput.value = saved[STORAGE_KEY_BFF_URL].trim();
+  }
+  if (typeof saved[STORAGE_KEY_ADMIN_URL] === "string" && saved[STORAGE_KEY_ADMIN_URL].trim()) {
+    adminUrlInput.value = saved[STORAGE_KEY_ADMIN_URL].trim();
+  }
+  if (typeof saved[STORAGE_KEY_ADMIN_ID] === "string" && saved[STORAGE_KEY_ADMIN_ID].trim()) {
+    adminIdInput.value = saved[STORAGE_KEY_ADMIN_ID].trim();
+  }
+  if (typeof saved[STORAGE_KEY_ADMIN_AUTO_SUMMARIZE] === "boolean") {
+    adminAutoSummarizeCheckbox.checked = saved[STORAGE_KEY_ADMIN_AUTO_SUMMARIZE];
+  }
+  if (saved[STORAGE_KEY_TARGET_MODE] === "ADMIN_SAMPLE_DRAFT") {
+    targetModeSelect.value = "ADMIN_SAMPLE_DRAFT";
+  } else {
+    targetModeSelect.value = "WORKBENCH_USER";
   }
   if (saved[STORAGE_KEY_PUSH_MODE] === "ONE_SHOT" || saved[STORAGE_KEY_PUSH_MODE] === "INCREMENTAL") {
     pushModeSelect.value = saved[STORAGE_KEY_PUSH_MODE];
   }
   if (saved[STORAGE_KEY_MAX_COMMENTS]) {
-    maxCommentsSelect.value = String(saved[STORAGE_KEY_MAX_COMMENTS]);
+    const savedLimit = String(saved[STORAGE_KEY_MAX_COMMENTS]);
+    const hasOption = Array.from(maxCommentsSelect.options).some((opt) => opt.value === savedLimit);
+    maxCommentsSelect.value = hasOption ? savedLimit : RANDOM_COMMENTS_MODE;
+  } else {
+    maxCommentsSelect.value = RANDOM_COMMENTS_MODE;
   }
+
+  renderTargetModeUI();
+  await refreshAdminSession();
 
   const preferredAccountId = saved[STORAGE_KEY_ACCOUNT_ID] || "usr_test_bench";
   const baseUrl = getBffBaseUrl();
@@ -244,7 +363,7 @@ async function loadAccountsAndPrefs() {
       }
       accountSelect.appendChild(opt);
     }
-    if (users.length === 0) {
+    if (users.length === 0 && getTargetMode() === "WORKBENCH_USER") {
       showAlert("err", "测试台架暂无注册账号，请先在测试台架中创建账号。");
     }
     updateCaptureButtonState();
@@ -254,8 +373,64 @@ async function loadAccountsAndPrefs() {
     opt.value = "";
     opt.textContent = "未连接到测试台架网关";
     accountSelect.appendChild(opt);
-    showAlert("err", `无法连接本机测试台架网关 ${baseUrl}，请确认已运行 make workbench。`);
+    if (getTargetMode() === "WORKBENCH_USER") {
+      showAlert("err", `无法连接本机测试台架网关 ${baseUrl}，请确认已运行 make workbench。`);
+    }
     updateCaptureButtonState();
+  }
+}
+
+async function handleAdminLoginClick() {
+  const adminUrl = getAdminBaseUrl();
+  const adminId = adminIdInput.value.trim();
+  const password = adminPasswordInput.value;
+  const mfaCode = adminMfaInput.value.trim();
+
+  adminLoginBtn.disabled = true;
+  adminLoginBtn.textContent = "登录中…";
+  clearAlert();
+
+  try {
+    const resp = await chrome.runtime.sendMessage({
+      type: "PCR_ADMIN_LOGIN",
+      adminUrl,
+      adminId,
+      password,
+      mfaCode,
+    });
+    if (!resp || !resp.ok) {
+      showAlert("err", resp?.error || "管理后台登录失败。");
+      return;
+    }
+    adminSession = resp.session;
+    adminPasswordInput.value = "";
+    adminMfaInput.value = "";
+    await chrome.storage.local.set({
+      [STORAGE_KEY_ADMIN_URL]: adminUrl,
+      [STORAGE_KEY_ADMIN_ID]: adminId,
+    });
+    renderAdminSessionUI();
+    showAlert("ok", `已登录管理后台运营账号（${adminSession.profile.display_name} · ${adminSession.profile.bound_region}）。`);
+  } catch (err) {
+    showAlert("err", `管理后台登录异常：${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    adminLoginBtn.disabled = false;
+    adminLoginBtn.textContent = "登录";
+  }
+}
+
+async function handleAdminLogoutClick() {
+  adminLogoutBtn.disabled = true;
+  try {
+    await chrome.runtime.sendMessage({
+      type: "PCR_ADMIN_LOGOUT",
+      adminUrl: getAdminBaseUrl(),
+    });
+    adminSession = null;
+    renderAdminSessionUI();
+    showAlert("info", "已退出管理后台会话。");
+  } finally {
+    adminLogoutBtn.disabled = false;
   }
 }
 
@@ -272,6 +447,44 @@ async function handleCaptureClick() {
     return;
   }
 
+  const targetMode = getTargetMode();
+  const rawMaxSelection = maxCommentsSelect.value || RANDOM_COMMENTS_MODE;
+  const maxComments =
+    rawMaxSelection === RANDOM_COMMENTS_MODE
+      ? RANDOM_COMMENTS_MODE
+      : Number.parseInt(rawMaxSelection, 10) || RANDOM_COMMENTS_MODE;
+
+  if (targetMode === "ADMIN_SAMPLE_DRAFT") {
+    if (!adminSession) {
+      showAlert("err", "请先登录具有 OPERATIONS 角色的管理后台账号。");
+      return;
+    }
+    if (!adminPublicConfirmCheckbox.checked) {
+      showAlert("err", "请先勾选确认当前页面为公开可分发内容。");
+      return;
+    }
+    const adminUrl = getAdminBaseUrl();
+    const autoSummarize = adminAutoSummarizeCheckbox.checked;
+    await chrome.storage.local.set({
+      [STORAGE_KEY_TARGET_MODE]: targetMode,
+      [STORAGE_KEY_ADMIN_URL]: adminUrl,
+      [STORAGE_KEY_MAX_COMMENTS]: maxComments,
+      [STORAGE_KEY_ADMIN_AUTO_SUMMARIZE]: autoSummarize,
+    });
+
+    clearAlert();
+    await ensureContentScriptInjected(activeTabId);
+    await chrome.scripting.executeScript({
+      target: { tabId: activeTabId },
+      func: (cfg) => {
+        void window.__PCR_CAPTURE_CONTROLLER__?.start(cfg);
+      },
+      args: [{ targetMode, adminUrl, maxComments, autoSummarize }],
+    });
+    startPollingState();
+    return;
+  }
+
   const baseUrl = getBffBaseUrl();
   const accountId = accountSelect.value;
   if (!accountId) {
@@ -280,10 +493,10 @@ async function handleCaptureClick() {
   }
 
   const pushMode = pushModeSelect.value === "ONE_SHOT" ? "ONE_SHOT" : "INCREMENTAL";
-  const maxComments = Number.parseInt(maxCommentsSelect.value, 10) || 60;
   const cacheDomain = cacheDomainSelect.value === "PUBLIC" ? "PUBLIC" : "PRIVATE";
 
   await chrome.storage.local.set({
+    [STORAGE_KEY_TARGET_MODE]: targetMode,
     [STORAGE_KEY_BFF_URL]: baseUrl,
     [STORAGE_KEY_ACCOUNT_ID]: accountId,
     [STORAGE_KEY_PUSH_MODE]: pushMode,
@@ -298,7 +511,7 @@ async function handleCaptureClick() {
     func: (cfg) => {
       void window.__PCR_CAPTURE_CONTROLLER__?.start(cfg);
     },
-    args: [{ bffUrl: baseUrl, accountId, pushMode, maxComments, cacheDomain }],
+    args: [{ targetMode, bffUrl: baseUrl, accountId, pushMode, maxComments, cacheDomain }],
   });
 
   startPollingState();
@@ -340,8 +553,26 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   }
 });
 
+targetModeSelect.addEventListener("change", () => {
+  void chrome.storage.local.set({ [STORAGE_KEY_TARGET_MODE]: getTargetMode() });
+  clearAlert();
+  renderTargetModeUI();
+});
+
 bffUrlInput.addEventListener("change", () => {
   void loadAccountsAndPrefs();
+});
+
+adminPublicConfirmCheckbox.addEventListener("change", () => {
+  updateCaptureButtonState();
+});
+
+adminLoginBtn.addEventListener("click", () => {
+  void handleAdminLoginClick();
+});
+
+adminLogoutBtn.addEventListener("click", () => {
+  void handleAdminLogoutClick();
 });
 
 captureBtn.addEventListener("click", () => {

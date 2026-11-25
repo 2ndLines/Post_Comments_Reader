@@ -1079,16 +1079,26 @@
         MAX_TOTAL_SCROLL_STEPS_HARD,
         Math.max(18, Math.ceil(maxComments * 1.2)),
       );
-      const pushMode = config.pushMode === "ONE_SHOT" ? "ONE_SHOT" : "INCREMENTAL";
+      const targetMode =
+        config.targetMode === "ADMIN_SAMPLE_DRAFT" ? "ADMIN_SAMPLE_DRAFT" : "WORKBENCH_USER";
+      const pushMode =
+        targetMode === "ADMIN_SAMPLE_DRAFT"
+          ? "ONE_SHOT"
+          : config.pushMode === "ONE_SHOT"
+            ? "ONE_SHOT"
+            : "INCREMENTAL";
       const cacheDomain = config.cacheDomain === "PUBLIC" ? "PUBLIC" : "PRIVATE";
       const accountId = String(config.accountId || "");
       const bffUrl = String(config.bffUrl || "http://127.0.0.1:8787");
+      const adminUrl = String(config.adminUrl || "http://127.0.0.1:8791");
+      const autoSummarize = config.autoSummarize !== false;
       const scrollTarget = resolveScrollTarget(platformKey);
       const startedAtMs = Date.now();
 
       const baseStatus = {
         platform,
         sourceUrl,
+        targetMode,
         pushMode,
         maxComments,
         isRandomLimit,
@@ -1182,6 +1192,27 @@
       const buildPreview = () => {
         const allComments = Array.from(commentsById.values());
         return [lockedRoot, ...allComments.slice(0, 5)];
+      };
+
+      let createdDraftId = "";
+
+      const pushAdminDraft = async (units) => {
+        const res = await sendRuntimeMessage({
+          type: "PCR_PUSH_ADMIN_DRAFT",
+          adminUrl,
+          payload: {
+            source_url: sourceUrl,
+            title: lockedRootMeta.title,
+            auto_summarize: autoSummarize,
+            units,
+          },
+        });
+        if (!res || !res.ok) {
+          throw new Error(res?.error || "推送管理后台预置样帖草稿失败");
+        }
+        pushedBatches += 1;
+        pushedCommentCount = Math.max(0, units.length - 1);
+        createdDraftId = String(res.data?.item?.post_id || "");
       };
 
       const pushBatchToBff = async (mergeMode, units) => {
@@ -1410,7 +1441,21 @@
         }
 
         // Step 4: Final flush (do not auto-scroll back to top to avoid unnecessary scripted scrolling)
-        if (pushMode === "INCREMENTAL" && pendingDelta.length > 0) {
+        if (targetMode === "ADMIN_SAMPLE_DRAFT") {
+          await this.emitStatus({
+            ...baseStatus,
+            phase: "PUSHING",
+            title: lockedRootMeta.title,
+            rootLocked: true,
+            postBodyCount: 1,
+            commentCount: commentsById.size,
+            pushedBatches,
+            pushedCommentCount,
+            previewUnits: buildPreview(),
+            message: `正在推送至管理后台「预置静态样帖管理」草稿（主帖 + ${commentsById.size} 条评论）…`,
+          });
+          await pushAdminDraft([lockedRoot, ...Array.from(commentsById.values())]);
+        } else if (pushMode === "INCREMENTAL" && pendingDelta.length > 0) {
           const remaining = pendingDelta;
           pendingDelta = [];
           await pushBatchToBff("INCREMENTAL", remaining);
@@ -1432,6 +1477,10 @@
 
         const elapsedSec = Math.max(1, Math.round((Date.now() - startedAtMs) / 1000));
         this.running = false;
+        const doneMessage =
+          targetMode === "ADMIN_SAMPLE_DRAFT"
+            ? `已导入管理后台预置样帖草稿${createdDraftId ? `（${createdDraftId}）` : ""}（${stoppedReason || "已同步"}）：主帖 1 段、评论 ${commentsById.size} 条（耗时 ${elapsedSec} 秒）。`
+            : `采集并推送完成（${stoppedReason || "已同步"}）：主帖 1 段、评论 ${commentsById.size} 条（共 ${pushedBatches} 批，耗时 ${elapsedSec} 秒）。`;
         await this.emitStatus({
           ...baseStatus,
           phase: "DONE",
@@ -1442,7 +1491,7 @@
           pushedBatches,
           pushedCommentCount: commentsById.size,
           previewUnits: buildPreview(),
-          message: `采集并推送完成（${stoppedReason || "已同步"}）：主帖 1 段、评论 ${commentsById.size} 条（共 ${pushedBatches} 批，耗时 ${elapsedSec} 秒）。`,
+          message: doneMessage,
         });
       } catch (err) {
         this.running = false;

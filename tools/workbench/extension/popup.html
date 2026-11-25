@@ -32,41 +32,107 @@
       </section>
 
       <section class="card form-grid">
-        <div class="field">
-          <label for="account-select">推送至测试账号</label>
-          <select id="account-select"></select>
-        </div>
-
         <div class="two-col">
           <div class="field">
-            <label for="push-mode-select">推送方式（模拟 iOS）</label>
-            <select id="push-mode-select">
-              <option value="INCREMENTAL">增量流式推送（首包快轨）</option>
-              <option value="ONE_SHOT">采完一次性推送</option>
+            <label for="target-mode-select">推送目标</label>
+            <select id="target-mode-select">
+              <option value="WORKBENCH_USER" selected>测试台架 · 用户账号</option>
+              <option value="ADMIN_SAMPLE_DRAFT">管理后台 · 预置样帖草稿</option>
             </select>
           </div>
           <div class="field">
             <label for="max-comments-select">评论采集上限</label>
             <select id="max-comments-select">
+              <option value="RANDOM_10_30" selected>随机保守（10–30 条，默认）</option>
               <option value="30">最多 30 条</option>
-              <option value="60" selected>最多 60 条（默认）</option>
+              <option value="60">最多 60 条</option>
               <option value="80">最多 80 条</option>
               <option value="120">最多 120 条</option>
             </select>
           </div>
         </div>
 
-        <div class="field">
-          <label for="cache-domain-select">缓存域</label>
-          <select id="cache-domain-select">
-            <option value="PRIVATE">私有隔离缓存（推荐 · 需登录内容）</option>
-            <option value="PUBLIC">公开共享缓存（仅公开免登录帖）</option>
-          </select>
+        <div id="workbench-target-section" class="sub-grid">
+          <div class="field">
+            <label for="account-select">推送至测试账号</label>
+            <select id="account-select"></select>
+          </div>
+
+          <div class="two-col">
+            <div class="field">
+              <label for="push-mode-select">推送方式（模拟 iOS）</label>
+              <select id="push-mode-select">
+                <option value="INCREMENTAL">增量流式推送（首包快轨）</option>
+                <option value="ONE_SHOT">采完一次性推送</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cache-domain-select">缓存域</label>
+              <select id="cache-domain-select">
+                <option value="PRIVATE">私有隔离缓存（推荐）</option>
+                <option value="PUBLIC">公开共享缓存（免登录）</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="bff-url-input">本机测试台架网关地址</label>
+            <input id="bff-url-input" type="url" value="http://127.0.0.1:8787" />
+          </div>
         </div>
 
-        <div class="field">
-          <label for="bff-url-input">本机测试台架网关地址</label>
-          <input id="bff-url-input" type="url" value="http://127.0.0.1:8787" />
+        <div id="admin-target-section" class="sub-grid hidden">
+          <div class="field">
+            <label for="admin-url-input">管理后台服务地址（含鉴权与审计）</label>
+            <input id="admin-url-input" type="url" value="http://127.0.0.1:8791" />
+          </div>
+
+          <div id="admin-session-bar" class="admin-session-bar hidden">
+            <div class="admin-session-info">
+              <span class="admin-dot"></span>
+              <span id="admin-session-label">已登录运营账号</span>
+            </div>
+            <button id="admin-logout-btn" type="button" class="btn-inline danger">退出登录</button>
+          </div>
+
+          <div id="admin-login-box" class="admin-login-box">
+            <div class="two-col">
+              <div class="field">
+                <label for="admin-id-input">运营账号 ID（OPERATIONS）</label>
+                <input id="admin-id-input" type="text" value="adm_ops_chen" autocomplete="username" />
+              </div>
+              <div class="field">
+                <label for="admin-mfa-input">6 位 MFA 验证码</label>
+                <input
+                  id="admin-mfa-input"
+                  type="text"
+                  inputmode="numeric"
+                  maxlength="6"
+                  placeholder="例如 123456"
+                  autocomplete="one-time-code"
+                />
+              </div>
+            </div>
+            <div class="login-row">
+              <input
+                id="admin-password-input"
+                type="password"
+                placeholder="输入运营账号密码（仅本次登录，不落盘）"
+                autocomplete="current-password"
+              />
+              <button id="admin-login-btn" type="button" class="btn-inline">登录</button>
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input id="admin-auto-summarize-checkbox" type="checkbox" checked />
+            <span>导入草稿后自动生成卡片摘要（LLM）</span>
+          </label>
+
+          <label class="checkbox-row warn">
+            <input id="admin-public-confirm-checkbox" type="checkbox" />
+            <span>确认当前页面为公开可分发内容，不含私密或付费墙正文</span>
+          </label>
         </div>
       </section>
 
