@@ -119,9 +119,14 @@ public actor PlaybackEngine: PlaybackControlling {
   public func startPlayback(postId: String, preferences: DirectorPreferences) async throws {
     activeGeneration &+= 1
     let generation = activeGeneration
+    let pausedDuringStart = pauseRequestedBeforeStart(postId: postId)
     await mixer.stopRendering()
     await offlineCoordinator.stopSpeaking()
     state = .buffering(postId: postId)
+    if let pausedDuringStart {
+      state = pausedDuringStart
+      await mixer.pauseRendering()
+    }
     guard await networkMonitor.isConnected() else {
       try await runOfflineFallback(startingPostId: postId, reason: .clientNetworkDisconnected)
       return

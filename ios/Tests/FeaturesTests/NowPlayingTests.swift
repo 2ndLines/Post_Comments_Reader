@@ -79,6 +79,14 @@ struct NowPlayingViewModelTests {
       ])
   }
 
+  @Test func `Tapping during buffering pauses instead of restarting the stream`() async {
+    let (model, spy) = await make()
+    await spy.set(.buffering(postId: "p"))
+    await model.refresh()
+    await model.togglePlayPause()
+    #expect(await spy.calls == ["pause"])
+  }
+
   @Test func `Six states map to screens`() {
     let cases: [(PlaybackSessionState, String, Bool)] = [
       (.idle, NowPlayingCopy.idle, false),

@@ -91,6 +91,14 @@ extension PlaybackEngine {
     await privacyGuard.publish(source: source, isPrivacyEnabled: isLockScreenPrivacyEnabled)
   }
 
+  /// A pause tapped between `preparePlayback` and `startPlayback` must survive the start's state reset.
+  func pauseRequestedBeforeStart(postId: String) -> PlaybackSessionState? {
+    guard case .paused(let pausedId, _, _) = state, pausedId == postId,
+      timeline.utteranceTimings.isEmpty
+    else { return nil }
+    return state
+  }
+
   public func togglePlayPause() async {
     if case .paused = state { await resumePlayback() } else { await pausePlayback() }
   }
