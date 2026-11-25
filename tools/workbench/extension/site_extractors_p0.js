@@ -194,7 +194,7 @@
           published_offset_hours: 0,
           raw_text: fullText.slice(0, 16_000),
           clean_text: fullText.slice(0, 16_000),
-          has_image: Boolean(document.querySelector(".topic_content img")),
+          has_image: hasSubstantiveImage(document.querySelector(".topic_content")),
         };
         rootMeta = {
           rootUnitId,
@@ -656,7 +656,7 @@
           published_offset_hours: 0,
           raw_text: fullText.slice(0, 16_000),
           clean_text: fullText.slice(0, 16_000),
-          has_image: Boolean(bodyEl?.querySelector("img")),
+          has_image: hasSubstantiveImage(bodyEl),
         };
         rootMeta = {
           rootUnitId,
@@ -743,7 +743,7 @@
           published_offset_hours: 0,
           raw_text: fullText.slice(0, 16_000),
           clean_text: fullText.slice(0, 16_000),
-          has_image: Boolean(contentEl?.querySelector("img")),
+          has_image: hasSubstantiveImage(contentEl),
         };
         rootMeta = {
           rootUnitId,

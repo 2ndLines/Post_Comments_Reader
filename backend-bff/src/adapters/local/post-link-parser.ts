@@ -149,7 +149,8 @@ function buildParsedPayload(params: {
   const postBodyCount = params.units.filter((u) => u.unit_kind === "POST_BODY").length;
   const commentCount = params.units.filter((u) => u.unit_kind === "COMMENT").length;
   const inferredMediaKind: "NONE" | "IMAGE" | "VIDEO" =
-    params.detectedMediaKind ?? (params.units.some((u) => u.has_image) ? "IMAGE" : "NONE");
+    params.detectedMediaKind ??
+    (params.units.some((u) => u.unit_kind === "POST_BODY" && u.has_image) ? "IMAGE" : "NONE");
   return {
     title: params.title.slice(0, 240),
     source_domain: params.sourceDomain,
@@ -682,14 +683,62 @@ function extractHtmlTitle(html: string, fallback: string): string {
   return fallback;
 }
 
-function extractParagraphsFromHtml(html: string): string[] {
+const DECORATIVE_IMG_MARKER_RE =
+  /(?:avatar|emoji|icon|logo|badge|favicon|spinner|placeholder|sprite|tracking|pixel|shields\.io|site-icon|onebox-avatar)/i;
+const SVG_IMG_SRC_RE = /src\s*=\s*["'](?:data:image\/svg\+xml|[^"']*\.svg(?:[?#][^"']*)?)["']/i;
+const TINY_DIMENSION_MIN_PX = 120;
+
+function extractMainBodyHtmlScope(html: string): string {
   const withoutChrome = html.replace(
-    /<(?:script|style|nav|header|footer|aside|noscript)[\s\S]*?<\/(?:script|style|nav|header|footer|aside|noscript)>/gi,
+    /<(?:head|script|style|nav|header|footer|aside|noscript|template|svg)[\s\S]*?<\/(?:head|script|style|nav|header|footer|aside|noscript|template|svg)>/gi,
     " ",
   );
   const articleMatch = /<article[^>]*>([\s\S]*?)<\/article>/i.exec(withoutChrome);
+  if (articleMatch?.[1]) {
+    return articleMatch[1];
+  }
   const mainMatch = /<main[^>]*>([\s\S]*?)<\/main>/i.exec(withoutChrome);
-  const scope = articleMatch?.[1] ?? mainMatch?.[1] ?? withoutChrome;
+  if (mainMatch?.[1]) {
+    return mainMatch[1];
+  }
+  const bodyMatch = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(withoutChrome);
+  return bodyMatch?.[1] ?? withoutChrome;
+}
+
+function readImgNumericAttr(tag: string, attrName: "width" | "height"): number | null {
+  const match = new RegExp(`\\b${attrName}\\s*=\\s*["']?(\\d+)(?:px)?["']?`, "i").exec(tag);
+  if (!match?.[1]) {
+    return null;
+  }
+  const value = Number.parseInt(match[1], 10);
+  return Number.isFinite(value) ? value : null;
+}
+
+function isDecorativeHtmlImgTag(tag: string): boolean {
+  if (DECORATIVE_IMG_MARKER_RE.test(tag) || SVG_IMG_SRC_RE.test(tag)) {
+    return true;
+  }
+  const width = readImgNumericAttr(tag, "width");
+  const height = readImgNumericAttr(tag, "height");
+  if (width !== null && width < TINY_DIMENSION_MIN_PX) {
+    return true;
+  }
+  return height !== null && height < TINY_DIMENSION_MIN_PX;
+}
+
+function hasSubstantiveHtmlImage(scopeHtml: string): boolean {
+  const imgTags = scopeHtml.match(/<img\b[^>]*>/gi) ?? [];
+  return imgTags.some((tag) => !isDecorativeHtmlImgTag(tag));
+}
+
+function detectBodyMediaKindFromHtmlScope(scopeHtml: string): "NONE" | "IMAGE" | "VIDEO" {
+  if (/<video\b|youtube\.com\/embed|player\.vimeo\.com/i.test(scopeHtml)) {
+    return "VIDEO";
+  }
+  return hasSubstantiveHtmlImage(scopeHtml) ? "IMAGE" : "NONE";
+}
+
+function extractParagraphsFromScope(scope: string): string[] {
   const paras: string[] = [];
   const pRe = /<(?:p|li|blockquote)[^>]*>([\s\S]*?)<\/(?:p|li|blockquote)>/gi;
   let match: RegExpExecArray | null = pRe.exec(scope);
@@ -754,8 +803,10 @@ async function parseGenericHtmlPost(
   }
 
   const title = extractHtmlTitle(html, `来自 ${url.hostname} 的贴文`);
-  const paragraphs = extractParagraphsFromHtml(html);
+  const bodyScopeHtml = extractMainBodyHtmlScope(html);
+  const paragraphs = extractParagraphsFromScope(bodyScopeHtml);
   const bodyText = paragraphs.slice(0, 8).join("\n\n") || title;
+  const detectedMediaKind = detectBodyMediaKindFromHtmlScope(bodyScopeHtml);
   const units: UserParsedUnit[] = [
     {
       unit_id: "html_post_0",
@@ -767,7 +818,7 @@ async function parseGenericHtmlPost(
       published_offset_hours: 0,
       raw_text: bodyText.slice(0, 16_000),
       clean_text: bodyText.slice(0, 16_000),
-      has_image: /<img\b/i.test(html),
+      has_image: detectedMediaKind === "IMAGE",
     },
   ];
   for (let i = 8; i < Math.min(paragraphs.length, 8 + MAX_COMMENTS); i += 1) {
@@ -788,13 +839,6 @@ async function parseGenericHtmlPost(
       has_image: false,
     });
   }
-
-  const detectedMediaKind: "NONE" | "IMAGE" | "VIDEO" =
-    /<video\b|property=["']og:video["']|youtube\.com\/embed|player\.vimeo\.com/i.test(html)
-      ? "VIDEO"
-      : /<img\b|property=["']og:image["']/i.test(html)
-        ? "IMAGE"
-        : "NONE";
 
   return {
     ok: true,

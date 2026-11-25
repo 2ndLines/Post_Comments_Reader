@@ -328,10 +328,15 @@
     const ownTextEl = textEls.find((el) => !isInsideQuotedTweet(el, article)) || textEls[0] || null;
     const rawText = (ownTextEl ? ownTextEl.innerText : "").trim();
     const cleaned = cleanText(rawText);
-    const hasImage = Boolean(
-      article.querySelector('[data-testid="tweetPhoto"], [data-testid="videoPlayer"], video'),
+    const ownVideoEls = Array.from(
+      article.querySelectorAll('[data-testid="videoPlayer"], video'),
+    ).filter((el) => !isInsideQuotedTweet(el, article));
+    const ownPhotoEls = Array.from(article.querySelectorAll('[data-testid="tweetPhoto"]')).filter(
+      (el) => !isInsideQuotedTweet(el, article),
     );
-    if (!cleaned && !hasImage) {
+    const hasVideo = ownVideoEls.length > 0;
+    const hasImage = ownPhotoEls.length > 0;
+    if (!cleaned && !hasImage && !hasVideo) {
       return null;
     }
 
@@ -357,6 +362,7 @@
       cleanText: cleaned || "[仅图片/视频动态]",
       timeMs,
       hasImage,
+      hasVideo,
     };
   }
 
@@ -404,6 +410,7 @@
           raw_text: r.rawText.slice(0, 16_000),
           clean_text: r.cleanText.slice(0, 16_000),
           has_image: r.hasImage,
+          has_video: r.hasVideo,
         };
         const firstLine = r.cleanText.split("\n")[0] || document.title || "X 贴文";
         rootMeta = {
@@ -488,7 +495,10 @@
         published_offset_hours: 0,
         raw_text: (bodyRaw ? `${title}\n\n${bodyRaw}` : title).slice(0, 16_000),
         clean_text: (bodyClean !== title ? `${title}\n\n${bodyClean}` : title).slice(0, 16_000),
-        has_image: Boolean(postEl.querySelector("img, shreddit-player")),
+        has_image: hasSubstantiveImage(
+          postEl.querySelector('[slot="post-media-container"], [slot="text-body"]') || postEl,
+        ),
+        has_video: Boolean(postEl.querySelector("shreddit-player, video")),
       };
       rootMeta = {
         rootUnitId: postId,
@@ -625,7 +635,7 @@
           published_offset_hours: 0,
           raw_text: rawBody.slice(0, 16_000) || title,
           clean_text: cleanBody.slice(0, 16_000),
-          has_image: Boolean(richEl?.querySelector("img")),
+          has_image: hasSubstantiveImage(richEl),
         };
         rootMeta = { rootUnitId: "zhihu_post_0", rootAuthor: author, title: title.slice(0, 200) };
       }
@@ -718,10 +728,14 @@
     }
     const rawText = (cookedEl.innerText || "").trim();
     const cleaned = cleanText(rawText);
-    const hasImage = Boolean(
-      cookedEl.querySelector("img:not(.emoji):not(.avatar), video, .lightbox-wrapper"),
+    const hasVideo = Boolean(
+      cookedEl.querySelector(
+        "video, .video-container, iframe[src*='youtube'], iframe[src*='vimeo'], iframe[src*='bilibili']",
+      ),
     );
-    if (!cleaned && !hasImage) {
+    const hasImage =
+      Boolean(cookedEl.querySelector(".lightbox-wrapper")) || hasSubstantiveImage(cookedEl);
+    if (!cleaned && !hasImage && !hasVideo) {
       return null;
     }
 
@@ -750,6 +764,7 @@
       cleanText: cleaned || "[仅图片/媒体内容]",
       timeMs: parseDiscourseTimestampMs(article),
       hasImage,
+      hasVideo,
     };
   }
 
@@ -807,6 +822,7 @@
           raw_text: rawBody.slice(0, 16_000),
           clean_text: cleanBody.slice(0, 16_000),
           has_image: rootItem.hasImage,
+          has_video: rootItem.hasVideo,
         };
         rootMeta = {
           rootUnitId,
@@ -868,13 +884,18 @@
     }
     const imgs = Array.from(container.querySelectorAll("img"));
     for (const img of imgs) {
-      if (img.closest && img.closest("header, nav, footer, .avatar, .author, .user-info, .emoji")) {
+      if (
+        img.closest &&
+        img.closest(
+          "header, nav, footer, aside.onebox, .avatar, .author, .user-info, .emoji, .site-icon, .onebox-avatar, .flair, .badge",
+        )
+      ) {
         continue;
       }
       const cls = String(img.className || "");
       const alt = String(img.getAttribute?.("alt") || "");
       const src = String(img.getAttribute?.("src") || "");
-      if (/(?:avatar|emoji|icon|logo|badge|favicon)/i.test(`${cls} ${alt} ${src}`)) {
+      if (/(?:avatar|emoji|icon|logo|badge|favicon|site-icon|onebox-avatar)/i.test(`${cls} ${alt} ${src}`)) {
         continue;
       }
       if (/^(?:data:image\/svg\+xml|\.svg(?:\?|$))/i.test(src) || /\.svg(?:\?|$)/i.test(src)) {

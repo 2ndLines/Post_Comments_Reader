@@ -967,4 +967,92 @@ describe("Recommended Feed Persistence, Ops Lifecycle, Warmup & Emergency Takedo
       removeDirSafe(dataDir);
     }
   });
+
+  it("classifies plain-text HTML pages with og:image or header logos as NONE and only real body media as IMAGE/VIDEO", async () => {
+    const dataDir = createTempDir("pcr-feed-media-kind-");
+    const pages: Record<string, string> = {
+      "https://blog.example.com/plain-text-essay": `
+        <html>
+          <head>
+            <title>Plain Text Essay</title>
+            <meta property="og:image" content="https://blog.example.com/social-card.png" />
+          </head>
+          <body>
+            <header><img src="/logo.png" alt="Site Logo" width="240" height="80" /></header>
+            <article>
+              <img class="avatar" src="/author.jpg" width="48" height="48" />
+              <img src="/badge.svg" alt="badge" />
+              <p>This is a pure text engineering essay with no embedded content photos at all.</p>
+              <p>Only decorative site chrome and social share metadata exist outside the body.</p>
+            </article>
+          </body>
+        </html>
+      `,
+      "https://blog.example.com/photo-post": `
+        <html>
+          <head><title>Photo Post</title></head>
+          <body>
+            <article>
+              <p>Here is a detailed hardware teardown with high resolution photographs.</p>
+              <img src="https://cdn.example.com/teardown-pcb.jpg" width="800" height="600" alt="PCB photo" />
+            </article>
+          </body>
+        </html>
+      `,
+      "https://blog.example.com/video-post": `
+        <html>
+          <head><title>Video Post</title></head>
+          <body>
+            <article>
+              <p>Watch the full demonstration recording of the audio pipeline below.</p>
+              <video src="https://cdn.example.com/demo.mp4"></video>
+            </article>
+          </body>
+        </html>
+      `,
+    };
+    const mockFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const html = pages[url];
+      if (html) {
+        return new Response(html, {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    try {
+      const runtime = createBffRuntime({
+        deployRegion: "Global-Region",
+        dataDir,
+        enableOpsRoutes: true,
+        fetchImpl: mockFetch,
+      });
+
+      const expectedCases: readonly { readonly url: string; readonly mediaKind: string }[] = [
+        { url: "https://blog.example.com/plain-text-essay", mediaKind: "NONE" },
+        { url: "https://blog.example.com/photo-post", mediaKind: "IMAGE" },
+        { url: "https://blog.example.com/video-post", mediaKind: "VIDEO" },
+      ];
+      for (const tc of expectedCases) {
+        const res = await runtime.app.request("/v2/ops/feed/posts/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "url",
+            region: "Global-Region",
+            source_url: tc.url,
+            auto_summarize: false,
+          }),
+        });
+        expect(res.status).toBe(201);
+        const body = (await res.json()) as { item: { card: { media_kind: string } } };
+        expect(body.item.card.media_kind).toBe(tc.mediaKind);
+      }
+    } finally {
+      removeDirSafe(dataDir);
+    }
+  });
 });
