@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "pcr-global-prod",
+    "global": "pcr-global-prod"
+  }
+}

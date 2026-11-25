@@ -18,17 +18,18 @@ actor RegionalCrashTelemetryAdapter: CrashTelemetryReporting {
     self.collectionEnabled = RegionalTelemetryPolicy.allowsFirebaseCrashlytics(for: initialRegion)
   }
 
-  func applyRegionPolicy(region: RegionCode) {
+  func applyRegionPolicy(region: RegionCode) async {
     collectionEnabled = RegionalTelemetryPolicy.allowsFirebaseCrashlytics(for: region)
+    await FirebaseCrashlyticsRuntime.applyCollectionEnabled(collectionEnabled, region: region)
   }
 
   func isExternalCrashCollectionEnabled() -> Bool {
     collectionEnabled
   }
 
-  func recordNonFatal(event: SanitizedDiagnosticEvent) {
+  func recordNonFatal(event: SanitizedDiagnosticEvent) async {
     guard collectionEnabled else { return }
-    _ = event
+    await FirebaseCrashlyticsRuntime.recordSanitizedNonFatal(event)
   }
 }
 

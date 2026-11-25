@@ -16,6 +16,11 @@ settings:
     SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk.git
+    from: 13.2.0
+
 targets:
   SharedKit:
     type: framework
@@ -91,11 +96,17 @@ targets:
       - target: ShareExtensionCore
       - target: IngestKit
       - target: PostCommentsShareExtension
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseCrashlytics
     info:
       path: App/Info.plist
       properties:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        FirebaseCrashlyticsCollectionEnabled: false
+        FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED: true
         CFBundleURLTypes:
           - CFBundleTypeRole: Editor
             CFBundleURLName: com.pcr.app
@@ -105,10 +116,28 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.app
         GENERATE_INFOPLIST_FILE: YES
+        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSCameraUsageDescription: 扫描二维码添加帖子链接
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+    postBuildScripts:
+      - name: Upload dSYMs to Firebase Crashlytics
+        script: |
+          if [ "${CONFIGURATION}" != "Release" ]; then
+            exit 0
+          fi
+          CRASHLYTICS_RUN="${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run"
+          if [ -x "$CRASHLYTICS_RUN" ] && [ -f "${SRCROOT}/App/AppShell/GoogleService-Info.plist" ]; then
+            "$CRASHLYTICS_RUN"
+          fi
+        inputFiles:
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist
+          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${PRODUCT_NAME}
+          - $(SRCROOT)/App/AppShell/GoogleService-Info.plist
+          - $(BUILT_PRODUCTS_DIR)/$(INFOPLIST_PATH)
 
   SharedKitTests:
     type: bundle.unit-test
