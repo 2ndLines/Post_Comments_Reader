@@ -20,6 +20,7 @@ extension PlaybackEngine {
     startingPostId: String, reason: OfflineFallbackReason, generation: UInt64
   ) async throws {
     guard generation == activeGeneration else { return }
+    clearRenderQueue()
     await mixer.stopRendering()
     session.mode = .offline(reason: reason, isReading: true)
     await publishNowPlayingMetadata()
@@ -64,8 +65,11 @@ extension PlaybackEngine {
   ) async throws {
     timeline.remainingQuotaMs = handover.remainingQuotaMs
     // Let the cloud audio that was already delivered finish before local speech takes over.
+    session.phase = .finished
+    await pumpRendering(generation: generation, coveringMs: Int.max)
     try await waitForCloudTrackToDrain(generation: generation)
     guard generation == activeGeneration else { return }
+    clearRenderQueue()
     await mixer.stopRendering()
     let reason = OfflineFallbackReason.midPostQuotaExhaustedHandover
     session.mode = .offline(reason: reason, isReading: true)

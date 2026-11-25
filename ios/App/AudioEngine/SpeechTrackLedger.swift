@@ -1,12 +1,23 @@
 import Foundation
 
-/// One contiguous piece of the speech track (a decoded utterance or its leading silence).
+/// What a track segment holds, which decides whether its samples can be rebuilt after eviction.
+enum SpeechTrackSegmentKind: Sendable, Equatable {
+  /// Decoded utterance audio; once evicted it must be restored from the verified source.
+  case speech
+  /// Pure silence; rebuilt from its length alone.
+  case silence
+  /// Lead-in silence with a chapter cue mixed in; small, never evicted.
+  case cueLeadIn(EarconCue)
+}
+
+/// One contiguous piece of the speech track (a decoded utterance or its lead-in).
 struct SpeechTrackSegment: Sendable, Equatable {
   let startFrame: Int
   let frameCount: Int
-  let isSilence: Bool
+  let kind: SpeechTrackSegmentKind
 
   var endFrame: Int { startFrame + frameCount }
+  var isSilence: Bool { kind != .speech }
 }
 
 /// Pure frame bookkeeping for the speech track rendered by a player node.
@@ -49,9 +60,9 @@ struct SpeechTrackLedger: Sendable, Equatable {
   }
 
   @discardableResult
-  mutating func append(frameCount: Int, isSilence: Bool) -> SpeechTrackSegment {
+  mutating func append(frameCount: Int, kind: SpeechTrackSegmentKind) -> SpeechTrackSegment {
     let segment = SpeechTrackSegment(
-      startFrame: endFrame, frameCount: max(0, frameCount), isSilence: isSilence)
+      startFrame: endFrame, frameCount: max(0, frameCount), kind: kind)
     segments.append(segment)
     endFrame = segment.endFrame
     return segment
@@ -96,5 +107,26 @@ struct SpeechTrackLedger: Sendable, Equatable {
 
   mutating func markAllScheduled() {
     scheduledThroughFrame = endFrame
+  }
+
+  /// Records that the node was given audio up to `frame` (scheduling stops at evicted speech).
+  mutating func markScheduled(throughFrame frame: Int) {
+    scheduledThroughFrame = min(max(scheduledThroughFrame, frame), endFrame)
+  }
+
+  /// End of the contiguous run of playable segments starting at `scheduledThroughFrame`; scheduling
+  /// must stop at the first speech segment whose samples were evicted.
+  func schedulableEndFrame(isLoaded: (Int) -> Bool) -> Int {
+    for (index, segment) in segments.enumerated() where segment.endFrame > scheduledThroughFrame {
+      if segment.kind == .speech, !isLoaded(index) {
+        return max(scheduledThroughFrame, segment.startFrame)
+      }
+    }
+    return endFrame
+  }
+
+  /// Index of the segment containing `frame`, if any.
+  func segmentIndex(containing frame: Int) -> Int? {
+    segments.firstIndex { $0.startFrame <= frame && frame < $0.endFrame }
   }
 }

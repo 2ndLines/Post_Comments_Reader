@@ -272,8 +272,11 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     )
 
     try await engine.startPlayback(postId: "post_multichap", preferences: DirectorPreferences())
-    let played = await renderBackend.playedEarcons()
-    XCTAssertEqual(played, [.topicSwitch, .topicSwitch, .topicSwitch])
+    // Cues are rendered onto the track at each unique chapter start, never played on arrival.
+    let cues = await renderBackend.scheduledCueLeadIns()
+    XCTAssertEqual(cues, [.topicSwitch, .topicSwitch, .topicSwitch])
+    let playedOnArrival = await renderBackend.playedEarcons()
+    XCTAssertTrue(playedOnArrival.isEmpty)
   }
 
   func testOfflineSkipsNilDetectedSourceLangAndHandlesImageOnlyInForeignPost() async throws {

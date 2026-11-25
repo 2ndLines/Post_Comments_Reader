@@ -63,26 +63,53 @@ public actor AudioMixerPipeline {
     await renderBackend.playEarcon(cue, buffer: safe)
   }
 
+  /// Schedules one verified utterance: its lead-in (pause, with the chapter cue mixed in when this
+  /// utterance opens a chapter), then the decoded speech.
   public func renderVerifiedUtterance(
     audioData: Data,
     utteranceId: String,
     chapterId: String,
     pauseBeforeMs: Int,
-    durationMs: Int
+    durationMs: Int,
+    leadingCue: EarconCue? = nil
   ) async throws -> RenderedTrackSpan {
-    if pauseBeforeMs > 0 {
-      let silence = SilenceFrameGenerator.generate(
-        pauseBeforeMs: pauseBeforeMs,
-        maxSilenceMs: config.tSilMaxMs
-      )
-      await renderBackend.scheduleSilenceBuffer(silence)
-    }
-    let decoded = try AudioPayloadDecoder.decode(audioData)
-    let limited = limiter.process(buffer: decoded)
+    let speech = try decodeVerifiedSpeech(audioData)
+    await scheduleLeadIn(pauseBeforeMs: pauseBeforeMs, cue: leadingCue)
     let span = await renderBackend.scheduleSpeechBuffer(
-      limited, utteranceId: utteranceId, chapterId: chapterId)
+      speech, utteranceId: utteranceId, chapterId: chapterId)
     enqueuePreloadDuration(durationMs: span.durationMs)
     return span
+  }
+
+  /// A chapter cue with no utterance after it (empty chapter at the end of a stream).
+  public func renderStandaloneChapterCue(_ cue: EarconCue) async {
+    await scheduleLeadIn(pauseBeforeMs: 0, cue: cue)
+  }
+
+  /// Decodes audio that already passed `audio_sha256` verification.
+  public func decodeVerifiedSpeech(_ audioData: Data) throws -> PcmAudioBuffer {
+    limiter.process(buffer: try AudioPayloadDecoder.decode(audioData))
+  }
+
+  public func restoreSpeech(_ speech: PcmAudioBuffer, atMilliseconds startMs: Int) async {
+    await renderBackend.restoreSpeech(speech, atMilliseconds: startMs)
+  }
+
+  public func unloadedSpeechSpans(fromMs: Int, throughMs: Int) async -> [RenderedTrackSpan] {
+    await renderBackend.unloadedSpeechSpans(fromMs: fromMs, throughMs: throughMs)
+  }
+
+  public nonisolated var preloadWindowMs: Int { Int(config.audioPreloadBufferSec * 1000.0) }
+
+  private func scheduleLeadIn(pauseBeforeMs: Int, cue: EarconCue?) async {
+    let silence = SilenceFrameGenerator.generate(
+      pauseBeforeMs: pauseBeforeMs, maxSilenceMs: config.tSilMaxMs)
+    guard let cue else {
+      if silence.frameCount > 0 { await renderBackend.scheduleLeadIn(silence, cue: nil) }
+      return
+    }
+    let tone = limiter.process(buffer: agc.process(buffer: EarconSoundSynthesizer.synthesize(cue)))
+    await renderBackend.scheduleLeadIn(LeadInComposer.overlay(tone, onto: silence), cue: cue)
   }
 
   public func setPlaybackRate(_ rate: Double) async {
@@ -109,6 +136,10 @@ public actor AudioMixerPipeline {
   public func stopRendering() async {
     await renderBackend.stop()
     bufferedDurationMs = 0
+  }
+
+  public func releaseAudioSession() async {
+    await renderBackend.releaseAudioSession()
   }
 
   public func seekRendering(toMilliseconds positionMs: Int) async {

@@ -71,15 +71,11 @@ public struct LookaheadPeakLimiter: Sendable {
     let releaseCoeff = exp(-1.0 / (0.04 * Double(buffer.sampleRateHz)))
     var frameGains = [Double](repeating: 1.0, count: frames)
     var runningGain = 1.0
+    let windowPeaks = Self.slidingWindowPeaks(
+      buffer.samples, frames: frames, channels: channels, windowFrames: lookaheadFrames)
 
     for frame in 0..<frames {
-      let windowEnd = min(frames, frame + lookaheadFrames)
-      var windowPeak = 0.0
-      for lookIdx in frame..<windowEnd {
-        for channelIdx in 0..<channels {
-          windowPeak = max(windowPeak, abs(Double(buffer.samples[lookIdx * channels + channelIdx])))
-        }
-      }
+      let windowPeak = windowPeaks[frame]
       let targetGain = windowPeak > ceilingLinear ? (ceilingLinear / windowPeak) : 1.0
       runningGain =
         targetGain < runningGain
@@ -100,6 +96,43 @@ public struct LookaheadPeakLimiter: Sendable {
     return enforceTruePeakCeiling(
       PcmAudioBuffer(samples: output, sampleRateHz: buffer.sampleRateHz, channelCount: channels)
     )
+  }
+
+  /// Peak |sample| over `[frame, frame + windowFrames)` for every frame, in O(frames) using a
+  /// monotonic deque (the naive scan was O(frames × window) and stalled decoding on the mixer actor).
+  static func slidingWindowPeaks(
+    _ samples: [Float], frames: Int, channels: Int, windowFrames: Int
+  ) -> [Double] {
+    var framePeaks = [Double](repeating: 0, count: frames)
+    for frame in 0..<frames {
+      var peak = 0.0
+      for channelIdx in 0..<channels {
+        peak = max(peak, abs(Double(samples[frame * channels + channelIdx])))
+      }
+      framePeaks[frame] = peak
+    }
+    var result = [Double](repeating: 0, count: frames)
+    var deque = [Int]()  // frame indices with strictly decreasing peaks
+    deque.reserveCapacity(windowFrames + 1)
+    var head = 0
+    var nextToAdd = 0
+    for frame in 0..<frames {
+      let windowEnd = min(frames, frame + windowFrames)
+      while nextToAdd < windowEnd {
+        while deque.count > head, let last = deque.last, framePeaks[last] <= framePeaks[nextToAdd] {
+          deque.removeLast()
+        }
+        deque.append(nextToAdd)
+        nextToAdd += 1
+      }
+      while head < deque.count, deque[head] < frame { head += 1 }
+      result[frame] = head < deque.count ? framePeaks[deque[head]] : 0
+      if head > 4_096 {  // keep the backing array small
+        deque.removeFirst(head)
+        head = 0
+      }
+    }
+    return result
   }
 
   private func enforceTruePeakCeiling(_ buffer: PcmAudioBuffer) -> PcmAudioBuffer {

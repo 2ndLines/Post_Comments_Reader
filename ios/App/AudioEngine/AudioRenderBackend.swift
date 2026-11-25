@@ -53,12 +53,20 @@ public struct RenderTransportSnapshot: Sendable, Equatable {
   public let isRendering: Bool
   /// The system took the output away (interruption, headphones unplugged, media reset).
   public let isSuspendedBySystem: Bool
+  /// The interruption that suspended playback ended and the system says resuming is appropriate
+  /// (`AVAudioSession.InterruptionOptions.shouldResume`), e.g. after a navigation prompt or a call.
+  /// Route loss and media resets never set it: those wait for the listener.
+  public let canResumeAfterInterruption: Bool
 
-  public init(positionMs: Int, scheduledEndMs: Int, isRendering: Bool, isSuspendedBySystem: Bool) {
+  public init(
+    positionMs: Int, scheduledEndMs: Int, isRendering: Bool, isSuspendedBySystem: Bool,
+    canResumeAfterInterruption: Bool = false
+  ) {
     self.positionMs = positionMs
     self.scheduledEndMs = scheduledEndMs
     self.isRendering = isRendering
     self.isSuspendedBySystem = isSuspendedBySystem
+    self.canResumeAfterInterruption = isSuspendedBySystem && canResumeAfterInterruption
   }
 
   public static let empty = RenderTransportSnapshot(
@@ -69,11 +77,16 @@ public struct RenderTransportSnapshot: Sendable, Equatable {
 
 /// A single speech track plus an independent earcon lane. `pause` / `resume` express the listener's
 /// intent and are sticky: appending audio never resumes a paused track.
+///
+/// Memory: samples of speech that fell `retainBehindMs` behind the playhead are released; the track
+/// keeps its timing, and the owner restores the samples (`restoreSpeech`) before playing there again.
 public protocol AudioRenderBackend: Sendable {
   @discardableResult
   func scheduleSpeechBuffer(_ buffer: PcmAudioBuffer, utteranceId: String, chapterId: String) async
     -> RenderedTrackSpan
-  func scheduleSilenceBuffer(_ buffer: PcmAudioBuffer) async
+  /// The pause before an utterance; a chapter's first utterance carries its cue mixed in, so the
+  /// cue sounds exactly when the chapter starts and obeys pause and seek like speech.
+  func scheduleLeadIn(_ buffer: PcmAudioBuffer, cue: EarconCue?) async
   func playEarcon(_ cue: EarconCue, buffer: PcmAudioBuffer) async
   func setPlaybackRate(_ rate: Double) async
   func pause() async
@@ -81,113 +94,13 @@ public protocol AudioRenderBackend: Sendable {
   func stop() async
   func seek(toMilliseconds positionMs: Int) async
   func transportSnapshot() async -> RenderTransportSnapshot
-}
-
-/// Deterministic headless backend for unit tests: the playhead only moves when a test advances it,
-/// and only while the track is actually rendering, mirroring the production semantics.
-public actor InMemoryAudioRenderBackend: AudioRenderBackend {
-  private static let ledgerSampleRateHz = 48_000
-  private var speechEntries: [RenderedBufferEntry] = []
-  private var silenceBuffers: [PcmAudioBuffer] = []
-  private var earcons: [EarconCue] = []
-  private var ledger = SpeechTrackLedger(
-    sampleRateHz: InMemoryAudioRenderBackend.ledgerSampleRateHz)
-  private(set) var isPaused = false
-  private(set) var isStopped = false
-  private(set) var isSuspendedBySystem = false
-  private(set) var playbackRate = 1.0
-
-  public init() {}
-
-  @discardableResult
-  public func scheduleSpeechBuffer(_ buffer: PcmAudioBuffer, utteranceId: String, chapterId: String)
-    -> RenderedTrackSpan
-  {
-    isStopped = false
-    speechEntries.append(
-      RenderedBufferEntry(utteranceId: utteranceId, chapterId: chapterId, buffer: buffer)
-    )
-    let segment = ledger.append(frameCount: frames(of: buffer), isSilence: false)
-    ledger.markAllScheduled()
-    return RenderedTrackSpan(
-      startMs: ledger.milliseconds(fromFrames: segment.startFrame),
-      durationMs: ledger.milliseconds(fromFrames: segment.frameCount))
-  }
-
-  public func scheduleSilenceBuffer(_ buffer: PcmAudioBuffer) {
-    silenceBuffers.append(buffer)
-    ledger.append(frameCount: frames(of: buffer), isSilence: true)
-    ledger.markAllScheduled()
-  }
-
-  public func playEarcon(_ cue: EarconCue, buffer: PcmAudioBuffer) {
-    guard !isPaused, !isSuspendedBySystem else { return }
-    earcons.append(cue)
-  }
-
-  public func setPlaybackRate(_ rate: Double) {
-    playbackRate = rate
-  }
-
-  public func pause() {
-    isPaused = true
-  }
-
-  public func resume() {
-    isPaused = false
-    isStopped = false
-    isSuspendedBySystem = false
-  }
-
-  public func stop() {
-    isStopped = true
-    isPaused = false
-    isSuspendedBySystem = false
-    ledger.reset()
-  }
-
-  public func seek(toMilliseconds positionMs: Int) {
-    ledger.beginRun(atFrame: ledger.frames(fromMilliseconds: positionMs))
-    ledger.markAllScheduled()
-  }
-
-  public func transportSnapshot() -> RenderTransportSnapshot {
-    RenderTransportSnapshot(
-      positionMs: ledger.positionMs, scheduledEndMs: ledger.endMs,
-      isRendering: isAudible && ledger.lastKnownFrame < ledger.endFrame,
-      isSuspendedBySystem: isSuspendedBySystem)
-  }
-
-  /// Test hook: lets wall-clock time pass. Track time advances only while audio is audible.
-  public func advancePlayheadForTesting(byMilliseconds elapsedMs: Int) {
-    guard isAudible else { return }
-    let target = ledger.lastKnownFrame + ledger.frames(fromMilliseconds: elapsedMs)
-    ledger.observe(nodeSampleTime: target - ledger.runOriginFrame)
-  }
-
-  /// Test hook: the system takes the audio session away (phone call, headphones unplugged).
-  public func simulateSystemSuspensionForTesting() {
-    isSuspendedBySystem = true
-  }
-
-  private var isAudible: Bool { !isPaused && !isStopped && !isSuspendedBySystem }
-
-  private func frames(of buffer: PcmAudioBuffer) -> Int {
-    let seconds = Double(buffer.frameCount) / Double(max(1, buffer.sampleRateHz))
-    return Int((seconds * Double(Self.ledgerSampleRateHz)).rounded())
-  }
-
-  public func scheduledSpeechBuffers() -> [RenderedBufferEntry] {
-    speechEntries
-  }
-
-  public func scheduledSilenceBuffers() -> [PcmAudioBuffer] {
-    silenceBuffers
-  }
-
-  public func playedEarcons() -> [EarconCue] {
-    earcons
-  }
+  /// Speech whose samples were released, overlapping `[fromMs, throughMs)`.
+  func unloadedSpeechSpans(fromMs: Int, throughMs: Int) async -> [RenderedTrackSpan]
+  func restoreSpeech(_ buffer: PcmAudioBuffer, atMilliseconds startMs: Int) async
+  /// Nothing more will play for now (the track ended, or the session was halted): stop output and
+  /// hand the audio session back so an app we interrupted (music, another podcast) may resume.
+  /// The next `resume()` reclaims it.
+  func releaseAudioSession() async
 }
 
 public enum EarconSoundSynthesizer {

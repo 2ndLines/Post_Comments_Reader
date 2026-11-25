@@ -16,6 +16,7 @@ extension PlaybackEngine {
   /// Reads the backend, folds system facts (suspension, end of track) into intent, and derives the
   /// public state. Publishes to the lock screen whenever the derived state changes.
   public func currentState() async -> PlaybackSessionState {
+    await pumpRendering(generation: activeGeneration)
     let snapshot = await refreshTransport()
     let state = session.resolvedState(
       snapshot: snapshot, chapterId: timeline.activeChapterId,
@@ -31,21 +32,37 @@ extension PlaybackEngine {
   func refreshTransport() async -> RenderTransportSnapshot {
     let snapshot = await mixer.transportSnapshot()
     if session.mode == .cloud { timeline.apply(snapshot) }
-    let intentBefore = session.intent
-    session.reconcile(with: snapshot)
-    if intentBefore == .playing, session.intent == .paused {
-      // Make the hold explicit so audio arriving later cannot slip out.
+    switch session.reconcile(with: snapshot, hasQueuedAudio: !pendingRender.isEmpty) {
+    case .unchanged, .suspended:
+      // A suspended backend already holds its track and refuses to start until resumed; no
+      // listener pause is recorded, so the interruption's `shouldResume` can still apply.
+      return snapshot
+    case .finished:
+      // Make the hold explicit so audio arriving later cannot slip out, and let the app we
+      // interrupted (music, another podcast) resume.
       await mixer.pauseRendering()
+      await mixer.releaseAudioSession()
+      return snapshot
+    case .resumeAfterInterruption:
+      await mixer.resumeRendering()
+      let resumed = await mixer.transportSnapshot()
+      timeline.apply(resumed)
+      await publishNowPlayingMetadata(snapshot: resumed)
+      return resumed
     }
-    return snapshot
   }
 
   public func pausePlayback() async {
     await refreshTransport()
-    guard session.postId != nil, session.haltedUnitId == nil, session.intent == .playing else {
+    guard session.postId != nil, session.haltedUnitId == nil else { return }
+    if session.intent == .paused, session.isPausedBySystem {
+      // Pausing during an interruption makes the pause the listener's: it must not end by itself.
+      session.setListenerIntent(.paused)
+      await mixer.pauseRendering()
       return
     }
-    session.intent = .paused
+    guard session.intent == .playing else { return }
+    session.setListenerIntent(.paused)
     if case .offline = session.mode {
       await offlineCoordinator.pauseSpeaking()
     }
@@ -64,7 +81,11 @@ extension PlaybackEngine {
   public func playbackNeedsRetry() async -> Bool {
     let snapshot = await refreshTransport()
     guard session.mode == .cloud, session.phase == .failed else { return false }
-    if case .restartStream = session.resumeAction(snapshot: snapshot) { return true }
+    if case .restartStream = session.resumeAction(
+      snapshot: snapshot, hasQueuedAudio: !pendingRender.isEmpty)
+    {
+      return true
+    }
     return false
   }
 
@@ -85,20 +106,21 @@ extension PlaybackEngine {
 
   private func resumeOrRequestRestart() async -> PlaybackToggleOutcome {
     let snapshot = await refreshTransport()
-    switch session.resumeAction(snapshot: snapshot) {
+    switch session.resumeAction(snapshot: snapshot, hasQueuedAudio: !pendingRender.isEmpty) {
     case .none:
       return .ignored
     case .restartStream(let postId):
       return .restartRequired(postId: postId)
     case .continueLocalReading:
-      session.intent = .playing
+      session.setListenerIntent(.playing)
       await offlineCoordinator.continueSpeaking()
     case .replayFromStart:
-      session.intent = .playing
+      session.setListenerIntent(.playing)
+      await restoreReleasedSpeech(near: 0, generation: activeGeneration)
       await mixer.seekRendering(toMilliseconds: 0)
       await mixer.resumeRendering()
     case .continueTrack:
-      session.intent = .playing
+      session.setListenerIntent(.playing)
       await mixer.resumeRendering()
     }
     await publishNowPlayingMetadata()
@@ -107,9 +129,15 @@ extension PlaybackEngine {
 
   public func seek(toMilliseconds positionMs: Int) async {
     guard session.mode == .cloud, session.haltedUnitId == nil, session.postId != nil else { return }
+    let generation = activeGeneration
+    // Decode up to the target if it lies beyond the preload window, then bring back any speech
+    // released behind the playhead before moving there.
+    await pumpRendering(generation: generation, coveringMs: max(0, positionMs))
     let snapshot = await refreshTransport()
     let targetMs = min(max(0, positionMs), max(snapshot.scheduledEndMs, 0))
+    await restoreReleasedSpeech(near: targetMs, generation: generation)
     await mixer.seekRendering(toMilliseconds: targetMs)
+    await pumpRendering(generation: generation)
     await refreshTransport()
     await publishNowPlayingMetadata()
   }
@@ -117,7 +145,7 @@ extension PlaybackEngine {
   public func handleRemoteNextChapter() async {
     await refreshTransport()
     guard session.mode == .cloud, let targetMs = timeline.nextChapterStartMs else { return }
-    await mixer.playEarcon(.topicSwitch)
+    // The chapter's cue sits at the start of its lead-in on the track, so landing there plays it.
     await seek(toMilliseconds: targetMs)
   }
 
@@ -126,13 +154,12 @@ extension PlaybackEngine {
     guard session.mode == .cloud else { return }
     let target = timeline.previousOrRewindTarget(
       prevGuardMs: Int(prevGuardSec * 1000.0), rewindStepMs: Int(rewindStepSec * 1000.0))
-    if target.switchedChapter { await mixer.playEarcon(.topicSwitch) }
     await seek(toMilliseconds: target.targetMs)
   }
 
   public func transcriptEntries(forPostId postId: String) async -> [PlaybackTranscriptEntry] {
     let cards = timeline.activePostId == postId ? await sseClient.transcriptCards() : []
-    let timings = timeline.activePostId == postId ? timeline.utteranceTimings : []
+    let timings = timeline.activePostId == postId ? transcriptTimings() : []
     let post = try? await postStore.loadPost(postId: postId)
     return PlaybackEngineTranscriptMapper.buildEntries(cards: cards, timings: timings, post: post)
   }

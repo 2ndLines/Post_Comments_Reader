@@ -129,9 +129,13 @@ struct AVAudioEngineRenderBackendTransportTests {
     let frozen = await backend.transportSnapshot()
     #expect(frozen.isSuspendedBySystem)
     #expect(!frozen.isRendering)
-    await backend.simulateSystemEventForTesting(.interruptionEnded)
+    await backend.simulateSystemEventForTesting(.interruptionEnded(shouldResume: true))
     await Self.waitMs(300)
-    #expect(await backend.transportSnapshot().positionMs == frozen.positionMs)
+    // The backend only reports the hint; resuming is the engine's decision.
+    let ended = await backend.transportSnapshot()
+    #expect(ended.positionMs == frozen.positionMs)
+    #expect(ended.canResumeAfterInterruption)
+    #expect(!ended.isRendering)
     await backend.resume()
     await Self.waitMs(200)
     let resumed = await backend.transportSnapshot()
@@ -180,6 +184,27 @@ struct AVAudioEngineRenderBackendTransportTests {
       userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
     await Self.waitMs(100)
     #expect(await backend.transportSnapshot().isSuspendedBySystem)
+    await backend.stop()
+  }
+
+  @Test
+  func releasedSpeechCanBeRestoredAndPlayedAgain() async {
+    let backend = AVAudioEngineRenderBackend(retainBehindMs: 100)
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 0.3), utteranceId: "u1", chapterId: "ch_01")
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 2), utteranceId: "u2", chapterId: "ch_01")
+    await Self.waitMs(700)
+    _ = await backend.transportSnapshot()  // releases u1, now > 100 ms behind
+    let released = await backend.unloadedSpeechSpans(fromMs: 0, throughMs: 300)
+    #expect(released == [RenderedTrackSpan(startMs: 0, durationMs: 300)])
+    await backend.restoreSpeech(Self.tone(durationSec: 0.3), atMilliseconds: 0)
+    #expect(await backend.unloadedSpeechSpans(fromMs: 0, throughMs: 300).isEmpty)
+    await backend.seek(toMilliseconds: 0)
+    await Self.waitMs(150)
+    let snap = await backend.transportSnapshot()
+    #expect(snap.isRendering)
+    #expect(snap.positionMs > 50 && snap.positionMs < 600)
     await backend.stop()
   }
 }

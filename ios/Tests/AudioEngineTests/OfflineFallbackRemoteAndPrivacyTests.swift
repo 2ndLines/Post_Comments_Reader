@@ -275,8 +275,9 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
     )
     let positionAfterNext = await renderBackend.transportSnapshot().positionMs
     XCTAssertEqual(positionAfterNext, 1_200)
-    let earconsAfterNext = await renderBackend.playedEarcons()
-    XCTAssertTrue(earconsAfterNext.contains(.topicSwitch))
+    // The topic-switch cue sits at each chapter start on the track, so landing there plays it.
+    let cueStartsMs = await renderBackend.scheduledCueStartsMs()
+    XCTAssertEqual(cueStartsMs, [0, 1_200])
 
     // Triple click 800 ms into ch_02 (> guard) -> rewind inside ch_02, never before its start
     await renderBackend.advancePlayheadForTesting(byMilliseconds: 800)

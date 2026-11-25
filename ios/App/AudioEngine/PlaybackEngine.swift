@@ -19,7 +19,7 @@ public actor PlaybackEngine: PlaybackControlling {
   let bookmarkStore: (any BookmarkPersisting)?
   private let networkMonitor: any NetworkStatusMonitoring
   let clock: any AudioClock
-  private let utteranceExecutor: PlaybackUtteranceExecutor
+  let utteranceExecutor: PlaybackUtteranceExecutor
   let remotePostLoader: (@Sendable (String) async throws -> CanonicalPost?)?
 
   var session = PlaybackSessionModel()
@@ -31,6 +31,9 @@ public actor PlaybackEngine: PlaybackControlling {
   var activeGeneration: UInt64 = 0
   var lastPublishedState: PlaybackSessionState = .idle
   var transportMonitor: Task<Void, Never>?
+  var pendingRender: [PendingRenderItem] = []
+  var renderedUtterances: [RenderedUtteranceRecord] = []
+  var isPumpingRender = false
 
   public init(
     postStore: any EncryptedPostStoring,
@@ -130,7 +133,10 @@ public actor PlaybackEngine: PlaybackControlling {
     await publishNowPlayingMetadata()
     do {
       try await streamAndVerifyPost(post: post, preferences: preferences, generation: generation)
-      if generation == activeGeneration, session.phase == .streaming { session.phase = .finished }
+      if generation == activeGeneration, session.phase == .streaming {
+        session.phase = .finished
+        await pumpRendering(generation: generation)  // flushes a trailing chapter cue
+      }
     } catch let err as AudioEngineError {
       guard generation == activeGeneration else { return }
       try await handleStreamFailure(err, postId: postId, generation: generation)
@@ -144,6 +150,7 @@ public actor PlaybackEngine: PlaybackControlling {
     activeGeneration &+= 1
     let generation = activeGeneration
     session.begin(postId: postId, intent: intent)
+    clearRenderQueue()
     await mixer.stopRendering()
     await offlineCoordinator.stopSpeaking()
     if intent == .paused { await mixer.pauseRendering() }
@@ -189,13 +196,13 @@ public actor PlaybackEngine: PlaybackControlling {
     case .videoChapterDirective:
       break
     case .chapterOpen(let chapter):
-      let trackEndMs = await mixer.transportSnapshot().scheduledEndMs
-      guard generation == activeGeneration else { return }
-      if timeline.recordChapterOpen(chapter, trackEndMs: trackEndMs) {
-        await mixer.playEarcon(chapter.earconCue.localEarcon)
-      }
+      // The cue is rendered into the chapter's first lead-in, not played on arrival.
+      await enqueueForRendering(.chapterCue(chapter), generation: generation)
     case .utteranceReady(let utt):
-      try await renderUtterance(utt, postId: postId, generation: generation)
+      let verified = try await utteranceExecutor.verifyAndStash(utterance: utt, postId: postId)
+      guard generation == activeGeneration else { return }
+      await sseClient.acknowledgeUtterance(seq: utt.utteranceSeq)
+      await enqueueForRendering(.utterance(verified), generation: generation)
     case .meteringCheckpoint(let ckpt):
       timeline.applyCheckpoint(ckpt)
     case .quotaExhaustedHandover(let handover):
@@ -203,22 +210,12 @@ public actor PlaybackEngine: PlaybackControlling {
     }
   }
 
-  private func renderUtterance(_ utt: UtteranceReadyEvent, postId: String, generation: UInt64)
-    async throws
-  {
-    let outcome = try await utteranceExecutor.verifyFetchAndRender(utterance: utt, postId: postId)
-    guard generation == activeGeneration else { return }
-    if outcome.usedHedgedSecondary { timeline.isUsingHedgedSecondary = true }
-    timeline.recordUtterance(utt, span: outcome.span)
-    await sseClient.acknowledgeUtterance(seq: utt.utteranceSeq)
-    await publishNowPlayingMetadata()
-  }
-
   private func handleStreamFailure(_ error: AudioEngineError, postId: String, generation: UInt64)
     async throws
   {
     if case .integrityViolation(_, let unitId) = error {
       await mixer.stopRendering()
+      await mixer.releaseAudioSession()
       session.haltedUnitId = unitId
       await publishNowPlayingMetadata()
       throw error

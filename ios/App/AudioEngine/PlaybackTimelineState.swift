@@ -37,6 +37,8 @@ struct PlaybackTimelineTracker: Sendable {
   var positionMs = 0
   /// End of all audio handed to the backend, leading silences included.
   var scheduledEndMs = 0
+  /// Declared length of verified utterances still waiting to be decoded (outside the preload window).
+  var pendingDurationEstimateMs = 0
   var isUsingHedgedSecondary = false
   var billedStandardDurationMs = 0
   var remainingQuotaMs = 0
@@ -59,12 +61,13 @@ struct PlaybackTimelineTracker: Sendable {
     estimatedPostDurationMs = fallbackEntries.map { $0.startMs + $0.durationMs }.max() ?? 0
     positionMs = 0
     scheduledEndMs = 0
+    pendingDurationEstimateMs = 0
     isUsingHedgedSecondary = false
   }
 
   var totalDurationMs: Int {
     let fromTimings = utteranceTimings.map { $0.startMs + $0.durationMs }.max() ?? 0
-    let streamed = max(fromTimings, scheduledEndMs)
+    let streamed = max(fromTimings, scheduledEndMs) + pendingDurationEstimateMs
     return streamed > 0 ? streamed : estimatedPostDurationMs
   }
 

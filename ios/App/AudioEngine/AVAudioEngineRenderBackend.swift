@@ -7,30 +7,42 @@ import Foundation
 /// `SpeechTrackLedger`, so progress can never run ahead of what the listener actually hears. The
 /// listener's pause is sticky, and system events (interruptions, route loss, engine configuration
 /// changes, media-services resets) are observed and either suspend playback or rebuild the run.
+///
+/// Memory stays bounded: only audio from `retainBehindMs` behind the playhead onward keeps samples;
+/// older speech is released (silence is rebuilt from its length), and the owner restores speech
+/// before playing it again. Together with the owner's preload window this caps resident PCM.
 public actor AVAudioEngineRenderBackend: AudioRenderBackend {
   static let renderSampleRateHz = 48_000
-  private var engine = AVAudioEngine()
-  private var speechNode = AVAudioPlayerNode()
-  private var timePitchNode = AVAudioUnitTimePitch()
-  private var earconNode = AVAudioPlayerNode()
-  private var isGraphConfigured = false
-  private var isObservingSystemEvents = false
-  private var trackBuffers: [AVAudioPCMBuffer] = []
-  private var ledger = SpeechTrackLedger(
+  var engine = AVAudioEngine()
+  var speechNode = AVAudioPlayerNode()
+  var timePitchNode = AVAudioUnitTimePitch()
+  var earconNode = AVAudioPlayerNode()
+  var isGraphConfigured = false
+  var isObservingSystemEvents = false
+  private let retainBehindMs: Int
+  /// Samples per track segment; `nil` once released (speech) or never stored (pure silence).
+  private var trackBuffers: [AVAudioPCMBuffer?] = []
+  var ledger = SpeechTrackLedger(
     sampleRateHz: AVAudioEngineRenderBackend.renderSampleRateHz)
   private var playbackRate = 1.0
   /// Listener intent: paused tracks never start on their own.
   private var isPausedByListener = false
   /// The system took the output away; cleared only by an explicit `resume()`.
-  private var isSuspendedBySystem = false
+  var isSuspendedBySystem = false
+  var canResumeAfterInterruption = false  // ended with `shouldResume`; the owner decides
+  var isSessionCategoryConfigured = false
+  var isSessionActive = false
+  var sessionFailureCount = 0
 
-  public init() {}
+  public init(retainBehindMs: Int = 30_000) {
+    self.retainBehindMs = max(0, retainBehindMs)
+  }
 
   @discardableResult
   public func scheduleSpeechBuffer(_ buffer: PcmAudioBuffer, utteranceId: String, chapterId: String)
     -> RenderedTrackSpan
   {
-    guard let segment = appendToTrack(buffer, isSilence: false) else {
+    guard let segment = appendToTrack(buffer, kind: .speech) else {
       return RenderedTrackSpan(startMs: ledger.endMs, durationMs: 0)
     }
     return RenderedTrackSpan(
@@ -38,8 +50,33 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
       durationMs: ledger.milliseconds(fromFrames: segment.frameCount))
   }
 
-  public func scheduleSilenceBuffer(_ buffer: PcmAudioBuffer) {
-    appendToTrack(buffer, isSilence: true)
+  public func scheduleLeadIn(_ buffer: PcmAudioBuffer, cue: EarconCue?) {
+    appendToTrack(buffer, kind: cue.map { .cueLeadIn($0) } ?? .silence)
+  }
+
+  public func unloadedSpeechSpans(fromMs: Int, throughMs: Int) -> [RenderedTrackSpan] {
+    let fromFrame = ledger.frames(fromMilliseconds: fromMs)
+    let throughFrame = ledger.frames(fromMilliseconds: throughMs)
+    return ledger.segments.enumerated().compactMap { index, segment in
+      guard segment.kind == .speech, trackBuffers[index] == nil, segment.endFrame > fromFrame,
+        segment.startFrame < throughFrame
+      else { return nil }
+      return RenderedTrackSpan(
+        startMs: ledger.milliseconds(fromFrames: segment.startFrame),
+        durationMs: ledger.milliseconds(fromFrames: segment.frameCount))
+    }
+  }
+
+  public func restoreSpeech(_ buffer: PcmAudioBuffer, atMilliseconds startMs: Int) {
+    let frame = ledger.frames(fromMilliseconds: startMs)
+    guard
+      let index = ledger.segments.firstIndex(where: { $0.startFrame == frame && $0.kind == .speech }
+      ),
+      trackBuffers[index] == nil,
+      let avBuffer = RenderBufferFactory.makeRenderBuffer(from: buffer)
+    else { return }
+    trackBuffers[index] = avBuffer
+    renderIfAllowed()
   }
 
   public func playEarcon(_ cue: EarconCue, buffer: PcmAudioBuffer) {
@@ -59,12 +96,13 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
 
   public func pause() {
     isPausedByListener = true
+    canResumeAfterInterruption = false
     holdSpeechNode()
   }
 
   /// Pauses the node without losing track time. A starved node has been rendering silence and its
   /// sample time ran past the audio; re-anchor first, or resuming would jump ahead by that gap.
-  private func holdSpeechNode() {
+  func holdSpeechNode() {
     observePosition()
     if let sampleTime = currentNodeSampleTime() {
       ledger.reanchorStarvedRun(nodeSampleTime: sampleTime)
@@ -75,6 +113,7 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
   public func resume() {
     isPausedByListener = false
     isSuspendedBySystem = false
+    canResumeAfterInterruption = false
     renderIfAllowed()
   }
 
@@ -85,6 +124,7 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
     ledger.reset()
     isPausedByListener = false
     isSuspendedBySystem = false
+    canResumeAfterInterruption = false
   }
 
   public func seek(toMilliseconds positionMs: Int) {
@@ -95,32 +135,46 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
 
   public func transportSnapshot() -> RenderTransportSnapshot {
     observePosition()
+    releasePlayedSpeech()
     let isRendering =
       !isPausedByListener && !isSuspendedBySystem && engine.isRunning && speechNode.isPlaying
       && ledger.lastKnownFrame < ledger.scheduledThroughFrame
     return RenderTransportSnapshot(
       positionMs: ledger.positionMs, scheduledEndMs: ledger.endMs, isRendering: isRendering,
-      isSuspendedBySystem: isSuspendedBySystem)
+      isSuspendedBySystem: isSuspendedBySystem,
+      canResumeAfterInterruption: canResumeAfterInterruption)
   }
 
   // MARK: - Track scheduling
 
   @discardableResult
-  private func appendToTrack(_ buffer: PcmAudioBuffer, isSilence: Bool) -> SpeechTrackSegment? {
+  private func appendToTrack(_ buffer: PcmAudioBuffer, kind: SpeechTrackSegmentKind)
+    -> SpeechTrackSegment?
+  {
     guard let avBuffer = RenderBufferFactory.makeRenderBuffer(from: buffer),
       avBuffer.frameLength > 0
     else {
       return nil
     }
     observePosition()
-    trackBuffers.append(avBuffer)
-    let segment = ledger.append(frameCount: Int(avBuffer.frameLength), isSilence: isSilence)
+    // Pure silence is rebuilt on demand; keeping its samples would only cost memory.
+    trackBuffers.append(kind == .silence ? nil : avBuffer)
+    let segment = ledger.append(frameCount: Int(avBuffer.frameLength), kind: kind)
     renderIfAllowed()
     return segment
   }
 
+  /// Releases speech that is well behind the playhead (the node has already played it).
+  private func releasePlayedSpeech() {
+    let keepFromFrame = ledger.lastKnownFrame - ledger.frames(fromMilliseconds: retainBehindMs)
+    for (index, segment) in ledger.segments.enumerated()
+    where segment.kind == .speech && segment.endFrame < keepFromFrame {
+      trackBuffers[index] = nil
+    }
+  }
+
   /// Hands pending audio to the node and plays it, unless the listener or the system holds it.
-  private func renderIfAllowed() {
+  func renderIfAllowed() {
     guard !isPausedByListener, !isSuspendedBySystem else { return }
     guard startEngineIfNeeded() else { return }
     if let sampleTime = currentNodeSampleTime() {
@@ -132,9 +186,15 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
     }
   }
 
+  /// Hands the node every contiguous playable segment; stops at the first released speech segment,
+  /// which the owner restores before the playhead gets there.
   private func scheduleUnscheduledAudio() {
+    let limitFrame = ledger.schedulableEndFrame { trackBuffers[$0] != nil }
     for piece in ledger.pendingPieces() {
-      let source = trackBuffers[piece.segmentIndex]
+      let segment = ledger.segments[piece.segmentIndex]
+      guard segment.startFrame < limitFrame,
+        let source = trackBuffers[piece.segmentIndex] ?? silenceBuffer(for: segment)
+      else { break }
       if piece.offsetFrames == 0 {
         speechNode.scheduleBuffer(source)
       } else if let tail = RenderBufferFactory.makeTail(
@@ -143,10 +203,15 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
         speechNode.scheduleBuffer(tail)
       }
     }
-    ledger.markAllScheduled()
+    ledger.markScheduled(throughFrame: limitFrame)
   }
 
-  private func observePosition() {
+  private func silenceBuffer(for segment: SpeechTrackSegment) -> AVAudioPCMBuffer? {
+    guard segment.kind == .silence else { return nil }
+    return RenderBufferFactory.makeSilence(frameCount: segment.frameCount)
+  }
+
+  func observePosition() {
     ledger.observe(nodeSampleTime: currentNodeSampleTime())
   }
 
@@ -165,11 +230,11 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
   private func startEngineIfNeeded() -> Bool {
     configureGraphIfNeeded()
     guard !engine.isRunning else { return true }
-    let session = AVAudioSession.sharedInstance()
+    guard activateSession() else { return false }
     do {
-      try session.setActive(true)
       try engine.start()
     } catch {
+      recordSessionFailure(.startEngine, error)
       return false
     }
     speechNode.stop()
@@ -180,8 +245,7 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
   private func configureGraphIfNeeded() {
     guard !isGraphConfigured else { return }
     startObservingSystemEvents()
-    try? AVAudioSession.sharedInstance().setCategory(
-      .playback, mode: .spokenAudio, options: [.allowBluetoothA2DP])
+    configureSessionCategoryIfNeeded()
     let format = AVAudioFormat(
       standardFormatWithSampleRate: Double(Self.renderSampleRateHz), channels: 1)
     engine.attach(speechNode)
@@ -192,67 +256,5 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
     engine.connect(earconNode, to: engine.mainMixerNode, format: format)
     timePitchNode.rate = Float(playbackRate)
     isGraphConfigured = true
-  }
-
-  /// After a media-services reset every AVFoundation object is invalid and must be recreated.
-  private func rebuildGraph() {
-    engine.stop()
-    engine = AVAudioEngine()
-    speechNode = AVAudioPlayerNode()
-    timePitchNode = AVAudioUnitTimePitch()
-    earconNode = AVAudioPlayerNode()
-    isGraphConfigured = false
-    ledger.beginRun(atFrame: ledger.lastKnownFrame)
-  }
-
-  // MARK: - System events
-
-  enum SystemEvent: Sendable, Equatable {
-    case interruptionBegan
-    case interruptionEnded
-    case outputRouteLost
-    case engineConfigurationChanged
-    case mediaServicesReset
-  }
-
-  func handleSystemEvent(_ event: SystemEvent) {
-    switch event {
-    case .interruptionBegan, .outputRouteLost:
-      isSuspendedBySystem = true
-      holdSpeechNode()
-    case .interruptionEnded:
-      // The listener decides when to continue; the engine reports the suspension as a pause.
-      break
-    case .engineConfigurationChanged:
-      // The engine stopped itself and reset its nodes; rebuild the run where the listener was.
-      renderIfAllowed()
-    case .mediaServicesReset:
-      rebuildGraph()
-      isSuspendedBySystem = true
-    }
-  }
-
-  /// Test hook: drives the same path as a real system notification.
-  func simulateSystemEventForTesting(_ event: SystemEvent) {
-    if event == .engineConfigurationChanged { engine.stop() }
-    handleSystemEvent(event)
-  }
-
-  private func startObservingSystemEvents() {
-    guard !isObservingSystemEvents else { return }
-    isObservingSystemEvents = true
-    let center = NotificationCenter.default
-    observe(center, AVAudioSession.interruptionNotification) { userInfo in
-      let raw = userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-      return raw == AVAudioSession.InterruptionType.began.rawValue
-        ? .interruptionBegan : .interruptionEnded
-    }
-    observe(center, AVAudioSession.routeChangeNotification) { userInfo in
-      let raw = userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-      return raw == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
-        ? .outputRouteLost : nil
-    }
-    observe(center, .AVAudioEngineConfigurationChange) { _ in .engineConfigurationChanged }
-    observe(center, AVAudioSession.mediaServicesWereResetNotification) { _ in .mediaServicesReset }
   }
 }
