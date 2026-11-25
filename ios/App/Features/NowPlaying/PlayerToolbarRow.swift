@@ -14,22 +14,26 @@ struct PlayerToolbarRow: View {
       ) {
         await model.cycleRate()
       }
+      .accessibilityIdentifier("player.rateButton")
       .padding(.leading, -Self.toolbarInsetPt)
       Spacer(minLength: 0)
       toolbarButton(
         NowPlayingCopy.translate,
         tint: model.isTranslationShown ? DSColor.primary : DSColor.mutedForeground
       ) { model.toggleTranslation() }
+      .accessibilityIdentifier("player.translateButton")
       Spacer(minLength: 0)
       toolbarButton(
         model.isFavorite ? NowPlayingCopy.favorited : NowPlayingCopy.favorite,
         tint: model.isFavorite ? DSColor.primary : DSColor.mutedForeground,
         reserving: NowPlayingCopy.favorited
       ) { await model.toggleFavorite() }
+      .accessibilityIdentifier("player.favoriteButton")
       Spacer(minLength: 0)
       toolbarButton(NowPlayingCopy.playlistTitle, tint: DSColor.mutedForeground) {
         onOpenPlaylist()
       }
+      .accessibilityIdentifier("player.playlistButton")
       .padding(.trailing, -Self.toolbarInsetPt)
     }
   }

@@ -32,6 +32,7 @@ struct EmailSignInView: View {
       }
       .buttonStyle(.ds(.primary))
       .disabled(!model.canConfirm)
+      .accessibilityIdentifier("signin.confirmButton")
     }
     .padding(.horizontal, 20)
     .padding(.bottom, 20)
@@ -49,6 +50,7 @@ struct EmailSignInView: View {
           .textContentType(.emailAddress)
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()
+          .accessibilityIdentifier("signin.emailField")
         sendControl
       }
       .padding(.leading, 16).padding(.trailing, 8)
@@ -70,6 +72,7 @@ struct EmailSignInView: View {
       }
       .buttonStyle(DSPillStyle())
       .disabled(!model.canRequestCode)
+      .accessibilityIdentifier("signin.sendCodeButton")
     }
   }
 

@@ -16,6 +16,7 @@ struct SearchSheet: View {
         TextField(SearchCopy.searchPlaceholder, text: $model.query)
           .dsText(.input).submitLabel(.search).autocorrectionDisabled()
           .textInputAutocapitalization(.never)
+          .accessibilityIdentifier("search.queryField")
         if !model.query.isEmpty {
           Button {
             model.reset()
@@ -26,6 +27,7 @@ struct SearchSheet: View {
           }
           .buttonStyle(.plain)
           .accessibilityLabel(String(appLocalized: "清空搜索"))
+          .accessibilityIdentifier("search.clearButton")
         }
       }
       .padding(.leading, 12).padding(.trailing, model.query.isEmpty ? 12 : 0).frame(height: 44)

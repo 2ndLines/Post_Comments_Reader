@@ -56,6 +56,7 @@ struct AddLinkView: View {
               .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
               .frame(height: 88)
               .accessibilityLabel("帖子链接")
+              .accessibilityIdentifier("addLink.urlInput")
           }
           fieldAction
         }
@@ -91,9 +92,13 @@ struct AddLinkView: View {
     if model.isChecking {
       ProgressView().frame(width: 56, height: 36).accessibilityLabel(AddLinkCopy.checking)
     } else if !model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      Button(AddLinkCopy.add) { Task { await model.submit() } }.buttonStyle(.ds(.primary))
+      Button(AddLinkCopy.add) { Task { await model.submit() } }
+        .buttonStyle(.ds(.primary))
+        .accessibilityIdentifier("addLink.submitButton")
     } else {
-      Button(AddLinkCopy.pasteButton) { model.pasteFromClipboard() }.buttonStyle(.ds(.secondary))
+      Button(AddLinkCopy.pasteButton) { model.pasteFromClipboard() }
+        .buttonStyle(.ds(.secondary))
+        .accessibilityIdentifier("addLink.pasteButton")
     }
   }
 
@@ -119,6 +124,7 @@ struct AddLinkView: View {
           }
         }
         .buttonStyle(DSTextActionStyle(isPrimary: false))
+        .accessibilityIdentifier("addLink.confirmAddToPlaylist")
         Button(AddLinkCopy.playNow) {
           Task {
             await model.confirmAdd(playNow: true)
@@ -126,6 +132,7 @@ struct AddLinkView: View {
           }
         }
         .buttonStyle(DSTextActionStyle(isPrimary: true))
+        .accessibilityIdentifier("addLink.confirmPlayNow")
       }
     }
     .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 6)

@@ -26,6 +26,12 @@ struct UnconfiguredAccountAuthenticator: AccountAuthenticating {
     private var continuations: [UUID: AsyncStream<AuthPhase>.Continuation] = [:]
     private let summary = AccountSummary(displayName: "开发账号", homeRegion: .cnRegion, tier: .free)
 
+    init(initialSignedIn: Bool? = nil) {
+      if let initialSignedIn {
+        UserDefaults.standard.set(initialSignedIn, forKey: Self.flagKey)
+      }
+    }
+
     func currentPhase() async -> AuthPhase {
       UserDefaults.standard.bool(forKey: Self.flagKey) ? .signedIn(summary) : .signedOut
     }

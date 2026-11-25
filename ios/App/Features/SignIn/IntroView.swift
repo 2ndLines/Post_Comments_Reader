@@ -17,6 +17,7 @@ struct IntroView: View {
           Button("跳过", action: onSkip).dsText(.listRow).foregroundStyle(DSColor.mutedForeground)
             .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
             .accessibilityLabel("跳过引导")
+            .accessibilityIdentifier("intro.skipButton")
         } else {
           Color.clear.frame(width: 44, height: 44)
         }
@@ -27,6 +28,7 @@ struct IntroView: View {
       VStack(spacing: 8) {
         Text(current.title).dsText(.marketingTitle).foregroundStyle(DSColor.foreground)
           .multilineTextAlignment(.center)
+          .accessibilityIdentifier("intro.title")
         Text(current.body).dsText(.listRow).foregroundStyle(DSColor.mutedForeground)
           .multilineTextAlignment(.center)
       }
@@ -45,6 +47,7 @@ struct IntroView: View {
         .frame(maxWidth: .infinity)
       }
       .buttonStyle(.ds(.primary))
+      .accessibilityIdentifier("intro.nextButton")
     }
     .padding(.horizontal, 24).padding(.bottom, 20)
     .gesture(

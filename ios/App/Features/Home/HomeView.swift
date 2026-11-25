@@ -20,6 +20,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 120)
       }
+      .accessibilityIdentifier("home.scrollView")
       .overlay(alignment: .bottom) {
         // With the mini player up, the player draws its own fade along its top edge.
         if !isMiniPlayerVisible { DSEdgeFade(height: 56).ignoresSafeArea(edges: .bottom) }
@@ -60,9 +61,12 @@ struct HomeView: View {
       }
       Spacer(minLength: 8)
       DSIconButton(systemName: "magnifyingglass", label: SearchCopy.searchLabel, action: onSearch)
+        .accessibilityIdentifier("home.searchButton")
       DSIconButton(
         systemName: "bell", label: SearchCopy.noticesLabel, hasBadge: model.hasUnreadNotices,
-        action: onNotices)
+        action: onNotices
+      )
+      .accessibilityIdentifier("home.noticesButton")
       Menu {
         Button(action: onSettings) { Label(SettingsCopy.title, systemImage: "gearshape") }
       } label: {
@@ -71,6 +75,7 @@ struct HomeView: View {
           .dsGlass(in: Circle(), isInteractive: true, fallback: DSColor.card)
       }
       .accessibilityLabel(HomeCopy.moreLabel)
+      .accessibilityIdentifier("home.moreButton")
     }
   }
 
@@ -86,6 +91,7 @@ struct HomeView: View {
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
+    .accessibilityIdentifier(tab == .recommended ? "home.tab.recommended" : "home.tab.favorites")
   }
 
   private var addButton: some View {
@@ -101,6 +107,7 @@ struct HomeView: View {
     .buttonStyle(DSPressStyle())
     .padding(.trailing, 16).padding(.bottom, isMiniPlayerVisible ? 16 : 24)
     .accessibilityLabel(HomeCopy.addLabel)
+    .accessibilityIdentifier("home.addButton")
   }
 
   // MARK: Content

@@ -87,6 +87,7 @@ struct SettingsView: View {
       ListRow(label: section.title, value: value, systemImage: icon, isNavigation: true)
     }
     .buttonStyle(.plain)
+    .accessibilityIdentifier("settings.row.\(section)")
   }
 
 }

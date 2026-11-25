@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory workbench workbench-docker workbench-stop workbench-docker-stop dev-orchestrator dev-bff workbench-web lint-workbench-web test-workbench verify-mainline dev-admin verify-anti-false-green generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin lint test-ios test-bff test-ai test-admin test harness-verify clean
+.PHONY: help status-inventory workbench workbench-docker workbench-stop workbench-docker-stop dev-orchestrator dev-bff workbench-web lint-workbench-web test-workbench verify-mainline dev-admin verify-anti-false-green generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin lint test-ios test-ios-ui test-bff test-ai test-admin test harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
@@ -23,6 +23,7 @@ help:
 	@echo "  make lint             - Run SwiftLint, swift-format, Biome, tsc, Ruff, and Mypy"
 	@echo "  make generate-ios     - Generate Xcode project from ios/project.yml via XcodeGen"
 	@echo "  make test-ios         - Build and run iOS unit tests on Simulator (compact diagnostic output)"
+	@echo "  make test-ios-ui      - Build and run iOS XCUITest UI automation suite on Simulator"
 	@echo "  make test-bff         - Run TypeScript BFF unit & contract tests"
 	@echo "  make test-ai          - Run Python AI Orchestrator unit & guard tests"
 	@echo "  make test             - Run all automated test suites"
@@ -116,6 +117,15 @@ lint: check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin
 
 test-ios: generate-ios
 	@node scripts/harness/run-gate.mjs --suite ios
+
+test-ios-ui: generate-ios
+	@cd ios && xcodebuild test \
+		-project PostCommentsReader.xcodeproj \
+		-scheme PostCommentsReaderUITests \
+		-destination "platform=iOS Simulator,name=$(IOS_SIM_NAME)" \
+		-derivedDataPath DerivedData \
+		CODE_SIGNING_ALLOWED=NO \
+		-quiet
 
 test-bff:
 	@node scripts/harness/run-gate.mjs --suite bff

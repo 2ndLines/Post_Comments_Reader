@@ -22,7 +22,9 @@ struct MiniPlayerBar: View {
         }
         .contentShape(Rectangle())
       }
-      .buttonStyle(.plain).accessibilityLabel(NowPlayingCopy.miniBarOpen)
+      .buttonStyle(.plain)
+      .accessibilityLabel(NowPlayingCopy.miniBarOpen)
+      .accessibilityIdentifier("miniPlayer.openButton")
       Button {
         Task { await model.togglePlayPause() }
       } label: {
@@ -32,6 +34,7 @@ struct MiniPlayerBar: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel(model.display.isPlaying ? NowPlayingCopy.pause : NowPlayingCopy.play)
+      .accessibilityIdentifier("miniPlayer.playPauseButton")
       Button {
         Task {
           if model.hasNextLine {
@@ -45,7 +48,9 @@ struct MiniPlayerBar: View {
           .frame(width: 44, height: 44)
           .contentShape(Rectangle())
       }
-      .buttonStyle(.plain).accessibilityLabel(NowPlayingCopy.next)
+      .buttonStyle(.plain)
+      .accessibilityLabel(NowPlayingCopy.next)
+      .accessibilityIdentifier("miniPlayer.nextButton")
     }
     .foregroundStyle(DSColor.foreground)
     .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 10)

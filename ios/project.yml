@@ -193,6 +193,19 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.FeaturesTests
         GENERATE_INFOPLIST_FILE: YES
 
+  PostCommentsReaderUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/UITests
+    dependencies:
+      - target: PostCommentsReader
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.PostCommentsReaderUITests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: PostCommentsReader
+
 schemes:
   PostCommentsReader:
     build:
@@ -212,3 +225,16 @@ schemes:
         - IngestKitTests
         - AudioEngineTests
         - FeaturesTests
+
+  PostCommentsReaderUITests:
+    build:
+      targets:
+        SharedKit: all
+        ShareExtensionCore: all
+        IngestKit: all
+        PostCommentsShareExtension: all
+        PostCommentsReader: all
+        PostCommentsReaderUITests: [test]
+    test:
+      targets:
+        - PostCommentsReaderUITests

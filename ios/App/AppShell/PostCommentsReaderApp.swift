@@ -7,8 +7,17 @@ struct PostCommentsReaderApp: App {
 
   init() {
     FirebaseCrashlyticsRuntime.configureIfAvailable()
-    _rootModel = StateObject(
-      wrappedValue: AppRootModel(services: AppServiceContainer.makeProduction()))
+    let services: AppServiceContainer
+    #if DEBUG
+      if ProcessInfo.processInfo.arguments.contains("--uitest") {
+        services = AppServiceContainer.makeUITestStub(arguments: ProcessInfo.processInfo.arguments)
+      } else {
+        services = AppServiceContainer.makeProduction()
+      }
+    #else
+      services = AppServiceContainer.makeProduction()
+    #endif
+    _rootModel = StateObject(wrappedValue: AppRootModel(services: services))
   }
 
   var body: some Scene {

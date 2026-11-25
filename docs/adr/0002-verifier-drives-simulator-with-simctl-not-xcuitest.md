@@ -1,7 +1,6 @@
-# 0002 界面回归由 verifier 用 simctl 脚本驱动，不用 XCUITest
+# 0002 界面回归策略：由 simctl 演进为引入 XCUITest 覆盖真实交互链路
 
-* 状态：已采纳（2026-11-23）
-* 背景：`verifier` 只能写 `eval/`，`ios/Tests/UITests/` 归 `ios-ui`。编写者与验证者共写同一测试目录，会破坏「编写与验证物理分离」。
-* 决定：界面端到端核验放在 `eval/` 下，用 `xcrun simctl` 启动、深链与截图驱动，`ios-ui` 只写单元与视图模型测试（`FeaturesTests`）。
-* 备选：由 `ios-ui` 编写 XCUITest（更原生，但编写者自测自验）；给 `verifier` 开 `ios/Tests/UITests/` 写权限（扩大白名单，需改 manifest）。
-* 后果：`simctl` 不能点击元素，交互核验深度低于 XCUITest；需要点击的路径靠深链与应用内可观察状态补足，复杂交互记入 WBS-C3 人工清单。若日后覆盖不足，可重议。
+* 状态：已修订（2026-11-24，按用户决策启用 `XCUITest` 覆盖真实点击、输入、滚动与手势链路）
+* 原背景：早期版本因编写者与验证者目录白名单物理分离，曾暂以 `eval/` 下的 `xcrun simctl` 替代 `XCUITest`。
+* 修订决定：在 `ios/Tests/UITests/` 下建立独立的 `PostCommentsReaderUITests`（`bundle.ui-testing`）目标与同名 Scheme，通过 `#if DEBUG` 限定的 `--uitest` 确定性本地桩启动，使用 `XCUIApplication` 验证真实点击、文本输入、列表/逐字稿滚动与滑动手势；`Makefile` 提供 `make test-ios-ui` 独立入口。
+* 影响：补齐了 `simctl` 无法点击/输入/滚动的交互盲区（并在首轮运行即暴露并修复了 `CodeSlotsView` 验证码输入框在无障碍树中不可见的缺陷）；Release 构建不包含任何 `--uitest` 桩逻辑。

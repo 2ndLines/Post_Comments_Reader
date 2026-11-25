@@ -74,6 +74,7 @@ struct NowPlayingView: View {
           )
         }
         .coordinateSpace(name: "playerScroll")
+        .accessibilityIdentifier("player.scrollView")
         .onPreferenceChange(ScrollOffsetKey.self) { updateCompact(offset: $0) }
         .modifier(ScrollOffsetObserver(onChange: updateCompact(offset:)))
         .onChange(of: model.activeLineIndex) { index in
@@ -134,7 +135,9 @@ struct NowPlayingView: View {
     VStack(spacing: 8) {
       HStack {
         DSIconButton(
-          systemName: "chevron.down", label: String(appLocalized: "收起播放页"), action: onClose)
+          systemName: "chevron.down", label: String(appLocalized: "收起播放页"), action: onClose
+        )
+        .accessibilityIdentifier("player.closeButton")
         Spacer()
         Text(resolvedPlatformName).dsText(.caption).fontWeight(.medium)
           .foregroundStyle(DSColor.mutedForeground).lineLimit(1).frame(maxWidth: .infinity)
@@ -142,6 +145,7 @@ struct NowPlayingView: View {
         DSIconButton(systemName: "slider.horizontal.3", label: NowPlayingCopy.optionsLabel) {
           activeSheet = .options
         }
+        .accessibilityIdentifier("player.optionsButton")
       }
       if !isHeaderHidden {
         Text(postTitle).dsText(.emphasis).foregroundStyle(DSColor.foreground)

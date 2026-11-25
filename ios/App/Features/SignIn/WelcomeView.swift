@@ -48,6 +48,7 @@ struct WelcomeView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.ds(.secondary))
+        .accessibilityIdentifier("welcome.emailButton")
         VStack(spacing: 4) {
           Text("登录后同步你的收听队列与时长额度。").dsText(.caption)
           HStack(spacing: 4) {

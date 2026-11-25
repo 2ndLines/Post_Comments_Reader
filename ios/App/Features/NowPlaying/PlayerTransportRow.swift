@@ -18,6 +18,7 @@ struct PlayerTransportRow: View {
       icon("backward.fill", NowPlayingCopy.previous, enabled: model.hasPreviousLine) {
         await model.previousLine()
       }
+      .accessibilityIdentifier("player.prevLineButton")
       Spacer(minLength: 0)
       Button {
         Task { await model.togglePlayPause() }
@@ -29,10 +30,12 @@ struct PlayerTransportRow: View {
       }
       .buttonStyle(DSPressStyle()).disabled(!model.display.controlsEnabled)
       .accessibilityLabel(model.display.isPlaying ? NowPlayingCopy.pause : NowPlayingCopy.play)
+      .accessibilityIdentifier("player.playPauseButton")
       Spacer(minLength: 0)
       icon("forward.fill", NowPlayingCopy.next, enabled: model.hasNextLine) {
         await model.nextLine()
       }
+      .accessibilityIdentifier("player.nextLineButton")
       Spacer(minLength: 0)
       icon("forward.end", NowPlayingCopy.nextPost, enabled: nextPost != nil) {
         if let nextPost { onPlayPost(nextPost) }

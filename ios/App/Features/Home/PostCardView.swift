@@ -16,7 +16,9 @@ struct PostCardView: View, Equatable {
   var body: some View {
     ZStack(alignment: .topTrailing) {
       VStack(alignment: .leading, spacing: 0) {
-        Button(action: onSelect) { content }.buttonStyle(CardPressStyle())
+        Button(action: onSelect) { content }
+          .buttonStyle(CardPressStyle())
+          .accessibilityIdentifier("home.postCard.\(card.postId)")
         footer
       }
       if card.isSample { ribbon }
@@ -58,6 +60,7 @@ struct PostCardView: View, Equatable {
       }
       .buttonStyle(DSPressStyle())
       .accessibilityLabel(HomeCopy.moreLabel)
+      .accessibilityIdentifier("home.postCardMore.\(card.postId)")
     }
     .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 44)
   }
