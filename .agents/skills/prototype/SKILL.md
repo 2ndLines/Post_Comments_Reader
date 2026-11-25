@@ -1,9 +1,8 @@
 ---
-name: prototype
+name: emil-prototype
 description: Build multiple genuinely different versions of a UI piece you describe, rendered behind a visual picker so you can flip through them live and promote the one that feels right.
 disable-model-invocation: true
 ---
-
 # Prototyping Variants
 
 ## Initial Response
@@ -70,10 +69,10 @@ Run the harness. Confirm every variant renders, every interaction responds, and 
 
 Then present the set and **stop — the choice belongs to the user**:
 
-| # | Variant | Axis | When it's the right choice | Its cost |
-| --- | --- | --- | --- | --- |
-| 1 | Quiet | Minimal motion, borders over shadows | The product is a daily-use tool | Least memorable |
-| 2 | Editorial | Large type, generous whitespace | The moment deserves weight | Eats vertical space |
+| # | Variant   | Axis                                 | When it's the right choice      | Its cost            |
+| - | --------- | ------------------------------------ | ------------------------------- | ------------------- |
+| 1 | Quiet     | Minimal motion, borders over shadows | The product is a daily-use tool | Least memorable     |
+| 2 | Editorial | Large type, generous whitespace      | The moment deserves weight      | Eats vertical space |
 
 Close with where the picker is running (URL or file path) and the keys to flip.
 
@@ -87,13 +86,13 @@ When the user picks: integrate that variant where it belongs, following the proj
 
 ## Invocation Variants
 
-| Invocation | Behavior |
-| --- | --- |
-| `<description>` | Full workflow: scope → recon → 3 variants → picker → wait for choice |
-| `<description> x5` | Same, with that many variants (capped at 5) |
-| `riff <variant>` | New round: keep the harness, generate a fresh set diverging around the named variant's direction |
-| `keep <variant>` | Promote that variant into the codebase and delete the prototype surface |
-| `keep <variant>, leave the picker` | Promote, but keep the prototype surface around |
+| Invocation                           | Behavior                                                                                         |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `<description>`                    | Full workflow: scope → recon → 3 variants → picker → wait for choice                         |
+| `<description> x5`                 | Same, with that many variants (capped at 5)                                                      |
+| `riff <variant>`                   | New round: keep the harness, generate a fresh set diverging around the named variant's direction |
+| `keep <variant>`                   | Promote that variant into the codebase and delete the prototype surface                          |
+| `keep <variant>, leave the picker` | Promote, but keep the prototype surface around                                                   |
 
 ## Tone
 
