@@ -7,9 +7,7 @@ import Testing
 
 @MainActor
 struct PlaybackPositionPersistenceTests {
-  @Test
-  func
-    `PlaybackEngine saves local position on pause, restores after restart, and clears on finish`()
+  @Test func `PlaybackEngine persists active postId and subtitle number as utterances advance`()
     async throws
   {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -21,10 +19,10 @@ struct PlaybackPositionPersistenceTests {
       rootDirectory: dir.appendingPathComponent("posts", isDirectory: true), keychain: keychain)
     let unit1 = CanonicalUnit(
       unitId: "u_p1", unitKind: .postBody, authorId: "op", isAnonymous: false, parentId: nil,
-      rawText: "第一段用于测试本地播放位置持久化与断点续播的正文内容。")
+      rawText: "第一段用于测试本地保存当前贴文与字幕编号的正文内容。")
     let unit2 = CanonicalUnit(
       unitId: "u_p2", unitKind: .comment, authorId: "c1", isAnonymous: false, parentId: "u_p1",
-      rawText: "第二段评论内容用于延长总时长以覆盖断点续播位置。")
+      rawText: "第二段评论内容对应字幕编号 2。")
     let post = CanonicalPost(
       postId: "post_resume_1",
       sourceUrl: "https://example.com/resume",
@@ -57,28 +55,24 @@ struct PlaybackPositionPersistenceTests {
       backend: backend1, sse: sse, audioUrl: audioUrl, pcm: pcm, positionStore: store1)
 
     try await engine1.startPlayback(postId: "post_resume_1", preferences: DirectorPreferences())
-    await backend1.advancePlayheadForTesting(byMilliseconds: 2_500)
+    let initialSaved = await store1.loadCurrentPlayback()
+    #expect(
+      initialSaved
+        == PlaybackPositionRecord(
+          postId: "post_resume_1", subtitleUnitId: "u_p1", subtitleNumber: 1))
+
+    // Advance into the 2nd subtitle (starts at 3000 ms) and pause.
+    await backend1.advancePlayheadForTesting(byMilliseconds: 3_500)
     await engine1.pausePlayback()
 
-    let savedBeforeRestart = await store1.loadPosition(postId: "post_resume_1")
-    #expect(savedBeforeRestart?.positionMs == 2_500)
-
-    // Cold restart: fresh state store & fresh PlaybackEngine resume at 2_500 ms automatically.
+    // Cold restart with a fresh encrypted store reads back postId + subtitle #2 (u_p2).
     let store2 = try EncryptedLocalUserStateStore(directory: stateDir, keychain: keychain)
     await store2.activateAccount(accountId: "acc_resume")
-    let backend2 = InMemoryAudioRenderBackend()
-    let engine2 = try makeEngine(
-      postStore: postStore, keychain: keychain, cacheDir: dir.appendingPathComponent("audio_cache"),
-      backend: backend2, sse: sse, audioUrl: audioUrl, pcm: pcm, positionStore: store2)
-
-    try await engine2.startPlayback(postId: "post_resume_1", preferences: DirectorPreferences())
-    let resumedMs = await engine2.currentElapsedMs()
-    #expect(resumedMs == 2_500)
-
-    // Reaching end of track clears saved position so next replay starts from 0.
-    await backend2.advancePlayheadForTesting(byMilliseconds: 4_000)
-    _ = await engine2.currentState()
-    #expect(await store2.loadPosition(postId: "post_resume_1") == nil)
+    let restored = await store2.loadCurrentPlayback()
+    #expect(
+      restored
+        == PlaybackPositionRecord(
+          postId: "post_resume_1", subtitleUnitId: "u_p2", subtitleNumber: 2))
   }
 
   private func makeEngine(

@@ -118,33 +118,23 @@ public protocol AppNoticeProviding: Sendable {
   func markRead(noticeId: String) async
 }
 
-/// Strictly device-local playback progress snapshot; never uploaded to cloud services.
+/// Strictly device-local pointer to the current/last played post and 1-based subtitle number.
+/// Playback state (playing/paused) is never cached; never uploaded to cloud services.
 public struct PlaybackPositionRecord: Codable, Sendable, Equatable {
   public let postId: String
-  public let positionMs: Int
-  public let durationMs: Int
-  public let unitId: String?
-  public let updatedAtEpochMs: Int64
+  public let subtitleUnitId: String?
+  public let subtitleNumber: Int
 
-  public init(
-    postId: String,
-    positionMs: Int,
-    durationMs: Int,
-    unitId: String? = nil,
-    updatedAtEpochMs: Int64
-  ) {
+  public init(postId: String, subtitleUnitId: String? = nil, subtitleNumber: Int) {
     self.postId = postId
-    self.positionMs = max(0, positionMs)
-    self.durationMs = max(0, durationMs)
-    self.unitId = unitId
-    self.updatedAtEpochMs = updatedAtEpochMs
+    self.subtitleUnitId = subtitleUnitId
+    self.subtitleNumber = max(1, subtitleNumber)
   }
 }
 
-/// Local-only persistence interface for per-post playback resume positions.
+/// Local-only persistence interface for the current played post and subtitle number.
 public protocol PlaybackPositionPersisting: Sendable {
-  func savePosition(_ record: PlaybackPositionRecord) async
-  func loadPosition(postId: String) async -> PlaybackPositionRecord?
-  func clearPosition(postId: String) async
-  func clearAllPositions() async
+  func saveCurrentPlayback(_ record: PlaybackPositionRecord) async
+  func loadCurrentPlayback() async -> PlaybackPositionRecord?
+  func clearCurrentPlayback() async
 }

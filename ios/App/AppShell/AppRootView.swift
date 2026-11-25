@@ -45,13 +45,13 @@ struct AppRootView: View {
     HomeView(
       model: model.home, onAdd: { model.sheet = .addLink }, onSettings: { model.cover = .settings },
       onSearch: { model.sheet = .search }, onNotices: { model.sheet = .notices },
-      isMiniPlayerVisible: model.nowPlaying.display.postId != nil
+      isMiniPlayerVisible: model.nowPlaying.activePostId != nil
     )
     .safeAreaInset(edge: .bottom) {
-      if model.nowPlaying.display.postId != nil {
+      if let activePostId = model.nowPlaying.activePostId {
         MiniPlayerBar(
           model: model.nowPlaying,
-          title: model.postTitle(forPostId: model.nowPlaying.display.postId),
+          title: model.postTitle(forPostId: activePostId),
           onOpen: { model.sheet = .nowPlaying })
       }
     }
@@ -101,9 +101,9 @@ struct AppRootView: View {
   private var nowPlayingView: some View {
     NowPlayingView(
       model: model.nowPlaying,
-      postTitle: model.postTitle(forPostId: model.nowPlaying.display.postId),
-      postBody: model.postBody(forPostId: model.nowPlaying.display.postId),
-      postSourceDomain: model.postSourceDomain(forPostId: model.nowPlaying.display.postId),
+      postTitle: model.postTitle(forPostId: model.nowPlaying.activePostId),
+      postBody: model.postBody(forPostId: model.nowPlaying.activePostId),
+      postSourceDomain: model.postSourceDomain(forPostId: model.nowPlaying.activePostId),
       onClose: { model.sheet = nil }, playlist: model.playlist,
       onPlayPost: { card in Task { await model.home.playNow(card) } },
       onAddLink: { model.sheet = .addLink },

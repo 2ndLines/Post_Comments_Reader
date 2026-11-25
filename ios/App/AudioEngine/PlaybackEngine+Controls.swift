@@ -34,14 +34,12 @@ extension PlaybackEngine {
     timeline.apply(snapshot)
     switch session.reconcile(with: snapshot, hasQueuedAudio: !pendingRender.isEmpty) {
     case .unchanged, .suspended:
-      if snapshot.isRendering { await persistCurrentPlaybackPosition(force: false) }
+      if snapshot.isRendering { await persistCurrentSubtitleIfChanged() }
       return snapshot
     case .finished:
       await mixer.pauseRendering()
       await mixer.releaseAudioSession()
-      if let postId = timeline.activePostId {
-        await clearCompletedPlaybackPosition(postId: postId)
-      }
+      await persistCurrentSubtitleIfChanged()
       return snapshot
     case .resumeAfterInterruption:
       await mixer.resumeRendering()
@@ -64,7 +62,7 @@ extension PlaybackEngine {
     guard session.intent == .playing else { return }
     session.setListenerIntent(.paused)
     await mixer.pauseRendering()
-    await persistCurrentPlaybackPosition(force: true)
+    await persistCurrentSubtitleIfChanged()
     await publishNowPlayingMetadata()
   }
 
@@ -124,7 +122,6 @@ extension PlaybackEngine {
 
   public func seek(toMilliseconds positionMs: Int) async {
     guard session.haltedUnitId == nil, session.postId != nil else { return }
-    pendingResumeTargetMs = nil
     let generation = activeGeneration
     await pumpRendering(generation: generation, coveringMs: max(0, positionMs))
     let snapshot = await refreshTransport()
@@ -133,7 +130,7 @@ extension PlaybackEngine {
     await mixer.seekRendering(toMilliseconds: targetMs)
     await pumpRendering(generation: generation)
     await refreshTransport()
-    await persistCurrentPlaybackPosition(force: true)
+    await persistCurrentSubtitleIfChanged()
     await publishNowPlayingMetadata()
   }
 

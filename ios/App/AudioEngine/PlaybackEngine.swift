@@ -35,9 +35,7 @@ public actor PlaybackEngine: PlaybackControlling {
   var pendingRender: [PendingRenderItem] = []
   var renderedUtterances: [RenderedUtteranceRecord] = []
   var pumpingGeneration: UInt64?
-  var pendingResumeTargetMs: Int?
-  var lastPersistedPositionMs: Int?
-  var lastPositionPersistEpochMs: Int64 = 0
+  var lastPersistedPlayback: PlaybackPositionRecord?
 
   public init(
     postStore: any EncryptedPostStoring,
@@ -140,7 +138,7 @@ public actor PlaybackEngine: PlaybackControlling {
     try await postStore.savePost(post, nowEpochMs: await clock.nowEpochMs())
     guard generation == activeGeneration else { return }
     timeline.resetForPost(post)
-    await prepareSavedResumeTarget(for: postId, explicitStartUnitId: startUnitId)
+    await persistCurrentSubtitleIfChanged(explicitUnitId: startUnitId)
     session.phase = .streaming
     await mixer.setPlaybackRate(playbackRate)
     await publishNowPlayingMetadata()
@@ -150,7 +148,6 @@ public actor PlaybackEngine: PlaybackControlling {
       if generation == activeGeneration, session.phase == .streaming {
         session.phase = .finished
         await pumpRendering(generation: generation)  // flushes a trailing chapter cue
-        await applyPendingResumeIfReady(generation: generation)
       }
     } catch let err as AudioEngineError {
       guard generation == activeGeneration else { return }
@@ -162,12 +159,8 @@ public actor PlaybackEngine: PlaybackControlling {
 
   /// Stops whatever was playing and opens a new generation for `postId`.
   func beginSession(postId: String, intent: PlaybackTransportIntent) async -> UInt64 {
-    if let previousPostId = timeline.activePostId, previousPostId != postId {
-      await persistCurrentPlaybackPosition(force: true)
-    }
     activeGeneration &+= 1
     let generation = activeGeneration
-    pendingResumeTargetMs = nil
     session.begin(postId: postId, intent: intent)
     clearRenderQueue()
     await mixer.stopRendering()

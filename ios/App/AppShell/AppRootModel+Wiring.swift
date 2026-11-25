@@ -123,6 +123,9 @@ extension AppRootModel {
       nowPlaying.$display.map(\.postId).removeDuplicates().dropFirst().sink { [weak self] _ in
         self?.objectWillChange.send()
       },
+      nowPlaying.$restoredPlayback.removeDuplicates().dropFirst().sink { [weak self] _ in
+        self?.objectWillChange.send()
+      },
       settings.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
       home.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
     ]
@@ -151,12 +154,14 @@ extension AppRootModel {
       await syncRemoteAccountAndPosts()
       await home.load()
     } else {
+      await nowPlaying.restoreLastPlayback(nil)
       await deactivateLocalUserState()
     }
   }
 
   private func restoreLocalUserStateOnSignIn() async {
-    if let persisted = await activateLocalUserState() {
+    let activated = await activateLocalUserState()
+    if let persisted = activated.preferences {
       let restoredPrefs = persisted.toSettingsPreferences()
       settings.applyPersistedPreferences(restoredPrefs)
       await nowPlaying.setRate(restoredPrefs.defaultRate)
@@ -177,6 +182,7 @@ extension AppRootModel {
     await home.load()
     await playlist.refresh()
     await notices.refresh()
+    await nowPlaying.restoreLastPlayback(activated.currentPlayback)
   }
 
   private func saveCurrentLocalPreferences() async {

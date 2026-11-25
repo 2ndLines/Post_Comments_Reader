@@ -181,7 +181,8 @@ struct LocalUserPersistenceTests {
     #expect(restoredBookmarks.first?.offsetMs == 4_500)
   }
 
-  @Test func `Playback position persists locally only, isolates accounts, and shreds cleanly`()
+  @Test
+  func `Current playback postId and subtitle number persist locally, isolate accounts, and shred`()
     async throws
   {
     let tempDir = makeTempDir("pcr_persist_pos")
@@ -189,23 +190,22 @@ struct LocalUserPersistenceTests {
     let keychain = InMemoryPersistenceKeychain()
     let store1 = try EncryptedLocalUserStateStore(directory: tempDir, keychain: keychain)
     await store1.activateAccount(accountId: "acc_one")
-    await store1.savePosition(
-      PlaybackPositionRecord(
-        postId: "post_long", positionMs: 42_500, durationMs: 120_000, unitId: "u_c3",
-        updatedAtEpochMs: 10_000))
+    await store1.saveCurrentPlayback(
+      PlaybackPositionRecord(postId: "post_long", subtitleUnitId: "u_c3", subtitleNumber: 4))
 
-    // Cold restart for same account restores exact position.
+    // Cold restart for same account restores exact postId and subtitle number.
     let store2 = try EncryptedLocalUserStateStore(directory: tempDir, keychain: keychain)
     await store2.activateAccount(accountId: "acc_one")
-    let restored = await store2.loadPosition(postId: "post_long")
-    #expect(restored?.positionMs == 42_500)
-    #expect(restored?.unitId == "u_c3")
+    let restored = await store2.loadCurrentPlayback()
+    #expect(restored?.postId == "post_long")
+    #expect(restored?.subtitleUnitId == "u_c3")
+    #expect(restored?.subtitleNumber == 4)
 
-    // Different account cannot see acc_one's position.
+    // Different account cannot see acc_one's current playback record.
     await store2.activateAccount(accountId: "acc_two")
-    #expect(await store2.loadPosition(postId: "post_long") == nil)
+    #expect(await store2.loadCurrentPlayback() == nil)
 
-    // Pushing preferences to BFF never uploads playback position.
+    // Pushing preferences to BFF never uploads current playback info.
     let transport = StubPersistenceTransport()
     let config = BffRuntimeConfig(
       defaultRegion: .cnRegion,
@@ -225,14 +225,42 @@ struct LocalUserPersistenceTests {
     let requests = await transport.recordedRequests
     #expect(!requests.isEmpty)
     for req in requests {
-      #expect(!req.bodyText.contains("position"))
-      #expect(!req.bodyText.contains("42500"))
+      #expect(!req.bodyText.contains("subtitle"))
+      #expect(!req.bodyText.contains("post_long"))
     }
 
     // Shredding wipes all persisted state and encryption key.
     await store2.shredAllUserState()
     let store3 = try EncryptedLocalUserStateStore(directory: tempDir, keychain: keychain)
     await store3.activateAccount(accountId: "acc_one")
-    #expect(await store3.loadPosition(postId: "post_long") == nil)
+    #expect(await store3.loadCurrentPlayback() == nil)
+  }
+
+  @Test func `Cold start shows last played post and subtitle number, tap plays that subtitle`()
+    async
+  {
+    let stubController = StubPlaybackController()
+    let model = NowPlayingViewModel(
+      controller: stubController, resumer: stubController, seeker: stubController,
+      epochMsProvider: { 1_000 })
+    var jumpedPostId: String?
+    var jumpedUnitId: String?
+    model.onJumpToUnit = { postId, unitId, _ in
+      jumpedPostId = postId
+      jumpedUnitId = unitId
+    }
+
+    await model.restoreLastPlayback(
+      PlaybackPositionRecord(postId: "post_last", subtitleUnitId: "u_c2", subtitleNumber: 3))
+    #expect(model.display == .idle)
+    #expect(model.activePostId == "post_last")
+    #expect(model.canTogglePlayback)
+    #expect(model.miniBarSubtitle.contains("#3"))
+    #expect(model.restoredPlaybackBannerText?.contains("#3") == true)
+
+    // Tapping play starts directly from that subtitle unit without caching play/pause state.
+    await model.togglePlayPause()
+    #expect(jumpedPostId == "post_last")
+    #expect(jumpedUnitId == "u_c2")
   }
 }

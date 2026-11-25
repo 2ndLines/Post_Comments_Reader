@@ -72,12 +72,17 @@ struct PersistedUserPreferences: Codable, Sendable, Equatable {
 }
 
 /// Account-scoped encrypted local user state envelope.
-/// Playback positions live strictly inside this local file and are never uploaded to cloud services.
+/// Current playback cursor (postId + subtitle number) lives strictly on-device and never uploads.
 struct PersistedLocalUserState: Codable, Sendable, Equatable {
-  var schemaVersion: Int = 1
+  var schemaVersion: Int = 2
   var library = PersistedLibrarySnapshot()
   var queue = PersistedQueueSnapshot()
   var preferences: PersistedUserPreferences?
   var notices: [AppNotice] = []
-  var playbackPositions: [String: PlaybackPositionRecord] = [:]
+  var currentPlayback: PlaybackPositionRecord?
+}
+
+struct ActivatedLocalUserState: Sendable, Equatable {
+  let preferences: PersistedUserPreferences?
+  let currentPlayback: PlaybackPositionRecord?
 }

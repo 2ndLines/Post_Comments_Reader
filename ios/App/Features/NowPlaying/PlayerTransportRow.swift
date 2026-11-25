@@ -28,7 +28,7 @@ struct PlayerTransportRow: View {
           .frame(width: 64, height: 64).background(DSColor.primary, in: Circle())
           .shadow(color: DSColor.primary.opacity(0.3), radius: 8, y: 4)
       }
-      .buttonStyle(DSPressStyle()).disabled(!model.display.controlsEnabled)
+      .buttonStyle(DSPressStyle()).disabled(!model.canTogglePlayback)
       .accessibilityLabel(model.display.isPlaying ? NowPlayingCopy.pause : NowPlayingCopy.play)
       .accessibilityIdentifier("player.playPauseButton")
       Spacer(minLength: 0)

@@ -29,6 +29,7 @@ struct PlaybackTimelineTracker: Sendable {
   var activeAuthorLabel = ""
   var activeSourceDomain = ""
   var activeSourceLang: String?
+  var postUnitIds: [String] = []
   var chapters: [ChapterTimelineEntry] = []
   var utteranceTimings: [UtteranceTimingEntry] = []
   var announcedChapterIds: Set<String> = []
@@ -53,6 +54,7 @@ struct PlaybackTimelineTracker: Sendable {
     activeAuthorLabel = firstBody?.isAnonymous == true ? "匿名作者" : (firstBody?.authorId ?? "")
     activeSourceDomain = post.sourceDomain
     activeSourceLang = post.detectedSourceLang
+    postUnitIds = post.units.map(\.unitId)
     chapters = []
     utteranceTimings = []
     announcedChapterIds = []
@@ -139,5 +141,16 @@ struct PlaybackTimelineTracker: Sendable {
   var activeUnitId: String {
     let playing = utteranceTimings.last(where: { $0.startMs <= positionMs })?.unitId
     return playing ?? activeChapter?.unitIds.first ?? "u_unknown"
+  }
+
+  /// 1-based subtitle number for the active unit (or a specified unitId), matching post unit order.
+  func subtitleNumber(for unitId: String?) -> Int {
+    if let unitId, let idx = postUnitIds.firstIndex(of: unitId) {
+      return idx + 1
+    }
+    if let timingIdx = utteranceTimings.lastIndex(where: { $0.startMs <= positionMs }) {
+      return timingIdx + 1
+    }
+    return 1
   }
 }

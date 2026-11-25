@@ -51,6 +51,8 @@ extension String {
       "Sanitized diagnostics copied (no posts, URLs, or credentials)",
     "诊断记录仅保存在本机，不包含原帖正文、外链、邮箱或登录凭证。":
       "Diagnostics stay on this device and never include post text, URLs, email, or credentials.",
+    "字幕": "Subtitle",
+    "上次听到": "Last played",
   ]
 
   /// Looks the text up in the language chosen in settings; falls back to the English table for

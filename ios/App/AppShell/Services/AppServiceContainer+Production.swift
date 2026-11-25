@@ -168,13 +168,16 @@ extension AppServiceContainer {
 
   private static func performActivateLocalUserState(
     storage: ProductionStorageBundle, services: ProductionFeatureServices
-  ) async -> PersistedUserPreferences? {
+  ) async -> ActivatedLocalUserState {
     let accountId = await services.sessionStore.currentAccountId()
     await storage.userStateStore?.activateAccount(accountId: accountId)
     await services.library.reloadForActiveAccount()
     await services.queue.reloadForActiveAccount()
     await services.notices.reloadForActiveAccount()
-    return await storage.userStateStore?.loadUserPreferences()
+    return ActivatedLocalUserState(
+      preferences: await storage.userStateStore?.loadUserPreferences(),
+      currentPlayback: await storage.userStateStore?.loadCurrentPlayback()
+    )
   }
 
   private static func performDeactivateLocalUserState(

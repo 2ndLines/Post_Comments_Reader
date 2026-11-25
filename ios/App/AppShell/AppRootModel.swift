@@ -31,7 +31,7 @@ final class AppRootModel: ObservableObject {
     (String, Set<String>, PerPostOverride, DirectorPreferences) async -> Void
   let applyEngineLanguagePreferences: (String, Set<String>, PerPostOverride) async -> Void
   let applyTelemetryRegion: (RegionCode) async -> Void
-  let activateLocalUserState: () async -> PersistedUserPreferences?
+  let activateLocalUserState: () async -> ActivatedLocalUserState
   let deactivateLocalUserState: () async -> Void
   let persistLocalUserPreferences: (PersistedUserPreferences) async -> Void
   var libraryObservationTask: Task<Void, Never>?

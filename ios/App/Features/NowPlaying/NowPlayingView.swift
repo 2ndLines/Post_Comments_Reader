@@ -56,9 +56,23 @@ struct NowPlayingView: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 12) {
             if let message = model.display.banner.message { banner(message) }
-            if model.transcript.isEmpty {
+            if let restoredText = model.restoredPlaybackBannerText {
+              Button {
+                Task { await model.playRestoredPlayback() }
+              } label: {
+                HStack(spacing: 8) {
+                  Image(systemName: "play.circle.fill").foregroundStyle(DSColor.primary)
+                  Text(restoredText).dsText(.secondary).foregroundStyle(DSColor.foreground)
+                  Spacer(minLength: 0)
+                }
+                .padding(12)
+                .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.inset))
+              }
+              .buttonStyle(.plain)
+            }
+            if model.transcript.isEmpty, model.restoredPlaybackBannerText == nil {
               loadingPlaceholder
-            } else {
+            } else if !model.transcript.isEmpty {
               ForEach(model.transcript) { line in
                 if line.id == 1 { chapterHeading.padding(.top, 12) }
                 block(for: line).id(line.id)
@@ -105,7 +119,7 @@ struct NowPlayingView: View {
         PlaybackOptionsView(model: model, onClose: { activeSheet = nil })
       case .playlist:
         PlaylistView(
-          model: playlist, currentPostId: model.display.postId,
+          model: playlist, currentPostId: model.activePostId,
           isPlaying: model.display.isPlaying,
           onPlay: { card in
             activeSheet = nil
@@ -127,7 +141,7 @@ struct NowPlayingView: View {
   }
 
   private func neighbour(offset: Int) -> PostCardModel? {
-    guard let index = playlist.items.firstIndex(where: { $0.postId == model.display.postId })
+    guard let index = playlist.items.firstIndex(where: { $0.postId == model.activePostId })
     else { return nil }
     let target = index + offset
     return playlist.items.indices.contains(target) ? playlist.items[target] : nil

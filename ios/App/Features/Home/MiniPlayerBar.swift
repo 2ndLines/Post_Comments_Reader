@@ -10,13 +10,17 @@ struct MiniPlayerBar: View {
     HStack(spacing: 10) {
       Button(action: onOpen) {
         HStack(spacing: 10) {
-          Text(model.activeSpeakerInitial).dsText(.listRow).fontWeight(.semibold)
-            .foregroundStyle(DSColor.primary).frame(width: 46, height: 46)
-            .background(DSColor.primary.opacity(0.12), in: Circle())
+          Text(
+            model.activeSpeakerInitial.isEmpty
+              ? String(title.prefix(1)).uppercased() : model.activeSpeakerInitial
+          )
+          .dsText(.listRow).fontWeight(.semibold)
+          .foregroundStyle(DSColor.primary).frame(width: 46, height: 46)
+          .background(DSColor.primary.opacity(0.12), in: Circle())
           VStack(alignment: .leading, spacing: 1) {
             Text(title).dsText(.listRow).fontWeight(.semibold).foregroundStyle(DSColor.foreground)
               .lineLimit(1)
-            Text(model.activeSpeaker).dsText(.caption).foregroundStyle(DSColor.mutedForeground)
+            Text(model.miniBarSubtitle).dsText(.caption).foregroundStyle(DSColor.mutedForeground)
           }
           Spacer(minLength: 0)
         }

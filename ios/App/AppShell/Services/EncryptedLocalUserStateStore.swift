@@ -7,7 +7,6 @@ import SharedKit
 actor EncryptedLocalUserStateStore: PlaybackPositionPersisting {
   private static let keyAccount = "local.user.state.dek.v1"
   private static let defaultScopeId = "default"
-  private static let maxStoredPositions = 500
 
   private let directory: URL
   private let keychain: any KeychainStoring
@@ -84,34 +83,22 @@ actor EncryptedLocalUserStateStore: PlaybackPositionPersisting {
     await persistCurrentScope()
   }
 
-  func savePosition(_ record: PlaybackPositionRecord) async {
+  func saveCurrentPlayback(_ record: PlaybackPositionRecord) async {
     await loadCurrentScopeIfNeeded()
-    cachedState.playbackPositions[record.postId] = record
-    if cachedState.playbackPositions.count > Self.maxStoredPositions {
-      let trimmed = cachedState.playbackPositions.values
-        .sorted { $0.updatedAtEpochMs > $1.updatedAtEpochMs }
-        .prefix(Self.maxStoredPositions)
-      cachedState.playbackPositions = Dictionary(
-        uniqueKeysWithValues: trimmed.map { ($0.postId, $0) })
-    }
+    guard cachedState.currentPlayback != record else { return }
+    cachedState.currentPlayback = record
     await persistCurrentScope()
   }
 
-  func loadPosition(postId: String) async -> PlaybackPositionRecord? {
+  func loadCurrentPlayback() async -> PlaybackPositionRecord? {
     await loadCurrentScopeIfNeeded()
-    return cachedState.playbackPositions[postId]
+    return cachedState.currentPlayback
   }
 
-  func clearPosition(postId: String) async {
+  func clearCurrentPlayback() async {
     await loadCurrentScopeIfNeeded()
-    guard cachedState.playbackPositions.removeValue(forKey: postId) != nil else { return }
-    await persistCurrentScope()
-  }
-
-  func clearAllPositions() async {
-    await loadCurrentScopeIfNeeded()
-    guard !cachedState.playbackPositions.isEmpty else { return }
-    cachedState.playbackPositions.removeAll()
+    guard cachedState.currentPlayback != nil else { return }
+    cachedState.currentPlayback = nil
     await persistCurrentScope()
   }
 
