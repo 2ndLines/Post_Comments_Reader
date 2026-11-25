@@ -20,6 +20,7 @@ struct HomeView: View {
         }
         .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 120)
       }
+      .refreshable { await model.refresh() }
       .accessibilityIdentifier("home.scrollView")
       .overlay(alignment: .bottom) {
         // With the mini player up, the player draws its own fade along its top edge.

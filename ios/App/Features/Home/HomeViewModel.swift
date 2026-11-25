@@ -74,6 +74,14 @@ final class HomeViewModel: ObservableObject {
     phase = .loaded
   }
 
+  /// Pull-to-refresh: keeps the current list on screen (the system spinner shows progress)
+  /// instead of swapping it for the full-page loading state.
+  func refresh() async {
+    posts = await library.posts(in: tab)
+    for card in posts { seenCards[card.postId] = card }
+    phase = .loaded
+  }
+
   func select(_ next: HomeFeedTab) async {
     guard next != tab else { return }
     tab = next

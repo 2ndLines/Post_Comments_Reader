@@ -48,6 +48,20 @@ struct HomeViewModelTests {
     #expect(started == ["s", "p"])
   }
 
+  @Test func `Pull to refresh reloads feed without showing loading state`() async {
+    let spy = SpyServices()
+    let library = StubPostLibrary(recommended: [card("p")])
+    let model = HomeViewModel(library: library, queue: spy, playback: spy, quota: spy)
+    await model.select(.favorites)
+    #expect(model.posts.isEmpty)
+    try? await library.setFavorite(postId: "p", isFavorite: true)
+    let refreshing = Task { await model.refresh() }
+    #expect(model.phase == .loaded)
+    await refreshing.value
+    #expect(model.phase == .loaded)
+    #expect(model.posts.map(\.postId) == ["p"])
+  }
+
   @Test func `Mini player title survives switching tabs`() async {
     let (model, _) = makeModel(recommended: [card("p")])
     await model.load()
