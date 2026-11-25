@@ -16,7 +16,7 @@ import {
   Video,
   Volume2,
 } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertBanner,
   CopyableHash,
@@ -90,6 +90,10 @@ const INITIAL_IMPORT_STATE: ImportFormState = {
 
 function toErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : "请求失败";
+}
+
+function hasNonWhitespaceText(value: string): boolean {
+  return value.replace(/(?:\s|\u200B|\u200C|\u200D|\uFEFF)+/g, "").length > 0;
 }
 
 function formatMediaKindLabel(kind: RecommendedMediaKind): string {
@@ -867,6 +871,7 @@ function DetailAndAuditionSideSheet(props: {
   readonly onAuditionSlice: (slice: RecommendedWarmupSlice) => Promise<void>;
 }): ReactNode {
   const detail = props.detail;
+  const lastPostIdRef = useRef<string | null>(null);
   const [title, setTitle] = useState("");
   const [excerpt, setExcerpt] = useState("");
   const [mediaKind, setMediaKind] = useState<RecommendedMediaKind>("NONE");
@@ -874,8 +879,18 @@ function DetailAndAuditionSideSheet(props: {
   const [status, setStatus] = useState<RecommendedFeedStatus>("DRAFT");
 
   useEffect(() => {
-    if (!detail) return;
-    setTitle(detail.card.title);
+    if (!detail) {
+      lastPostIdRef.current = null;
+      return;
+    }
+    const isNewPost = lastPostIdRef.current !== detail.post_id;
+    lastPostIdRef.current = detail.post_id;
+    setTitle((prev) => {
+      if (isNewPost || !hasNonWhitespaceText(prev) || prev.trim() === detail.card.title) {
+        return detail.card.title;
+      }
+      return prev;
+    });
     setExcerpt(detail.card.excerpt);
     setMediaKind(detail.card.media_kind);
     setSortOrder(detail.sort_order);
@@ -1277,12 +1292,17 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
 
   const handleSummarize = async (postId: string) => {
     await runAction(async () => {
+      const previousTitle = detail?.post_id === postId ? detail.card.title : "";
       const res = await props.client.summarizeRecommendedFeedPost(postId);
       if (detail?.post_id === postId) {
         setDetail(res.item);
       }
+      const keptOriginalTitle =
+        hasNonWhitespaceText(previousTitle) && res.item.card.title === previousTitle;
       setFeedback(
-        `已重新生成 ${postId} 的标题和摘要，使用模型 ${res.item.summary_meta?.model_id ?? "routed"}。`,
+        keptOriginalTitle
+          ? `已重新生成 ${postId} 的摘要（保留原标题），使用模型 ${res.item.summary_meta?.model_id ?? "routed"}。`
+          : `已重新生成 ${postId} 的标题和摘要，使用模型 ${res.item.summary_meta?.model_id ?? "routed"}。`,
       );
       await reload();
     });

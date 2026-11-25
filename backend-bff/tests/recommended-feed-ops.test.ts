@@ -604,10 +604,17 @@ describe("Recommended Feed Persistence, Ops Lifecycle, Warmup & Emergency Takedo
       });
       expect(xImp2.status).toBe(201);
       const x2 = (await xImp2.json()) as {
-        item: { post_id: string; summary_meta: { source: string } };
+        item: {
+          post_id: string;
+          card: { title: string; excerpt: string };
+          summary_meta: { source: string };
+        };
       };
       expect(x2.item.summary_meta.source).toBe("manual");
+      const originalX2Title = x2.item.card.title;
+      expect(originalX2Title.trim().length).toBeGreaterThan(0);
 
+      // Re-summarizing a post with an existing non-blank title must preserve the title and update only the excerpt
       const reSum = await runtime.app.request(`/v2/ops/feed/posts/${x2.item.post_id}/summarize`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -615,10 +622,52 @@ describe("Recommended Feed Persistence, Ops Lifecycle, Warmup & Emergency Takedo
       });
       expect(reSum.status).toBe(200);
       const reSumJson = (await reSum.json()) as {
+        item: { card: { title: string; excerpt: string } };
         summary_meta: { source: string; model_id: string };
       };
       expect(reSumJson.summary_meta.source).toBe("llm");
       expect(reSumJson.summary_meta.model_id).toBe("gemini-2.5-flash");
+      expect(reSumJson.item.card.title).toBe(originalX2Title);
+      expect(reSumJson.item.card.excerpt).toBe(
+        "Routing backend LLM calls through a standard API enables automatic regional failover.",
+      );
+
+      // Re-summarizing a post whose title is whitespace-only must populate both title and excerpt
+      const blankTitleImport = await runtime.app.request("/v2/ops/feed/posts/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "structured",
+          post_id: "feed_blank_title_sum_01",
+          title: "   \t\u3000  ",
+          auto_summarize: false,
+          units: [
+            {
+              unit_kind: "POST_BODY",
+              author_id: "author_blank_title",
+              clean_text:
+                "A public thread discussing unified LLM routing across regional gateways.",
+            },
+          ],
+        }),
+      });
+      expect(blankTitleImport.status).toBe(201);
+      const reSumBlank = await runtime.app.request(
+        "/v2/ops/feed/posts/feed_blank_title_sum_01/summarize",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ summary_lang: "en-US" }),
+        },
+      );
+      expect(reSumBlank.status).toBe(200);
+      const reSumBlankJson = (await reSumBlank.json()) as {
+        item: { card: { title: string; excerpt: string } };
+      };
+      expect(reSumBlankJson.item.card.title).toBe("Unified LLM Router Design Notes");
+      expect(reSumBlankJson.item.card.excerpt).toBe(
+        "Routing backend LLM calls through a standard API enables automatic regional failover.",
+      );
 
       // 3. X ad/login shell placeholder must be blocked (422 X_TWEET_FETCH_BLOCKED)
       const xBlocked = await runtime.app.request("/v2/ops/feed/posts/import", {

@@ -48,6 +48,10 @@ function respondError(c: Context, err: BffError): Response {
   );
 }
 
+function hasNonWhitespaceText(value: string): boolean {
+  return value.replace(/(?:\s|\u200B|\u200C|\u200D|\uFEFF)+/g, "").length > 0;
+}
+
 async function parseJsonBodyOrNull(c: Context): Promise<unknown> {
   try {
     return (await c.req.json()) as unknown;
@@ -301,8 +305,9 @@ async function handleSummarizeFeedPost(
     return respondError(c, llmResult.error);
   }
 
+  const hasExistingTitle = hasNonWhitespaceText(existing.card.title);
   const applied = deps.feedStore.applySummaryMetadata(postId, {
-    title: llmResult.value.title,
+    ...(hasExistingTitle ? {} : { title: llmResult.value.title }),
     excerpt: llmResult.value.excerpt,
     summaryMeta: {
       source: "llm",
