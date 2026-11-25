@@ -16,3 +16,13 @@
 * **禁止跳过双重哈希硬断言**：播放引擎解码任何语句前，必须先比对服务端回传的 `text_sha256` 与本地单元指纹逐字节一致，并在下载音频分片后校验 `audio_sha256` 通过后方可送入解码器；任一失配必须立即阻断会话并记录完整性安全计数。
 * **第三方平台登录凭证零出库**：站点登录 Cookie 仅允许存入主程序独占 Keychain 访问组（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`），严禁写入 SQLite、`UserDefaults` 或 `App Groups` 共享目录。
 * **禁止后台轮询剪贴板**：外链粘贴仅允许响应用户显式点击授权控件，严禁在应用激活时静默读取 `UIPasteboard`。
+
+## 4. iOS 测试现代化规范（Swift Testing）
+* **单元测试一律使用 Swift Testing**：`SharedKitTests`、`IngestKitTests`、`AudioEngineTests`、`FeaturesTests` 中所有新增与重构用例必须使用 `import Testing`（严禁新增 `import XCTest`、`XCTestCase`、`XCTAssert*`、`XCTUnwrap` 或 `XCTFail`）。
+* **推荐写法**：
+  * 测试套件优先使用值语义 `struct`（仅在需要 `deinit` 清理时才使用 `final class` / `actor`）；
+  * 测试函数去掉 `test` 前缀，采用 `@Test` 配合句式原始标识符描述行为（如 ``@Test func `Auth phase gate only opens when signed in`()``）；
+  * 断言统一使用 `#expect(...)`、前置解包/中断使用 `try #require(...)`、异常校验使用 `#expect(throws:)`（禁止用 `do { ... Issue.record(...) } catch { ... }` 替代）；
+  * 多组同构输入使用 `@Test(arguments:)` 参数化，避免手写循环或复制粘贴用例；
+  * 仅在被测对象明确要求主线程隔离或共享可变状态时才标注 `@MainActor` 或 `@Suite(.serialized)`，不要防御性滥加。
+* **唯一允许保留 `XCTest` 的例外**：`PostCommentsReaderUITests`（`bundle.ui-testing` / `XCUIApplication`，本机 Xcode 工具链在 UI 测试包内禁用 `Testing` 模块）以及依赖 `XCTestCase.measure` 的性能度量用例。

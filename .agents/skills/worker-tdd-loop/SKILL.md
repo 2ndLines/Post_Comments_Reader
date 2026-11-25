@@ -22,6 +22,7 @@ description: >-
    * Write deterministic tests covering normal, boundary, persistence, and error cases.
    * Respect complexity limits (BFF `<= 12`, Web `<= 15`), physical unit suffixes (`Ms`/`_ms`, `Sec`/`_sec`, `Bytes`/`_bytes`, `Lufs`/`_lufs`, `Dbtp`/`_dbtp`), zero banned platform vanity terms, zero inline lint suppressions, and zero `user_id` inside `backend-orchestrator/src/`.
    * **[Promoted Rule — `BIOME_COGNITIVE_COMPLEXITY`]**: Biome counts every `??` (nullish coalescing) and `?.` (optional chaining) branch toward cognitive complexity; extract field-default normalizers and sub-route handlers into small top-level pure functions (`<= 10` complexity) and never use `!` non-null assertions or `any`.
+   * **iOS Swift Testing Standard**: All new or modified iOS unit tests (`SharedKitTests`, `IngestKitTests`, `AudioEngineTests`, `FeaturesTests`) MUST use modern Swift Testing (`import Testing`, `struct` suites, `@Test`, `#expect`, `try #require`, `#expect(throws:)`, `@Test(arguments:)`) per `ios/AGENTS.md` Section 4; `XCTest` is restricted to `PostCommentsReaderUITests` (`XCUIApplication`) and `measure` benchmarks.
 5. **Evidence-Gated Sub-TODO Checkoff**:
    * As you complete and verify each sub-task, check it off `- [x]` **with inline evidence** (`file path` + `passing test name / exit code`). Never check off an unverified item.
 6. **Mistake Logging**:

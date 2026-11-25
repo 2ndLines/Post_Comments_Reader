@@ -117,20 +117,14 @@ struct DiagnosticsAndFaultClassifierTests {
       postStore: InMemoryFallbackPostStore(), epochMsProvider: { 1_700_000_000_000 },
       networkMonitor: network, diagnostics: store)
 
-    do {
+    await #expect(throws: SignInFailure.serviceUnavailable) {
       _ = try await auth.requestEmailCode(email: "test_bench@gmail.com")
-      Issue.record("Expected serviceUnavailable error")
-    } catch {
-      #expect(error == .serviceUnavailable)
     }
 
     let body503 = Data(#"{"error_code":"UPSTREAM_DOWN","trace_id":"tr_auth_503"}"#.utf8)
     await transport.setMode(.http(statusCode: 503, body: body503))
-    do {
+    await #expect(throws: SignInFailure.serviceUnavailable) {
       _ = try await auth.requestEmailCode(email: "test_bench@gmail.com")
-      Issue.record("Expected serviceUnavailable error for HTTP 503")
-    } catch {
-      #expect(error == .serviceUnavailable)
     }
 
     let events = await store.recentEvents(limit: 10)
