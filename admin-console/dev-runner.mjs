@@ -15,31 +15,59 @@ const childEnv = {
   VITE_ADMIN_REGION: process.env.VITE_ADMIN_REGION ?? adminRegion,
 };
 
+const isPosix = process.platform !== "win32";
+
 const children = [
-  spawn("pnpm", ["--dir", path.join(ROOT, "server"), "run", "dev"], {
+  spawn(process.execPath, ["--experimental-transform-types", "--no-warnings", "src/dev-server.ts"], {
+    cwd: path.join(ROOT, "server"),
     stdio: ["pipe", "inherit", "inherit"],
     env: childEnv,
+    detached: isPosix,
   }),
   spawn("pnpm", ["--dir", path.join(ROOT, "web"), "run", "dev"], {
     stdio: ["pipe", "inherit", "inherit"],
     env: childEnv,
+    detached: isPosix,
   }),
 ];
+
+function terminateChildTree(child) {
+  if (!child.pid) return;
+  if (isPosix) {
+    try {
+      process.kill(-child.pid, "SIGTERM");
+      return;
+    } catch {
+      // Fall through if process group already exited
+    }
+  }
+  if (!child.killed) {
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      // Ignore already exited child
+    }
+  }
+}
 
 let shuttingDown = false;
 function shutdown(exitCode = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
   for (const child of children) {
-    if (!child.killed) {
-      child.kill("SIGTERM");
-    }
+    terminateChildTree(child);
   }
   setTimeout(() => process.exit(exitCode), 150).unref();
 }
 
 process.on("SIGINT", () => shutdown(0));
 process.on("SIGTERM", () => shutdown(0));
+process.on("SIGHUP", () => shutdown(0));
+process.on("exit", () => {
+  for (const child of children) {
+    terminateChildTree(child);
+  }
+});
 
 for (const child of children) {
   child.on("exit", (code) => {
