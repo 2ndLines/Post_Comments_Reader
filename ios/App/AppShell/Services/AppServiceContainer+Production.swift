@@ -213,7 +213,8 @@ extension AppServiceContainer {
       renderBackend: AVAudioEngineRenderBackend(), audioTransport: audioTransport)
     let localReading = LocalReadingCoordinator(
       postStore: storage.postStore, integrityGate: integrityGate,
-      speechSynthesizer: SystemLocalSpeechSynthesizer()
+      speechSynthesizer: SystemLocalSpeechSynthesizer(),
+      textTranslator: SystemLocalTextTranslator()
     )
     let networkMonitor = SystemNetworkStatusMonitor()
     let engine = PlaybackEngine(

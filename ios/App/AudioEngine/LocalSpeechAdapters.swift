@@ -20,8 +20,8 @@ public protocol LocalTextTranslating: Sendable {
     -> String
 }
 
-/// Placeholder until the system Translation framework is wired in: every pair is unavailable, so
-/// foreign posts are skipped locally rather than read untranslated.
+/// Translator that never has a pack (tests, previews). Production uses `SystemLocalTextTranslator`.
+/// Foreign posts are then skipped locally rather than read untranslated.
 public struct SystemUnavailableLocalTranslator: LocalTextTranslating {
   public init() {}
 
