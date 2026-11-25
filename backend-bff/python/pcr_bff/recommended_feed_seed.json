@@ -1,0 +1,181 @@
+[
+  {
+    "card": {
+      "post_id": "sample_bifl_espresso_01",
+      "title": "商用半自动咖啡机七年维护实测复盘",
+      "source_domain": "public.samples.internal",
+      "source_url": "https://public.samples.internal/posts/sample_bifl_espresso_01",
+      "excerpt": "一台双锅炉家用机连续使用七年的水垢排查、垫圈更换与温控稳定性记录。",
+      "media_kind": "NONE",
+      "is_sample": true,
+      "is_favorite": false,
+      "detected_source_lang": "zh-CN"
+    },
+    "canonical": {
+      "post_id": "sample_bifl_espresso_01",
+      "source_url": "https://public.samples.internal/posts/sample_bifl_espresso_01",
+      "source_domain": "public.samples.internal",
+      "client_cache_domain": "PUBLIC",
+      "detected_source_lang": "zh-CN",
+      "video_chapter": {
+        "has_video": false,
+        "video_chapter_mode": "NONE",
+        "detected_audio_lang": null
+      },
+      "units": [
+        {
+          "unit_id": "u_espresso_op",
+          "unit_kind": "POST_BODY",
+          "author_id": "author_espresso_op",
+          "is_anonymous": false,
+          "parent_id": null,
+          "dom_confidence": 1,
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 0,
+          "published_offset_hours": 0,
+          "clean_text": "这台双锅炉咖啡机用了整整七年，唯一换过三次的是冲煮头硅胶密封圈，每两年除垢一次直到现在压力依然稳定在九巴。",
+          "text_sha256": "7d30be31fd6441da60e6c1964f1f2e799fd41351136dd698f1837988f7933eee"
+        },
+        {
+          "unit_id": "u_espresso_c1",
+          "unit_kind": "COMMENT",
+          "author_id": "author_water_tech",
+          "is_anonymous": false,
+          "parent_id": "u_espresso_op",
+          "dom_confidence": 1,
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 0,
+          "published_offset_hours": 1.5,
+          "clean_text": "硬水地区一定要装软水滤芯，柠檬酸浓度太高反而容易腐蚀黄铜锅炉焊接处。",
+          "text_sha256": "09915eac3b3776884c17b4c2f4a6b815a8f8815c0672ae962566df32310e4b73"
+        },
+        {
+          "unit_id": "u_espresso_c2",
+          "unit_kind": "COMMENT",
+          "author_id": "author_repair_bench",
+          "is_anonymous": false,
+          "parent_id": "u_espresso_c1",
+          "dom_confidence": 1,
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 0,
+          "published_offset_hours": 3,
+          "clean_text": "补充一点：硅胶圈建议买食品级黑色氟橡胶，耐高温不易发硬。",
+          "text_sha256": "9462cdf35d426e5387b4bd669a1ba6f5e737847f2c9e3c577ff8d06aac1c4b6a"
+        }
+      ]
+    }
+  },
+  {
+    "card": {
+      "post_id": "feed_hn_anc_transparency_01",
+      "title": "Using Transparency Mode Without Missing Station Announcements",
+      "source_domain": "news.ycombinator.com",
+      "source_url": "https://news.ycombinator.com/item?id=41000001",
+      "excerpt": "Practical audio ducking and EQ tips for listening to spoken threads during rail commutes.",
+      "media_kind": "IMAGE",
+      "is_sample": false,
+      "is_favorite": false,
+      "detected_source_lang": "en-US"
+    },
+    "canonical": {
+      "post_id": "feed_hn_anc_transparency_01",
+      "source_url": "https://news.ycombinator.com/item?id=41000001",
+      "source_domain": "news.ycombinator.com",
+      "client_cache_domain": "PUBLIC",
+      "detected_source_lang": "en-US",
+      "video_chapter": {
+        "has_video": false,
+        "video_chapter_mode": "NONE",
+        "detected_audio_lang": null
+      },
+      "units": [
+        {
+          "unit_id": "u_anc_op",
+          "unit_kind": "POST_BODY",
+          "author_id": "author_commuter_dev",
+          "is_anonymous": false,
+          "parent_id": null,
+          "dom_confidence": 1,
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 0,
+          "published_offset_hours": 0,
+          "clean_text": "When listening to podcasts on the train, setting spoken loudness near minus sixteen LUFS keeps voices clear while letting station chimes cut through safely.",
+          "text_sha256": "238884e5c300256d2e2cc65bde793bdacd06e6478585ab505ee7cb0c7747e0ec"
+        },
+        {
+          "unit_id": "u_anc_c1",
+          "unit_kind": "COMMENT",
+          "author_id": "author_dsp_eng",
+          "is_anonymous": false,
+          "parent_id": "u_anc_op",
+          "dom_confidence": 1,
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 0,
+          "published_offset_hours": 1,
+          "clean_text": "Keeping inter-utterance pauses slightly wider around three hundred fifty milliseconds also makes announcements easy to notice without rewinding.",
+          "text_sha256": "74cc4796b2ca2b409cf4894b8bf9b35325e4e242211d4e7aa19280124ffec7d7"
+        }
+      ]
+    }
+  },
+  {
+    "card": {
+      "post_id": "feed_reddit_usb_c_power_02",
+      "title": "Why Some USB-C Cables Drop From 100W to 15W Mid-Charge",
+      "source_domain": "www.reddit.com",
+      "source_url": "https://www.reddit.com/r/hardware/comments/usb_c_emarker_notes",
+      "excerpt": "Field measurements on e-marker negotiation retries, connector heating, and cable resistance.",
+      "media_kind": "NONE",
+      "is_sample": false,
+      "is_favorite": false,
+      "detected_source_lang": "en-US"
+    },
+    "canonical": {
+      "post_id": "feed_reddit_usb_c_power_02",
+      "source_url": "https://www.reddit.com/r/hardware/comments/usb_c_emarker_notes",
+      "source_domain": "www.reddit.com",
+      "client_cache_domain": "PUBLIC",
+      "detected_source_lang": "en-US",
+      "video_chapter": {
+        "has_video": false,
+        "video_chapter_mode": "NONE",
+        "detected_audio_lang": null
+      },
+      "units": [
+        {
+          "unit_id": "u_usbc_op",
+          "unit_kind": "POST_BODY",
+          "author_id": "author_power_lab",
+          "is_anonymous": false,
+          "parent_id": null,
+          "dom_confidence": 1,
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 0,
+          "published_offset_hours": 0,
+          "clean_text": "If an e-marker chip overheats inside a tight charger housing, the PD controller renegotiates down to five volts at three amps as a thermal safeguard.",
+          "text_sha256": "e990292c60a1a53b69a8229f9da203784fb1f53700ce4549f3699a6fc11804ee"
+        },
+        {
+          "unit_id": "u_usbc_c1",
+          "unit_kind": "COMMENT",
+          "author_id": "author_pcb_tester",
+          "is_anonymous": false,
+          "parent_id": "u_usbc_op",
+          "dom_confidence": 1,
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 0,
+          "published_offset_hours": 2,
+          "clean_text": "Cleaning lint from the phone receptacle often restores full twenty-volt negotiation immediately.",
+          "text_sha256": "6a380bc56fdc563401e691a640a92423adbbc853898607fdd4d479d1edfe7397"
+        }
+      ]
+    }
+  }
+]

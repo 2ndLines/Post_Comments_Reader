@@ -97,6 +97,7 @@ class _LocalGuardCounters:
 class _PreparedCommentTrack:
     selections: tuple[SameLangLlmSelectionItem, ...]
     translations: dict[str, str]
+    rejected_selection_count: int = 0
 
 
 def _is_anonymous(unit: CanonicalUnitModel) -> bool:
@@ -326,7 +327,6 @@ class OrchestrationPipeline:
         boundary_token: str,
         routing: LanguageRoutingDecision,
         post_author_id: str | None,
-        source_index: Mapping[str, CanonicalUnitModel],
     ) -> _PreparedCommentTrack:
         reranked = rerank_comments(
             comments=request.units,
@@ -341,8 +341,9 @@ class OrchestrationPipeline:
         if not reranked.selected:
             return _PreparedCommentTrack(selections=(), translations={})
 
+        candidates = {item.unit.unit_id: item.unit for item in reranked.selected}
         main_units = [u for u in request.units if u.unit_kind in ("POST_BODY", "VIDEO_TRANSCRIPT")]
-        filtered_units = tuple([*main_units, *(item.unit for item in reranked.selected)])
+        filtered_units = (*main_units, *candidates.values())
         build_isolated_prompt_envelope(request, filtered_units, boundary_token=boundary_token)
         filtered_request = request.model_copy(update={"units": filtered_units})
 
@@ -352,20 +353,21 @@ class OrchestrationPipeline:
             request=filtered_request,
         )
 
+        accepted: dict[str, SameLangLlmSelectionItem] = {}
+        rejected_selection_count = 0
+        for selection in selections:
+            if selection.unit_id in candidates:
+                accepted.setdefault(selection.unit_id, selection)
+            else:
+                rejected_selection_count += 1
+
         translations: dict[str, str] = {}
         if routing.need_translation:
-            to_translate: list[CanonicalUnitModel] = []
-            seen_ids: set[str] = set()
-            for sel in selections:
-                if sel.unit_id in seen_ids:
-                    continue
-                seen_ids.add(sel.unit_id)
-                unit = source_index.get(sel.unit_id)
-                if unit is None or unit.unit_kind != "COMMENT":
-                    continue
-                if unit.media_only_type == "IMAGE" and not unit.clean_text.strip():
-                    continue
-                to_translate.append(unit)
+            to_translate = [
+                unit
+                for unit in (candidates[unit_id] for unit_id in accepted)
+                if unit.media_only_type != "IMAGE" or unit.clean_text.strip()
+            ]
 
             if to_translate:
                 translated_list = await asyncio.gather(
@@ -378,7 +380,9 @@ class OrchestrationPipeline:
                     u.unit_id: txt for u, txt in zip(to_translate, translated_list, strict=True)
                 }
 
-        return _PreparedCommentTrack(selections=tuple(selections), translations=translations)
+        return _PreparedCommentTrack(
+            tuple(accepted.values()), translations, rejected_selection_count
+        )
 
     async def _guard_comment_item(
         self,
@@ -591,7 +595,6 @@ class OrchestrationPipeline:
                 boundary_token=boundary_token,
                 routing=routing,
                 post_author_id=post_author_id,
-                source_index=source_index,
             )
         )
 
@@ -614,6 +617,7 @@ class OrchestrationPipeline:
                 yield ev.model_copy(update={"utterance_seq": seq_counter})
 
             comment_track = await comment_task
+            counters.dropped_unknown_unit_count += comment_track.rejected_selection_count
             comment_events = await self._guard_all_comments(
                 request=request,
                 comment_track=comment_track,

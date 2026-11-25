@@ -101,6 +101,34 @@ class RecordingTranslator(DeterministicOfflineTranslator):
         )
 
 
+def test_plan_accepts_only_unique_reranked_comment_ids_from_selector() -> None:
+    text = "The coffee tasted better when I used a finer grind on my second try."
+    selector = SlowSelectorStub(
+        delay_sec=0,
+        items=[
+            SameLangLlmSelectionItem(unit_id=unit_id, emotion="NEUTRAL", chapter_title="Discussion")
+            for unit_id in ("main", "reply_6", "reply_1", "reply_1", "reply_2")
+        ],
+    )
+    request = AnonymousOrchestrateRequest(
+        ephemeral_task_id="tsk_candidate_set",
+        region_code="Global-Region",
+        post_id="p_candidate_set",
+        target_lang="en-US",
+        density_tier="BRIEF",
+        filter_low_info=False,
+        units=(
+            _unit("main", unit_kind="POST_BODY", clean_text=text),
+            *(
+                _unit(f"reply_{i}", author_id=f"author_{i}", upvotes=100 - i, clean_text=text)
+                for i in range(1, 7)
+            ),
+        ),
+    )
+    plan = asyncio.run(OrchestrationPipeline(cluster_selector=selector).plan(request))
+    assert [event.unit_id for event in plan.events] == ["main", "reply_1", "reply_2"]
+
+
 def test_fast_track_main_post_yields_before_slow_comment_clustering() -> None:
     selector = SlowSelectorStub(delay_sec=0.25)
     pipeline = OrchestrationPipeline(cluster_selector=selector)
