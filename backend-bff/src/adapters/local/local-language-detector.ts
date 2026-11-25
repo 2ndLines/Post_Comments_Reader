@@ -9,11 +9,12 @@ export interface LocalLidUnitInput {
 export interface LocalLidBatchResult {
   readonly primaryLang: string;
   readonly unitLanguages: Readonly<Record<string, string>>;
-  readonly detectorEngine: "orchestrator_py3langid_local" | "bff_local_fallback";
+  readonly detectorEngine: "orchestrator_lingua_local" | "bff_local_fallback";
 }
 
 const DEFAULT_LID_TIMEOUT_MS = 2500;
 const URL_OR_MENTION_RE = /https?:\/\/\S+|@[A-Za-z0-9_.-]+/g;
+const MEDIA_PLACEHOLDER_RE = /^\[(?:仅图片\/视频动态|仅图片|仅视频|image|video)[^\]]*\]$/i;
 const LATIN_WORD_RE =
   /[A-Za-zÀ-ÿ\u0100-\u024F\u1E00-\u1EFF]+(?:[-'][A-Za-zÀ-ÿ\u0100-\u024F\u1E00-\u1EFF]+)*/g;
 
@@ -267,8 +268,12 @@ function matchStopwordLanguage(words: readonly string[]): string {
 }
 
 export function detectSingleTextLanguageFallback(text: string): string {
-  const cleaned = text.replace(URL_OR_MENTION_RE, " ").trim();
-  const candidate = /\p{L}/u.test(cleaned) ? cleaned : text.trim();
+  const trimmed = text.trim();
+  if (!trimmed || MEDIA_PLACEHOLDER_RE.test(trimmed)) {
+    return "und";
+  }
+  const cleaned = trimmed.replace(URL_OR_MENTION_RE, " ").trim();
+  const candidate = /\p{L}/u.test(cleaned) ? cleaned : trimmed;
   if (!/\p{L}/u.test(candidate)) {
     return "und";
   }
@@ -354,7 +359,7 @@ function parseOrchestratorLidPayload(
   return {
     primaryLang: rec.primary_lang.trim() || fallbackLang,
     unitLanguages,
-    detectorEngine: "orchestrator_py3langid_local",
+    detectorEngine: "orchestrator_lingua_local",
   };
 }
 

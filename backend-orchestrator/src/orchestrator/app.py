@@ -36,6 +36,7 @@ from orchestrator.director_engine import (
 from orchestrator.language_router import (
     canonicalize_lang_code,
     detect_text_language_detail,
+    refine_batch_comment_languages,
 )
 from orchestrator.pipeline import OrchestrationPipeline
 from orchestrator.runtime_store import OrchestratorRuntimeStore
@@ -605,23 +606,38 @@ def _resolve_primary_language_from_units(
 def _register_language_routes(service: FastAPI) -> None:
     @service.post("/internal/v2/language/detect")
     async def detect_languages(req: DetectLanguageRequest) -> DetectLanguageResponse:
-        results: list[DetectedUnitLanguageResult] = []
-        for unit in req.units:
-            lang, confidence, detector = detect_text_language_detail(unit.text)
-            results.append(
-                DetectedUnitLanguageResult(
-                    unit_id=unit.unit_id,
-                    unit_kind=unit.unit_kind,
-                    detected_lang=lang,
-                    confidence=confidence,
-                    detector=detector,
-                )
+        raw_results = [detect_text_language_detail(unit.text) for unit in req.units]
+        provisional = [
+            DetectedUnitLanguageResult(
+                unit_id=unit.unit_id,
+                unit_kind=unit.unit_kind,
+                detected_lang=lang,
+                confidence=confidence,
+                detector=detector,
             )
-        primary_lang = _resolve_primary_language_from_units(req, results)
+            for unit, (lang, confidence, detector) in zip(req.units, raw_results, strict=True)
+        ]
+        primary_lang = _resolve_primary_language_from_units(req, provisional)
+        refined = refine_batch_comment_languages(
+            unit_kinds=[unit.unit_kind for unit in req.units],
+            texts=[unit.text for unit in req.units],
+            raw_results=raw_results,
+            primary_lang=primary_lang,
+        )
+        results = [
+            DetectedUnitLanguageResult(
+                unit_id=unit.unit_id,
+                unit_kind=unit.unit_kind,
+                detected_lang=lang,
+                confidence=confidence,
+                detector=detector,
+            )
+            for unit, (lang, confidence, detector) in zip(req.units, refined, strict=True)
+        ]
         return DetectLanguageResponse(
             primary_lang=primary_lang,
             unit_languages=tuple(results),
-            detector_engine="py3langid_local",
+            detector_engine="lingua_local",
         )
 
 

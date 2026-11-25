@@ -791,13 +791,13 @@ describe("Recommended Feed Persistence, Ops Lifecycle, Warmup & Emergency Takedo
         return new Response(
           JSON.stringify({
             primary_lang: "en-US",
-            detector_engine: "py3langid_local",
+            detector_engine: "lingua_local",
             unit_languages: body.units.map((u) => ({
               unit_id: u.unit_id,
               unit_kind: u.unit_kind,
               detected_lang: classifyMockUnit(u),
               confidence: 0.98,
-              detector: "py3langid_local",
+              detector: "lingua_local",
             })),
           }),
           { status: 200, headers: { "Content-Type": "application/json" } },

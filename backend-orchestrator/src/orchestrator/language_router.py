@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Sequence
 from typing import Literal
 
-from py3langid.langid import MODEL_DIR, MODEL_FILE, LanguageIdentifier
+from lingua import Language, LanguageDetectorBuilder
 
 from orchestrator.contracts import (
     AnonymousOrchestrateRequest,
@@ -15,6 +16,8 @@ from orchestrator.contracts import (
     LanguageTier,
     OverrideRejectedReason,
 )
+
+DetectorKind = Literal["lingua_local", "script_local", "heuristic_local", "context_fallback_local"]
 
 TIER1_LANGUAGES: frozenset[str] = frozenset(
     {
@@ -72,9 +75,39 @@ _CANONICAL_LANG_MAP: dict[str, str] = {
     "fa": "fa-IR",
 }
 
-_LANGID_IDENTIFIER = LanguageIdentifier.from_model_file(
-    MODEL_DIR / MODEL_FILE,
-    norm_probs=True,
+_LINGUA_LANGUAGE_MAP: dict[Language, str] = {
+    Language.CHINESE: "zh-CN",
+    Language.ENGLISH: "en-US",
+    Language.JAPANESE: "ja-JP",
+    Language.KOREAN: "ko-KR",
+    Language.MALAY: "ms-MY",
+    Language.INDONESIAN: "id-ID",
+    Language.ARABIC: "ar-SA",
+    Language.THAI: "th-TH",
+    Language.VIETNAMESE: "vi-VN",
+    Language.SPANISH: "es-ES",
+    Language.FRENCH: "fr-FR",
+    Language.GERMAN: "de-DE",
+    Language.PORTUGUESE: "pt-BR",
+    Language.ITALIAN: "it-IT",
+    Language.RUSSIAN: "ru-RU",
+    Language.UKRAINIAN: "uk-UA",
+    Language.TURKISH: "tr-TR",
+    Language.POLISH: "pl-PL",
+    Language.HINDI: "hi-IN",
+    Language.PERSIAN: "fa-IR",
+    Language.DUTCH: "nl-NL",
+    Language.SWEDISH: "sv-SE",
+}
+
+_LINGUA_DETECTOR = LanguageDetectorBuilder.from_languages(*_LINGUA_LANGUAGE_MAP.keys()).build()
+_LINGUA_MAX_CHARS = 800
+_MEDIA_PLACEHOLDER_RE = re.compile(
+    r"^\[(?:仅图片/视频动态|仅图片|仅视频|image|video)[^\]]*\]$",
+    re.IGNORECASE,
+)
+_CHINESE_FUNCTION_CHARS = frozenset(
+    "的了是在我你他她它这那们很吗呢吧啊哦呀么个说为对把被给让都也就要会能没不"
 )
 
 _CANTONESE_EXCLUSIVE_CHARS = frozenset("嘅咗喺唔佢啲咁冇嚟嘢嗰乜畀睇")
@@ -344,6 +377,20 @@ def _classify_cjk_variant(text: str) -> str:
     return "zh-TW" if trad_hits >= 2 else "zh-CN"
 
 
+def is_media_placeholder_text(text: str) -> bool:
+    """Return True when text is only a system-injected media placeholder."""
+    return bool(_MEDIA_PLACEHOLDER_RE.match(text.strip()))
+
+
+def _detect_lingua_subset(text: str, allowed: frozenset[str], default: str) -> str:
+    sample = text[:_LINGUA_MAX_CHARS]
+    for cv in _LINGUA_DETECTOR.compute_language_confidence_values(sample):
+        mapped = _LINGUA_LANGUAGE_MAP.get(cv.language)
+        if mapped in allowed and cv.value >= 0.45:
+            return mapped
+    return default
+
+
 def _detect_non_latin_script(text: str) -> str | None:
     latin_count = _count_latin_letters(text)
     if hit := _detect_script_table(text, latin_count):
@@ -355,12 +402,12 @@ def _detect_non_latin_script(text: str) -> str | None:
     if _is_script_dominant(cyrillic_count, latin_count):
         if any(ch.lower() in _UKRAINIAN_CYRILLIC_MARKERS for ch in text):
             return "uk-UA"
-        return "ru-RU"
+        return _detect_lingua_subset(text, frozenset({"ru-RU", "uk-UA"}), "ru-RU")
     arabic_count = sum(1 for ch in text if 0x0600 <= ord(ch) <= 0x06FF)
     if _is_script_dominant(arabic_count, latin_count):
         if any(ch in _PERSIAN_URDU_MARKERS for ch in text):
             return "fa-IR"
-        return "ar-SA"
+        return _detect_lingua_subset(text, frozenset({"ar-SA", "fa-IR"}), "ar-SA")
     other_non_latin = sum(
         1
         for ch in text
@@ -414,10 +461,52 @@ def _disambiguate_malay_indonesian(words: list[str], mapped_lang: str) -> str:
     return mapped_lang
 
 
+def _is_short_all_caps_acronym(candidate: str, words: list[str]) -> bool:
+    stripped = candidate.strip()
+    return len(words) == 1 and len(words[0]) <= 6 and stripped.isupper()
+
+
+def _classify_latin_with_lingua(
+    candidate: str,
+    words: list[str],
+) -> tuple[str, float, DetectorKind]:
+    if _is_short_all_caps_acronym(candidate, words):
+        return ("en-US", 0.35, "heuristic_local")
+
+    values = _LINGUA_DETECTOR.compute_language_confidence_values(candidate[:_LINGUA_MAX_CHARS])
+    if not values:
+        stop_lang, stop_hits = _score_latin_stopwords(words)
+        return (stop_lang, 0.55 if stop_hits > 0 else 0.3, "heuristic_local")
+
+    top1_lang = _LINGUA_LANGUAGE_MAP.get(values[0].language, "en-US")
+    top1_conf = max(0.0, min(1.0, float(values[0].value)))
+    top2_conf = float(values[1].value) if len(values) > 1 else 0.0
+    margin = top1_conf - top2_conf
+
+    if top1_lang in ("ms-MY", "id-ID") and top1_conf >= 0.45:
+        resolved = _disambiguate_malay_indonesian(words, top1_lang)
+        return (resolved, round(top1_conf, 4), "lingua_local")
+
+    if top1_conf >= 0.45 and margin >= 0.15:
+        return (top1_lang, round(top1_conf, 4), "lingua_local")
+
+    stop_lang, stop_hits = _score_latin_stopwords(words)
+    if stop_hits >= 2:
+        calibrated = max(round(top1_conf, 4), 0.78 if stop_lang == top1_lang else 0.74)
+        detector: DetectorKind = "lingua_local" if stop_lang == top1_lang else "heuristic_local"
+        return (stop_lang, calibrated, detector)
+    if top1_conf >= 0.45:
+        return (top1_lang, round(top1_conf, 4), "lingua_local")
+    return (stop_lang if stop_hits > 0 else "en-US", round(top1_conf, 4), "heuristic_local")
+
+
 def detect_text_language_detail(
     text: str,
-) -> tuple[str, float, Literal["py3langid_local", "script_local", "heuristic_local"]]:
-    """Local offline language identification via scripts, py3langid, and tie-breakers."""
+) -> tuple[str, float, DetectorKind]:
+    """Local offline language identification via scripts, scoped Lingua, and tie-breakers."""
+    if is_media_placeholder_text(text):
+        return ("und", 0.0, "heuristic_local")
+
     cleaned = _URL_OR_MENTION_RE.sub(" ", text).strip()
     candidate = cleaned if any(ch.isalpha() for ch in cleaned) else text.strip()
     if not candidate or not any(ch.isalpha() for ch in candidate):
@@ -431,20 +520,85 @@ def detect_text_language_detail(
     words = [m.group(0).lower() for m in _LATIN_WORD_RE.finditer(candidate)]
     if not words:
         return ("und", 0.0, "heuristic_local")
+    return _classify_latin_with_lingua(candidate, words)
 
-    raw_code, raw_prob = _LANGID_IDENTIFIER.classify(candidate)
-    mapped_lang = _CANONICAL_LANG_MAP.get(str(raw_code).lower(), str(raw_code).lower())
-    prob = max(0.0, min(1.0, float(raw_prob)))
-    stop_lang, stop_hits = _score_latin_stopwords(words)
 
-    if mapped_lang in ("ms-MY", "id-ID"):
-        resolved = _disambiguate_malay_indonesian(words, mapped_lang)
-        return (resolved, max(round(prob, 4), 0.85), "py3langid_local")
-    if len(words) <= 6 and stop_hits >= 2 and stop_lang != mapped_lang:
-        return (stop_lang, 0.85, "heuristic_local")
-    if prob >= 0.55 and mapped_lang:
-        return (mapped_lang, round(prob, 4), "py3langid_local")
-    return (stop_lang, 0.72 if stop_hits > 0 else 0.5, "heuristic_local")
+def _is_ambiguous_pure_kanji_short_text(text: str) -> bool:
+    cleaned = _URL_OR_MENTION_RE.sub(" ", text).strip()
+    if not cleaned or len(cleaned) > 12:
+        return False
+    has_cjk = any(0x4E00 <= ord(ch) <= 0x9FFF for ch in cleaned)
+    has_kana = any(
+        (0x3041 <= ord(ch) <= 0x3096) or (0x30A1 <= ord(ch) <= 0x30FA) for ch in cleaned
+    )
+    if not has_cjk or has_kana:
+        return False
+    if any(ch in _CANTONESE_EXCLUSIVE_CHARS for ch in cleaned):
+        return False
+    if any(phrase in cleaned for phrase in _CANTONESE_PHRASES):
+        return False
+    return not any(ch in _CHINESE_FUNCTION_CHARS for ch in cleaned)
+
+
+def _find_dominant_comment_language(
+    unit_kinds: Sequence[str],
+    texts: Sequence[str],
+    raw_results: Sequence[tuple[str, float, DetectorKind]],
+    primary_lang: str,
+) -> str | None:
+    counts: Counter[str] = Counter()
+    for kind, text, (lang, conf, detector) in zip(unit_kinds, texts, raw_results, strict=True):
+        if kind != "COMMENT" or lang == "und" or detector == "heuristic_local" or conf < 0.75:
+            continue
+        if lang in ("zh-CN", "zh-TW") and _is_ambiguous_pure_kanji_short_text(text):
+            continue
+        counts[lang] += 1
+    if not counts:
+        return None
+    top_count = max(counts.values())
+    top_langs = [lang for lang, cnt in counts.items() if cnt == top_count]
+    if primary_lang in top_langs:
+        return primary_lang
+    return counts.most_common(1)[0][0]
+
+
+def _is_short_ambiguous_comment(text: str, conf: float, detector: DetectorKind) -> bool:
+    cleaned = _URL_OR_MENTION_RE.sub(" ", text).strip()
+    words = _LATIN_WORD_RE.findall(cleaned)
+    is_short = len(cleaned) <= 16 or len(words) <= 2
+    return is_short and (detector == "heuristic_local" or conf < 0.45)
+
+
+def refine_batch_comment_languages(
+    unit_kinds: Sequence[str],
+    texts: Sequence[str],
+    raw_results: Sequence[tuple[str, float, DetectorKind]],
+    primary_lang: str,
+) -> list[tuple[str, float, DetectorKind]]:
+    """Apply thread-context fallback for low-confidence or pure-Kanji short comments."""
+    dominant_comment_lang = _find_dominant_comment_language(
+        unit_kinds, texts, raw_results, primary_lang
+    )
+    thread_context_lang = dominant_comment_lang or (
+        primary_lang if primary_lang != "und" else None
+    )
+    refined: list[tuple[str, float, DetectorKind]] = []
+    for kind, text, (lang, conf, detector) in zip(unit_kinds, texts, raw_results, strict=True):
+        if kind != "COMMENT" or is_media_placeholder_text(text) or not thread_context_lang:
+            refined.append((lang, conf, detector))
+            continue
+        if (
+            dominant_comment_lang == "ja-JP"
+            and lang in ("zh-CN", "zh-TW")
+            and _is_ambiguous_pure_kanji_short_text(text)
+        ):
+            refined.append(("ja-JP", 0.72, "context_fallback_local"))
+            continue
+        if _is_short_ambiguous_comment(text, conf, detector):
+            refined.append((thread_context_lang, max(conf, 0.65), "context_fallback_local"))
+            continue
+        refined.append((lang, conf, detector))
+    return refined
 
 
 def detect_text_language(text: str) -> str:

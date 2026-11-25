@@ -247,6 +247,7 @@ def test_local_language_detect_endpoint_separates_body_and_multilingual_comments
     )
     assert resp.status_code == 200
     payload = resp.json()
+    assert payload["detector_engine"] == "lingua_local"
     assert payload["primary_lang"] == "en-US"
     by_id = {row["unit_id"]: row["detected_lang"] for row in payload["unit_languages"]}
     assert by_id["u_body"] == "en-US"
@@ -268,3 +269,80 @@ def test_english_post_with_stray_kanji_or_prolonged_mark_stays_english() -> None
     )
     assert detect_text_language(body) == "en-US"
     assert detect_text_language("Saoriー") == "en-US"
+
+
+def test_thread_context_fallback_for_short_comments_kanji_and_media_placeholders() -> None:
+    from fastapi.testclient import TestClient
+
+    from orchestrator.app import create_app
+
+    client = TestClient(create_app())
+    resp = client.post(
+        "/internal/v2/language/detect",
+        json={
+            "units": [
+                {
+                    "unit_id": "u_body",
+                    "unit_kind": "POST_BODY",
+                    "text": (
+                        "29 years old, living at home. After graduating from 7 years as a local "
+                        "TV announcer, I've just come dancing back to my childhood room."
+                    ),
+                },
+                {
+                    "unit_id": "u_ja_1",
+                    "unit_kind": "COMMENT",
+                    "text": "お料理すごく美味しそうですね！毎日楽しみにしています。",
+                },
+                {
+                    "unit_id": "u_ja_2",
+                    "unit_kind": "COMMENT",
+                    "text": "実家での料理日記めちゃくちゃ応援しています。",
+                },
+                {
+                    "unit_id": "u_kanji_slang",
+                    "unit_kind": "COMMENT",
+                    "text": "子供部屋草",
+                },
+                {
+                    "unit_id": "u_real_zh",
+                    "unit_kind": "COMMENT",
+                    "text": "我也觉得很好吃",
+                },
+                {
+                    "unit_id": "u_short_ambig",
+                    "unit_kind": "COMMENT",
+                    "text": "Saoriー",
+                },
+                {
+                    "unit_id": "u_acronym",
+                    "unit_kind": "COMMENT",
+                    "text": "LGTM",
+                },
+                {
+                    "unit_id": "u_short_en",
+                    "unit_kind": "COMMENT",
+                    "text": "@jcbuilds Great question",
+                },
+                {
+                    "unit_id": "u_media",
+                    "unit_kind": "COMMENT",
+                    "text": "[仅图片/视频动态]",
+                },
+            ]
+        },
+    )
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["primary_lang"] == "en-US"
+    by_id = {row["unit_id"]: row for row in payload["unit_languages"]}
+    assert by_id["u_kanji_slang"]["detected_lang"] == "ja-JP"
+    assert by_id["u_kanji_slang"]["detector"] == "context_fallback_local"
+    assert by_id["u_real_zh"]["detected_lang"] == "zh-CN"
+    assert by_id["u_short_ambig"]["detected_lang"] == "ja-JP"
+    assert by_id["u_short_ambig"]["detector"] == "context_fallback_local"
+    assert by_id["u_acronym"]["detected_lang"] == "ja-JP"
+    assert by_id["u_acronym"]["detector"] == "context_fallback_local"
+    assert by_id["u_short_en"]["detected_lang"] == "en-US"
+    assert by_id["u_short_en"]["detector"] == "lingua_local"
+    assert by_id["u_media"]["detected_lang"] == "und"

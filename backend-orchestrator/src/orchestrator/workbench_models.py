@@ -733,7 +733,7 @@ class DetectedUnitLanguageResult(BaseModel):
     unit_kind: Literal["POST_BODY", "VIDEO_TRANSCRIPT", "COMMENT"]
     detected_lang: str
     confidence: float = Field(ge=0.0, le=1.0)
-    detector: Literal["py3langid_local", "script_local", "heuristic_local"]
+    detector: Literal["lingua_local", "script_local", "heuristic_local", "context_fallback_local"]
 
 
 class DetectLanguageResponse(BaseModel):
@@ -741,4 +741,4 @@ class DetectLanguageResponse(BaseModel):
 
     primary_lang: str
     unit_languages: tuple[DetectedUnitLanguageResult, ...]
-    detector_engine: Literal["py3langid_local"] = "py3langid_local"
+    detector_engine: Literal["lingua_local"] = "lingua_local"
