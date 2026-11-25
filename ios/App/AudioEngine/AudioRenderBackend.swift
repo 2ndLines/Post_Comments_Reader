@@ -106,55 +106,76 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
   private let timePitchNode = AVAudioUnitTimePitch()
   private let earconNode = AVAudioPlayerNode()
   private var isConfigured = false
+  /// User-requested pause. Late-arriving streamed buffers must not auto-resume a paused node.
+  private var isPausedByUser = false
 
   public init() {}
 
   public func scheduleSpeechBuffer(_ buffer: PcmAudioBuffer, utteranceId: String, chapterId: String)
   {
-    configureIfNeeded()
-    let normalized = AudioPayloadDecoder.resampleToMono(
-      buffer, targetSampleRateHz: Self.renderSampleRateHz)
-    guard let avBuffer = Self.makeAvBuffer(from: normalized) else { return }
-    speechNode.scheduleBuffer(avBuffer)
-    if !speechNode.isPlaying { speechNode.play() }
+    scheduleOnSpeechNode(buffer)
   }
 
   public func scheduleSilenceBuffer(_ buffer: PcmAudioBuffer) {
-    configureIfNeeded()
+    scheduleOnSpeechNode(buffer)
+  }
+
+  private func scheduleOnSpeechNode(_ buffer: PcmAudioBuffer) {
+    ensureEngineRunning()
     let normalized = AudioPayloadDecoder.resampleToMono(
       buffer, targetSampleRateHz: Self.renderSampleRateHz)
     guard let avBuffer = Self.makeAvBuffer(from: normalized) else { return }
     speechNode.scheduleBuffer(avBuffer)
-    if !speechNode.isPlaying { speechNode.play() }
+    if !isPausedByUser, engine.isRunning, !speechNode.isPlaying { speechNode.play() }
   }
 
   public func playEarcon(_ cue: EarconCue, buffer: PcmAudioBuffer) {
-    configureIfNeeded()
+    ensureEngineRunning()
     let normalized = AudioPayloadDecoder.resampleToMono(
       buffer, targetSampleRateHz: Self.renderSampleRateHz)
     guard let avBuffer = Self.makeAvBuffer(from: normalized) else { return }
     earconNode.scheduleBuffer(avBuffer)
-    if !earconNode.isPlaying { earconNode.play() }
+    if engine.isRunning, !earconNode.isPlaying { earconNode.play() }
   }
 
   public func setPlaybackRate(_ rate: Double) {
     timePitchNode.rate = Float(min(3.0, max(0.5, rate)))
   }
 
+  /// Read-only transport observation for diagnostics and tests.
+  public func transportSnapshot() -> (isEngineRunning: Bool, isSpeechNodePlaying: Bool) {
+    (engine.isRunning, speechNode.isPlaying)
+  }
+
+  /// Simulates the engine being torn down by an audio-session interruption or route change.
+  public func simulateEngineStopForTesting() {
+    engine.stop()
+  }
+
   public func pause() {
+    isPausedByUser = true
     speechNode.pause()
   }
 
   public func resume() {
-    if !engine.isRunning {
-      try? engine.start()
-    }
-    speechNode.play()
+    isPausedByUser = false
+    ensureEngineRunning()
+    if engine.isRunning { speechNode.play() }
   }
 
   public func stop() {
+    isPausedByUser = false
     speechNode.stop()
     earconNode.stop()
+  }
+
+  /// Configures the graph on first use and restarts the engine if the system stopped it
+  /// (audio-session interruption, route change, media-services reset).
+  private func ensureEngineRunning() {
+    configureIfNeeded()
+    guard !engine.isRunning else { return }
+    try? AVAudioSession.sharedInstance().setActive(true)
+    try? engine.start()
   }
 
   private func configureIfNeeded() {
