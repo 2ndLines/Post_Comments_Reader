@@ -230,10 +230,10 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     XCTAssertEqual(
       spoken,
       [
-        "[离线译文:zh-CN] Main English post content for offline translation.",
-        "[离线译文:zh-CN] Highest upvote valid engineering feedback.",
-        "[离线译文:zh-CN] Second highest valid comparison review.",
-        "[离线译文:zh-CN] Third highest detailed benchmark note.",
+        "[本地译文:zh-CN] Main English post content for offline translation.",
+        "[本地译文:zh-CN] Highest upvote valid engineering feedback.",
+        "[本地译文:zh-CN] Second highest valid comparison review.",
+        "[本地译文:zh-CN] Third highest detailed benchmark note.",
       ]
     )
   }
@@ -359,8 +359,8 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     XCTAssertEqual(
       spokenTexts,
       [
-        "当前帖为未译外语内容且离线翻译不可用，已自动跳过。",
-        "[离线译文:zh-CN] Main English post body.",
+        "当前帖为未译外语内容且本地翻译不可用，已自动跳过。",
+        "[本地译文:zh-CN] Main English post body.",
         "该条内容包含图片，可在原文视图查阅。",
       ]
     )

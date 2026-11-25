@@ -25,7 +25,7 @@ extension String {
     "当前账号权限或配额不足": "Insufficient permissions or quota for this account.",
     "请求参数或响应数据异常，请稍后重试": "Invalid request or response data. Please try again later.",
     "音频数据校验异常，请稍后重试": "Audio data verification failed. Please try again later.",
-    "本机缓存或离线资源不可用": "Local cache or offline resources are unavailable.",
+    "本机缓存或本地资源不可用": "Local cache or on-device resources are unavailable.",
     "本机加密存储异常，请检查设备空间": "Local encrypted storage error. Check available disk space.",
     "已连接网络": "Connected",
     "本机未连接网络": "Device offline",

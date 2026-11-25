@@ -1922,72 +1922,72 @@
         }
       }
     },
-    "Post&Comments Reader 为个人收听公开及用户已授权的帖子与评论提供有声化编导与离线朗读工具。" : {
+    "Post&Comments Reader 为个人收听公开及用户已授权的帖子与评论提供有声化编导与本地朗读工具。" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "يوفر Post&Comments Reader أدوات للإنتاج الصوتي والقراءة دون اتصال، للاستماع الشخصي إلى المنشورات والتعليقات العامة وتلك التي يأذن بها المستخدم."
+            "value" : "يوفر Post&Comments Reader أدوات للإنتاج الصوتي والقراءة على الجهاز، للاستماع الشخصي إلى المنشورات والتعليقات العامة وتلك التي يأذن بها المستخدم."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Post&Comments Reader bietet Werkzeuge zur Audioaufbereitung und zum Offline-Vorlesen für das persönliche Anhören öffentlich zugänglicher sowie von Ihnen autorisierter Beiträge und Kommentare."
+            "value" : "Post&Comments Reader bietet Werkzeuge zur Audioaufbereitung und zum Vorlesen auf dem Gerät für das persönliche Anhören öffentlich zugänglicher sowie von Ihnen autorisierter Beiträge und Kommentare."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Post&Comments Reader provides audio production and offline reading tools for personal listening to public and user-authorized posts and comments."
+            "value" : "Post&Comments Reader provides audio production and on-device reading tools for personal listening to public and user-authorized posts and comments."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Post&Comments Reader ofrece herramientas de producción de audio y lectura sin conexión para la escucha personal de publicaciones y comentarios públicos o autorizados por ti."
+            "value" : "Post&Comments Reader ofrece herramientas de producción de audio y lectura en el dispositivo para la escucha personal de publicaciones y comentarios públicos o autorizados por ti."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Post&Comments Reader fournit des outils de production audio et de lecture hors ligne pour l’écoute personnelle de publications et de commentaires publics ou que vous avez autorisés."
+            "value" : "Post&Comments Reader fournit des outils de production audio et de lecture sur l’appareil pour l’écoute personnelle de publications et de commentaires publics ou que vous avez autorisés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Post&Comments Reader offre strumenti di produzione audio e lettura offline per l’ascolto personale di post e commenti pubblici o autorizzati dall’utente."
+            "value" : "Post&Comments Reader offre strumenti di produzione audio e lettura sul dispositivo per l’ascolto personale di post e commenti pubblici o autorizzati dall’utente."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Post&Comments Readerは、公開またはユーザーが許可した投稿とコメントを個人で聴くための音声制作およびオフライン読み上げツールを提供します。"
+            "value" : "Post&Comments Readerは、公開またはユーザーが許可した投稿とコメントを個人で聴くための音声制作および端末内読み上げツールを提供します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Post&Comments Reader는 공개되었거나 사용자가 권한을 부여한 게시물과 댓글을 개인적으로 청취할 수 있도록 오디오 제작 및 오프라인 읽기 도구를 제공합니다."
+            "value" : "Post&Comments Reader는 공개되었거나 사용자가 권한을 부여한 게시물과 댓글을 개인적으로 청취할 수 있도록 오디오 제작 및 기기 내 읽기 도구를 제공합니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "O Post&Comments Reader oferece ferramentas de produção de áudio e leitura offline para escuta pessoal de publicações e comentários públicos ou autorizados por você."
+            "value" : "O Post&Comments Reader oferece ferramentas de produção de áudio e leitura no dispositivo para escuta pessoal de publicações e comentários públicos ou autorizados por você."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Приложение Post&Comments Reader предоставляет инструменты подготовки аудио и офлайн-озвучивания для личного прослушивания общедоступных и разрешенных пользователем публикаций и комментариев."
+            "value" : "Приложение Post&Comments Reader предоставляет инструменты подготовки аудио и озвучивания на устройстве для личного прослушивания общедоступных и разрешенных пользователем публикаций и комментариев."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Post&Comments Reader 為個人收聽公開及使用者已授權的貼文與評論提供有聲化編導與離線朗讀工具。"
+            "value" : "Post&Comments Reader 為個人收聽公開及使用者已授權的貼文與評論提供有聲化編導與本地朗讀工具。"
           }
         }
       }
@@ -3126,226 +3126,226 @@
         }
       }
     },
-    "云端暂时不可用，已切换到本机离线朗读" : {
+    "云端暂时不可用，已切换到本地朗读" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "السحابة غير متاحة مؤقتًا، وتم التبديل إلى القراءة دون اتصال على هذا الجهاز"
+            "value" : "السحابة غير متاحة مؤقتًا، وتم التبديل إلى القراءة على هذا الجهاز"
           }
         },
         "de" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Cloud ist nicht verfügbar. Es wurde auf Offline-Vorlesen auf diesem Gerät umgestellt."
+            "state" : "machine_translated",
+            "value" : "Die Cloud ist nicht verfügbar. Es wurde auf Vorlesen auf diesem Gerät umgestellt."
           }
         },
         "en" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloud is unavailable. Switched to offline reading on this device."
+            "state" : "machine_translated",
+            "value" : "Cloud is unavailable. Switched to reading on this device."
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "La nube no está disponible. Se cambió a la lectura sin conexión en este dispositivo."
+            "state" : "machine_translated",
+            "value" : "La nube no está disponible. Se cambió a la lectura en este dispositivo."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le cloud est indisponible. Passage à la lecture hors ligne sur l'appareil."
+            "state" : "machine_translated",
+            "value" : "Le cloud est indisponible. Passage à la lecture sur l'appareil."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Il cloud non è al momento disponibile. Passaggio alla lettura offline sul dispositivo."
+            "value" : "Il cloud non è al momento disponibile. Passaggio alla lettura sul dispositivo."
           }
         },
         "ja" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "クラウドを利用できません。この端末でのオフライン読み上げに切り替えました。"
+            "state" : "machine_translated",
+            "value" : "クラウドを利用できません。この端末での読み上げに切り替えました。"
           }
         },
         "ko" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "클라우드를 사용할 수 없습니다. 이 기기의 오프라인 읽기로 전환했습니다."
+            "state" : "machine_translated",
+            "value" : "클라우드를 사용할 수 없습니다. 이 기기에서 읽기로 전환했습니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "A nuvem está temporariamente indisponível. Alternado para a leitura offline neste dispositivo."
+            "value" : "A nuvem está temporariamente indisponível. Alternado para a leitura neste dispositivo."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Облачный сервис временно недоступен, выполнен переход на офлайн-озвучивание на устройстве"
+            "value" : "Облачный сервис временно недоступен, выполнен переход на озвучивание на устройстве"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "云端暂时不可用，已切换到本机离线朗读"
+            "value" : "云端暂时不可用，已切换到本地朗读"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "雲端暫時不可用，已切換到本機離線朗讀"
+            "state" : "machine_translated",
+            "value" : "雲端暫時不可用，已切換到本地朗讀"
           }
         }
       }
     },
-    "云端语音合成按实际生成的标准时长计费；本地缓存复听与离线语音朗读不消耗云端时长额度。" : {
+    "云端语音合成按实际生成的标准时长计费；本地缓存复听与本地语音朗读不消耗云端时长额度。" : {
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "يُحتسب التوليد الصوتي السحابي حسب المدة القياسية المُنشأة فعليًا، ولا تستهلك إعادة الاستماع من ذاكرة التخزين المؤقت المحلية أو القراءة الصوتية دون اتصال رصيد الوقت السحابي."
+            "value" : "يُحتسب التوليد الصوتي السحابي حسب المدة القياسية المُنشأة فعليًا، ولا تستهلك إعادة الاستماع من ذاكرة التخزين المؤقت المحلية أو القراءة الصوتية على الجهاز رصيد الوقت السحابي."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Die Cloud-Sprachsynthese wird nach der tatsächlich erzeugten Standarddauer berechnet. Erneutes Hören aus dem lokalen Cache und Offline-Vorlesen verbrauchen kein Cloud-Zeitkontingent."
+            "value" : "Die Cloud-Sprachsynthese wird nach der tatsächlich erzeugten Standarddauer berechnet. Erneutes Hören aus dem lokalen Cache und Vorlesen auf dem Gerät verbrauchen kein Cloud-Zeitkontingent."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Cloud voice synthesis is billed based on the standard duration of audio actually generated. Replaying locally cached audio and offline voice reading do not use your cloud time allowance."
+            "value" : "Cloud voice synthesis is billed based on the standard duration of audio actually generated. Replaying locally cached audio and on-device voice reading do not use your cloud time allowance."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "La síntesis de voz en la nube se factura según la duración estándar del audio realmente generado. Volver a escuchar audio en caché local y usar la lectura de voz sin conexión no consumen tu cuota de tiempo en la nube."
+            "value" : "La síntesis de voz en la nube se factura según la duración estándar del audio realmente generado. Volver a escuchar audio en caché local y usar la lectura de voz en el dispositivo no consumen tu cuota de tiempo en la nube."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "La synthèse vocale cloud est facturée selon la durée standard réellement générée. La réécoute depuis le cache local et la lecture vocale hors ligne ne consomment pas votre quota cloud."
+            "value" : "La synthèse vocale cloud est facturée selon la durée standard réellement générée. La réécoute depuis le cache local et la lecture vocale sur l’appareil ne consomment pas votre quota cloud."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "La sintesi vocale cloud viene addebitata in base alla durata standard dell’audio effettivamente generato. Il riascolto dalla cache locale e la lettura vocale offline non consumano il tempo cloud disponibile."
+            "value" : "La sintesi vocale cloud viene addebitata in base alla durata standard dell’audio effettivamente generato. Il riascolto dalla cache locale e la lettura vocale sul dispositivo non consumano il tempo cloud disponibile."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "クラウド音声合成は、実際に生成された標準の再生時間に基づいて課金されます。端末内キャッシュの再生とオフラインでの音声読み上げでは、クラウドの利用時間は消費されません。"
+            "value" : "クラウド音声合成は、実際に生成された標準の再生時間に基づいて課金されます。端末内キャッシュの再生と端末内での音声読み上げでは、クラウドの利用時間は消費されません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "클라우드 음성 합성은 실제로 생성된 표준 재생 시간을 기준으로 과금됩니다. 로컬 캐시 다시 듣기와 오프라인 음성 읽기는 클라우드 사용 시간을 소모하지 않습니다."
+            "value" : "클라우드 음성 합성은 실제로 생성된 표준 재생 시간을 기준으로 과금됩니다. 로컬 캐시 다시 듣기와 기기 내 음성 읽기는 클라우드 사용 시간을 소모하지 않습니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "A síntese de voz na nuvem é cobrada com base na duração padrão do áudio realmente gerado. Ouvir novamente áudios do cache local e usar a leitura por voz offline não consomem o tempo disponível na nuvem."
+            "value" : "A síntese de voz na nuvem é cobrada com base na duração padrão do áudio realmente gerado. Ouvir novamente áudios do cache local e usar a leitura por voz no dispositivo não consomem o tempo disponível na nuvem."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Облачный синтез речи тарифицируется по фактической стандартной длительности созданного аудио. Повторное прослушивание из локального кэша и офлайн-озвучивание не расходуют облачный лимит времени."
+            "value" : "Облачный синтез речи тарифицируется по фактической стандартной длительности созданного аудио. Повторное прослушивание из локального кэша и озвучивание на устройстве не расходуют облачный лимит времени."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "雲端語音合成按實際產生的標準時長計費；本地快取重聽與離線語音朗讀不消耗雲端時長額度。"
+            "value" : "雲端語音合成按實際產生的標準時長計費；本地快取重聽與本地語音朗讀不消耗雲端時長額度。"
           }
         }
       }
     },
-    "云端额度已用完，已无缝切换到本机离线朗读" : {
+    "云端额度已用完，已无缝切换到本地朗读" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "نفد رصيد السحابة، وتم التبديل بسلاسة إلى القراءة دون اتصال على هذا الجهاز"
+            "value" : "نفد رصيد السحابة، وتم التبديل بسلاسة إلى القراءة على هذا الجهاز"
           }
         },
         "de" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Cloud-Zeit ist aufgebraucht. Es wurde auf Offline-Vorlesen auf diesem Gerät umgestellt."
+            "state" : "machine_translated",
+            "value" : "Die Cloud-Zeit ist aufgebraucht. Es wurde auf Vorlesen auf diesem Gerät umgestellt."
           }
         },
         "en" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloud time is used up. Switched to offline reading on this device."
+            "state" : "machine_translated",
+            "value" : "Cloud time is used up. Switched to reading on this device."
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se agotó el tiempo en la nube. Se cambió a la lectura sin conexión en este dispositivo."
+            "state" : "machine_translated",
+            "value" : "Se agotó el tiempo en la nube. Se cambió a la lectura en este dispositivo."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le temps cloud est épuisé. Passage à la lecture hors ligne sur l'appareil."
+            "state" : "machine_translated",
+            "value" : "Le temps cloud est épuisé. Passage à la lecture sur l'appareil."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Il tempo cloud è esaurito. Passaggio alla lettura offline sul dispositivo."
+            "value" : "Il tempo cloud è esaurito. Passaggio alla lettura sul dispositivo."
           }
         },
         "ja" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "クラウドの利用時間を使い切りました。この端末でのオフライン読み上げに切り替えました。"
+            "state" : "machine_translated",
+            "value" : "クラウドの利用時間を使い切りました。この端末での読み上げに切り替えました。"
           }
         },
         "ko" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "클라우드 시간을 모두 사용했습니다. 이 기기의 오프라인 읽기로 전환했습니다."
+            "state" : "machine_translated",
+            "value" : "클라우드 시간을 모두 사용했습니다. 이 기기에서 읽기로 전환했습니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "O tempo na nuvem acabou. Alternado para a leitura offline neste dispositivo."
+            "value" : "O tempo na nuvem acabou. Alternado para a leitura neste dispositivo."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Облачный лимит исчерпан, выполнен переход на офлайн-озвучивание на устройстве"
+            "value" : "Облачный лимит исчерпан, выполнен переход на озвучивание на устройстве"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "云端额度已用完，已无缝切换到本机离线朗读"
+            "value" : "云端额度已用完，已无缝切换到本地朗读"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "雲端額度已用完，已無縫切換到本機離線朗讀"
+            "state" : "machine_translated",
+            "value" : "雲端額度已用完，已無縫切換到本地朗讀"
           }
         }
       }
@@ -14282,6 +14282,83 @@
         }
       }
     },
+    "本地朗读中" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "تجري القراءة على هذا الجهاز"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Vorlesen auf diesem Gerät"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Reading on this device"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Lectura en este dispositivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Lecture sur l'appareil"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Lettura sul dispositivo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "この端末で読み上げ中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "이 기기에서 읽는 중"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Leitura neste dispositivo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "Озвучивание на устройстве"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地朗读中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "machine_translated",
+            "value" : "本地朗讀中"
+          }
+        }
+      }
+    },
     "本月剩余云端合成额度：%lld 分钟" : {
       "localizations" : {
         "ar" : {
@@ -15137,83 +15214,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本機的快取和收聽記錄會被清除，帳號和雲端資料不受影響。"
-          }
-        }
-      }
-    },
-    "本机离线朗读中" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "machine_translated",
-            "value" : "تجري القراءة دون اتصال على هذا الجهاز"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Offline-Vorlesen auf diesem Gerät"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reading offline on this device"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lectura sin conexión en este dispositivo"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lecture hors ligne sur l'appareil"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "machine_translated",
-            "value" : "Lettura offline sul dispositivo"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この端末でオフライン読み上げ中"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 기기에서 오프라인으로 읽는 중"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "machine_translated",
-            "value" : "Leitura offline neste dispositivo"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "machine_translated",
-            "value" : "Офлайн-озвучивание на устройстве"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本机离线朗读中"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "本機離線朗讀中"
           }
         }
       }
@@ -21070,79 +21070,79 @@
         }
       }
     },
-    "网络已断开，已切换到本机离线朗读" : {
+    "网络已断开，已切换到本地朗读" : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "انقطع الاتصال بالشبكة، وتم التبديل إلى القراءة دون اتصال على هذا الجهاز"
+            "value" : "انقطع الاتصال بالشبكة، وتم التبديل إلى القراءة على هذا الجهاز"
           }
         },
         "de" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Netzwerk getrennt. Es wurde auf Offline-Vorlesen auf diesem Gerät umgestellt."
+            "state" : "machine_translated",
+            "value" : "Netzwerk getrennt. Es wurde auf Vorlesen auf diesem Gerät umgestellt."
           }
         },
         "en" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Network lost. Switched to offline reading on this device."
+            "state" : "machine_translated",
+            "value" : "Network lost. Switched to reading on this device."
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se perdió la red. Se cambió a la lectura sin conexión en este dispositivo."
+            "state" : "machine_translated",
+            "value" : "Se perdió la red. Se cambió a la lectura en este dispositivo."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réseau perdu. Passage à la lecture hors ligne sur l'appareil."
+            "state" : "machine_translated",
+            "value" : "Réseau perdu. Passage à la lecture sur l'appareil."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Connessione interrotta. Passaggio alla lettura offline sul dispositivo."
+            "value" : "Connessione interrotta. Passaggio alla lettura sul dispositivo."
           }
         },
         "ja" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "ネットワークが切断されました。この端末でのオフライン読み上げに切り替えました。"
+            "state" : "machine_translated",
+            "value" : "ネットワークが切断されました。この端末での読み上げに切り替えました。"
           }
         },
         "ko" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "네트워크 연결이 끊겼습니다. 이 기기의 오프라인 읽기로 전환했습니다."
+            "state" : "machine_translated",
+            "value" : "네트워크 연결이 끊겼습니다. 이 기기에서 읽기로 전환했습니다."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Conexão perdida. Alternado para a leitura offline neste dispositivo."
+            "value" : "Conexão perdida. Alternado para a leitura neste dispositivo."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "machine_translated",
-            "value" : "Подключение к сети прервано, выполнен переход на офлайн-озвучивание на устройстве"
+            "value" : "Подключение к сети прервано, выполнен переход на озвучивание на устройстве"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "网络已断开，已切换到本机离线朗读"
+            "value" : "网络已断开，已切换到本地朗读"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
-            "state" : "translated",
-            "value" : "網路已斷開，已切換到本機離線朗讀"
+            "state" : "machine_translated",
+            "value" : "網路已斷開，已切換到本地朗讀"
           }
         }
       }

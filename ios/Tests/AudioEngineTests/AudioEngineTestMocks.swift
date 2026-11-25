@@ -270,7 +270,7 @@ final actor MockLocalTextTranslator: LocalTextTranslating {
       throw AudioEngineError.offlineTranslationPackUnavailable(
         sourceLang: sourceLang, targetLang: targetLang)
     }
-    return "[离线译文:\(targetLang)] \(text)"
+    return "[本地译文:\(targetLang)] \(text)"
   }
 }
 

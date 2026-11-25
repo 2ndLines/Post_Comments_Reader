@@ -23,11 +23,11 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
       return [
         (
           String(appLocalized: "服务范围"),
-          String(appLocalized: "Post&Comments Reader 为个人收听公开及用户已授权的帖子与评论提供有声化编导与离线朗读工具。")
+          String(appLocalized: "Post&Comments Reader 为个人收听公开及用户已授权的帖子与评论提供有声化编导与本地朗读工具。")
         ),
         (
           String(appLocalized: "计量与订阅"),
-          String(appLocalized: "云端语音合成按实际生成的标准时长计费；本地缓存复听与离线语音朗读不消耗云端时长额度。")
+          String(appLocalized: "云端语音合成按实际生成的标准时长计费；本地缓存复听与本地语音朗读不消耗云端时长额度。")
         ),
       ]
     case .privacy:

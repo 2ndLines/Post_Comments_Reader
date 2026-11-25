@@ -164,7 +164,7 @@ enum AppFaultClassifier {
     case .integrityViolation, .invalidAudioPayload, .invalidServerResponse:
       return fault(.contractOrData, "AUDIO_INTEGRITY_OR_PAYLOAD", "音频数据校验异常，请稍后重试")
     case .postNotFoundLocally, .offlineTranslationPackUnavailable:
-      return fault(.localStorageOrDevice, "AUDIO_LOCAL_RESOURCE_MISSING", "本机缓存或离线资源不可用")
+      return fault(.localStorageOrDevice, "AUDIO_LOCAL_RESOURCE_MISSING", "本机缓存或本地资源不可用")
     }
   }
 

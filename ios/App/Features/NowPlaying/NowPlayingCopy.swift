@@ -7,10 +7,10 @@ enum NowPlayingCopy {
   static var playing: String { String(appLocalized: "正在播放") }
   static var paused: String { String(appLocalized: "已暂停") }
   static var hedged: String { String(appLocalized: "正在播放（备用线路）") }
-  static var offlineFallback: String { String(appLocalized: "本机离线朗读中") }
-  static var offlineNetwork: String { String(appLocalized: "网络已断开，已切换到本机离线朗读") }
-  static var offlineServer: String { String(appLocalized: "云端暂时不可用，已切换到本机离线朗读") }
-  static var quotaHandover: String { String(appLocalized: "云端额度已用完，已无缝切换到本机离线朗读") }
+  static var offlineFallback: String { String(appLocalized: "本地朗读中") }
+  static var offlineNetwork: String { String(appLocalized: "网络已断开，已切换到本地朗读") }
+  static var offlineServer: String { String(appLocalized: "云端暂时不可用，已切换到本地朗读") }
+  static var quotaHandover: String { String(appLocalized: "云端额度已用完，已无缝切换到本地朗读") }
   static var integrityHalted: String { String(appLocalized: "内容校验未通过，已停止播放") }
   static var playlistTitle: String { String(appLocalized: "播放列表") }
   static var playlistEmpty: String { String(appLocalized: "播放列表是空的") }

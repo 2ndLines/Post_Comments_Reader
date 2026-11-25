@@ -196,7 +196,7 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
     XCTAssertEqual(
       spokenTexts,
       [
-        "当前帖为未译外语内容且离线翻译不可用，已自动跳过。",
+        "当前帖为未译外语内容且本地翻译不可用，已自动跳过。",
         "主帖核心问题描述与背景说明。",
         "第一条有效实测反馈内容较充实。",
         "第二条有效补充信息提供了具体型号。",

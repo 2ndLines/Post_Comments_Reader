@@ -38,7 +38,7 @@ public struct LocalReadingPlan: Sendable, Equatable {
 /// are queued on the same speech track as cloud audio.
 public actor LocalReadingCoordinator {
   private static let imageOnlyNoticeText = "该条内容包含图片，可在原文视图查阅。"
-  private static let skipForeignNoticeText = "当前帖为未译外语内容且离线翻译不可用，已自动跳过。"
+  private static let skipForeignNoticeText = "当前帖为未译外语内容且本地翻译不可用，已自动跳过。"
 
   private let postStore: any EncryptedPostStoring
   private let integrityGate: IntegrityAssertionGate
