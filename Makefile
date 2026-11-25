@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory workbench workbench-docker workbench-stop workbench-docker-stop dev-orchestrator dev-bff workbench-web lint-workbench-web dev-admin verify-anti-false-green generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin lint test-ios test-bff test-ai test-admin test harness-verify clean
+.PHONY: help status-inventory workbench workbench-docker workbench-stop workbench-docker-stop dev-orchestrator dev-bff workbench-web lint-workbench-web test-workbench verify-mainline dev-admin verify-anti-false-green generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin lint test-ios test-bff test-ai test-admin test harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
@@ -15,6 +15,8 @@ help:
 	@echo "  make workbench-web           - Start shadcn Workbench pure client dev server standalone (127.0.0.1:5179)"
 	@echo "  make dev-admin               - Start Admin Console server (127.0.0.1:8791) & web UI (127.0.0.1:5178)"
 	@echo "  make lint-workbench-web      - Run lint, typecheck, and build for the new workbench web frontend"
+	@echo "  make test-workbench          - Run Workbench Web & Extension gate checks"
+	@echo "  make verify-mainline         - Run Workbench v3/v4 live black-box mainline integration suites"
 	@echo "  make verify-anti-false-green - Enforce coverage floors and mutation/fault-injection canaries"
 	@echo "  make check-contracts  - Validate JSON Schemas, SQL DDL, and OpenAPI structure"
 	@echo "  make lint-redlines    - Scan repository for PRD/SDD architecture & content redline violations"
@@ -124,10 +126,18 @@ test-ai:
 test-admin:
 	@node scripts/harness/run-gate.mjs --suite admin
 
+test-workbench:
+	@node scripts/harness/run-gate.mjs --suite workbench-web
+	@node scripts/harness/run-gate.mjs --suite workbench-ext
+
+verify-mainline:
+	@node --experimental-transform-types --no-warnings eval/verify_workbench_v3_mainline.mjs
+	@node --experimental-transform-types --no-warnings eval/verify_workbench_v4_platform.mjs
+
 dev-admin:
 	@cd admin-console && pnpm run dev
 
-test: test-bff test-ai test-admin test-ios
+test: test-bff test-ai test-admin test-workbench test-ios
 
 harness-verify:
 	@node scripts/harness/run-gate.mjs --suite all

@@ -54,12 +54,12 @@ export function DashboardOverviewSkeleton() {
 }
 
 export function SidebarListSkeleton({ rows = 5 }: { rows?: number }) {
+  const rowKeys = Array.from({ length: rows }, (_, idx) => `sidebar-skeleton-${idx + 1}`);
   return (
     <div className="space-y-2" aria-busy="true" aria-label="正在加载列表">
-      {Array.from({ length: rows }).map((_, index) => (
+      {rowKeys.map((rowKey) => (
         <div
-          // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton placeholders
-          key={`sidebar-skeleton-${index}`}
+          key={rowKey}
           className="space-y-2 rounded-[9px] border border-rule bg-surface p-3"
         >
           <div className="flex items-center gap-2">
@@ -75,12 +75,12 @@ export function SidebarListSkeleton({ rows = 5 }: { rows?: number }) {
 }
 
 export function TableRowsSkeleton({ rows = 4 }: { rows?: number }) {
+  const rowKeys = Array.from({ length: rows }, (_, idx) => `table-skeleton-${idx + 1}`);
   return (
     <div className="space-y-2 py-2" aria-busy="true" aria-label="正在加载表格数据">
-      {Array.from({ length: rows }).map((_, index) => (
+      {rowKeys.map((rowKey) => (
         <div
-          // biome-ignore lint/suspicious/noArrayIndexKey: static skeleton rows
-          key={`table-skeleton-${index}`}
+          key={rowKey}
           className="flex items-center justify-between gap-3 rounded-lg border border-rule/70 bg-paper-2/40 px-3 py-2.5"
         >
           <Skeleton className="h-4 w-20" />

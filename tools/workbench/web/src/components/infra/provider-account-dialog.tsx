@@ -19,12 +19,17 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { WorkbenchApiError, apiSaveProviderAccount } from "@/lib/api-client";
+import {
+  buildProviderSavePayload,
+  isOpenAiCompatibleVendor,
+  resolveAllowedRegionsForVendor,
+  resolveInitialBaseUrl,
+} from "@/lib/provider-form-helpers";
 import { REGION_LABELS } from "@/lib/ui-labels";
 import {
   GLOBAL_ONLY_VENDOR_KEYS,
   type ProviderAccountView,
   type UnifiedVendorCatalogEntry,
-  VENDOR_REGION_SCOPES,
   type VendorRegionScope,
 } from "@/types/workbench";
 import { KeyRound } from "lucide-react";
@@ -43,70 +48,6 @@ function formatError(err: unknown): string {
     return `[${err.httpStatus} ${err.errorCode}] ${err.message}`;
   }
   return err instanceof Error ? err.message : "保存厂商凭证失败";
-}
-
-function resolveAllowedRegionsForVendor(vendorKey: string): readonly VendorRegionScope[] {
-  return GLOBAL_ONLY_VENDOR_KEYS.has(vendorKey.toLowerCase())
-    ? ["Global-Region"]
-    : VENDOR_REGION_SCOPES;
-}
-
-function isOpenAiCompatibleVendor(tpl: UnifiedVendorCatalogEntry | null): boolean {
-  if (!tpl) {
-    return false;
-  }
-  return tpl.default_llm_protocol === "openai_compatible";
-}
-
-function resolveInitialBaseUrl(
-  tpl: UnifiedVendorCatalogEntry | null,
-  editing: ProviderAccountView | null,
-): string {
-  if (editing) {
-    return editing.default_llm_base_url || editing.default_tts_base_url || "";
-  }
-  return tpl?.default_llm_base_url || tpl?.default_tts_base_url || "";
-}
-
-function buildProviderSavePayload(params: {
-  editingId?: string;
-  vendorKey: string;
-  displayName: string;
-  region: VendorRegionScope;
-  apiKey: string;
-  appId: string;
-  groupId: string;
-  baseUrl: string;
-  preservedTtsBaseUrl: string;
-  supportsLlm: boolean;
-}): Parameters<typeof apiSaveProviderAccount>[0] {
-  const trimmedUrl = params.baseUrl.trim();
-  const payload: Parameters<typeof apiSaveProviderAccount>[0] = {
-    vendor_key: params.vendorKey,
-    display_name: params.displayName.trim(),
-    region: params.region,
-    ...(params.supportsLlm
-      ? {
-          default_llm_base_url: trimmedUrl,
-          ...(params.preservedTtsBaseUrl
-            ? { default_tts_base_url: params.preservedTtsBaseUrl }
-            : {}),
-        }
-      : { default_tts_base_url: trimmedUrl }),
-  };
-  if (params.editingId) {
-    payload.id = params.editingId;
-  }
-  if (params.apiKey.trim()) {
-    payload.api_key = params.apiKey.trim();
-  }
-  if (params.appId.trim()) {
-    payload.app_id = params.appId.trim();
-  }
-  if (params.groupId.trim()) {
-    payload.group_id = params.groupId.trim();
-  }
-  return payload;
 }
 
 export function ProviderAccountDialog({

@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatBytes } from "@/lib/formatters";
+import { countReadyByRegion } from "@/lib/provider-form-helpers";
 import type {
   LlmVendorInstance,
   MacosNativeStatus,
@@ -28,41 +29,6 @@ export interface PendingDeleteVendor {
   readonly id: string;
   readonly displayName: string;
   readonly modelId: string;
-}
-
-function countReadyByRegion<
-  T extends {
-    enabled: boolean;
-    region: string;
-    has_api_key: boolean;
-    linked_llm_vendor_id?: string | null;
-  },
->(
-  items: readonly T[],
-): { enabled: number; cnReady: number; globalReady: number; missingKey: number } {
-  let enabled = 0;
-  let cnReady = 0;
-  let globalReady = 0;
-  let missingKey = 0;
-  for (const item of items) {
-    if (!item.enabled) {
-      continue;
-    }
-    enabled += 1;
-    const hasKey = item.has_api_key || Boolean(item.linked_llm_vendor_id);
-    if (!hasKey) {
-      missingKey += 1;
-    }
-    if (item.region === "ALL-Regions") {
-      cnReady += 1;
-      globalReady += 1;
-    } else if (item.region === "CN-Region") {
-      cnReady += 1;
-    } else {
-      globalReady += 1;
-    }
-  }
-  return { enabled, cnReady, globalReady, missingKey };
 }
 
 function ReadinessBadge(props: {

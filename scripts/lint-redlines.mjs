@@ -123,7 +123,8 @@ if (!contractsOnly && gatesConfig) {
     ...walkFiles('backend-bff/src'),
     ...walkFiles('backend-orchestrator/src'),
     ...walkFiles('admin-console/server/src'),
-    ...walkFiles('admin-console/web/src')
+    ...walkFiles('admin-console/web/src'),
+    ...walkFiles('tools/workbench/web/src')
   ];
 
   const bannedUiWords = gatesConfig.architecture_forbidden_patterns?.banned_ui_platform_jargon ?? [];
@@ -207,8 +208,52 @@ if (!contractsOnly && gatesConfig) {
     ...walkFiles('backend-orchestrator/tests', /\.py$/),
     ...walkFiles('admin-console/server/tests', /\.(ts|tsx|js|mjs)$/),
     ...walkFiles('admin-console/web/tests', /\.(ts|tsx|js|mjs)$/),
+    ...walkFiles('tools/workbench/web/tests', /\.(ts|tsx|js|mjs)$/),
     ...walkFiles('eval', /\.(mjs|ts)$/)
   ];
+
+  // Validate Docker production isolation & extension manifest invariants
+  const bffDockerfilePath = path.join(ROOT, 'backend-bff/Dockerfile');
+  if (fs.existsSync(bffDockerfilePath)) {
+    const bffDockerRaw = fs.readFileSync(bffDockerfilePath, 'utf8');
+    if (!/\bNODE_ENV=production\b/.test(bffDockerRaw)) {
+      errors.push('[DOCKER_PROD_ISOLATION] backend-bff/Dockerfile MUST default to NODE_ENV=production.');
+    }
+    if (!/\bPCR_ENABLE_OPS_ROUTES=0\b/.test(bffDockerRaw)) {
+      errors.push('[DOCKER_PROD_ISOLATION] backend-bff/Dockerfile MUST default to PCR_ENABLE_OPS_ROUTES=0.');
+    }
+  }
+
+  const composePath = path.join(ROOT, 'docker-compose.yml');
+  if (fs.existsSync(composePath)) {
+    const composeLines = fs.readFileSync(composePath, 'utf8').split(/\r?\n/);
+    const wbIdx = composeLines.findIndex((line) => /^  workbench-web:\s*$/.test(line));
+    if (wbIdx >= 0) {
+      let endIdx = composeLines.length;
+      for (let i = wbIdx + 1; i < composeLines.length; i += 1) {
+        if (/^(?:  [a-zA-Z0-9_-]+:|\S)/.test(composeLines[i])) {
+          endIdx = i;
+          break;
+        }
+      }
+      const workbenchBlock = composeLines.slice(wbIdx, endIdx).join('\n');
+      if (!/profiles:\s*(?:\[\s*["']?dev["']?\s*\]|\n\s+-\s+["']?dev["']?)/.test(workbenchBlock)) {
+        errors.push('[DOCKER_PROD_ISOLATION] docker-compose.yml workbench-web MUST be restricted to profiles: ["dev"].');
+      }
+    }
+  }
+
+  const extManifestPath = path.join(ROOT, 'tools/workbench/extension/manifest.json');
+  if (fs.existsSync(extManifestPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(extManifestPath, 'utf8'));
+      if (!parsed.manifest_version || !parsed.name) {
+        errors.push('[EXTENSION_MANIFEST] tools/workbench/extension/manifest.json missing manifest_version or name.');
+      }
+    } catch (e) {
+      errors.push(`[EXTENSION_MANIFEST] tools/workbench/extension/manifest.json invalid JSON: ${e.message}`);
+    }
+  }
 
   const isUnitTestFile = (rel) =>
     /\.(test|spec)\.(ts|tsx|js|mjs)$/.test(rel) ||

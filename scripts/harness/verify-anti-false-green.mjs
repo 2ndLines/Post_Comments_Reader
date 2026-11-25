@@ -18,6 +18,15 @@ const BFF_DIR = path.join(ROOT, 'backend-bff');
 const AI_DIR = path.join(ROOT, 'backend-orchestrator');
 const PY_BIN = path.join(AI_DIR, '.venv/bin/python');
 
+const scopeArgIdx = process.argv.indexOf('--scope');
+const requestedScope = scopeArgIdx >= 0 ? process.argv[scopeArgIdx + 1] : 'all';
+const canariesOnly = process.argv.includes('--canaries-only');
+
+if (!['all', 'bff', 'ai'].includes(requestedScope)) {
+  console.error(`[ANTI_FALSE_GREEN_FAIL] Invalid --scope "${requestedScope}". Expected all | bff | ai.`);
+  process.exit(1);
+}
+
 const BFF_MIN_FN_PCT = 90.0;
 const BFF_MIN_BLOCK_PCT = 78.0;
 const PY_MIN_AGGREGATE_PCT = 88.0;
@@ -240,7 +249,7 @@ print('PCR_PY_COV_JSON:' + json.dumps({'aggregate_pct': agg_pct, 'hit': hit_stmt
   );
 }
 
-async function runMutationAndFaultCanaries() {
+function runPythonCanaries() {
   // 1-3: Verify Python Semantic Equivalence Verifier actively rejects polarity flip, number tamper, and spam injection
   const pyCanary = `
 import asyncio, json
@@ -268,7 +277,9 @@ asyncio.run(main())
   assert.equal(pyOut.polarity_blocked, true, 'Canary 1 FAILED: polarity flip was not rejected');
   assert.equal(pyOut.number_blocked, true, 'Canary 2 FAILED: number tampering was not rejected');
   assert.equal(pyOut.spam_blocked, true, 'Canary 3 FAILED: spam diversion was not rejected');
+}
 
+function runBffCanaries() {
   // 4-6: Verify BFF runtime schemas and HMAC/Region security gates reject tampered payloads
   const bffCanaryCode = `
     import assert from 'node:assert/strict';
@@ -402,14 +413,31 @@ asyncio.run(main())
   if (bffCanaryRes.status !== 0) {
     throw new Error(`BFF canaries failed:\n${bffCanaryRes.stdout}\n${bffCanaryRes.stderr}`);
   }
+}
 
-  console.log('[PASS] 6 Mutation & Fault-Injection Canaries: polarity/number/spam/SSE-leak/HMAC-401/Region-403 verified');
+async function runMutationAndFaultCanaries(scope) {
+  const executed = [];
+  if (scope === 'all' || scope === 'ai') {
+    runPythonCanaries();
+    executed.push('polarity/number/spam');
+  }
+  if (scope === 'all' || scope === 'bff') {
+    runBffCanaries();
+    executed.push('SSE-leak/HMAC-401/Region-403');
+  }
+  console.log(`[PASS] Mutation & Fault-Injection Canaries (${scope}): ${executed.join(' + ')} verified`);
 }
 
 async function main() {
-  runBffNativeCoverageFloor();
-  runPythonStatementCoverageFloor();
-  await runMutationAndFaultCanaries();
+  if (!canariesOnly) {
+    if (requestedScope === 'all' || requestedScope === 'bff') {
+      runBffNativeCoverageFloor();
+    }
+    if (requestedScope === 'all' || requestedScope === 'ai') {
+      runPythonStatementCoverageFloor();
+    }
+  }
+  await runMutationAndFaultCanaries(requestedScope);
 }
 
 main().catch((err) => {

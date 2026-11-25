@@ -3,7 +3,7 @@
  * Unified Deterministic Gate Runner & Build Log Denoiser (Master Plan v1.3).
  * Compresses multi-thousand-line xcodebuild / test logs into concise, agent-readable
  * failure diagnostics so AI context windows never overflow with compiler noise.
- * Supports role-aware `--suite auto` routing and per-role Simulator device selection.
+ * Supports role-aware & git-staged on-demand `--suite auto` routing, plus full `--suite all`.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -13,6 +13,18 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const suiteArgIdx = process.argv.indexOf('--suite');
 const requestedSuite = suiteArgIdx >= 0 ? process.argv[suiteArgIdx + 1] : 'all';
+const filesArgIdx = process.argv.indexOf('--files');
+const explicitFilesArg = filesArgIdx >= 0 ? process.argv[filesArgIdx + 1] : null;
+const dryRun = process.argv.includes('--dry-run');
+
+const ALL_SUITES = ['redlines', 'bff', 'ai', 'workbench-web', 'workbench-ext', 'admin', 'ios', 'eval'];
+const FULL_ESCALATION_PATTERNS = [
+  /^contracts\//,
+  /^scripts\//,
+  /^\.githooks\//,
+  /^\.github\//,
+  /^Makefile$/
+];
 
 function resolveActiveRole() {
   if (process.env.PCR_AGENT_ROLE) {
@@ -27,29 +39,149 @@ function resolveActiveRole() {
 
 const activeRole = resolveActiveRole();
 
-function resolveEffectiveSuites(suiteArg, role) {
+function getStagedFiles() {
+  if (explicitFilesArg !== null) {
+    return explicitFilesArg
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  const res = spawnSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACMRD'], {
+    cwd: ROOT,
+    encoding: 'utf8'
+  });
+  if (res.status !== 0) {
+    return [];
+  }
+  return (res.stdout || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function resolveAntiFalseGreenConfig(suites, { canariesOnly }) {
+  const hasBff = suites.has('bff');
+  const hasAi = suites.has('ai');
+  const hasEval = suites.has('eval');
+  if (!hasBff && !hasAi && !hasEval) {
+    return null;
+  }
+  if ((hasBff && hasAi) || (hasEval && !canariesOnly)) {
+    return { scope: 'all', canariesOnly };
+  }
+  if (hasBff) {
+    return { scope: 'bff', canariesOnly };
+  }
+  if (hasAi) {
+    return { scope: 'ai', canariesOnly };
+  }
+  return { scope: 'all', canariesOnly };
+}
+
+function resolvePlan(suiteArg, role) {
+  if (suiteArg === 'all') {
+    const suites = new Set(ALL_SUITES);
+    return {
+      mode: 'full',
+      reason: 'explicit --suite all',
+      suites,
+      antiFalseGreen: { scope: 'all', canariesOnly: false }
+    };
+  }
+
   if (suiteArg !== 'auto') {
-    return suiteArg === 'all' ? ['redlines', 'bff', 'ai', 'admin', 'ios', 'eval'] : [suiteArg];
+    const suites = new Set([suiteArg]);
+    return {
+      mode: 'explicit',
+      reason: `explicit --suite ${suiteArg}`,
+      suites,
+      antiFalseGreen: resolveAntiFalseGreenConfig(suites, { canariesOnly: false })
+    };
   }
-  if (role === 'ios-ingest' || role === 'ios-audio' || role === 'ios-ui') {
-    return ['redlines', 'ios'];
+
+  // Swarm worker role-scoped routing
+  const roleSuitesMap = {
+    'ios-ingest': ['redlines', 'ios'],
+    'ios-audio': ['redlines', 'ios'],
+    'ios-ui': ['redlines', 'ios'],
+    'backend-bff': ['redlines', 'bff'],
+    'backend-ai': ['redlines', 'ai'],
+    'admin-server': ['redlines', 'admin-server'],
+    'admin-web': ['redlines', 'admin-web'],
+    'workbench-web': ['redlines', 'workbench-web'],
+    verifier: ['redlines', 'eval']
+  };
+  if (role && roleSuitesMap[role]) {
+    const suites = new Set(roleSuitesMap[role]);
+    return {
+      mode: `role:${role}`,
+      reason: `active role=${role}`,
+      suites,
+      antiFalseGreen: resolveAntiFalseGreenConfig(suites, { canariesOnly: false })
+    };
   }
-  if (role === 'backend-bff') {
-    return ['redlines', 'bff'];
+
+  // Staged-file on-demand routing for normal pre-commit runs
+  const stagedFiles = getStagedFiles();
+  if (stagedFiles.length === 0) {
+    return {
+      mode: 'full-fallback',
+      reason: 'no staged files detected; running full gate',
+      suites: new Set(ALL_SUITES),
+      antiFalseGreen: { scope: 'all', canariesOnly: false }
+    };
   }
-  if (role === 'backend-ai') {
-    return ['redlines', 'ai'];
+
+  const escalatedBy = stagedFiles.find((filePath) =>
+    FULL_ESCALATION_PATTERNS.some((pattern) => pattern.test(filePath))
+  );
+  if (escalatedBy) {
+    return {
+      mode: 'full-escalated',
+      reason: `shared contract/harness file changed (${escalatedBy})`,
+      suites: new Set(ALL_SUITES),
+      antiFalseGreen: { scope: 'all', canariesOnly: false }
+    };
   }
-  if (role === 'admin-server') {
-    return ['redlines', 'admin-server'];
+
+  const suites = new Set(['redlines']);
+  for (const filePath of stagedFiles) {
+    if (filePath.startsWith('backend-bff/')) {
+      suites.add('bff');
+      suites.add('eval');
+    } else if (filePath.startsWith('backend-orchestrator/')) {
+      suites.add('ai');
+      suites.add('eval');
+    } else if (filePath.startsWith('tools/workbench/web/')) {
+      suites.add('workbench-web');
+    } else if (
+      filePath.startsWith('tools/workbench/extension/') ||
+      /^tools\/workbench\/[^/]+\.(?:js|mjs)$/.test(filePath)
+    ) {
+      suites.add('workbench-ext');
+    } else if (/^tools\/workbench\/[^/]+\.py$/.test(filePath)) {
+      suites.add('ai');
+    } else if (filePath.startsWith('admin-console/server/')) {
+      suites.add('admin-server');
+    } else if (filePath.startsWith('admin-console/web/')) {
+      suites.add('admin-web');
+    } else if (filePath.startsWith('admin-console/')) {
+      suites.add('admin');
+    } else if (filePath.startsWith('ios/')) {
+      suites.add('ios');
+    } else if (filePath.startsWith('eval/')) {
+      suites.add('eval');
+      suites.add('bff');
+      suites.add('ai');
+    }
   }
-  if (role === 'admin-web') {
-    return ['redlines', 'admin-web'];
-  }
-  if (role === 'verifier') {
-    return ['redlines', 'eval'];
-  }
-  return ['redlines', 'bff', 'ai', 'admin', 'ios', 'eval'];
+
+  return {
+    mode: 'staged',
+    reason: `${stagedFiles.length} staged file(s)`,
+    suites,
+    antiFalseGreen: resolveAntiFalseGreenConfig(suites, { canariesOnly: true })
+  };
 }
 
 function runStep(label, cmd, args, cwd = ROOT, customFilter = null) {
@@ -81,6 +213,41 @@ function runStep(label, cmd, args, cwd = ROOT, customFilter = null) {
     console.error(compact);
   }
   return false;
+}
+
+function runWorkbenchExtensionSyntaxCheck() {
+  const start = Date.now();
+  const candidates = [];
+  const extDir = path.join(ROOT, 'tools/workbench/extension');
+  if (fs.existsSync(extDir)) {
+    for (const entry of fs.readdirSync(extDir)) {
+      if (entry.endsWith('.js') || entry.endsWith('.mjs')) {
+        candidates.push(path.join(extDir, entry));
+      }
+    }
+  }
+  for (const rel of ['tools/workbench/server.mjs', 'tools/workbench/macos-native-bridge.mjs']) {
+    const full = path.join(ROOT, rel);
+    if (fs.existsSync(full)) {
+      candidates.push(full);
+    }
+  }
+
+  for (const filePath of candidates) {
+    const res = spawnSync(process.execPath, ['--check', filePath], {
+      cwd: ROOT,
+      encoding: 'utf8'
+    });
+    if (res.status !== 0) {
+      const elapsedMs = Date.now() - start;
+      console.error(`[FAIL] Workbench Extension & Bridge JS Syntax (${elapsedMs}ms)`);
+      console.error(`${path.relative(ROOT, filePath)}:\n${res.stderr || res.stdout}`);
+      return false;
+    }
+  }
+  const elapsedMs = Date.now() - start;
+  console.log(`[PASS] Workbench Extension & Bridge JS Syntax (${candidates.length} files, ${elapsedMs}ms)`);
+  return true;
 }
 
 function denoiseXcodeLog(raw) {
@@ -128,7 +295,19 @@ function resolveAvailableSimulatorName(role) {
   return 'iPhone 18 Pro';
 }
 
-const suites = new Set(resolveEffectiveSuites(requestedSuite, activeRole));
+const plan = resolvePlan(requestedSuite, activeRole);
+const suites = plan.suites;
+const afgLabel = plan.antiFalseGreen
+  ? `${plan.antiFalseGreen.canariesOnly ? 'canaries-only' : 'full'}(${plan.antiFalseGreen.scope})`
+  : 'skipped';
+console.log(
+  `[Gate Router] mode=${plan.mode} (${plan.reason}) -> suites=[${[...suites].join(', ')}] anti_false_green=${afgLabel}`
+);
+
+if (dryRun) {
+  process.exit(0);
+}
+
 let allPassed = true;
 
 if (suites.has('redlines')) {
@@ -147,6 +326,18 @@ if (suites.has('ai') && fs.existsSync(path.join(ROOT, 'backend-orchestrator/pypr
   allPassed = runStep('AI Orchestrator Ruff Check', 'uv', ['run', 'ruff', 'check', '.'], aiDir) && allPassed;
   allPassed = runStep('AI Orchestrator Mypy Strict', 'uv', ['run', 'mypy', '--strict', 'src', 'tests'], aiDir) && allPassed;
   allPassed = runStep('AI Orchestrator Pytest Suite', 'uv', ['run', 'pytest', '-q'], aiDir) && allPassed;
+}
+
+if (suites.has('workbench-web') && fs.existsSync(path.join(ROOT, 'tools/workbench/web/package.json'))) {
+  const wbDir = path.join(ROOT, 'tools/workbench/web');
+  allPassed = runStep('Workbench Web Biome Lint', 'pnpm', ['run', 'lint'], wbDir) && allPassed;
+  allPassed = runStep('Workbench Web TypeScript Strict Check', 'pnpm', ['run', 'typecheck'], wbDir) && allPassed;
+  allPassed = runStep('Workbench Web Unit Tests', 'pnpm', ['test'], wbDir) && allPassed;
+  allPassed = runStep('Workbench Web Production Build', 'pnpm', ['run', 'build'], wbDir) && allPassed;
+}
+
+if (suites.has('workbench-ext')) {
+  allPassed = runWorkbenchExtensionSyntaxCheck() && allPassed;
 }
 
 if ((suites.has('admin') || suites.has('admin-server')) && fs.existsSync(path.join(ROOT, 'admin-console/server/package.json'))) {
@@ -208,14 +399,15 @@ if (suites.has('eval') && fs.existsSync(path.join(ROOT, 'eval/run_eval.mjs'))) {
     ) && allPassed;
 }
 
-if (
-  (suites.has('redlines') || suites.has('bff') || suites.has('ai') || suites.has('eval')) &&
-  fs.existsSync(path.join(ROOT, 'scripts/harness/verify-anti-false-green.mjs'))
-) {
-  allPassed =
-    runStep('Anti-False-Green Coverage & Mutation Canary Gate', process.execPath, [
-      'scripts/harness/verify-anti-false-green.mjs'
-    ]) && allPassed;
+if (plan.antiFalseGreen && fs.existsSync(path.join(ROOT, 'scripts/harness/verify-anti-false-green.mjs'))) {
+  const afgArgs = ['scripts/harness/verify-anti-false-green.mjs', '--scope', plan.antiFalseGreen.scope];
+  if (plan.antiFalseGreen.canariesOnly) {
+    afgArgs.push('--canaries-only');
+  }
+  const label = plan.antiFalseGreen.canariesOnly
+    ? `Anti-False-Green Fault Canaries (${plan.antiFalseGreen.scope})`
+    : `Anti-False-Green Coverage & Mutation Canary Gate (${plan.antiFalseGreen.scope})`;
+  allPassed = runStep(label, process.execPath, afgArgs) && allPassed;
 }
 
 if (!allPassed) {

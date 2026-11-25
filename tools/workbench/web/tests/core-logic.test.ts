@@ -32,6 +32,13 @@ import {
   resolveAuditionPlayableUrl,
 } from "@/lib/formatters";
 import {
+  buildProviderSavePayload,
+  countReadyByRegion,
+  isOpenAiCompatibleVendor,
+  resolveAllowedRegionsForVendor,
+  resolveInitialBaseUrl,
+} from "@/lib/provider-form-helpers";
+import {
   normalizeBaselineSuiteResponse,
   normalizeDashboardAnalytics,
   normalizeGateCheckItem,
@@ -520,4 +527,101 @@ test("ui-labels: translates raw guard reason codes into readable Chinese message
     "未通过播前语义保真与合规校验",
   );
   assert.equal(formatTranslationGuardReasonMessage(""), "");
+});
+
+test("provider-form-helpers: enforces overseas vendor region lock, OpenAI badge, base_url payload, and ALL-Regions readiness", () => {
+  assert.deepEqual(resolveAllowedRegionsForVendor("openai"), ["Global-Region"]);
+  assert.deepEqual(resolveAllowedRegionsForVendor("gemini"), ["Global-Region"]);
+  assert.deepEqual(resolveAllowedRegionsForVendor("anthropic"), ["Global-Region"]);
+  assert.deepEqual(resolveAllowedRegionsForVendor("elevenlabs"), ["Global-Region"]);
+  assert.deepEqual(resolveAllowedRegionsForVendor("qwen"), [
+    "CN-Region",
+    "Global-Region",
+    "ALL-Regions",
+  ]);
+  assert.deepEqual(resolveAllowedRegionsForVendor("deepseek"), [
+    "CN-Region",
+    "Global-Region",
+    "ALL-Regions",
+  ]);
+
+  const qwenTpl = {
+    vendor_key: "qwen",
+    display_name: "阿里云百炼 / 千问 (Qwen)",
+    default_region: "CN-Region" as const,
+    supports_llm: true,
+    supports_tts: true,
+    default_llm_protocol: "openai_compatible" as const,
+    default_llm_base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+    default_tts_protocol: "dashscope_http_tts",
+    default_tts_base_url: "https://maas.qianwenaiapi.com/api/v1",
+    requires_app_id: false,
+    requires_group_id: false,
+    docs_hint: "",
+    llm_models: [],
+    tts_models: [],
+  };
+  const geminiTpl = {
+    ...qwenTpl,
+    vendor_key: "gemini",
+    default_region: "Global-Region" as const,
+    default_llm_protocol: "gemini_native" as const,
+    default_llm_base_url: "https://generativelanguage.googleapis.com/v1beta",
+  };
+  assert.equal(isOpenAiCompatibleVendor(qwenTpl), true);
+  assert.equal(isOpenAiCompatibleVendor(geminiTpl), false);
+  assert.equal(isOpenAiCompatibleVendor(null), false);
+
+  assert.equal(
+    resolveInitialBaseUrl(qwenTpl, null),
+    "https://maas.qianwenaiapi.com/compatible-mode/v1",
+  );
+
+  const savedLlmAndTts = buildProviderSavePayload({
+    vendorKey: "qwen",
+    displayName: " 千问 ",
+    region: "ALL-Regions",
+    apiKey: " sk-test ",
+    appId: "",
+    groupId: "",
+    baseUrl: " https://maas.qianwenaiapi.com/compatible-mode/v1 ",
+    preservedTtsBaseUrl: "https://maas.qianwenaiapi.com/api/v1",
+    supportsLlm: true,
+  });
+  assert.deepEqual(savedLlmAndTts, {
+    vendor_key: "qwen",
+    display_name: "千问",
+    region: "ALL-Regions",
+    api_key: "sk-test",
+    default_llm_base_url: "https://maas.qianwenaiapi.com/compatible-mode/v1",
+    default_tts_base_url: "https://maas.qianwenaiapi.com/api/v1",
+  });
+
+  const savedTtsOnly = buildProviderSavePayload({
+    editingId: "prov_el_1",
+    vendorKey: "elevenlabs",
+    displayName: "ElevenLabs",
+    region: "Global-Region",
+    apiKey: "",
+    appId: "",
+    groupId: "",
+    baseUrl: "https://api.elevenlabs.io/v1",
+    preservedTtsBaseUrl: "",
+    supportsLlm: false,
+  });
+  assert.deepEqual(savedTtsOnly, {
+    id: "prov_el_1",
+    vendor_key: "elevenlabs",
+    display_name: "ElevenLabs",
+    region: "Global-Region",
+    default_tts_base_url: "https://api.elevenlabs.io/v1",
+  });
+
+  const stat = countReadyByRegion([
+    { enabled: true, region: "ALL-Regions", has_api_key: true },
+    { enabled: true, region: "CN-Region", has_api_key: false, linked_llm_vendor_id: "llm_1" },
+    { enabled: true, region: "Global-Region", has_api_key: false },
+    { enabled: false, region: "CN-Region", has_api_key: true },
+  ]);
+  assert.deepEqual(stat, { enabled: 3, cnReady: 2, globalReady: 2, missingKey: 1 });
 });
