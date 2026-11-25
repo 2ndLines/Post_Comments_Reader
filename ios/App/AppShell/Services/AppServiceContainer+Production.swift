@@ -211,14 +211,14 @@ extension AppServiceContainer {
       for: network.config.defaultRegion, accessTokenProvider: network.sessionStore)
     let mixer = AudioMixerPipeline(
       renderBackend: AVAudioEngineRenderBackend(), audioTransport: audioTransport)
-    let offlineCoordinator = OfflineFallbackCoordinator(
+    let localReading = LocalReadingCoordinator(
       postStore: storage.postStore, integrityGate: integrityGate,
-      speechSynthesizer: AVSpeechOfflineSynthesizer(), mixer: mixer
+      speechSynthesizer: SystemLocalSpeechSynthesizer()
     )
     let networkMonitor = SystemNetworkStatusMonitor()
     let engine = PlaybackEngine(
       postStore: storage.postStore, sseClient: sseClient, integrityGate: integrityGate,
-      audioCache: storage.audioCache, mixer: mixer, offlineCoordinator: offlineCoordinator,
+      audioCache: storage.audioCache, mixer: mixer, localReading: localReading,
       privacyGuard: LockScreenPrivacyGuard(), bookmarkStore: storage.bookmarkStore,
       networkMonitor: networkMonitor,
       remotePostLoader: { postId in try await library.loadOrFetchCanonicalPost(postId: postId) }

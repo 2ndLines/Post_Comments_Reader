@@ -1,9 +1,9 @@
 import Foundation
 import SharedKit
 
-/// Offline brief selection (SDD v2.6 Section 8): main units, then up to `n_brief` informative
+/// Local brief selection (SDD v2.6 Section 8): main units, then up to `n_brief` informative
 /// comments, by upvotes when any exist, otherwise in original order.
-extension OfflineFallbackCoordinator {
+extension LocalReadingCoordinator {
   public func selectOfflineUnits(for post: CanonicalPost) -> [CanonicalUnit] {
     let skipVideoTranscript = post.videoChapter.videoChapterMode == .skipBgm
     let mainUnits = post.units.filter { unit in

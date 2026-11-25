@@ -34,12 +34,14 @@ private actor MemoryStoreForPlayback: EncryptedPostStoring {
   }
 }
 
-private actor NoopSpeechSynth: OfflineSpeechSynthesizing {
+private actor NoopSpeechSynth: LocalSpeechSynthesizing {
   private(set) var spoken: [String] = []
-  func speak(text: String, languageCode: String, rate: Double) async throws {
+  func synthesize(text: String, languageCode: String) async throws -> PcmAudioBuffer {
     spoken.append(text)
+    return PcmAudioBuffer(
+      samples: Array(repeating: 0.05, count: 2_205), sampleRateHz: 22_050, channelCount: 1)
   }
-  func stopSpeaking() async {}
+  func cancelSynthesis() async {}
 }
 
 private actor FailingSseTransport: StreamingHttpTransport {
@@ -111,11 +113,11 @@ struct PlaybackEngineIntegrationTests {
     let mixer = AudioMixerPipeline(
       renderBackend: InMemoryAudioRenderBackend(), audioTransport: StubAudioTransport())
     let speech = NoopSpeechSynth()
-    let offline = OfflineFallbackCoordinator(
-      postStore: store, integrityGate: gate, speechSynthesizer: speech, mixer: mixer)
+    let localReading = LocalReadingCoordinator(
+      postStore: store, integrityGate: gate, speechSynthesizer: speech)
     let engine = PlaybackEngine(
       postStore: store, sseClient: sseClient, integrityGate: gate, mixer: mixer,
-      offlineCoordinator: offline, privacyGuard: LockScreenPrivacyGuard(),
+      localReading: localReading, privacyGuard: LockScreenPrivacyGuard(),
       remotePostLoader: { requestedId in requestedId == post.postId ? post : nil }
     )
 
@@ -133,9 +135,12 @@ struct PlaybackEngineIntegrationTests {
     }
 
     try await engine.startOfflineReading(postId: post.postId)
-    // The local reading has returned: the session holds instead of claiming it still plays.
-    let offlineState = await engine.currentState()
-    #expect(offlineState == .paused(postId: post.postId, chapterId: "ch_01", elapsedMs: 0))
+    // Local lines are on the same track: the route reports local playback while it plays.
+    let localState = await engine.currentState()
+    #expect(
+      localState
+        == .playingLocalOfflineFallback(postId: post.postId, reason: .midPostQuotaExhaustedHandover)
+    )
     #expect(!(await speech.spoken).isEmpty)
   }
 }

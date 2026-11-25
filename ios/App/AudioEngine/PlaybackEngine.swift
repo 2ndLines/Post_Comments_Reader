@@ -1,7 +1,7 @@
 import Foundation
 import SharedKit
 
-/// Complete actor-isolated WBS-B2 audio playback, verification, mixing, and offline fallback engine.
+/// Complete actor-isolated WBS-B2 audio playback, verification, mixing, and cloud / local route engine.
 ///
 /// Transport truth has exactly two owners: `session` (the listener's intent, the stream phase and
 /// the source mode) and the render backend (what is audible and where the playhead is). The public
@@ -14,7 +14,7 @@ public actor PlaybackEngine: PlaybackControlling {
   let sseClient: SseStreamingOrchestrationClient
   private let integrityGate: IntegrityAssertionGate
   let mixer: AudioMixerPipeline
-  let offlineCoordinator: OfflineFallbackCoordinator
+  let localReading: LocalReadingCoordinator
   let privacyGuard: LockScreenPrivacyGuard
   let bookmarkStore: (any BookmarkPersisting)?
   private let networkMonitor: any NetworkStatusMonitoring
@@ -25,7 +25,7 @@ public actor PlaybackEngine: PlaybackControlling {
   var session = PlaybackSessionModel()
   var timeline = PlaybackTimelineTracker()
   var languagePrefs = LanguagePreferences()
-  var candidateOfflinePostIds: [String] = []
+  var candidateLocalPostIds: [String] = []
   var playbackRate = 1.0
   var isLockScreenPrivacyEnabled = false
   var activeGeneration: UInt64 = 0
@@ -33,7 +33,7 @@ public actor PlaybackEngine: PlaybackControlling {
   var transportMonitor: Task<Void, Never>?
   var pendingRender: [PendingRenderItem] = []
   var renderedUtterances: [RenderedUtteranceRecord] = []
-  var isPumpingRender = false
+  var pumpingGeneration: UInt64?
 
   public init(
     postStore: any EncryptedPostStoring,
@@ -41,7 +41,7 @@ public actor PlaybackEngine: PlaybackControlling {
     integrityGate: IntegrityAssertionGate,
     audioCache: EncryptedAudioCacheStore? = nil,
     mixer: AudioMixerPipeline,
-    offlineCoordinator: OfflineFallbackCoordinator,
+    localReading: LocalReadingCoordinator,
     privacyGuard: LockScreenPrivacyGuard,
     bookmarkStore: (any BookmarkPersisting)? = nil,
     networkMonitor: any NetworkStatusMonitoring = SystemNetworkStatusMonitor(),
@@ -53,7 +53,7 @@ public actor PlaybackEngine: PlaybackControlling {
     self.sseClient = sseClient
     self.integrityGate = integrityGate
     self.mixer = mixer
-    self.offlineCoordinator = offlineCoordinator
+    self.localReading = localReading
     self.privacyGuard = privacyGuard
     self.bookmarkStore = bookmarkStore
     self.networkMonitor = networkMonitor
@@ -80,8 +80,8 @@ public actor PlaybackEngine: PlaybackControlling {
 
   public func currentLanguagePreferences() -> LanguagePreferences { languagePrefs }
 
-  public func enqueueOfflineCandidatePosts(_ postIds: [String]) {
-    candidateOfflinePostIds = postIds
+  public func enqueueLocalCandidatePosts(_ postIds: [String]) {
+    candidateLocalPostIds = postIds
   }
 
   public func setPlaybackRate(_ rate: Double) async {
@@ -113,7 +113,7 @@ public actor PlaybackEngine: PlaybackControlling {
     let generation = await beginSession(
       postId: postId, intent: keepsPreparedPause ? .paused : .playing)
     guard await networkMonitor.isConnected() else {
-      try await runOfflineFallback(
+      try await runLocalQueueReading(
         startingPostId: postId, reason: .clientNetworkDisconnected, generation: generation)
       return
     }
@@ -152,7 +152,7 @@ public actor PlaybackEngine: PlaybackControlling {
     session.begin(postId: postId, intent: intent)
     clearRenderQueue()
     await mixer.stopRendering()
-    await offlineCoordinator.stopSpeaking()
+    await localReading.cancel()
     if intent == .paused { await mixer.pauseRendering() }
     startTransportMonitor(generation: generation)
     return generation
@@ -226,7 +226,7 @@ public actor PlaybackEngine: PlaybackControlling {
       await publishNowPlayingMetadata()
       throw error
     }
-    try await runOfflineFallback(
+    try await runLocalQueueReading(
       startingPostId: postId, reason: .serverAllRoutesUnavailable, generation: generation)
   }
 }

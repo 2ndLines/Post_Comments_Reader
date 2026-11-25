@@ -67,12 +67,12 @@ struct AudioPayloadDecoderTests {
       renderBackend: InMemoryAudioRenderBackend(),
       audioTransport: LoopbackAudioDataTransport(accessTokenProvider: StaticAccessTokenProvider()))
     let gate = IntegrityAssertionGate(postStore: store)
-    let offline = OfflineFallbackCoordinator(
-      postStore: store, integrityGate: gate, speechSynthesizer: await AVSpeechOfflineSynthesizer(),
-      mixer: mixer)
+    let localReading = LocalReadingCoordinator(
+      postStore: store, integrityGate: gate,
+      speechSynthesizer: await SystemLocalSpeechSynthesizer())
     let engine = PlaybackEngine(
       postStore: store, sseClient: sseClient, integrityGate: gate, mixer: mixer,
-      offlineCoordinator: offline, privacyGuard: LockScreenPrivacyGuard(),
+      localReading: localReading, privacyGuard: LockScreenPrivacyGuard(),
       remotePostLoader: { id in id == "p_fresh" ? post : nil })
 
     await engine.preparePlayback(postId: "p_fresh")

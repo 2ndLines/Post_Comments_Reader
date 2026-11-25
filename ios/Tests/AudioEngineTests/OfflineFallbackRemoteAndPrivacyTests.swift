@@ -50,7 +50,7 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
       + "data: {\"event\":\"metering_checkpoint\",\"billed_standard_duration_ms\":100,\"remaining_quota_ms\":0}\n\n"
       + "data: {\"event\":\"quota_exhausted_handover\",\"completed_utterance_seq\":1,\"remaining_quota_ms\":0,\"handover_units\":[{\"unit_id\":\"u_2\",\"utterance_kind\":\"SAME_LANG_VERBATIM\",\"text_sha256\":\"\(u2.textSha256)\",\"translated_tts_text\":null},{\"unit_id\":\"u_3\",\"utterance_kind\":\"CROSS_LANG_TRANSLATED\",\"text_sha256\":\"\(u3.textSha256)\",\"translated_tts_text\":\"第三段离线接力译文。\"}]}\n\n"
 
-    let offlineSynth = MockOfflineSpeechSynthesizer()
+    let offlineSynth = MockLocalSpeechSynthesizer()
     let renderBackend = InMemoryAudioRenderBackend()
     let engine = makeTestEngine(
       postStore: postStore,
@@ -63,7 +63,7 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
         "https://global-edge.reader.internal/h1.pcm": .success(pcm1)
       ]),
       renderBackend: renderBackend,
-      offlineSynthesizer: offlineSynth
+      localSynthesizer: offlineSynth
     )
 
     try await engine.startPlayback(postId: "post_handover", preferences: DirectorPreferences())
@@ -76,11 +76,27 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
         "第二段配额归零后由本机离线不断句续读的内容。",
         "第三段离线接力译文。",
       ])
-    let earcons = await renderBackend.playedEarcons()
-    XCTAssertTrue(earcons.contains(.fallbackAlert))
-    // The local reading has returned, so the session holds instead of claiming to still play.
-    let state = await engine.currentState()
-    XCTAssertEqual(state, .paused(postId: "post_handover", chapterId: "ch_01", elapsedMs: 0))
+    // The local lines follow the cloud audio on the same track; the fallback cue sits in the
+    // first local lead-in instead of being played the moment the handover arrives.
+    let playedEarcons = await renderBackend.playedEarcons()
+    let cueLeadIns = await renderBackend.scheduledCueLeadIns()
+    let cueStarts = await renderBackend.scheduledCueStartsMs()
+    let speechCount = await renderBackend.scheduledSpeechBuffers().count
+    let handoverState = await engine.currentState()
+    XCTAssertFalse(playedEarcons.contains(.fallbackAlert))
+    XCTAssertEqual(cueLeadIns, [.topicSwitch, .fallbackAlert])
+    XCTAssertEqual(cueStarts.first, 0)
+    XCTAssertEqual(cueStarts.last, 300)  // after the 200 ms lead-in and the 100 ms cloud clip
+    XCTAssertEqual(speechCount, 3)
+    XCTAssertEqual(
+      handoverState,
+      .playingLocalOfflineFallback(postId: "post_handover", reason: .midPostQuotaExhaustedHandover))
+    // Played to the end: the session holds, and resuming starts the post again.
+    await renderBackend.advancePlayheadForTesting(byMilliseconds: 10_000)
+    guard case .paused(let pausedPost, _, _) = await engine.currentState() else {
+      return XCTFail("expected paused at the end of the local reading")
+    }
+    XCTAssertEqual(pausedPost, "post_handover")
     let resume = await engine.togglePlayPause()
     XCTAssertEqual(resume, .restartRequired(postId: "post_handover"))
   }
@@ -155,8 +171,8 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
     )
     try await postStore.savePost(zeroPost, nowEpochMs: 1_000_100)
 
-    let offlineSynth = MockOfflineSpeechSynthesizer()
-    let offlineTranslator = MockOfflineTextTranslator(supportedPairs: [])
+    let offlineSynth = MockLocalSpeechSynthesizer()
+    let offlineTranslator = MockLocalTextTranslator(supportedPairs: [])
     let renderBackend = InMemoryAudioRenderBackend()
 
     let engine = makeTestEngine(
@@ -167,10 +183,10 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
       audioTransport: MockAudioPayloadTransport(payloadsByUrl: [:]),
       renderBackend: renderBackend,
       networkMonitor: FixedNetworkStatusMonitor(connected: false),
-      offlineSynthesizer: offlineSynth,
-      offlineTranslator: offlineTranslator
+      localSynthesizer: offlineSynth,
+      localTranslator: offlineTranslator
     )
-    await engine.enqueueOfflineCandidatePosts(["post_foreign_nopack", "post_zero_upvotes"])
+    await engine.enqueueLocalCandidatePosts(["post_foreign_nopack", "post_zero_upvotes"])
 
     try await engine.startPlayback(
       postId: "post_foreign_nopack", preferences: DirectorPreferences())
@@ -187,9 +203,16 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
         "第三条有效观点给出了不同场景对比。",
       ]
     )
+    let readingState = await engine.currentState()
+    XCTAssertEqual(
+      readingState,
+      .playingLocalOfflineFallback(postId: "post_zero_upvotes", reason: .clientNetworkDisconnected))
     // Reading finished: paused, and the lock screen no longer extrapolates progress.
-    let state = await engine.currentState()
-    XCTAssertEqual(state, .paused(postId: "post_zero_upvotes", chapterId: "ch_01", elapsedMs: 0))
+    await renderBackend.advancePlayheadForTesting(byMilliseconds: 30_000)
+    guard case .paused(let pausedPost, _, _) = await engine.currentState() else {
+      return XCTFail("expected paused at the end of the local reading")
+    }
+    XCTAssertEqual(pausedPost, "post_zero_upvotes")
   }
 
   func testRemoteCommandTripleClickBranchingAndBookmarkConfirmation() async throws {

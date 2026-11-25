@@ -31,7 +31,7 @@ extension PlaybackEngine {
   @discardableResult
   func refreshTransport() async -> RenderTransportSnapshot {
     let snapshot = await mixer.transportSnapshot()
-    if session.mode == .cloud { timeline.apply(snapshot) }
+    timeline.apply(snapshot)
     switch session.reconcile(with: snapshot, hasQueuedAudio: !pendingRender.isEmpty) {
     case .unchanged, .suspended:
       // A suspended backend already holds its track and refuses to start until resumed; no
@@ -63,9 +63,6 @@ extension PlaybackEngine {
     }
     guard session.intent == .playing else { return }
     session.setListenerIntent(.paused)
-    if case .offline = session.mode {
-      await offlineCoordinator.pauseSpeaking()
-    }
     await mixer.pauseRendering()
     await publishNowPlayingMetadata()
   }
@@ -111,9 +108,6 @@ extension PlaybackEngine {
       return .ignored
     case .restartStream(let postId):
       return .restartRequired(postId: postId)
-    case .continueLocalReading:
-      session.setListenerIntent(.playing)
-      await offlineCoordinator.continueSpeaking()
     case .replayFromStart:
       session.setListenerIntent(.playing)
       await restoreReleasedSpeech(near: 0, generation: activeGeneration)
@@ -128,7 +122,7 @@ extension PlaybackEngine {
   }
 
   public func seek(toMilliseconds positionMs: Int) async {
-    guard session.mode == .cloud, session.haltedUnitId == nil, session.postId != nil else { return }
+    guard session.haltedUnitId == nil, session.postId != nil else { return }
     let generation = activeGeneration
     // Decode up to the target if it lies beyond the preload window, then bring back any speech
     // released behind the playhead before moving there.
@@ -144,14 +138,13 @@ extension PlaybackEngine {
 
   public func handleRemoteNextChapter() async {
     await refreshTransport()
-    guard session.mode == .cloud, let targetMs = timeline.nextChapterStartMs else { return }
+    guard let targetMs = timeline.nextChapterStartMs else { return }
     // The chapter's cue sits at the start of its lead-in on the track, so landing there plays it.
     await seek(toMilliseconds: targetMs)
   }
 
   public func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {
     await refreshTransport()
-    guard session.mode == .cloud else { return }
     let target = timeline.previousOrRewindTarget(
       prevGuardMs: Int(prevGuardSec * 1000.0), rewindStepMs: Int(rewindStepSec * 1000.0))
     await seek(toMilliseconds: target.targetMs)

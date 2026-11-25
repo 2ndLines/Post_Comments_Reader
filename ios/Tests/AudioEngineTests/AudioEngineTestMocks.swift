@@ -195,46 +195,62 @@ struct SpokenRecord: Sendable, Equatable {
   let languageCode: String
 }
 
-final actor MockOfflineSpeechSynthesizer: OfflineSpeechSynthesizing {
+/// Records what the local route asked to synthesize and returns a short tone-free clip per line.
+final actor MockLocalSpeechSynthesizer: LocalSpeechSynthesizing {
+  static let clipSampleRateHz = 22_050
+  /// 100 ms per line.
+  static let clipFrames = 2_205
   private(set) var recordedUtterances: [SpokenRecord] = []
 
-  func speak(text: String, languageCode: String, rate: Double) async throws {
+  func synthesize(text: String, languageCode: String) async throws -> PcmAudioBuffer {
     recordedUtterances.append(SpokenRecord(text: text, languageCode: languageCode))
+    return PcmAudioBuffer(
+      samples: Array(repeating: 0.05, count: Self.clipFrames),
+      sampleRateHz: Self.clipSampleRateHz, channelCount: 1)
   }
 
-  func stopSpeaking() async {}
+  func cancelSynthesis() async {}
 }
 
-/// Speech that blocks until the test finishes each utterance, so pause / resume / cancel can be
-/// exercised while a local reading is genuinely in progress.
-final actor GatedOfflineSpeechSynthesizer: OfflineSpeechSynthesizing {
+/// Synthesis that blocks until the test releases it (or it is cancelled), so cancellation by a new
+/// session can be exercised while a line is genuinely being synthesized.
+final actor GatedLocalSpeechSynthesizer: LocalSpeechSynthesizing {
   private(set) var startedTexts: [String] = []
-  private(set) var pauseCount = 0
-  private(set) var continueCount = 0
-  private var pending: CheckedContinuation<Void, Never>?
+  private(set) var cancelCount = 0
+  private var pending: CheckedContinuation<Bool, Never>?
+  private var isOpen = false
 
-  func speak(text: String, languageCode: String, rate: Double) async throws {
+  func synthesize(text: String, languageCode: String) async throws -> PcmAudioBuffer {
     startedTexts.append(text)
-    await withCheckedContinuation { pending = $0 }
+    if !isOpen {
+      let released = await withCheckedContinuation { pending = $0 }
+      guard released else { throw CancellationError() }
+    }
+    return PcmAudioBuffer(
+      samples: Array(repeating: 0.05, count: 2_205), sampleRateHz: 22_050, channelCount: 1)
   }
 
-  func stopSpeaking() async { finishCurrentUtterance() }
-  func pauseSpeaking() async { pauseCount += 1 }
-  func continueSpeaking() async { continueCount += 1 }
+  func cancelSynthesis() async {
+    cancelCount += 1
+    pending?.resume(returning: false)
+    pending = nil
+  }
 
-  func finishCurrentUtterance() {
-    pending?.resume()
+  /// Lets the current line and every later one through.
+  func openGate() {
+    isOpen = true
+    pending?.resume(returning: true)
     pending = nil
   }
 
   func waitUntilStarted(count: Int) async {
-    for _ in 0..<200 where startedTexts.count < count {
+    for _ in 0..<400 where startedTexts.count < count {
       try? await Task.sleep(nanoseconds: 5_000_000)
     }
   }
 }
 
-final actor MockOfflineTextTranslator: OfflineTextTranslating {
+final actor MockLocalTextTranslator: LocalTextTranslating {
   private let supportedPairs: Set<String>
   private(set) var translatedInputs: [String] = []
 
@@ -274,8 +290,8 @@ func makeTestEngine(
   audioTransport: any AudioDataTransport,
   renderBackend: any AudioRenderBackend = InMemoryAudioRenderBackend(),
   networkMonitor: any NetworkStatusMonitoring = FixedNetworkStatusMonitor(connected: true),
-  offlineSynthesizer: any OfflineSpeechSynthesizing = MockOfflineSpeechSynthesizer(),
-  offlineTranslator: any OfflineTextTranslating = MockOfflineTextTranslator(supportedPairs: []),
+  localSynthesizer: any LocalSpeechSynthesizing = MockLocalSpeechSynthesizer(),
+  localTranslator: any LocalTextTranslating = MockLocalTextTranslator(supportedPairs: []),
   nowPlayingPublisher: any NowPlayingInfoPublishing = SpyNowPlayingPublisher(),
   homeRegion: RegionCode = .globalRegion
 ) -> PlaybackEngine {
@@ -308,12 +324,11 @@ func makeTestEngine(
     keychain: keychain
   )
   let privacyGuard = LockScreenPrivacyGuard(publisher: nowPlayingPublisher)
-  let offlineCoordinator = OfflineFallbackCoordinator(
+  let localReading = LocalReadingCoordinator(
     postStore: postStore,
     integrityGate: integrityGate,
-    speechSynthesizer: offlineSynthesizer,
-    textTranslator: offlineTranslator,
-    mixer: mixer
+    speechSynthesizer: localSynthesizer,
+    textTranslator: localTranslator
   )
   return PlaybackEngine(
     postStore: postStore,
@@ -321,7 +336,7 @@ func makeTestEngine(
     integrityGate: integrityGate,
     audioCache: cacheStore,
     mixer: mixer,
-    offlineCoordinator: offlineCoordinator,
+    localReading: localReading,
     privacyGuard: privacyGuard,
     bookmarkStore: bookmarkStore,
     networkMonitor: networkMonitor,

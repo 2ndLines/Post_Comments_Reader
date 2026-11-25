@@ -115,6 +115,23 @@ enum RenderBufferFactory {
     return avBuffer
   }
 
+  /// Pads with silence or truncates `source` to exactly `frames` frames.
+  static func fit(_ source: AVAudioPCMBuffer, toFrames frames: Int) -> AVAudioPCMBuffer? {
+    guard Int(source.frameLength) != frames else { return source }
+    guard frames > 0,
+      let fitted = AVAudioPCMBuffer(
+        pcmFormat: source.format, frameCapacity: AVAudioFrameCount(frames)),
+      let sourceData = source.floatChannelData, let fittedData = fitted.floatChannelData
+    else { return nil }
+    fitted.frameLength = AVAudioFrameCount(frames)
+    let copied = min(frames, Int(source.frameLength))
+    for channelIdx in 0..<Int(source.format.channelCount) {
+      fittedData[channelIdx].update(from: sourceData[channelIdx], count: copied)
+      (fittedData[channelIdx] + copied).update(repeating: 0, count: frames - copied)
+    }
+    return fitted
+  }
+
   static func makeSilence(frameCount: Int) -> AVAudioPCMBuffer? {
     guard frameCount > 0,
       let format = AVAudioFormat(

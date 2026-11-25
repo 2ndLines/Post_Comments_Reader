@@ -11,7 +11,7 @@ public struct HedgedAudioFetchResult: Sendable, Equatable {
 /// Enforces 10s sliding preload window, <=50ms hedged failover, single-pass -16 LUFS AGC,
 /// -1 dBTP lookahead peak limiting, and exact pause_before_ms silence frame insertion.
 public actor AudioMixerPipeline {
-  private let renderBackend: any AudioRenderBackend
+  let renderBackend: any AudioRenderBackend
   private let audioTransport: any AudioDataTransport
   private let clock: any AudioClock
   private let config: AudioRuntimeConfig
@@ -101,7 +101,7 @@ public actor AudioMixerPipeline {
 
   public nonisolated var preloadWindowMs: Int { Int(config.audioPreloadBufferSec * 1000.0) }
 
-  private func scheduleLeadIn(pauseBeforeMs: Int, cue: EarconCue?) async {
+  func scheduleLeadIn(pauseBeforeMs: Int, cue: EarconCue?) async {
     let silence = SilenceFrameGenerator.generate(
       pauseBeforeMs: pauseBeforeMs, maxSilenceMs: config.tSilMaxMs)
     guard let cue else {

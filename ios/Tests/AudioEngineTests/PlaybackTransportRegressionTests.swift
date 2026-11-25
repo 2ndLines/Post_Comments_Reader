@@ -30,7 +30,7 @@ struct PlaybackTransportRegressionTests {
     secondClipDelayMs: Int = 0,
     streams: [FixtureStream] = [.fixtureEvents],
     isConnected: Bool = true,
-    synthesizer: any OfflineSpeechSynthesizing = MockOfflineSpeechSynthesizer()
+    synthesizer: any LocalSpeechSynthesizing = MockLocalSpeechSynthesizer()
   ) async throws -> Fixture {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_transport_\(UUID().uuidString)")
@@ -81,7 +81,7 @@ struct PlaybackTransportRegressionTests {
       ]),
       renderBackend: backend,
       networkMonitor: FixedNetworkStatusMonitor(connected: isConnected),
-      offlineSynthesizer: synthesizer,
+      localSynthesizer: synthesizer,
       nowPlayingPublisher: publisher)
     return Fixture(engine: engine, backend: backend, publisher: publisher, directory: dir)
   }
@@ -204,39 +204,57 @@ struct PlaybackTransportRegressionTests {
   }
 
   @Test
-  func offlineReadingPausesResumesAndIsCancelledByANewStart() async throws {
-    let speech = GatedOfflineSpeechSynthesizer()
+  func localReadingPausesLikeCloudAudioOnTheSameTrack() async throws {
+    let fixture = try await Self.makeFixture(isConnected: false)
+    defer { try? FileManager.default.removeItem(at: fixture.directory) }
+    let engine = fixture.engine
+    try await engine.startPlayback(postId: "post_t", preferences: .init())
+    #expect(
+      await engine.currentState()
+        == .playingLocalOfflineFallback(postId: "post_t", reason: .clientNetworkDisconnected))
+    await fixture.backend.advancePlayheadForTesting(byMilliseconds: 150)
+    #expect(await engine.currentElapsedMs() == 150)
+
+    await engine.pausePlayback()
+    await fixture.backend.advancePlayheadForTesting(byMilliseconds: 500)
+    #expect(await engine.currentElapsedMs() == 150)  // paused means silent and frozen
+    #expect(await fixture.publisher.latestMetadata?.playbackRate == 0)
+
+    #expect(await engine.togglePlayPause() == .resumed)
+    await fixture.backend.advancePlayheadForTesting(byMilliseconds: 100)
+    #expect(await engine.currentElapsedMs() == 250)
+
+    // Interruptions apply to the local route too.
+    await fixture.backend.simulateSystemSuspensionForTesting()
+    _ = await engine.currentState()
+    await fixture.backend.simulateInterruptionEndedForTesting(shouldResume: true)
+    #expect(
+      await engine.currentState()
+        == .playingLocalOfflineFallback(postId: "post_t", reason: .clientNetworkDisconnected))
+  }
+
+  @Test
+  func aNewStartCancelsTheLocalLineBeingSynthesized() async throws {
+    let speech = GatedLocalSpeechSynthesizer()
     let fixture = try await Self.makeFixture(isConnected: false, synthesizer: speech)
     defer { try? FileManager.default.removeItem(at: fixture.directory) }
     let engine = fixture.engine
     let reading = Task { try await engine.startPlayback(postId: "post_t", preferences: .init()) }
     await speech.waitUntilStarted(count: 1)
-    #expect(
-      await engine.currentState()
-        == .playingLocalOfflineFallback(postId: "post_t", reason: .clientNetworkDisconnected))
 
-    await engine.pausePlayback()
-    #expect(await speech.pauseCount == 1)
-    await speech.finishCurrentUtterance()
-    try await Task.sleep(nanoseconds: 100_000_000)
-    #expect(await speech.startedTexts.count == 1)  // the loop waits, it does not read on
-
-    #expect(await engine.togglePlayPause() == .resumed)
-    #expect(await speech.continueCount == 1)
-    await speech.waitUntilStarted(count: 2)
-    #expect(await speech.startedTexts.count == 2)
-
-    // A new start must cancel the old reading instead of letting it read on in the background.
+    // A new start must cancel the old reading instead of letting it reach the track.
     let restart = Task { try await engine.startOfflineReading(postId: "post_t") }
     _ = try? await reading.value
-    await speech.waitUntilStarted(count: 3)
+    await speech.waitUntilStarted(count: 2)
+    #expect(await speech.cancelCount >= 1)
+    #expect(await fixture.backend.scheduledSpeechBuffers().isEmpty)
     let texts = await speech.startedTexts
-    #expect(texts.count == 3)
-    #expect(texts[2] == texts[0])  // the new reading starts over; the old one never reaches unit 3
+    #expect(texts.count == 2)
+    #expect(texts[1] == texts[0])  // the new reading starts over
 
-    await engine.preparePlayback(postId: "post_t")  // cancels the second reading too
+    await speech.openGate()
     _ = try? await restart.value
-    #expect(await speech.startedTexts.count == 3)
+    #expect(await fixture.backend.scheduledSpeechBuffers().count >= 1)
   }
 
   /// Full chain the user taps through: view model -> engine toggle -> restart via the starter.

@@ -22,8 +22,7 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
   private let retainBehindMs: Int
   /// Samples per track segment; `nil` once released (speech) or never stored (pure silence).
   private var trackBuffers: [AVAudioPCMBuffer?] = []
-  var ledger = SpeechTrackLedger(
-    sampleRateHz: AVAudioEngineRenderBackend.renderSampleRateHz)
+  var ledger = SpeechTrackLedger(sampleRateHz: AVAudioEngineRenderBackend.renderSampleRateHz)
   private var playbackRate = 1.0
   /// Listener intent: paused tracks never start on their own.
   private var isPausedByListener = false
@@ -73,9 +72,10 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
       let index = ledger.segments.firstIndex(where: { $0.startFrame == frame && $0.kind == .speech }
       ),
       trackBuffers[index] == nil,
-      let avBuffer = RenderBufferFactory.makeRenderBuffer(from: buffer)
-    else { return }
-    trackBuffers[index] = avBuffer
+      let avBuffer = RenderBufferFactory.makeRenderBuffer(from: buffer),
+      let fitted = RenderBufferFactory.fit(avBuffer, toFrames: ledger.segments[index].frameCount)
+    else { return }  // re-synthesized local speech may differ by a few frames: fit it
+    trackBuffers[index] = fitted
     renderIfAllowed()
   }
 

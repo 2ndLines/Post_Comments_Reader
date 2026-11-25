@@ -26,8 +26,8 @@ enum PlaybackStreamPhase: Sendable, Equatable {
 
 enum PlaybackSourceMode: Sendable, Equatable {
   case cloud
-  /// Local system speech is reading; `isReading` turns false once that reading has returned.
-  case offline(reason: OfflineFallbackReason, isReading: Bool)
+  /// The local route (on-device translation and speech) feeds the track; `reason` says why.
+  case local(reason: OfflineFallbackReason)
 }
 
 /// The engine's whole transport state in one value. `PlaybackSessionState` is never stored: it is
@@ -63,7 +63,7 @@ struct PlaybackSessionModel: Sendable, Equatable {
   mutating func reconcile(with snapshot: RenderTransportSnapshot, hasQueuedAudio: Bool)
     -> ReconcileOutcome
   {
-    guard haltedUnitId == nil, mode == .cloud else { return .unchanged }
+    guard haltedUnitId == nil else { return .unchanged }
     if intent == .playing, snapshot.isSuspendedBySystem {
       intent = .paused
       isPausedBySystem = true
@@ -99,7 +99,7 @@ struct PlaybackSessionModel: Sendable, Equatable {
     if intent == .paused {
       return .paused(postId: postId, chapterId: chapterId, elapsedMs: snapshot.positionMs)
     }
-    if case .offline(let reason, _) = mode {
+    if case .local(let reason) = mode {
       return .playingLocalOfflineFallback(postId: postId, reason: reason)
     }
     guard snapshot.isRendering else { return .buffering(postId: postId) }
@@ -112,7 +112,6 @@ struct PlaybackSessionModel: Sendable, Equatable {
   /// Whether audio is reaching the listener, for the lock-screen rate.
   func isAudible(snapshot: RenderTransportSnapshot) -> Bool {
     guard postId != nil, haltedUnitId == nil, intent == .playing else { return false }
-    if case .offline(_, let isReading) = mode { return isReading }
     return snapshot.isRendering
   }
 
@@ -121,25 +120,22 @@ struct PlaybackSessionModel: Sendable, Equatable {
     case none
     case continueTrack
     case replayFromStart
-    case continueLocalReading
     case restartStream(postId: String)
   }
 
   func resumeAction(snapshot: RenderTransportSnapshot, hasQueuedAudio: Bool) -> ResumeAction {
     guard let postId, haltedUnitId == nil, intent == .paused else { return .none }
-    switch mode {
-    case .offline(_, let isReading):
-      return isReading ? .continueLocalReading : .restartStream(postId: postId)
-    case .cloud:
-      let hasUnplayedAudio = snapshot.positionMs < snapshot.scheduledEndMs || hasQueuedAudio
-      switch phase {
-      case .finished:
-        return hasUnplayedAudio ? .continueTrack : .replayFromStart
-      case .failed:
-        return hasUnplayedAudio ? .continueTrack : .restartStream(postId: postId)
-      case .idle, .streaming:
-        return .continueTrack
-      }
+    let hasUnplayedAudio = snapshot.positionMs < snapshot.scheduledEndMs || hasQueuedAudio
+    switch phase {
+    case .finished:
+      guard !hasUnplayedAudio else { return .continueTrack }
+      // A finished local reading starts the post again (the cloud may be available by now).
+      if case .local = mode { return .restartStream(postId: postId) }
+      return .replayFromStart
+    case .failed:
+      return hasUnplayedAudio ? .continueTrack : .restartStream(postId: postId)
+    case .idle, .streaming:
+      return .continueTrack
     }
   }
 }

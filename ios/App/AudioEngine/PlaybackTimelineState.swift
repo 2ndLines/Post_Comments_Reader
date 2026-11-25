@@ -102,6 +102,21 @@ struct PlaybackTimelineTracker: Sendable {
     scheduledEndMs = max(scheduledEndMs, span.startMs + span.durationMs)
   }
 
+  /// A locally synthesized line. It joins the chapter being read (the cloud chapter it continues,
+  /// if any) and gets a negative sequence number, which never collides with cloud utterances.
+  mutating func recordLocalLine(unitId: String?, span: RenderedTrackSpan) {
+    if let idx = chapters.indices.last {
+      if let unitId { chapters[idx].unitIds.append(unitId) }
+      chapters[idx].totalDurationMs += span.durationMs
+    }
+    let localCount = utteranceTimings.filter { $0.utteranceSeq < 0 }.count
+    utteranceTimings.append(
+      UtteranceTimingEntry(
+        utteranceSeq: -(localCount + 1), unitId: unitId, startMs: span.startMs,
+        durationMs: max(0, span.durationMs)))
+    scheduledEndMs = max(scheduledEndMs, span.startMs + span.durationMs)
+  }
+
   mutating func apply(_ snapshot: RenderTransportSnapshot) {
     positionMs = snapshot.positionMs
     scheduledEndMs = max(scheduledEndMs, snapshot.scheduledEndMs)

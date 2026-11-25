@@ -198,8 +198,9 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     )
     try await postStore.savePost(foreignPost, nowEpochMs: 1_763_600_000_000)
 
-    let offlineSynth = MockOfflineSpeechSynthesizer()
-    let offlineTranslator = MockOfflineTextTranslator(supportedPairs: ["en-US->zh-CN"])
+    let offlineSynth = MockLocalSpeechSynthesizer()
+    let offlineTranslator = MockLocalTextTranslator(supportedPairs: ["en-US->zh-CN"])
+    let renderBackend = InMemoryAudioRenderBackend()
     let engine = makeTestEngine(
       postStore: postStore,
       keychain: keychain,
@@ -208,14 +209,22 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
         .httpError(statusCode: 503, jsonBody: "{\"error\":\"unavailable\"}")
       ]),
       audioTransport: MockAudioPayloadTransport(payloadsByUrl: [:]),
-      offlineSynthesizer: offlineSynth,
-      offlineTranslator: offlineTranslator
+      renderBackend: renderBackend,
+      localSynthesizer: offlineSynth,
+      localTranslator: offlineTranslator
     )
 
     try await engine.startPlayback(postId: "post_en_with_pack", preferences: DirectorPreferences())
-    // The local reading has returned: the session holds instead of claiming it still plays.
-    let state = await engine.currentState()
-    XCTAssertEqual(state, .paused(postId: "post_en_with_pack", chapterId: "ch_01", elapsedMs: 0))
+    let readingState = await engine.currentState()
+    XCTAssertEqual(
+      readingState,
+      .playingLocalOfflineFallback(postId: "post_en_with_pack", reason: .serverAllRoutesUnavailable)
+    )
+    await renderBackend.advancePlayheadForTesting(byMilliseconds: 30_000)
+    guard case .paused(let pausedPost, _, _) = await engine.currentState() else {
+      return XCTFail("expected paused at the end of the local reading")
+    }
+    XCTAssertEqual(pausedPost, "post_en_with_pack")
 
     let spoken = await offlineSynth.recordedUtterances.map(\.text)
     XCTAssertEqual(
@@ -324,19 +333,21 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     try await postStore.savePost(nilLangPost, nowEpochMs: 1_763_600_000_000)
     try await postStore.savePost(foreignImagePost, nowEpochMs: 1_763_600_000_000)
 
-    let offlineSynth = MockOfflineSpeechSynthesizer()
-    let offlineTranslator = MockOfflineTextTranslator(supportedPairs: ["en-US->zh-CN"])
+    let offlineSynth = MockLocalSpeechSynthesizer()
+    let offlineTranslator = MockLocalTextTranslator(supportedPairs: ["en-US->zh-CN"])
+    let renderBackend = InMemoryAudioRenderBackend()
     let engine = makeTestEngine(
       postStore: postStore,
       keychain: keychain,
       cacheDirectory: dir.appendingPathComponent("cache"),
       streamTransport: MockStreamingTransport(attempts: []),
       audioTransport: MockAudioPayloadTransport(payloadsByUrl: [:]),
+      renderBackend: renderBackend,
       networkMonitor: FixedNetworkStatusMonitor(connected: false),
-      offlineSynthesizer: offlineSynth,
-      offlineTranslator: offlineTranslator
+      localSynthesizer: offlineSynth,
+      localTranslator: offlineTranslator
     )
-    await engine.enqueueOfflineCandidatePosts(["post_nil_lang", "post_en_with_img"])
+    await engine.enqueueLocalCandidatePosts(["post_nil_lang", "post_en_with_img"])
 
     try await engine.startPlayback(postId: "post_nil_lang", preferences: DirectorPreferences())
 
@@ -353,8 +364,10 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
         "该条内容包含图片，可在原文视图查阅。",
       ]
     )
-    // The local reading has returned: the session holds instead of claiming it still plays.
-    let state = await engine.currentState()
-    XCTAssertEqual(state, .paused(postId: "post_en_with_img", chapterId: "ch_01", elapsedMs: 0))
+    await renderBackend.advancePlayheadForTesting(byMilliseconds: 30_000)
+    guard case .paused(let pausedPost, _, _) = await engine.currentState() else {
+      return XCTFail("expected paused at the end of the local reading")
+    }
+    XCTAssertEqual(pausedPost, "post_en_with_img")
   }
 }

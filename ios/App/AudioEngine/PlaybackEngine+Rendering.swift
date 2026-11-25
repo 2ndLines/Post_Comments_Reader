@@ -5,13 +5,21 @@ import SharedKit
 enum PendingRenderItem: Sendable {
   case chapterCue(ChapterOpenEvent)
   case utterance(VerifiedUtteranceAudio)
+  /// A line for the local route; synthesized only when it enters the preload window.
+  case localSpeech(LocalSpeechLine, cue: EarconCue?)
 }
 
-/// An utterance already on the speech track, kept so its samples can be decoded again after the
+/// Where a line on the track came from, so its samples can be produced again.
+enum RenderedSpeechSource: Sendable {
+  case cloud(VerifiedUtteranceAudio)
+  case local(LocalSpeechLine)
+}
+
+/// An utterance already on the speech track, kept so its samples can be produced again after the
 /// backend released them behind the playhead.
 struct RenderedUtteranceRecord: Sendable {
   let span: RenderedTrackSpan
-  let audio: VerifiedUtteranceAudio
+  let source: RenderedSpeechSource
 }
 
 /// Render pump: keeps decoded PCM to the preload window ahead of the playhead (SDD §6.3 10 s
@@ -27,9 +35,11 @@ extension PlaybackEngine {
   /// Decodes pending items while less than the preload window is scheduled ahead, or until
   /// `coveringMs` is on the track (a seek into audio that has not been decoded yet).
   func pumpRendering(generation: UInt64, coveringMs: Int? = nil) async {
-    guard !isPumpingRender, session.mode == .cloud, session.haltedUnitId == nil else { return }
-    isPumpingRender = true
-    defer { isPumpingRender = false }
+    // One pump per session. A pump of an older session may still be unwinding from an await; it
+    // exits on the generation check and must not block the new session's pump.
+    guard pumpingGeneration != generation, session.haltedUnitId == nil else { return }
+    pumpingGeneration = generation
+    defer { if pumpingGeneration == generation { pumpingGeneration = nil } }
     while generation == activeGeneration {
       let snapshot = await mixer.transportSnapshot()
       if await restoreReleasedSpeech(near: snapshot.positionMs, generation: generation) { continue }
@@ -49,6 +59,9 @@ extension PlaybackEngine {
     case .utterance(let audio):
       pendingRender.removeFirst()
       await render(audio, cue: nil, generation: generation)
+    case .localSpeech(let line, let cue):
+      pendingRender.removeFirst()
+      await renderLocal(line, cue: cue, generation: generation)
     case .chapterCue(let chapter):
       if pendingRender.count >= 2, case .utterance(let audio) = pendingRender[1] {
         pendingRender.removeFirst(2)
@@ -75,7 +88,7 @@ extension PlaybackEngine {
       guard generation == activeGeneration else { return }
       if outcome.usedHedgedSecondary { timeline.isUsingHedgedSecondary = true }
       timeline.recordUtterance(audio.event, span: outcome.span)
-      renderedUtterances.append(RenderedUtteranceRecord(span: outcome.span, audio: audio))
+      renderedUtterances.append(RenderedUtteranceRecord(span: outcome.span, source: .cloud(audio)))
       await publishNowPlayingMetadata()
     } catch AudioEngineError.integrityViolation(_, let unitId) {
       guard generation == activeGeneration else { return }
@@ -99,13 +112,27 @@ extension PlaybackEngine {
     var restoredAny = false
     for span in spans {
       guard let record = renderedUtterances.first(where: { $0.span.startMs == span.startMs }),
-        let speech = try? await utteranceExecutor.reloadSpeech(record.audio, postId: postId),
+        let speech = await reproduceSpeech(record.source, postId: postId),
         generation == activeGeneration
       else { return restoredAny }
       await mixer.restoreSpeech(speech, atMilliseconds: span.startMs)
       restoredAny = true
     }
     return restoredAny
+  }
+
+  /// Cloud speech is decoded again from the encrypted cache (hash re-verified); local speech is
+  /// synthesized again. The backend fits restored samples to the segment's original length.
+  private func reproduceSpeech(_ source: RenderedSpeechSource, postId: String) async
+    -> PcmAudioBuffer?
+  {
+    switch source {
+    case .cloud(let audio):
+      return try? await utteranceExecutor.reloadSpeech(audio, postId: postId)
+    case .local(let line):
+      guard let raw = try? await localReading.synthesize(line) else { return nil }
+      return await mixer.prepareLocalSpeech(raw)
+    }
   }
 
   /// Estimated track time still waiting in the queue (declared durations plus lead-ins).
