@@ -2,6 +2,7 @@ import Foundation
 import SharedKit
 import Testing
 import UIKit
+import WebKit
 
 @testable import PostCommentsReader
 
@@ -127,5 +128,60 @@ final class InAppBrowserModelTests {
       #expect(!text.contains("http"))
       #expect(!(text.lowercased().contains("cookie")))
     }
+  }
+
+  @Test func `Browser engine configures Safari user agent and inline playback`() {
+    let engine = WKBrowserEngine()
+    let webView = engine.hostedView as? WKWebView
+    let appName = webView?.configuration.applicationNameForUserAgent ?? ""
+    #expect(appName.contains("Version/"))
+    #expect(appName.contains("Safari/604.1"))
+    #expect(webView?.configuration.allowsInlineMediaPlayback == true)
+  }
+
+  @Test func `Navigation policy unwraps x-safari redirects and blocks custom app schemes`() {
+    let safariRedirect = URL(string: "x-safari-https://redirect.x.com/X?ct=rw-null")
+    #expect(
+      WKBrowserNavigationPolicy.decision(
+        for: safariRedirect, isMainFrame: true, hasTargetFrame: true, remainingSafariUnwraps: 2
+      ) == .loadInCurrentWebView(URL(string: "https://redirect.x.com/X?ct=rw-null")!)
+    )
+    #expect(
+      WKBrowserNavigationPolicy.decision(
+        for: safariRedirect, isMainFrame: true, hasTargetFrame: true, remainingSafariUnwraps: 0
+      ) == .cancel
+    )
+    #expect(
+      WKBrowserNavigationPolicy.decision(
+        for: URL(string: "twitter://status?id=1"), isMainFrame: true, hasTargetFrame: true,
+        remainingSafariUnwraps: 2
+      ) == .cancel
+    )
+    #expect(
+      WKBrowserNavigationPolicy.decision(
+        for: URL(string: "https://x.com/X"), isMainFrame: true, hasTargetFrame: false,
+        remainingSafariUnwraps: 2
+      ) == .loadInCurrentWebView(URL(string: "https://x.com/X")!)
+    )
+    #expect(
+      WKBrowserNavigationPolicy.decision(
+        for: URL(string: "about:blank"), isMainFrame: false, hasTargetFrame: true,
+        remainingSafariUnwraps: 2
+      ) == .allow
+    )
+  }
+
+  @Test func `Navigation policy ignores benign cancellations but reports real network failures`() {
+    let cancelled = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
+    let policyInterrupted = NSError(domain: "WebKitErrorDomain", code: 102)
+    let pluginHandled = NSError(domain: "WebKitErrorDomain", code: 204)
+    let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+    let timedOut = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+
+    #expect(!WKBrowserNavigationPolicy.shouldReportFailure(cancelled))
+    #expect(!WKBrowserNavigationPolicy.shouldReportFailure(policyInterrupted))
+    #expect(!WKBrowserNavigationPolicy.shouldReportFailure(pluginHandled))
+    #expect(WKBrowserNavigationPolicy.shouldReportFailure(offline))
+    #expect(WKBrowserNavigationPolicy.shouldReportFailure(timedOut))
   }
 }

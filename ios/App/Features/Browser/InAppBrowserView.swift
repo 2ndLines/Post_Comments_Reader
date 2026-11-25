@@ -8,7 +8,9 @@ struct InAppBrowserView: View {
       header
       ZStack {
         if let engine = model.engine {
-          HostedWebView(view: engine.hostedView).ignoresSafeArea(edges: .bottom)
+          HostedWebView(view: engine.hostedView)
+            .id(ObjectIdentifier(engine.hostedView))
+            .ignoresSafeArea(edges: .bottom)
         }
         overlay
       }

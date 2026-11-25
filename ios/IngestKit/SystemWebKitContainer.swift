@@ -7,11 +7,15 @@ public final class SystemWebKitContainer: NSObject, WebPageContainerProtocol {
   private var webView: WKWebView?
   private var dataStore: WKWebsiteDataStore?
   private var navigationContinuation: CheckedContinuation<Void, Error>?
+  private var remainingSafariUnwraps = 2
 
   public override init() {
     let store = WKWebsiteDataStore.nonPersistent()
     let config = WKWebViewConfiguration()
     config.websiteDataStore = store
+    let version = ProcessInfo.processInfo.operatingSystemVersion
+    config.applicationNameForUserAgent =
+      "Version/\(version.majorVersion).\(version.minorVersion) Safari/604.1"
     let view = WKWebView(frame: .zero, configuration: config)
     self.dataStore = store
     self.webView = view
@@ -72,6 +76,7 @@ public final class SystemWebKitContainer: NSObject, WebPageContainerProtocol {
     guard let activeView = webView else {
       throw IngestError.extractionCancelled
     }
+    remainingSafariUnwraps = 2
     try await withCheckedThrowingContinuation { continuation in
       self.navigationContinuation = continuation
       activeView.load(URLRequest(url: url))
@@ -103,6 +108,48 @@ public final class SystemWebKitContainer: NSObject, WebPageContainerProtocol {
 }
 
 extension SystemWebKitContainer: WKNavigationDelegate {
+  nonisolated private static func unwrapSafariSchemeURL(_ url: URL) -> URL? {
+    guard let scheme = url.scheme?.lowercased() else { return nil }
+    let replacement: String
+    switch scheme {
+    case "x-safari-https": replacement = "https"
+    case "x-safari-http": replacement = "http"
+    default: return nil
+    }
+    var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    components?.scheme = replacement
+    return components?.url
+  }
+
+  nonisolated private static func isBenignNavigationInterruption(_ error: Error) -> Bool {
+    let nsError = error as NSError
+    if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
+      return true
+    }
+    return nsError.domain == "WebKitErrorDomain" && (nsError.code == 102 || nsError.code == 204)
+  }
+
+  public nonisolated func webView(
+    _ webView: WKWebView,
+    decidePolicyFor navigationAction: WKNavigationAction,
+    decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
+  ) {
+    Task { @MainActor in
+      guard let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() else {
+        decisionHandler(.allow)
+        return
+      }
+      if let unwrapped = Self.unwrapSafariSchemeURL(url), remainingSafariUnwraps > 0 {
+        remainingSafariUnwraps -= 1
+        decisionHandler(.cancel)
+        webView.load(URLRequest(url: unwrapped))
+        return
+      }
+      let allowed: Set<String> = ["http", "https", "about", "blob", "data"]
+      decisionHandler(allowed.contains(scheme) ? .allow : .cancel)
+    }
+  }
+
   public nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
     Task { @MainActor in
       if let continuation = self.navigationContinuation {
@@ -117,6 +164,7 @@ extension SystemWebKitContainer: WKNavigationDelegate {
     didFail navigation: WKNavigation!,
     withError error: Error
   ) {
+    guard !Self.isBenignNavigationInterruption(error) else { return }
     Task { @MainActor in
       if let continuation = self.navigationContinuation {
         self.navigationContinuation = nil
@@ -130,6 +178,7 @@ extension SystemWebKitContainer: WKNavigationDelegate {
     didFailProvisionalNavigation navigation: WKNavigation!,
     withError error: Error
   ) {
+    guard !Self.isBenignNavigationInterruption(error) else { return }
     Task { @MainActor in
       if let continuation = self.navigationContinuation {
         self.navigationContinuation = nil
