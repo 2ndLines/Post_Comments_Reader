@@ -64,13 +64,6 @@ struct LanguagePacksViewModelTests {
     #expect(sources.map(\.code).contains("zh-CN"))
   }
 
-  @Test func `Spoken language keeps Chinese scripts apart and ignores region`() {
-    #expect(LanguagePacksViewModel.spokenLanguage(of: "en-US") == "en-Latn")
-    #expect(LanguagePacksViewModel.spokenLanguage(of: "en-GB") == "en-Latn")
-    #expect(LanguagePacksViewModel.spokenLanguage(of: "zh-CN") == "zh-Hans")
-    #expect(LanguagePacksViewModel.spokenLanguage(of: "zh-TW") == "zh-Hant")
-  }
-
   @Test func `Refresh shows each pair's status`() async {
     let provider = FakePackStatusProvider([
       "en-US": .installed, "ja-JP": .downloadable, "ko-KR": .unsupported,

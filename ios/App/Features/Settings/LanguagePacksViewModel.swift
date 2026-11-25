@@ -47,10 +47,10 @@ final class LanguagePacksViewModel: ObservableObject {
   static func sourceOptions(
     targetCode: String, passthroughCodes: Set<String>, options: [LanguageOption]
   ) -> [LanguageOption] {
-    let excluded = Set(([targetCode] + passthroughCodes).map(spokenLanguage(of:)))
+    let verbatimCodes = [targetCode] + passthroughCodes
     var seen: Set<String> = [identity(of: targetCode)]
     return options.filter { option in
-      guard !excluded.contains(spokenLanguage(of: option.code)) else { return false }
+      guard !SpokenLanguage.code(option.code, isSpokenIn: verbatimCodes) else { return false }
       return seen.insert(identity(of: option.code)).inserted
     }
   }
@@ -101,13 +101,5 @@ final class LanguagePacksViewModel: ObservableObject {
 
   private static func identity(of code: String) -> String {
     Locale.Language(identifier: code).minimalIdentifier
-  }
-
-  /// Language plus script, ignoring region: "en-US" and "en-GB" match, while "zh-CN" (Hans) and
-  /// "zh-TW" (Hant) stay apart. The script comes from the maximized form, so a bare region works.
-  static func spokenLanguage(of code: String) -> String {
-    let language = Locale.Language(identifier: Locale.Language(identifier: code).maximalIdentifier)
-    let base = language.languageCode?.identifier ?? code.lowercased()
-    return [base, language.script?.identifier].compactMap { $0 }.joined(separator: "-")
   }
 }

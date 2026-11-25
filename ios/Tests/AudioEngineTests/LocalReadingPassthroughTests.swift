@@ -34,19 +34,6 @@ struct LocalReadingPassthroughTests {
       reason: .clientNetworkDisconnected)
   }
 
-  @Test(arguments: [
-    ("en-US", "en-GB", "en-Latn"), ("en", "en-US", "en-Latn"), ("zh-CN", "zh-TW", "zh-Hans"),
-  ])
-  func spokenLanguageIgnoresRegionButKeepsScript(
-    sample: String, sameRegionVariant: String, key: String
-  ) {
-    #expect(LocalReadingCoordinator.spokenLanguage(of: sample) == key)
-    let isSame =
-      LocalReadingCoordinator.spokenLanguage(of: sample)
-      == LocalReadingCoordinator.spokenLanguage(of: sameRegionVariant)
-    #expect(isSame == (key != "zh-Hans"))  // zh-TW is Hant: a different script, not a region
-  }
-
   @Test
   func regionalVariantOfAPassthroughLanguageIsReadVerbatim() async throws {
     // No translation pack at all: had en-GB not matched en-US, the post would be skipped.

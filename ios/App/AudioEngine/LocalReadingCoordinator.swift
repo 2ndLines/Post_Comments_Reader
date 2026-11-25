@@ -125,12 +125,11 @@ public actor LocalReadingCoordinator {
       let sourceLang = post.detectedSourceLang?.trimmingCharacters(in: .whitespacesAndNewlines),
       !sourceLang.isEmpty
     else { return nil }
-    let verbatimLanguages = Set(
-      ([languagePrefs.targetLang] + languagePrefs.passthroughLangs).map {
-        Self.spokenLanguage(of: $0.rawValue)
-      })
+    let verbatimCodes = ([languagePrefs.targetLang] + languagePrefs.passthroughLangs).map(
+      \.rawValue)
     let units = selectOfflineUnits(for: post)
-    if verbatimLanguages.contains(Self.spokenLanguage(of: sourceLang)) {
+    // Any region of the target or a passthrough language is read as is (en-GB with en-US).
+    if SpokenLanguage.code(sourceLang, isSpokenIn: verbatimCodes) {
       return units.map { unit in
         LocalSpeechLine(
           text: Self.spokenText(of: unit), languageCode: sourceLang, unitId: unit.unitId)
@@ -151,16 +150,6 @@ public actor LocalReadingCoordinator {
     LocalSpeechLine(
       text: Self.skipForeignNoticeText, languageCode: languagePrefs.targetLang.rawValue,
       unitId: nil)
-  }
-
-  /// Language plus script, ignoring region, so a post detected as "en-GB" is read verbatim when
-  /// "en-US" is a passthrough language, while "zh-TW" (Hant) and "zh-CN" (Hans) stay apart. Same
-  /// rule as the 本地朗读语言包 settings list. The script comes from the maximized identifier, so a
-  /// bare code ("en") or a bare region ("zh-TW") resolves too.
-  static func spokenLanguage(of code: String) -> String {
-    let language = Locale.Language(identifier: Locale.Language(identifier: code).maximalIdentifier)
-    let base = language.languageCode?.identifier ?? code.lowercased()
-    return [base, language.script?.identifier].compactMap { $0 }.joined(separator: "-")
   }
 
   private static func spokenText(of unit: CanonicalUnit) -> String {
