@@ -860,6 +860,7 @@ export class ScriptSynthesisService {
       deployRegion: regionCode,
       tier,
       targetLang,
+      usdToCnyRate: policy.usd_to_cny_rate,
       ...(policy.free_tier_prefer_macos_offline ? { overrideOsProvider: macAdapter } : {}),
       fallbackProvider,
     });

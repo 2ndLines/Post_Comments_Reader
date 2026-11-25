@@ -81,6 +81,22 @@ export class AdminSessionRevocationRegistry {
   }
 }
 
+export class AdminSessionActivityRegistry {
+  private readonly lastActiveByJti = new Map<string, number>();
+
+  public touch(jti: string, nowEpochMs: number): void {
+    this.lastActiveByJti.set(jti, nowEpochMs);
+  }
+
+  public getLastActive(jti: string): number | undefined {
+    return this.lastActiveByJti.get(jti);
+  }
+
+  public remove(jti: string): void {
+    this.lastActiveByJti.delete(jti);
+  }
+}
+
 export function computeAdminCsrfToken(jti: string, secret: string): string {
   return crypto.createHmac("sha256", secret).update(`csrf:${jti}`).digest("base64url");
 }
@@ -317,6 +333,7 @@ export function jsonAdminError(
 export interface ZeroTrustAuthOptions {
   readonly jwtSigningSecret?: string | undefined;
   readonly revocations?: AdminSessionRevocationRegistry | undefined;
+  readonly sessionActivity?: AdminSessionActivityRegistry | undefined;
 }
 
 function verifyCsrfHeader(
@@ -336,6 +353,83 @@ function verifyCsrfHeader(
   }
   const expected = computeAdminCsrfToken(verified.jti, secret);
   return timingSafeBase64UrlEquals(supplied, expected);
+}
+
+function enforceSessionIdleWindow(params: {
+  readonly c: Context<AdminAppEnv>;
+  readonly config: AdminGovernanceConfig;
+  readonly verified: VerifiedAdminToken;
+  readonly nowEpochMs: number;
+  readonly options?: ZeroTrustAuthOptions | undefined;
+}): Response | null {
+  const idleTimeoutMs = params.config.idleTimeoutMin * 60_000;
+  const jti = params.verified.jti;
+  const trackedLastActiveMs =
+    jti !== undefined ? params.options?.sessionActivity?.getLastActive(jti) : undefined;
+  const effectiveLastActiveMs = trackedLastActiveMs ?? params.verified.claims.last_active_epoch_ms;
+  if (
+    effectiveLastActiveMs !== undefined &&
+    params.nowEpochMs - effectiveLastActiveMs > idleTimeoutMs
+  ) {
+    if (jti !== undefined) {
+      params.options?.sessionActivity?.remove(jti);
+      params.options?.revocations?.revoke(jti, params.verified.expEpochMs);
+    }
+    return jsonAdminError(
+      params.c,
+      401,
+      "ADMIN_SESSION_IDLE_EXPIRED",
+      `Admin session exceeded idle timeout of ${params.config.idleTimeoutMin} minutes`,
+    );
+  }
+  return null;
+}
+
+function validateAuthenticatedContext(params: {
+  readonly c: Context<AdminAppEnv>;
+  readonly config: AdminGovernanceConfig;
+  readonly verified: VerifiedAdminToken;
+  readonly nowEpochMs: number;
+  readonly signingSecret: string;
+  readonly options?: ZeroTrustAuthOptions | undefined;
+}): Response | null {
+  const { c, config, verified, nowEpochMs, signingSecret, options } = params;
+  if (verified.claims.mfa_verified !== true) {
+    return jsonAdminError(
+      c,
+      401,
+      "ADMIN_MFA_REQUIRED",
+      "Hardware or TOTP multi-factor authentication is required",
+    );
+  }
+  const idleError = enforceSessionIdleWindow({ c, config, verified, nowEpochMs, options });
+  if (idleError !== null) {
+    return idleError;
+  }
+  const headerRegion = c.req.header("X-Admin-Region");
+  if (
+    headerRegion !== verified.claims.bound_region ||
+    verified.claims.bound_region !== config.serverRegion
+  ) {
+    return jsonAdminError(
+      c,
+      403,
+      "ADMIN_REGION_MISMATCH",
+      "Admin token bound_region, X-Admin-Region header, and instance deployment region must match",
+    );
+  }
+  if (!verifyCsrfHeader(c, verified, signingSecret)) {
+    return jsonAdminError(
+      c,
+      403,
+      "ADMIN_RBAC_FORBIDDEN",
+      "Missing or invalid X-Admin-CSRF token for authenticated session mutation",
+    );
+  }
+  if (verified.jti !== undefined) {
+    options?.sessionActivity?.touch(verified.jti, nowEpochMs);
+  }
+  return null;
 }
 
 export function createZeroTrustAuthMiddleware(
@@ -371,49 +465,19 @@ export function createZeroTrustAuthMiddleware(
       );
     }
 
-    const { claims } = verified;
-    if (claims.mfa_verified !== true) {
-      return jsonAdminError(
-        c,
-        401,
-        "ADMIN_MFA_REQUIRED",
-        "Hardware or TOTP multi-factor authentication is required",
-      );
+    const authError = validateAuthenticatedContext({
+      c,
+      config,
+      verified,
+      nowEpochMs,
+      signingSecret,
+      options,
+    });
+    if (authError !== null) {
+      return authError;
     }
 
-    const idleTimeoutMs = config.idleTimeoutMin * 60_000;
-    if (
-      claims.last_active_epoch_ms !== undefined &&
-      nowEpochMs - claims.last_active_epoch_ms > idleTimeoutMs
-    ) {
-      return jsonAdminError(
-        c,
-        401,
-        "ADMIN_SESSION_IDLE_EXPIRED",
-        `Admin session exceeded idle timeout of ${config.idleTimeoutMin} minutes`,
-      );
-    }
-
-    const headerRegion = c.req.header("X-Admin-Region");
-    if (headerRegion !== claims.bound_region || claims.bound_region !== config.serverRegion) {
-      return jsonAdminError(
-        c,
-        403,
-        "ADMIN_REGION_MISMATCH",
-        "Admin token bound_region, X-Admin-Region header, and instance deployment region must match",
-      );
-    }
-
-    if (!verifyCsrfHeader(c, verified, signingSecret)) {
-      return jsonAdminError(
-        c,
-        403,
-        "ADMIN_RBAC_FORBIDDEN",
-        "Missing or invalid X-Admin-CSRF token for authenticated session mutation",
-      );
-    }
-
-    c.set("adminClaims", claims);
+    c.set("adminClaims", verified.claims);
     c.set("tokenJti", verified.jti);
     c.set("csrfBound", verified.csrfBound);
     await next();

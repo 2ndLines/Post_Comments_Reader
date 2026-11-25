@@ -709,3 +709,36 @@ class StandardLlmCompletionResponse(BaseModel):
     latency_ms: int = Field(default=0, ge=0)
     usage: LlmUsageMetrics
     attempts: tuple[StandardLlmAttempt, ...] = ()
+
+
+class DetectLanguageUnitInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    unit_id: str = Field(min_length=1, max_length=128)
+    unit_kind: Literal["POST_BODY", "VIDEO_TRANSCRIPT", "COMMENT"] = "COMMENT"
+    text: str = Field(max_length=32768)
+
+
+class DetectLanguageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    units: tuple[DetectLanguageUnitInput, ...] = Field(min_length=1, max_length=500)
+    fallback_lang: str = Field(default="en-US", min_length=2, max_length=16)
+
+
+class DetectedUnitLanguageResult(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    unit_id: str
+    unit_kind: Literal["POST_BODY", "VIDEO_TRANSCRIPT", "COMMENT"]
+    detected_lang: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    detector: Literal["py3langid_local", "script_local", "heuristic_local"]
+
+
+class DetectLanguageResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    primary_lang: str
+    unit_languages: tuple[DetectedUnitLanguageResult, ...]
+    detector_engine: Literal["py3langid_local"] = "py3langid_local"

@@ -33,6 +33,10 @@ from orchestrator.director_engine import (
     generate_reading_script,
     run_translation_test,
 )
+from orchestrator.language_router import (
+    canonicalize_lang_code,
+    detect_text_language_detail,
+)
 from orchestrator.pipeline import OrchestrationPipeline
 from orchestrator.runtime_store import OrchestratorRuntimeStore
 from orchestrator.vendor_catalog import (
@@ -47,6 +51,9 @@ from orchestrator.workbench_models import (
     CleanTestRequest,
     CleanTestResponse,
     CreateDirectorSessionRequest,
+    DetectedUnitLanguageResult,
+    DetectLanguageRequest,
+    DetectLanguageResponse,
     EvolvePromptRequest,
     EvolvePromptResponse,
     GeneratedScriptResponse,
@@ -579,6 +586,45 @@ def _register_prompt_routes(service: FastAPI, store: OrchestratorRuntimeStore) -
         return _handle_delete_prompt_version(store, target, version_id)
 
 
+def _resolve_primary_language_from_units(
+    req: DetectLanguageRequest,
+    unit_results: list[DetectedUnitLanguageResult],
+) -> str:
+    for kind in ("POST_BODY", "VIDEO_TRANSCRIPT"):
+        combined = " ".join(u.text.strip() for u in req.units if u.unit_kind == kind).strip()
+        if any(ch.isalpha() for ch in combined):
+            lang, _, _ = detect_text_language_detail(combined)
+            if lang != "und":
+                return lang
+    for item in unit_results:
+        if item.detected_lang != "und":
+            return item.detected_lang
+    return canonicalize_lang_code(req.fallback_lang)
+
+
+def _register_language_routes(service: FastAPI) -> None:
+    @service.post("/internal/v2/language/detect")
+    async def detect_languages(req: DetectLanguageRequest) -> DetectLanguageResponse:
+        results: list[DetectedUnitLanguageResult] = []
+        for unit in req.units:
+            lang, confidence, detector = detect_text_language_detail(unit.text)
+            results.append(
+                DetectedUnitLanguageResult(
+                    unit_id=unit.unit_id,
+                    unit_kind=unit.unit_kind,
+                    detected_lang=lang,
+                    confidence=confidence,
+                    detector=detector,
+                )
+            )
+        primary_lang = _resolve_primary_language_from_units(req, results)
+        return DetectLanguageResponse(
+            primary_lang=primary_lang,
+            unit_languages=tuple(results),
+            detector_engine="py3langid_local",
+        )
+
+
 def _register_testing_and_session_routes(
     service: FastAPI,
     store: OrchestratorRuntimeStore,
@@ -705,6 +751,7 @@ def create_app(
     _register_vendor_routes(service, store, llm_transport)
     _register_standard_llm_routes(service, store, llm_transport)
     _register_prompt_routes(service, store)
+    _register_language_routes(service)
     _register_testing_and_session_routes(service, store, llm_transport)
     _register_cache_routes(service, store)
     _register_director_script_routes(service, store, llm_transport)

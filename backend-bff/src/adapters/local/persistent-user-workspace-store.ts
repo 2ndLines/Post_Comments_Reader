@@ -73,6 +73,7 @@ export const UserParsedUnitSchema = z
     raw_text: z.string().max(16_384),
     clean_text: z.string().max(16_384),
     has_image: z.boolean(),
+    detected_lang: z.string().trim().min(2).max(16).optional(),
   })
   .strip();
 export type UserParsedUnit = z.infer<typeof UserParsedUnitSchema>;
@@ -94,6 +95,7 @@ export const UserParsedSummarySchema = z
     raw_excerpt: z.string().max(16_384),
     post_body_count: z.number().int().min(0),
     comment_count: z.number().int().min(0),
+    detected_source_lang: z.string().trim().min(2).max(16).optional(),
   })
   .strip();
 export type UserParsedSummary = z.infer<typeof UserParsedSummarySchema>;
@@ -175,6 +177,7 @@ export const UserPostRecordSchema = z
     title: z.string().trim().min(1).max(240),
     cache_domain: CacheDomainSchema,
     status: UserPostStatusSchema,
+    detected_source_lang: z.string().trim().min(2).max(16).optional(),
     created_at_ms: z.number().int().positive(),
     updated_at_ms: z.number().int().positive(),
     expires_at_ms: z.number().int().positive(),
@@ -718,6 +721,10 @@ export class PersistentUserWorkspaceStore {
     input: IngestExtractedPostRequest,
     fallbackCacheDomain: CacheDomain,
     traceId: string,
+    detectedLanguages?: {
+      readonly primaryLang: string;
+      readonly unitLanguages: Readonly<Record<string, string>>;
+    },
   ): Result<UserPostRecord, BffError> {
     const parsedUrl = parseHttpUrl(input.source_url);
     if (!parsedUrl) {
@@ -737,11 +744,15 @@ export class PersistentUserWorkspaceStore {
     const existingList = this.postsByAccount.get(accountId) ?? [];
     const duplicate = existingList.find((p) => p.source_url === normalizedUrl);
     const incomingUnits = normalizeExtractedUnits(input.units);
-    const finalUnits = mergeExtractedUnits(
+    const mergedUnits = mergeExtractedUnits(
       duplicate?.parsed_units ?? [],
       incomingUnits,
       input.merge_mode,
     );
+    const finalUnits: UserParsedUnit[] = mergedUnits.map((unit) => {
+      const detectedLang = detectedLanguages?.unitLanguages[unit.unit_id] ?? unit.detected_lang;
+      return detectedLang ? { ...unit, detected_lang: detectedLang } : unit;
+    });
     const title = resolveIngestedTitle(input, duplicate, parsedUrl);
     const cacheDomain = input.cache_domain ?? duplicate?.cache_domain ?? fallbackCacheDomain;
     const postBodyCount = finalUnits.filter((u) => u.unit_kind === "POST_BODY").length;
@@ -749,6 +760,7 @@ export class PersistentUserWorkspaceStore {
     const rawExcerpt = (
       input.raw_excerpt?.trim() || finalUnits.map((u) => u.raw_text).join("\n\n")
     ).slice(0, 12_000);
+    const primaryLang = detectedLanguages?.primaryLang ?? duplicate?.detected_source_lang;
     const summary: UserParsedSummary = {
       parser_kind: "CLIENT_DOM_EXTRACT",
       parsed_at_ms: nowMs,
@@ -756,6 +768,7 @@ export class PersistentUserWorkspaceStore {
       raw_excerpt: rawExcerpt,
       post_body_count: postBodyCount,
       comment_count: commentCount,
+      ...(primaryLang ? { detected_source_lang: primaryLang } : {}),
     };
 
     const scriptLines = duplicate?.script_lines ?? [];
@@ -767,6 +780,7 @@ export class PersistentUserWorkspaceStore {
       title,
       cache_domain: cacheDomain,
       status: deriveStatusForPost(finalUnits.length, scriptLines.length, audioSlices.length),
+      ...(primaryLang ? { detected_source_lang: primaryLang } : {}),
       created_at_ms: duplicate?.created_at_ms ?? nowMs,
       updated_at_ms: nowMs,
       expires_at_ms: computePostExpiresAtMs(nowMs, this.retentionHours),

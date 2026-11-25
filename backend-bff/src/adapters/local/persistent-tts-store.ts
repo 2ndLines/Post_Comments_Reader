@@ -143,6 +143,40 @@ export const UpdateRoutingPolicySchema = z.object({
   public_whitelist_domains: z.array(z.string().trim().min(1).max(255)).max(200).optional(),
 });
 
+export const DEEPSEEK_TTS_SUPPORTED_LANGUAGES: readonly string[] = [
+  "zh-CN",
+  "yue-HK",
+  "en-US",
+  "ja-JP",
+  "ko-KR",
+  "ms-MY",
+  "ar-SA",
+  "id-ID",
+  "th-TH",
+  "vi-VN",
+];
+
+const GLOBAL_MULTILINGUAL_TTS_LANGUAGES: readonly string[] = [
+  "zh-CN",
+  "zh-TW",
+  "yue-HK",
+  "en-US",
+  "en-GB",
+  "ja-JP",
+  "ko-KR",
+  "es-ES",
+  "fr-FR",
+  "de-DE",
+  "pt-BR",
+  "it-IT",
+  "ru-RU",
+  "id-ID",
+  "ms-MY",
+  "th-TH",
+  "vi-VN",
+  "ar-SA",
+];
+
 export const TTS_VENDOR_CATALOG_PRESETS: readonly TtsCatalogPreset[] = [
   {
     vendor_key: "volcengine",
@@ -468,6 +502,7 @@ export const TTS_VENDOR_CATALOG_PRESETS: readonly TtsCatalogPreset[] = [
       {
         model_id: "deepseek-tts-v1",
         label: "DeepSeek TTS (/v1/tools/tts · 支持 10 语种)",
+        supported_languages: DEEPSEEK_TTS_SUPPORTED_LANGUAGES,
         default_billing: { currency: "USD", billing_mode: "PER_10K_CHARS", price_rate: 0.45 },
       },
     ],
@@ -543,6 +578,30 @@ export const TTS_VENDOR_CATALOG_PRESETS: readonly TtsCatalogPreset[] = [
     default_voice_map: {},
   },
 ];
+
+function resolveDefaultSupportedLanguages(rec: PersistedTtsVendorRecord): readonly string[] {
+  if (rec.supported_languages && rec.supported_languages.length > 0) {
+    return [...rec.supported_languages];
+  }
+  if (rec.protocol === "deepseek_tts" || rec.preset_vendor_key === "deepseek_tts") {
+    return DEEPSEEK_TTS_SUPPORTED_LANGUAGES;
+  }
+  const preset = TTS_VENDOR_CATALOG_PRESETS.find(
+    (p) => p.vendor_key === rec.preset_vendor_key || p.protocol === rec.protocol,
+  );
+  const modelSpec = preset?.models.find((m) => m.model_id === rec.model_id) ?? preset?.models[0];
+  if (modelSpec?.supported_languages && modelSpec.supported_languages.length > 0) {
+    return [...modelSpec.supported_languages];
+  }
+  if (
+    rec.protocol === "openai_speech" ||
+    rec.protocol === "elevenlabs" ||
+    rec.protocol === "gemini_tts"
+  ) {
+    return GLOBAL_MULTILINGUAL_TTS_LANGUAGES;
+  }
+  return ["zh-CN", "en-US"];
+}
 
 function inferCategoryFromProtocol(
   rawCategory: "NEURAL_TTS" | "LLM_TTS" | "custom" | undefined,
@@ -1071,6 +1130,8 @@ export class PersistentTtsVendorStore {
         priority: rec.priority,
         voiceMap: rec.voice_map,
         timeoutMs: rec.timeout_ms,
+        supportedLanguages: resolveDefaultSupportedLanguages(rec),
+        billing: rec.billing,
       },
     };
   }

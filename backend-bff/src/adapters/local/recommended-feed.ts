@@ -14,11 +14,22 @@ import {
 import { computeUnitSha256, sha256HexSync } from "../../domain/sha256";
 import { sanitizeTtsInputText } from "../../domain/tts-sanitizer";
 import type { TtsProviderPort } from "../../ports";
+import {
+  type CloudTtsVendorConfig,
+  SessionTtsIntelligentRouter,
+  resolveVendorVoiceId,
+} from "../cloud/multi-vendor-tts";
 import type { DiskBackedDualDomainAudioCache } from "./disk-dual-domain-cache";
 import { computePublicAudioCacheKey } from "./dual-domain-cache";
 import { readJsonFileOrNullSync, writeSecureJsonFileSync } from "./json-file-store";
+import { detectUnitsLanguagesFallback } from "./local-language-detector";
 import { DeterministicWavTtsProvider } from "./macos-say-tts";
 import { type ParsedPostPayload, isPrivateOrBlockedHost } from "./post-link-parser";
+
+export const FeedLanguageTagSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/);
 
 export type RecommendedMediaKind = "NONE" | "IMAGE" | "VIDEO";
 export type RecommendedFeedStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
@@ -56,6 +67,8 @@ export interface RecommendedWarmupSlice {
   readonly utterance_id: string;
   readonly unit_id: string;
   readonly unit_kind: CanonicalUnit["unit_kind"];
+  readonly detected_lang?: string;
+  readonly provider_used?: string;
   readonly voice_slot: string;
   readonly cache_key: string;
   readonly preview_url: string;
@@ -66,7 +79,7 @@ export interface RecommendedWarmupSlice {
 export interface RecommendedAudioWarmupState {
   readonly status: "NOT_WARMED" | "WARMED";
   readonly warmed_at_ms: number | null;
-  readonly target_lang: TargetLanguageCode | null;
+  readonly target_lang: string | null;
   readonly slice_count: number;
   readonly total_duration_ms: number;
   readonly cache_keys: readonly string[];
@@ -93,6 +106,7 @@ export interface RecommendedFeedRecord {
   readonly takedown_reason: string | null;
   readonly card: RecommendedFeedItem;
   readonly canonical: CanonicalRecommendedPost;
+  readonly unit_languages?: Readonly<Record<string, string>>;
   readonly audio_warmup: RecommendedAudioWarmupState;
   readonly summary_meta?: RecommendedSummaryMeta;
   readonly created_at_ms: number;
@@ -110,6 +124,7 @@ export interface RecommendedFeedAdminSummary {
   readonly expire_at_ms: number | null;
   readonly takedown_reason: string | null;
   readonly card: RecommendedFeedItem;
+  readonly unit_languages?: Readonly<Record<string, string>>;
   readonly unit_count: number;
   readonly post_body_count: number;
   readonly comment_count: number;
@@ -149,7 +164,7 @@ export const ImportRecommendedFeedRequestSchema = z.discriminatedUnion("mode", [
       title: z.string().min(1).max(240).optional(),
       excerpt: z.string().min(1).max(600).optional(),
       media_kind: RecommendedMediaKindSchema.optional(),
-      detected_source_lang: TargetLanguageSchema.optional(),
+      detected_source_lang: FeedLanguageTagSchema.optional(),
       auto_summarize: z.boolean().default(true),
       summary_lang: TargetLanguageSchema.optional(),
       sort_order: z.number().int().min(0).max(10_000).default(100),
@@ -170,7 +185,7 @@ export const ImportRecommendedFeedRequestSchema = z.discriminatedUnion("mode", [
       source_url: z.string().min(8).max(2048).optional(),
       excerpt: z.string().min(1).max(600).optional(),
       media_kind: RecommendedMediaKindSchema.optional(),
-      detected_source_lang: TargetLanguageSchema.optional(),
+      detected_source_lang: FeedLanguageTagSchema.optional(),
       auto_summarize: z.boolean().default(true),
       summary_lang: TargetLanguageSchema.optional(),
       sort_order: z.number().int().min(0).max(10_000).default(100),
@@ -187,7 +202,7 @@ export const UpdateRecommendedFeedRequestSchema = z
     title: z.string().min(1).max(240).optional(),
     excerpt: z.string().min(1).max(600).optional(),
     media_kind: RecommendedMediaKindSchema.optional(),
-    detected_source_lang: TargetLanguageSchema.optional(),
+    detected_source_lang: FeedLanguageTagSchema.optional(),
     sort_order: z.number().int().min(0).max(10_000).optional(),
     status: RecommendedFeedStatusSchema.optional(),
     publish_at_ms: z.number().int().min(0).nullable().optional(),
@@ -198,7 +213,7 @@ export const UpdateRecommendedFeedRequestSchema = z
 
 export const WarmupRecommendedFeedRequestSchema = z
   .object({
-    target_lang: TargetLanguageSchema.optional(),
+    target_lang: FeedLanguageTagSchema.optional(),
     updated_by: z.string().min(1).max(128).optional(),
   })
   .strict();
@@ -533,17 +548,22 @@ function validatePublicSourceUrl(
   };
 }
 
-function inferLanguageFromUnits(units: readonly CanonicalUnit[]): TargetLanguageCode {
-  const combined = units.map((u) => u.clean_text).join(" ");
-  const cjkCount = (combined.match(/[\u4e00-\u9fff]/g) ?? []).length;
-  if (cjkCount >= 6) {
-    return "zh-CN";
-  }
-  const jpCount = (combined.match(/[\u3040-\u30ff]/g) ?? []).length;
-  if (jpCount >= 4) {
-    return "ja-JP";
-  }
-  return "en-US";
+function inferLanguagesFromUnitsFallback(units: readonly CanonicalUnit[]): {
+  readonly primaryLang: string;
+  readonly unitLanguages: Readonly<Record<string, string>>;
+} {
+  const detected = detectUnitsLanguagesFallback(
+    units.map((u) => ({
+      unit_id: u.unit_id,
+      unit_kind: u.unit_kind,
+      text: u.clean_text,
+    })),
+    "en-US",
+  );
+  return {
+    primaryLang: detected.primaryLang,
+    unitLanguages: detected.unitLanguages,
+  };
 }
 
 function buildExcerptFromUnits(units: readonly CanonicalUnit[], explicitExcerpt?: string): string {
@@ -572,6 +592,7 @@ function toAdminSummary(record: RecommendedFeedRecord): RecommendedFeedAdminSumm
     expire_at_ms: record.expire_at_ms,
     takedown_reason: record.takedown_reason,
     card: { ...record.card },
+    ...(record.unit_languages ? { unit_languages: { ...record.unit_languages } } : {}),
     unit_count: record.canonical.units.length,
     post_body_count: postBodyCount,
     comment_count: commentCount,
@@ -860,7 +881,8 @@ export class PersistentRecommendedFeedStore {
     readonly sourceUrl?: string;
     readonly excerpt?: string;
     readonly mediaKind: RecommendedMediaKind;
-    readonly detectedSourceLang?: TargetLanguageCode;
+    readonly detectedSourceLang?: string;
+    readonly unitLanguages?: Readonly<Record<string, string>>;
     readonly sortOrder: number;
     readonly publishAtMs: number | null;
     readonly expireAtMs: number | null;
@@ -928,7 +950,17 @@ export class PersistentRecommendedFeedStore {
       return { ok: false, error: contentErr };
     }
 
-    const detectedLang = params.detectedSourceLang ?? inferLanguageFromUnits(verifiedUnits);
+    const inferred = inferLanguagesFromUnitsFallback(verifiedUnits);
+    const detectedLang = params.detectedSourceLang?.trim() || inferred.primaryLang;
+    const mergedUnitLanguages: Record<string, string> = {};
+    for (let idx = 0; idx < verifiedUnits.length; idx += 1) {
+      const unit = verifiedUnits[idx];
+      if (!unit) continue;
+      const explicitByUnitId = params.unitLanguages?.[unit.unit_id];
+      const explicitByIndex = params.unitLanguages?.[`idx_${idx}`];
+      mergedUnitLanguages[unit.unit_id] =
+        explicitByUnitId ?? explicitByIndex ?? inferred.unitLanguages[unit.unit_id] ?? detectedLang;
+    }
     const nowMs = this.nowEpochMs();
     const record: RecommendedFeedRecord = {
       post_id: postId,
@@ -963,6 +995,7 @@ export class PersistentRecommendedFeedStore {
         },
         units: verifiedUnits,
       },
+      unit_languages: mergedUnitLanguages,
       audio_warmup: createEmptyWarmupState(),
       created_at_ms: nowMs,
       updated_at_ms: nowMs,
@@ -981,7 +1014,8 @@ export class PersistentRecommendedFeedStore {
     readonly titleOverride?: string;
     readonly excerptOverride?: string;
     readonly mediaKind: RecommendedMediaKind;
-    readonly detectedSourceLang?: TargetLanguageCode;
+    readonly detectedSourceLang?: string;
+    readonly unitLanguages?: Readonly<Record<string, string>>;
     readonly sortOrder: number;
     readonly publishAtMs: number | null;
     readonly expireAtMs: number | null;
@@ -995,6 +1029,7 @@ export class PersistentRecommendedFeedStore {
       ...(params.excerptOverride ? { excerpt: params.excerptOverride } : {}),
       mediaKind: params.mediaKind,
       ...(params.detectedSourceLang ? { detectedSourceLang: params.detectedSourceLang } : {}),
+      ...(params.unitLanguages ? { unitLanguages: params.unitLanguages } : {}),
       sortOrder: params.sortOrder,
       publishAtMs: params.publishAtMs,
       expireAtMs: params.expireAtMs,
@@ -1071,6 +1106,33 @@ export class PersistentRecommendedFeedStore {
     this.records.set(postId, updated);
     this.flushToDisk();
     return { ok: true, value: updated };
+  }
+
+  public updateUnitLanguages(
+    postId: string,
+    unitLanguages: Readonly<Record<string, string>>,
+    primaryLang?: string,
+  ): RecommendedFeedRecord | null {
+    const existing = this.records.get(postId);
+    if (!existing) {
+      return null;
+    }
+    const nextPrimaryLang = primaryLang?.trim() || existing.card.detected_source_lang;
+    const updated: RecommendedFeedRecord = {
+      ...existing,
+      card: {
+        ...existing.card,
+        detected_source_lang: nextPrimaryLang,
+      },
+      canonical: {
+        ...existing.canonical,
+        detected_source_lang: nextPrimaryLang,
+      },
+      unit_languages: { ...unitLanguages },
+    };
+    this.records.set(postId, updated);
+    this.flushToDisk();
+    return updated;
   }
 
   public recordWarmupResult(
@@ -1253,22 +1315,161 @@ function resolveFeedVoiceSlot(
   return picked;
 }
 
-export async function warmupRecommendedPostAudio(params: {
+function resolveWarmupUnitProvider(params: {
+  readonly explicitProvider?: TtsProviderPort;
+  readonly cloudVendors?: readonly CloudTtsVendorConfig[];
+  readonly region: RegionCode;
+  readonly unitLang: string;
+  readonly voiceSlot: string;
+  readonly usdToCnyRate?: number;
+  readonly fetchImpl?: typeof fetch;
+  readonly fallbackProvider: TtsProviderPort;
+}): {
+  readonly provider: TtsProviderPort;
+  readonly cacheVoiceId: string;
+  readonly voiceUsed: string;
+} {
+  if (params.explicitProvider) {
+    return {
+      provider: params.explicitProvider,
+      cacheVoiceId: params.voiceSlot,
+      voiceUsed: params.voiceSlot,
+    };
+  }
+  const cloudVendors = params.cloudVendors ?? [];
+  if (cloudVendors.length === 0) {
+    return {
+      provider: params.fallbackProvider,
+      cacheVoiceId: params.voiceSlot,
+      voiceUsed: params.voiceSlot,
+    };
+  }
+  const router = new SessionTtsIntelligentRouter(cloudVendors, params.fetchImpl ?? fetch);
+  const route = router.resolveRoute({
+    deployRegion: params.region,
+    tier: "PRO",
+    targetLang: params.unitLang,
+    ...(params.usdToCnyRate !== undefined ? { usdToCnyRate: params.usdToCnyRate } : {}),
+    fallbackProvider: params.fallbackProvider,
+  });
+  const matchedCloud = cloudVendors.find((v) => v.id === route.explanation.selectedProviderId);
+  if (!matchedCloud) {
+    return {
+      provider: params.fallbackProvider,
+      cacheVoiceId: params.voiceSlot,
+      voiceUsed: params.voiceSlot,
+    };
+  }
+  const voiceUsed = resolveVendorVoiceId(
+    matchedCloud.voiceMap,
+    params.voiceSlot,
+    params.unitLang,
+    matchedCloud.protocol,
+  );
+  return {
+    provider: route.primary,
+    cacheVoiceId: `${matchedCloud.id}:${voiceUsed}`,
+    voiceUsed,
+  };
+}
+
+async function synthesizeWarmupUnitSlice(params: {
   readonly record: RecommendedFeedRecord;
-  readonly targetLang?: TargetLanguageCode;
+  readonly unit: CanonicalUnit;
+  readonly index: number;
+  readonly voiceSlot: string;
+  readonly unitLang: string;
+  readonly watermarkProfile: string;
   readonly diskAudioCache: DiskBackedDualDomainAudioCache;
   readonly ttsProvider?: TtsProviderPort;
+  readonly cloudVendors?: readonly CloudTtsVendorConfig[];
+  readonly usdToCnyRate?: number;
+  readonly fetchImpl?: typeof fetch;
+  readonly fallbackProvider: TtsProviderPort;
+  readonly tSilMaxMs: number;
+  readonly targetLoudnessLufs: number;
+  readonly maxTruePeakDbtp: number;
+}): Promise<RecommendedWarmupSlice> {
+  const routed = resolveWarmupUnitProvider({
+    ...(params.ttsProvider ? { explicitProvider: params.ttsProvider } : {}),
+    ...(params.cloudVendors ? { cloudVendors: params.cloudVendors } : {}),
+    region: params.record.region,
+    unitLang: params.unitLang,
+    voiceSlot: params.voiceSlot,
+    ...(params.usdToCnyRate !== undefined ? { usdToCnyRate: params.usdToCnyRate } : {}),
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+    fallbackProvider: params.fallbackProvider,
+  });
+  const cleanTtsText = sanitizeTtsInputText(params.unit.clean_text, 1200, params.tSilMaxMs);
+  const cacheKey = computePublicAudioCacheKey({
+    ttsCleanText: cleanTtsText,
+    targetLang: params.unitLang,
+    providerVoiceId: routed.cacheVoiceId,
+    emotion: "NEUTRAL",
+    regionWatermarkProfile: params.watermarkProfile,
+  });
+  const resolved = await params.diskAudioCache.getOrSynthesizePublicSlice(
+    cacheKey,
+    async () =>
+      routed.provider.synthesizeUtterance({
+        ephemeralTaskId: `warmup_${params.record.post_id}`,
+        text: cleanTtsText,
+        targetLang: params.unitLang,
+        voiceSlot: params.voiceSlot,
+        emotion: "NEUTRAL",
+      }),
+    {
+      voiceUsed: routed.voiceUsed,
+      providerUsed: routed.provider.providerName,
+    },
+  );
+  if (!resolved.cacheHit) {
+    await params.diskAudioCache.enqueuePublicArchiveSlowTrack({
+      cacheKey,
+      chunk: resolved.chunk,
+      targetLoudnessLufs: params.targetLoudnessLufs,
+      maxTruePeakDbtp: params.maxTruePeakDbtp,
+    });
+  }
+  return {
+    utterance_id: `warmup_${params.record.post_id}_${params.index + 1}`,
+    unit_id: params.unit.unit_id,
+    unit_kind: params.unit.unit_kind,
+    detected_lang: params.unitLang,
+    provider_used: routed.provider.providerName,
+    voice_slot: params.voiceSlot,
+    cache_key: cacheKey,
+    preview_url: `/v2/streams/audio/public/${cacheKey}`,
+    duration_ms: resolved.chunk.durationMs,
+    cache_hit: resolved.cacheHit,
+  };
+}
+
+export async function warmupRecommendedPostAudio(params: {
+  readonly record: RecommendedFeedRecord;
+  readonly targetLang?: string;
+  readonly diskAudioCache: DiskBackedDualDomainAudioCache;
+  readonly ttsProvider?: TtsProviderPort;
+  readonly cloudVendors?: readonly CloudTtsVendorConfig[];
+  readonly usdToCnyRate?: number;
+  readonly fetchImpl?: typeof fetch;
   readonly tSilMaxMs: number;
   readonly targetLoudnessLufs: number;
   readonly maxTruePeakDbtp: number;
   readonly nowEpochMs: () => number;
 }): Promise<RecommendedAudioWarmupState> {
-  const provider = params.ttsProvider ?? new DeterministicWavTtsProvider();
-  const parsedDetected = TargetLanguageSchema.safeParse(params.record.card.detected_source_lang);
-  const targetLang: TargetLanguageCode =
-    params.targetLang ?? (parsedDetected.success ? parsedDetected.data : "en-US");
+  const fallbackProvider = new DeterministicWavTtsProvider();
+  const explicitTargetLang = params.targetLang?.trim() ?? "";
+  const defaultTargetLang =
+    explicitTargetLang || params.record.card.detected_source_lang || "en-US";
   const watermarkProfile =
     params.record.region === "CN-Region" ? "CN-Region:watermark_v26" : "Global-Region:disclosure";
+  const sharedProviderOpts = {
+    ...(params.ttsProvider ? { ttsProvider: params.ttsProvider } : {}),
+    ...(params.cloudVendors ? { cloudVendors: params.cloudVendors } : {}),
+    ...(params.usdToCnyRate !== undefined ? { usdToCnyRate: params.usdToCnyRate } : {}),
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+  };
 
   const authorSlots = new Map<string, string>();
   let previousSlot: string | null = null;
@@ -1276,63 +1477,34 @@ export async function warmupRecommendedPostAudio(params: {
   const cacheKeys: string[] = [];
   let totalDurationMs = 0;
 
-  for (let idx = 0; idx < params.record.canonical.units.length; idx += 1) {
-    const unit = params.record.canonical.units[idx];
-    if (!unit) {
-      continue;
-    }
+  for (const [idx, unit] of params.record.canonical.units.entries()) {
     const voiceSlot = resolveFeedVoiceSlot(unit, authorSlots, previousSlot);
     previousSlot = voiceSlot;
-    const cleanTtsText = sanitizeTtsInputText(unit.clean_text, 1200, params.tSilMaxMs);
-    const cacheKey = computePublicAudioCacheKey({
-      ttsCleanText: cleanTtsText,
-      targetLang,
-      providerVoiceId: voiceSlot,
-      emotion: "NEUTRAL",
-      regionWatermarkProfile: watermarkProfile,
+    const unitLang =
+      explicitTargetLang || params.record.unit_languages?.[unit.unit_id] || defaultTargetLang;
+    const slice = await synthesizeWarmupUnitSlice({
+      record: params.record,
+      unit,
+      index: idx,
+      voiceSlot,
+      unitLang,
+      watermarkProfile,
+      diskAudioCache: params.diskAudioCache,
+      ...sharedProviderOpts,
+      fallbackProvider,
+      tSilMaxMs: params.tSilMaxMs,
+      targetLoudnessLufs: params.targetLoudnessLufs,
+      maxTruePeakDbtp: params.maxTruePeakDbtp,
     });
-    const utteranceId = `warmup_${params.record.post_id}_${idx + 1}`;
-    const resolved = await params.diskAudioCache.getOrSynthesizePublicSlice(
-      cacheKey,
-      async () =>
-        provider.synthesizeUtterance({
-          ephemeralTaskId: `warmup_${params.record.post_id}`,
-          text: cleanTtsText,
-          targetLang,
-          voiceSlot,
-          emotion: "NEUTRAL",
-        }),
-      {
-        voiceUsed: voiceSlot,
-        providerUsed: provider.providerName,
-      },
-    );
-    if (!resolved.cacheHit) {
-      await params.diskAudioCache.enqueuePublicArchiveSlowTrack({
-        cacheKey,
-        chunk: resolved.chunk,
-        targetLoudnessLufs: params.targetLoudnessLufs,
-        maxTruePeakDbtp: params.maxTruePeakDbtp,
-      });
-    }
-    cacheKeys.push(cacheKey);
-    totalDurationMs += resolved.chunk.durationMs;
-    previewSlices.push({
-      utterance_id: utteranceId,
-      unit_id: unit.unit_id,
-      unit_kind: unit.unit_kind,
-      voice_slot: voiceSlot,
-      cache_key: cacheKey,
-      preview_url: `/v2/streams/audio/public/${cacheKey}`,
-      duration_ms: resolved.chunk.durationMs,
-      cache_hit: resolved.cacheHit,
-    });
+    cacheKeys.push(slice.cache_key);
+    totalDurationMs += slice.duration_ms;
+    previewSlices.push(slice);
   }
 
   return {
     status: "WARMED",
     warmed_at_ms: params.nowEpochMs(),
-    target_lang: targetLang,
+    target_lang: defaultTargetLang,
     slice_count: previewSlices.length,
     total_duration_ms: totalDurationMs,
     cache_keys: cacheKeys,

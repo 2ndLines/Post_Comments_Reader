@@ -30,6 +30,7 @@ import {
   VerifyPhoneCodeRequestSchema,
   XSignInRequestSchema,
 } from "./ios-auth-store";
+import { detectUnitsLanguagesViaLocalService } from "./local-language-detector";
 import { inspectMacOsNativeTts } from "./macos-say-tts";
 import {
   type OidcAuthRuntimeConfig,
@@ -348,6 +349,7 @@ function buildRangeAudioResponse(
 async function handleIngestExtractedPostRequest(
   c: Context,
   deps: OpsRoutesDeps,
+  fetchImpl: typeof fetch,
 ): Promise<Response> {
   const traceId = resolveTraceIdOrFallback(c);
   const accountId = c.req.param("accountId") ?? "";
@@ -369,11 +371,25 @@ async function handleIngestExtractedPostRequest(
       trace_id: traceId,
     });
   }
+  const lid = await detectUnitsLanguagesViaLocalService({
+    orchestratorUrl: deps.orchestratorUrl,
+    fetchImpl,
+    units: parsed.data.units.map((u) => ({
+      unit_id: u.unit_id,
+      unit_kind: u.unit_kind,
+      text: u.clean_text ?? u.raw_text,
+    })),
+    fallbackLang: "en-US",
+  });
   const ingested = deps.userWorkspaceStore.ingestExtractedPost(
     accountId,
     parsed.data,
     "PRIVATE",
     traceId,
+    {
+      primaryLang: lid.primaryLang,
+      unitLanguages: lid.unitLanguages,
+    },
   );
   if (!ingested.ok) {
     return respondBffError(c, ingested.error);
@@ -478,7 +494,7 @@ function registerUserWorkspaceRoutes(
   });
 
   app.post("/v2/ops/users/:accountId/posts/ingest-extracted", (c) =>
-    handleIngestExtractedPostRequest(c, deps),
+    handleIngestExtractedPostRequest(c, deps, fetchImpl),
   );
 
   app.post("/v2/ops/users/:accountId/posts", async (c) => {
@@ -1639,6 +1655,9 @@ export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): vo
       runtimeParams: deps.runtimeParams ?? mergeRuntimeParams(),
       fetchImpl,
       llmGateway: deps.llmGateway ?? new HttpStandardLlmGateway(deps.orchestratorUrl, fetchImpl),
+      orchestratorUrl: deps.orchestratorUrl,
+      ttsVendorStore: deps.ttsVendorStore,
+      routingPolicyStore: deps.routingPolicyStore,
       nowEpochMs: deps.securityDeps.nowEpochMs,
     });
   }

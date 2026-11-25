@@ -695,4 +695,90 @@ describe("SessionTtsIntelligentRouter & HttpNeuralTtsAdapter", () => {
     expect(Array.from(pcmChunk.audioBytes.slice(8, 12))).toEqual([0x57, 0x41, 0x56, 0x45]);
     expect(pcmChunk.audioBytes.byteLength).toBe(52);
   });
+
+  it("routes by target language support and selects the cheapest compatible or fallback TTS model", () => {
+    const deepseekPreset = TTS_VENDOR_CATALOG_PRESETS.find((p) => p.vendor_key === "deepseek_tts");
+    const deepseekLangs = deepseekPreset?.models[0]?.supported_languages ?? [];
+    expect(deepseekLangs.length).toBe(10);
+
+    const vendors: CloudTtsVendorConfig[] = [
+      {
+        id: "deepseek-tts-1",
+        displayName: "DeepSeek TTS",
+        region: "Global-Region",
+        protocol: "deepseek_tts",
+        baseUrl: "https://api.deepseek.com",
+        apiKey: "sk-ds-1234",
+        modelId: "deepseek-tts-v1",
+        enabled: true,
+        priority: 1,
+        voiceMap: { OP_DEDICATED: "tide" },
+        supportedLanguages: deepseekLangs,
+        billing: { currency: "USD", billing_mode: "PER_10K_CHARS", price_rate: 0.45 },
+      },
+      {
+        id: "elevenlabs-expensive",
+        displayName: "ElevenLabs Multilingual",
+        region: "Global-Region",
+        protocol: "elevenlabs",
+        baseUrl: "https://api.elevenlabs.io",
+        apiKey: "el-1234",
+        modelId: "eleven_multilingual_v2",
+        enabled: true,
+        priority: 2,
+        voiceMap: { OP_DEDICATED: "AZnzlk1XvdvUeBnXmlld" },
+        supportedLanguages: ["en-US", "fr-FR", "de-DE", "es-ES", "zh-CN"],
+        billing: { currency: "USD", billing_mode: "PER_10K_CHARS", price_rate: 3.0 },
+      },
+      {
+        id: "openai-cheap-multilingual",
+        displayName: "OpenAI TTS-1",
+        region: "Global-Region",
+        protocol: "openai_speech",
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-oa-1234",
+        modelId: "tts-1",
+        enabled: true,
+        priority: 3,
+        voiceMap: { OP_DEDICATED: "echo" },
+        supportedLanguages: ["en-US", "fr-FR", "de-DE", "es-ES", "zh-CN"],
+        billing: { currency: "USD", billing_mode: "PER_10K_CHARS", price_rate: 0.15 },
+      },
+    ];
+
+    const router = new SessionTtsIntelligentRouter(vendors);
+    const fallback = new MockTtsProvider({ name: "local-fallback" });
+
+    // Cantonese (yue-HK): only DeepSeek explicitly supports yue-HK -> routes to DeepSeek
+    const yueRoute = router.resolveRoute({
+      deployRegion: "Global-Region",
+      tier: "PRO",
+      targetLang: "yue-HK",
+      fallbackProvider: fallback,
+    });
+    expect(yueRoute.explanation.selectedProviderId).toBe("deepseek-tts-1");
+
+    // French (fr-FR): DeepSeek does NOT support French; among supporting models, picks cheaper OpenAI over ElevenLabs
+    const frRoute = router.resolveRoute({
+      deployRegion: "Global-Region",
+      tier: "PRO",
+      targetLang: "fr-FR",
+      fallbackProvider: fallback,
+    });
+    expect(frRoute.explanation.selectedProviderId).toBe("openai-cheap-multilingual");
+    expect(frRoute.explanation.secondaryProviderId).toBe("elevenlabs-expensive");
+    expect(
+      frRoute.explanation.candidatesConsidered.find((c) => c.id === "deepseek-tts-1")?.reason,
+    ).toBe("unsupported_language:fr-FR");
+
+    // Swahili (sw-KE): none declare explicit support -> falls back to cheapest overall same-region vendor (OpenAI)
+    const swRoute = router.resolveRoute({
+      deployRegion: "Global-Region",
+      tier: "PRO",
+      targetLang: "sw-KE",
+      fallbackProvider: fallback,
+    });
+    expect(swRoute.explanation.selectedProviderId).toBe("openai-cheap-multilingual");
+    expect(swRoute.explanation.routeReason).toBe("cheapest_fallback_for_unsupported_language");
+  });
 });

@@ -96,6 +96,41 @@ function hasNonWhitespaceText(value: string): boolean {
   return value.replace(/(?:\s|\u200B|\u200C|\u200D|\uFEFF)+/g, "").length > 0;
 }
 
+const LANGUAGE_DISPLAY_LABELS: Readonly<Record<string, string>> = {
+  "zh-cn": "普通话",
+  "zh-tw": "繁体中文",
+  "yue-hk": "粤语",
+  yue: "粤语",
+  "en-us": "英语",
+  "en-gb": "英语",
+  "ja-jp": "日语",
+  "ko-kr": "韩语",
+  "ms-my": "马来语",
+  "id-id": "印尼语",
+  "ar-sa": "阿拉伯语",
+  "th-th": "泰语",
+  "vi-vn": "越南语",
+  "fr-fr": "法语",
+  "de-de": "德语",
+  "es-es": "西班牙语",
+  "pt-br": "葡萄牙语",
+  "it-it": "意大利语",
+  "ru-ru": "俄语",
+  "uk-ua": "乌克兰语",
+  "tr-tr": "土耳其语",
+  "pl-pl": "波兰语",
+  "hi-in": "印地语",
+  "fa-ir": "波斯语",
+  und: "未识别",
+};
+
+function formatLanguageDisplayLabel(langCode: string | undefined): string {
+  const code = (langCode ?? "").trim();
+  if (!code) return "未识别";
+  const label = LANGUAGE_DISPLAY_LABELS[code.toLowerCase()];
+  return label ? `${code} · ${label}` : code;
+}
+
 function formatMediaKindLabel(kind: RecommendedMediaKind): string {
   if (kind === "IMAGE") return "图文";
   if (kind === "VIDEO") return "含视频";
@@ -829,7 +864,9 @@ function DetailAudioSection(props: {
               }}
             >
               <div className="mono-code" style={{ fontSize: "12px" }}>
-                {slice.unit_kind} · {slice.voice_slot} ·{" "}
+                {slice.unit_kind} · {slice.voice_slot}
+                {slice.detected_lang ? ` · ${formatLanguageDisplayLabel(slice.detected_lang)}` : ""}
+                {slice.provider_used ? ` · ${slice.provider_used}` : ""} ·{" "}
                 {formatSec(Math.max(1, Math.round(slice.duration_ms / 1000)))}
               </div>
               <button
@@ -1039,32 +1076,68 @@ function DetailAndAuditionSideSheet(props: {
       </div>
 
       <div className="surface-card">
-        <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "8px" }}>
-          <Lock size={14} strokeWidth={1.75} aria-hidden="true" />
-          <span className="metric-card-title">只读原文快照</span>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            flexWrap: "wrap",
+            marginBottom: "8px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <Lock size={14} strokeWidth={1.75} aria-hidden="true" />
+            <span className="metric-card-title">只读原文快照</span>
+          </div>
+          <span className="feed-chip feed-chip--accent mono-code">
+            第一语种 {formatLanguageDisplayLabel(detail.card.detected_source_lang)}
+          </span>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          {detail.canonical.units.map((unit) => (
-            <div
-              key={unit.unit_id}
-              style={{
-                padding: "8px",
-                border: "1px solid var(--border-subtle)",
-                borderRadius: "6px",
-              }}
-            >
+          {detail.canonical.units.map((unit) => {
+            const unitLang =
+              detail.unit_languages?.[unit.unit_id] ?? detail.card.detected_source_lang;
+            return (
               <div
-                className="mono-code"
-                style={{ fontSize: "12px", marginBottom: "4px", opacity: 0.8 }}
+                key={unit.unit_id}
+                style={{
+                  padding: "8px",
+                  border: "1px solid var(--border-subtle)",
+                  borderRadius: "6px",
+                }}
               >
-                {unit.unit_kind} · {unit.author_id} · {unit.unit_id}
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    flexWrap: "wrap",
+                    marginBottom: "4px",
+                  }}
+                >
+                  <div className="mono-code" style={{ fontSize: "12px", opacity: 0.8 }}>
+                    {unit.unit_kind} · {unit.author_id} · {unit.unit_id}
+                  </div>
+                  <span
+                    className={
+                      unit.unit_kind === "POST_BODY"
+                        ? "feed-chip feed-chip--accent mono-code"
+                        : "feed-chip mono-code"
+                    }
+                  >
+                    {unit.unit_kind === "POST_BODY" ? "第一语种 · " : "语种 · "}
+                    {formatLanguageDisplayLabel(unitLang)}
+                  </span>
+                </div>
+                <div style={{ fontSize: "13px", lineHeight: 1.5, marginBottom: "6px" }}>
+                  {unit.clean_text}
+                </div>
+                <CopyableHash value={unit.text_sha256} ariaDescription="原文 SHA-256 校验值" />
               </div>
-              <div style={{ fontSize: "13px", lineHeight: 1.5, marginBottom: "6px" }}>
-                {unit.clean_text}
-              </div>
-              <CopyableHash value={unit.text_sha256} ariaDescription="原文 SHA-256 校验值" />
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </SideSheet>

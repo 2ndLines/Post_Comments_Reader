@@ -5,6 +5,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -208,6 +209,8 @@ export function App(): ReactNode {
   const [remainingIdleSec, setRemainingIdleSec] = useState(
     (authSession?.profile.idle_timeout_min ?? DEFAULT_GOVERNANCE_THRESHOLDS.t_admin_idle_min) * 60,
   );
+  const lastActivityMsRef = useRef<number>(Date.now());
+  const lastKeepaliveMsRef = useRef<number>(Date.now());
 
   useEffect(() => subscribeColorSchemeChanges(setThemeMode), []);
 
@@ -275,21 +278,66 @@ export function App(): ReactNode {
   }, []);
 
   useEffect(() => {
-    if (!authSession) return;
-    const resetIdle = () => {
+    if (!authSession) {
+      client.setSessionLifecycleHandlers({});
+      return;
+    }
+    const nowMs = Date.now();
+    lastActivityMsRef.current = nowMs;
+    lastKeepaliveMsRef.current = nowMs;
+    setRemainingIdleSec(idleTimeoutMin * 60);
+
+    client.setSessionLifecycleHandlers({
+      onServerActivity: () => {
+        const activeMs = Date.now();
+        lastActivityMsRef.current = activeMs;
+        lastKeepaliveMsRef.current = activeMs;
+        setRemainingIdleSec(idleTimeoutMin * 60);
+      },
+      onUnauthorized: (err) => {
+        const msg =
+          err.errorCode === "ADMIN_SESSION_IDLE_EXPIRED"
+            ? `会话因无操作超过 ${idleTimeoutMin} 分钟已过期，请重新完成 MFA 身份认证。`
+            : "当前登录凭证已失效或过期，请重新完成 MFA 身份认证。";
+        clearAuthAndReturnToLogin(msg);
+      },
+    });
+
+    const resetIdleOnUserInput = () => {
+      const activeMs = Date.now();
+      lastActivityMsRef.current = activeMs;
       setRemainingIdleSec(idleTimeoutMin * 60);
+      if (activeMs - lastKeepaliveMsRef.current >= 60_000) {
+        lastKeepaliveMsRef.current = activeMs;
+        void client.getSessionMe().catch(() => {
+          // 401 is handled by onUnauthorized; ignore transient errors
+        });
+      }
     };
-    window.addEventListener("keydown", resetIdle);
-    window.addEventListener("pointerdown", resetIdle);
+
+    const activityEvents: readonly (keyof WindowEventMap)[] = [
+      "keydown",
+      "pointerdown",
+      "wheel",
+      "input",
+      "change",
+      "focus",
+    ];
+    for (const evName of activityEvents) {
+      window.addEventListener(evName, resetIdleOnUserInput, { passive: true });
+    }
     const timer = window.setInterval(() => {
-      setRemainingIdleSec((prev) => Math.max(0, prev - 1));
+      const elapsedSec = Math.floor((Date.now() - lastActivityMsRef.current) / 1000);
+      setRemainingIdleSec(Math.max(0, idleTimeoutMin * 60 - elapsedSec));
     }, 1000);
     return () => {
-      window.removeEventListener("keydown", resetIdle);
-      window.removeEventListener("pointerdown", resetIdle);
+      client.setSessionLifecycleHandlers({});
+      for (const evName of activityEvents) {
+        window.removeEventListener(evName, resetIdleOnUserInput);
+      }
       window.clearInterval(timer);
     };
-  }, [authSession, idleTimeoutMin]);
+  }, [authSession, client, clearAuthAndReturnToLogin, idleTimeoutMin]);
 
   const handleSubmitLogin = useCallback(
     async (payload: AdminLoginRequest) => {

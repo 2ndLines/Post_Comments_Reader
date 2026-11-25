@@ -1385,4 +1385,61 @@ describe("Full Coverage of Remaining OpenAPI Endpoints & Strict Unknown-Field Re
     expect(audits.some((entry) => entry.action_kind === "ADMIN_LOGIN")).toBe(true);
     expect(audits.some((entry) => entry.action_kind === "ADMIN_LOGOUT")).toBe(true);
   });
+
+  it("slides 30-minute idle timeout forward while operator stays active and expires only after true inactivity", async () => {
+    let clockMs = FIXED_NOW_EPOCH_MS;
+    const { app } = createAdminServerBundle({
+      config: { serverRegion: "Global-Region", idleTimeoutMin: 30 },
+      clockEpochMs: () => clockMs,
+      jwtSigningSecret: "unit_test_sliding_idle_secret_32_bytes!",
+    });
+
+    const loginRes = await app.request("/admin/v1/auth/login", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Admin-Region": "Global-Region",
+      },
+      body: JSON.stringify({
+        admin_id: "adm_ops_chen",
+        password: DEFAULT_LOCAL_OPERATOR_PASSWORD,
+        mfa_code: "654321",
+      }),
+    });
+    expect(loginRes.status).toBe(200);
+    const session = (await loginRes.json()) as { access_token: string; csrf_token: string };
+
+    // 20 minutes after login: active request succeeds and resets idle timer
+    clockMs += 20 * 60_000;
+    const activeAt20 = await app.request("/admin/v1/session/me", {
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "X-Admin-Region": "Global-Region",
+      },
+    });
+    expect(activeAt20.status).toBe(200);
+
+    // 45 minutes after login (25 minutes since last request): still active!
+    clockMs += 25 * 60_000;
+    const activeAt45 = await app.request("/admin/v1/session/me", {
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "X-Admin-Region": "Global-Region",
+      },
+    });
+    expect(activeAt45.status).toBe(200);
+
+    // 31 minutes of complete inactivity -> rejected with 401 ADMIN_SESSION_IDLE_EXPIRED
+    clockMs += 31 * 60_000;
+    const expiredAt76 = await app.request("/admin/v1/session/me", {
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        "X-Admin-Region": "Global-Region",
+      },
+    });
+    expect(expiredAt76.status).toBe(401);
+    expect(AdminErrorPayloadSchema.parse(await expiredAt76.json()).error_code).toBe(
+      "ADMIN_SESSION_IDLE_EXPIRED",
+    );
+  });
 });

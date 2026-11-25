@@ -765,4 +765,101 @@ describe("Recommended Feed Persistence, Ops Lifecycle, Warmup & Emergency Takedo
       removeDirSafe(dataDir);
     }
   });
+
+  it("calls local language detection endpoint on import, sets POST_BODY as primary language, and stores per-unit comment languages", async () => {
+    const dataDir = createTempDir("pcr-feed-lid-");
+    let lidCalls = 0;
+    const classifyMockUnit = (u: { unit_kind: string; text: string }): string => {
+      if (u.unit_kind === "POST_BODY") return "en-US";
+      if (u.text.includes("呢個")) return "yue-HK";
+      if (u.text.includes("大規模")) return "ja-JP";
+      return "zh-CN";
+    };
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/internal/v2/language/detect")) {
+        lidCalls += 1;
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          units: { unit_id: string; unit_kind: string; text: string }[];
+        };
+        return new Response(
+          JSON.stringify({
+            primary_lang: "en-US",
+            detector_engine: "py3langid_local",
+            unit_languages: body.units.map((u) => ({
+              unit_id: u.unit_id,
+              unit_kind: u.unit_kind,
+              detected_lang: classifyMockUnit(u),
+              confidence: 0.98,
+              detector: "py3langid_local",
+            })),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    try {
+      const runtime = createBffRuntime({
+        deployRegion: "Global-Region",
+        dataDir,
+        enableOpsRoutes: true,
+        orchestratorUrl: "http://127.0.0.1:8788",
+        fetchImpl: mockFetch,
+      });
+
+      // Simulate browser extension structured push with English body + multilingual comments
+      const impRes = await runtime.app.request("/v2/ops/feed/posts/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "structured",
+          post_id: "feed_multilingual_ext_01",
+          title: "Claude Code Launch Thread",
+          auto_summarize: false,
+          units: [
+            {
+              unit_kind: "POST_BODY",
+              author_id: "maker_1",
+              clean_text: "Claude Code helps developers understand complex codebases quickly.",
+            },
+            {
+              unit_kind: "COMMENT",
+              author_id: "user_zh",
+              clean_text: "这个工具在大型代码库里非常好用，逻辑清晰。",
+            },
+            {
+              unit_kind: "COMMENT",
+              author_id: "user_yue",
+              clean_text: "呢個功能真係好正，唔使自己逐行睇晒成個專案。",
+            },
+            {
+              unit_kind: "COMMENT",
+              author_id: "user_ja",
+              clean_text: "大規模リポジトリでの作業がとても速くなりました。",
+            },
+          ],
+        }),
+      });
+      expect(impRes.status).toBe(201);
+      expect(lidCalls).toBe(1);
+
+      const imported = (await impRes.json()) as {
+        item: {
+          card: { detected_source_lang: string };
+          canonical: { units: { unit_id: string }[] };
+          unit_languages: Record<string, string>;
+        };
+      };
+      expect(imported.item.card.detected_source_lang).toBe("en-US");
+      const [uBody, uZh, uYue, uJa] = imported.item.canonical.units;
+      expect(uBody && imported.item.unit_languages[uBody.unit_id]).toBe("en-US");
+      expect(uZh && imported.item.unit_languages[uZh.unit_id]).toBe("zh-CN");
+      expect(uYue && imported.item.unit_languages[uYue.unit_id]).toBe("yue-HK");
+      expect(uJa && imported.item.unit_languages[uJa.unit_id]).toBe("ja-JP");
+    } finally {
+      removeDirSafe(dataDir);
+    }
+  });
 });

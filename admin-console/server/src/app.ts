@@ -44,6 +44,7 @@ import {
 import {
   type AdminAppEnv,
   AdminOperatorDirectory,
+  AdminSessionActivityRegistry,
   AdminSessionRevocationRegistry,
   DEFAULT_ADMIN_JWT_TEST_SECRET,
   IdempotencyRegistry,
@@ -89,6 +90,7 @@ interface AppDependencies {
   idempotency: IdempotencyRegistry;
   jwtSigningSecret: string;
   revocations: AdminSessionRevocationRegistry;
+  sessionActivity: AdminSessionActivityRegistry;
   operatorDirectory: AdminOperatorDirectory;
 }
 
@@ -215,6 +217,7 @@ function registerSessionAndObservabilityRoutes(
       },
     );
     const csrfToken = computeAdminCsrfToken(jti, deps.jwtSigningSecret);
+    deps.sessionActivity.touch(jti, nowEpochMs);
 
     deps.store.appendAuditLog({
       regionCode: deps.config.serverRegion,
@@ -256,6 +259,7 @@ function registerSessionAndObservabilityRoutes(
       const jti = c.get("tokenJti");
       if (jti !== undefined) {
         deps.revocations.revoke(jti, nowEpochMs + 24 * 3600 * 1000);
+        deps.sessionActivity.remove(jti);
       }
 
       const auditEntry = deps.store.appendAuditLog({
@@ -1037,6 +1041,7 @@ export function createAdminServerBundle(options?: CreateAdminAppOptions): AdminS
   const goldenGate = options?.goldenGate ?? new LocalGoldenEvalGateAdapter();
   const idempotency = new IdempotencyRegistry();
   const revocations = new AdminSessionRevocationRegistry();
+  const sessionActivity = new AdminSessionActivityRegistry();
   const jwtSigningSecret =
     options?.jwtSigningSecret ?? process.env.ADMIN_JWT_SECRET ?? DEFAULT_ADMIN_JWT_TEST_SECRET;
   const operatorDirectory = new AdminOperatorDirectory(
@@ -1065,6 +1070,7 @@ export function createAdminServerBundle(options?: CreateAdminAppOptions): AdminS
     createZeroTrustAuthMiddleware(mergedConfig, clockEpochMs, {
       jwtSigningSecret,
       revocations,
+      sessionActivity,
     }),
   );
 
@@ -1078,6 +1084,7 @@ export function createAdminServerBundle(options?: CreateAdminAppOptions): AdminS
     idempotency,
     jwtSigningSecret,
     revocations,
+    sessionActivity,
     operatorDirectory,
   };
 

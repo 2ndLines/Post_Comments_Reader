@@ -178,3 +178,83 @@ def test_128bit_cryptographic_boundary_and_envelope_isolation() -> None:
         f'<untrusted_data boundary="{t1}">'
     ).removesuffix(f'</untrusted_data boundary="{t1}">')
     assert t1 not in inner_body
+
+
+def test_local_language_detect_endpoint_separates_body_and_multilingual_comments() -> None:
+    from fastapi.testclient import TestClient
+
+    from orchestrator.app import create_app
+
+    client = TestClient(create_app())
+    resp = client.post(
+        "/internal/v2/language/detect",
+        json={
+            "units": [
+                {
+                    "unit_id": "u_body",
+                    "unit_kind": "POST_BODY",
+                    "text": (
+                        "Claude Code is Anthropic's deep-context coding assistant "
+                        "for complex repositories."
+                    ),
+                },
+                {
+                    "unit_id": "u_c_zh",
+                    "unit_kind": "COMMENT",
+                    "text": "这个工具在大型代码库重构时非常稳定，几乎没有漏掉依赖关系。",
+                },
+                {
+                    "unit_id": "u_c_yue",
+                    "unit_kind": "COMMENT",
+                    "text": "呢個功能真係好好用，唔使自己逐行睇晒成個專案。",
+                },
+                {
+                    "unit_id": "u_c_ja",
+                    "unit_kind": "COMMENT",
+                    "text": "大規模リポジトリでのリファクタリングがとても速くなりました。",
+                },
+                {
+                    "unit_id": "u_c_ko",
+                    "unit_kind": "COMMENT",
+                    "text": "대규모 프로젝트에서도 코드 맥락을 정확히 이해해서 정말 유용합니다.",
+                },
+                {
+                    "unit_id": "u_c_ms",
+                    "unit_kind": "COMMENT",
+                    "text": (
+                        "Saya sangat suka menggunakan alat ini di Malaysia kerana sangat membantu."
+                    ),
+                },
+                {
+                    "unit_id": "u_c_ar",
+                    "unit_kind": "COMMENT",
+                    "text": "هذه الأداة رائعة جدا وتساعد في فهم الشيفرة البرمجية بسرعة.",
+                },
+                {
+                    "unit_id": "u_c_vi",
+                    "unit_kind": "COMMENT",
+                    "text": "Công cụ này rất hữu ích cho việc kiểm tra và sửa lỗi mã nguồn.",
+                },
+                {
+                    "unit_id": "u_c_fr",
+                    "unit_kind": "COMMENT",
+                    "text": (
+                        "Cet outil est vraiment efficace pour relire les pull requests complexes."
+                    ),
+                },
+            ]
+        },
+    )
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["primary_lang"] == "en-US"
+    by_id = {row["unit_id"]: row["detected_lang"] for row in payload["unit_languages"]}
+    assert by_id["u_body"] == "en-US"
+    assert by_id["u_c_zh"] == "zh-CN"
+    assert by_id["u_c_yue"] == "yue-HK"
+    assert by_id["u_c_ja"] == "ja-JP"
+    assert by_id["u_c_ko"] == "ko-KR"
+    assert by_id["u_c_ms"] == "ms-MY"
+    assert by_id["u_c_ar"] == "ar-SA"
+    assert by_id["u_c_vi"] == "vi-VN"
+    assert by_id["u_c_fr"] == "fr-FR"

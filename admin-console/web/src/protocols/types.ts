@@ -632,6 +632,8 @@ export interface RecommendedWarmupSlice {
   readonly utterance_id: string;
   readonly unit_id: string;
   readonly unit_kind: UnitKind;
+  readonly detected_lang?: string;
+  readonly provider_used?: string;
   readonly voice_slot: string;
   readonly cache_key: string;
   readonly preview_url: string;
@@ -679,6 +681,7 @@ export interface RecommendedFeedAdminSummary {
   readonly expire_at_ms: number | null;
   readonly takedown_reason: string | null;
   readonly card: RecommendedFeedCard;
+  readonly unit_languages?: Readonly<Record<string, string>>;
   readonly unit_count: number;
   readonly post_body_count: number;
   readonly comment_count: number;
@@ -707,6 +710,7 @@ export interface RecommendedFeedRecordDetail {
     readonly detected_source_lang: string;
     readonly units: readonly RecommendedCanonicalUnit[];
   };
+  readonly unit_languages?: Readonly<Record<string, string>>;
   readonly audio_warmup: RecommendedAudioWarmupState;
   readonly summary_meta?: RecommendedSummaryMeta;
   readonly created_at_ms: number;

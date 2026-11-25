@@ -1,7 +1,12 @@
 import { synthesizeDeterministicPcmWav, synthesizeSilentPcmWav } from "../../domain/audio-format";
 import type { RegionCode, SubscriptionTier } from "../../domain/contracts";
 import { bytesToHex, hexToBytes, sha256BytesSync } from "../../domain/sha256";
-import { type VendorRegionScope, vendorRegionMatches } from "../../domain/tts-pricing";
+import {
+  type TtsBillingConfig,
+  type VendorRegionScope,
+  computeTtsSliceCost,
+  vendorRegionMatches,
+} from "../../domain/tts-pricing";
 import { sanitizeTtsInputText } from "../../domain/tts-sanitizer";
 import { type HedgedTtsConfig, HedgedTtsGateway } from "../../pipeline/hedged-tts";
 import type { ObservabilityPort, TtsProviderPort, TtsSynthesisChunk } from "../../ports";
@@ -48,6 +53,8 @@ export interface CloudTtsVendorConfig {
   readonly priority: number;
   readonly voiceMap: Readonly<Record<string, string>>;
   readonly timeoutMs?: number;
+  readonly supportedLanguages?: readonly string[];
+  readonly billing?: TtsBillingConfig;
 }
 
 export interface RedactedTtsVendorStatus {
@@ -85,6 +92,7 @@ export interface TtsRouteSelectionInput {
   readonly deployRegion: RegionCode;
   readonly tier: SubscriptionTier;
   readonly targetLang: string;
+  readonly usdToCnyRate?: number;
   readonly overrideOsProvider?: TtsProviderPort;
   readonly fallbackProvider: TtsProviderPort;
 }
@@ -1154,10 +1162,74 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
   }
 }
 
+const DEFAULT_USD_TO_CNY_RATE = 7.2;
+
+export function normalizeLanguageFamily(rawLang: string): string {
+  const lower = rawLang.trim().toLowerCase().replace(/_/g, "-");
+  if (!lower) {
+    return "";
+  }
+  if (lower === "yue" || lower.startsWith("yue-") || lower === "zh-hk") {
+    return "yue";
+  }
+  if (lower === "zh" || lower.startsWith("zh-")) {
+    return "zh";
+  }
+  const base = lower.split("-")[0] ?? lower;
+  return base;
+}
+
+export function vendorSupportsTargetLanguage(
+  supportedLanguages: readonly string[] | undefined,
+  targetLang: string,
+): boolean {
+  if (!supportedLanguages || supportedLanguages.length === 0) {
+    return true;
+  }
+  const targetFamily = normalizeLanguageFamily(targetLang);
+  if (!targetFamily || targetFamily === "und") {
+    return true;
+  }
+  return supportedLanguages.some((code) => normalizeLanguageFamily(code) === targetFamily);
+}
+
+function estimateVendorBenchmarkCostCny(
+  vendor: CloudTtsVendorConfig,
+  usdToCnyRate: number,
+): number {
+  if (!vendor.billing) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return computeTtsSliceCost({
+    billing: vendor.billing,
+    charCount: 10_000,
+    durationMs: 600_000,
+    usdToCnyRate,
+  }).costCny;
+}
+
+function compareVendorsByCostThenPriority(
+  a: CloudTtsVendorConfig,
+  b: CloudTtsVendorConfig,
+  usdToCnyRate: number,
+  useCostOrdering: boolean,
+): number {
+  if (useCostOrdering) {
+    const costDiff =
+      estimateVendorBenchmarkCostCny(a, usdToCnyRate) -
+      estimateVendorBenchmarkCostCny(b, usdToCnyRate);
+    if (Math.abs(costDiff) > 1e-9) {
+      return costDiff;
+    }
+  }
+  return a.priority - b.priority || a.id.localeCompare(b.id);
+}
+
 function evaluateVendorCandidate(
   vendor: CloudTtsVendorConfig,
   deployRegion: RegionCode,
-): TtsRouteCandidateAudit {
+  targetLang: string,
+): { readonly audit: TtsRouteCandidateAudit; readonly regionAndKeyOk: boolean } {
   if (
     !vendorRegionMatches(vendor.region, deployRegion, {
       protocol: vendor.protocol,
@@ -1165,38 +1237,64 @@ function evaluateVendorCandidate(
     })
   ) {
     return {
-      id: vendor.id,
-      region: vendor.region,
-      eligible: false,
-      reason: `region_mismatch:${vendor.region}!=${deployRegion}`,
+      regionAndKeyOk: false,
+      audit: {
+        id: vendor.id,
+        region: vendor.region,
+        eligible: false,
+        reason: `region_mismatch:${vendor.region}!=${deployRegion}`,
+      },
     };
   }
   if (!vendor.enabled) {
     return {
-      id: vendor.id,
-      region: vendor.region,
-      eligible: false,
-      reason: "disabled",
+      regionAndKeyOk: false,
+      audit: {
+        id: vendor.id,
+        region: vendor.region,
+        eligible: false,
+        reason: "disabled",
+      },
     };
   }
   if (vendor.apiKey.trim().length === 0) {
     return {
-      id: vendor.id,
-      region: vendor.region,
-      eligible: false,
-      reason: "missing_api_key",
+      regionAndKeyOk: false,
+      audit: {
+        id: vendor.id,
+        region: vendor.region,
+        eligible: false,
+        reason: "missing_api_key",
+      },
+    };
+  }
+  if (!vendorSupportsTargetLanguage(vendor.supportedLanguages, targetLang)) {
+    return {
+      regionAndKeyOk: true,
+      audit: {
+        id: vendor.id,
+        region: vendor.region,
+        eligible: false,
+        reason: `unsupported_language:${targetLang}`,
+      },
     };
   }
   return {
-    id: vendor.id,
-    region: vendor.region,
-    eligible: true,
-    reason: "eligible_same_region",
+    regionAndKeyOk: true,
+    audit: {
+      id: vendor.id,
+      region: vendor.region,
+      eligible: true,
+      reason:
+        vendor.supportedLanguages && vendor.supportedLanguages.length > 0
+          ? "eligible_language_matched"
+          : "eligible_same_region",
+    },
   };
 }
 
 /**
- * Strictly region-isolated multi-vendor neural TTS router with tier-aware OS override and hedging failover.
+ * Strictly region-isolated multi-vendor neural TTS router with language capability & cost-aware selection.
  */
 export class SessionTtsIntelligentRouter {
   private readonly vendors: readonly CloudTtsVendorConfig[];
@@ -1222,18 +1320,67 @@ export class SessionTtsIntelligentRouter {
       .map(redactTtsVendorConfig);
   }
 
-  public resolveRoute(input: TtsRouteSelectionInput): ResolvedTtsRoute {
-    const audits = this.vendors.map((vendor) =>
-      evaluateVendorCandidate(vendor, input.deployRegion),
-    );
-    const eligibleIds = new Set(audits.filter((audit) => audit.eligible).map((audit) => audit.id));
-    const eligibleVendors = this.vendors
-      .filter((vendor) => eligibleIds.has(vendor.id))
+  private selectSortedCloudCandidates(input: TtsRouteSelectionInput): {
+    readonly audits: readonly TtsRouteCandidateAudit[];
+    readonly hasLangMatch: boolean;
+    readonly sortedCandidates: readonly CloudTtsVendorConfig[];
+  } {
+    const usdToCnyRate = input.usdToCnyRate ?? DEFAULT_USD_TO_CNY_RATE;
+    const evaluations = this.vendors.map((vendor) => ({
+      vendor,
+      ...evaluateVendorCandidate(vendor, input.deployRegion, input.targetLang),
+    }));
+    const langMatched = evaluations.filter((e) => e.audit.eligible).map((e) => e.vendor);
+    const fallbackPool = evaluations
+      .filter((e) => e.regionAndKeyOk && !e.audit.eligible)
+      .map((e) => e.vendor);
+    const hasLangMatch = langMatched.length > 0;
+    const activePool = hasLangMatch ? langMatched : fallbackPool;
+    const useCostOrdering =
+      !hasLangMatch || activePool.some((vendor) => vendor.billing !== undefined);
+    const sortedCandidates = activePool
       .slice()
-      .sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
+      .sort((a, b) => compareVendorsByCostThenPriority(a, b, usdToCnyRate, useCostOrdering));
+    return {
+      audits: evaluations.map((e) => e.audit),
+      hasLangMatch,
+      sortedCandidates,
+    };
+  }
 
-    const firstVendor = eligibleVendors[0];
-    const secondVendor = eligibleVendors[1];
+  private buildCloudMatchedRoute(params: {
+    readonly firstVendor: CloudTtsVendorConfig;
+    readonly secondVendor: CloudTtsVendorConfig | undefined;
+    readonly hasLangMatch: boolean;
+    readonly input: TtsRouteSelectionInput;
+    readonly audits: readonly TtsRouteCandidateAudit[];
+  }): ResolvedTtsRoute {
+    const primary = new HttpNeuralTtsAdapter(params.firstVendor, this.fetchImpl);
+    const secondary = params.secondVendor
+      ? new HttpNeuralTtsAdapter(params.secondVendor, this.fetchImpl)
+      : params.input.fallbackProvider;
+    const matchedReason = params.secondVendor
+      ? "multi_vendor_primary_with_same_region_failover"
+      : "single_vendor_with_local_fallback";
+    return {
+      primary,
+      secondary,
+      explanation: {
+        selectedProviderId: primary.providerName,
+        secondaryProviderId: secondary.providerName,
+        routeReason: params.hasLangMatch
+          ? matchedReason
+          : "cheapest_fallback_for_unsupported_language",
+        strictRegion: params.input.deployRegion,
+        candidatesConsidered: params.audits,
+      },
+    };
+  }
+
+  public resolveRoute(input: TtsRouteSelectionInput): ResolvedTtsRoute {
+    const { audits, hasLangMatch, sortedCandidates } = this.selectSortedCloudCandidates(input);
+    const firstVendor = sortedCandidates[0];
+    const secondVendor = sortedCandidates[1];
 
     if (input.tier === "FREE" && input.overrideOsProvider) {
       const secondary = firstVendor
@@ -1253,23 +1400,13 @@ export class SessionTtsIntelligentRouter {
     }
 
     if (firstVendor) {
-      const primary = new HttpNeuralTtsAdapter(firstVendor, this.fetchImpl);
-      const secondary = secondVendor
-        ? new HttpNeuralTtsAdapter(secondVendor, this.fetchImpl)
-        : input.fallbackProvider;
-      return {
-        primary,
-        secondary,
-        explanation: {
-          selectedProviderId: primary.providerName,
-          secondaryProviderId: secondary.providerName,
-          routeReason: secondVendor
-            ? "multi_vendor_primary_with_same_region_failover"
-            : "single_vendor_with_local_fallback",
-          strictRegion: input.deployRegion,
-          candidatesConsidered: audits,
-        },
-      };
+      return this.buildCloudMatchedRoute({
+        firstVendor,
+        secondVendor,
+        hasLangMatch,
+        input,
+        audits,
+      });
     }
 
     const primary = input.overrideOsProvider ?? input.fallbackProvider;

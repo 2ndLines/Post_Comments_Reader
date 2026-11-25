@@ -6,6 +6,11 @@ import { extractSanitizedTraceId } from "../../pipeline/security-gate";
 import type { StandardLlmGatewayPort, TtsProviderPort } from "../../ports";
 import { generateFeedCardSummaryViaLlm } from "../cloud/standard-llm-client";
 import type { DiskBackedDualDomainAudioCache } from "./disk-dual-domain-cache";
+import { detectUnitsLanguagesViaLocalService } from "./local-language-detector";
+import type {
+  PersistentRoutingPolicyStore,
+  PersistentTtsVendorStore,
+} from "./persistent-tts-store";
 import { parseUserPostSource } from "./post-link-parser";
 import {
   ImportRecommendedFeedRequestSchema,
@@ -25,6 +30,9 @@ export interface RecommendedFeedOpsDeps {
   readonly runtimeParams: RuntimeParams;
   readonly fetchImpl: typeof fetch;
   readonly llmGateway: StandardLlmGatewayPort;
+  readonly orchestratorUrl?: string;
+  readonly ttsVendorStore?: PersistentTtsVendorStore;
+  readonly routingPolicyStore?: PersistentRoutingPolicyStore;
   readonly nowEpochMs: () => number;
   readonly warmupTtsProvider?: TtsProviderPort;
 }
@@ -163,6 +171,17 @@ async function importFromUrlMode(
     return respondError(c, parsedUrlResult.error);
   }
 
+  const lid = await detectUnitsLanguagesViaLocalService({
+    orchestratorUrl: deps.orchestratorUrl,
+    fetchImpl: deps.fetchImpl,
+    units: parsedUrlResult.value.units.map((u, idx) => ({
+      unit_id: u.unit_id || `idx_${idx}`,
+      unit_kind: u.unit_kind,
+      text: u.clean_text,
+    })),
+    fallbackLang: input.detected_source_lang ?? "en-US",
+  });
+
   const created = deps.feedStore.importDraftFromParsedPayload({
     parsed: parsedUrlResult.value,
     region: input.region,
@@ -170,7 +189,8 @@ async function importFromUrlMode(
     ...(input.title ? { titleOverride: input.title } : {}),
     ...(input.excerpt ? { excerptOverride: input.excerpt } : {}),
     mediaKind: input.media_kind ?? parsedUrlResult.value.detected_media_kind ?? "NONE",
-    ...(input.detected_source_lang ? { detectedSourceLang: input.detected_source_lang } : {}),
+    detectedSourceLang: input.detected_source_lang ?? lid.primaryLang,
+    unitLanguages: lid.unitLanguages,
     sortOrder: input.sort_order,
     publishAtMs: input.publish_at_ms ?? null,
     expireAtMs: input.expire_at_ms ?? null,
@@ -212,6 +232,17 @@ async function handleImportFeedPost(c: Context, deps: RecommendedFeedOpsDeps): P
     return importFromUrlMode(c, input, deps, traceId);
   }
 
+  const lid = await detectUnitsLanguagesViaLocalService({
+    orchestratorUrl: deps.orchestratorUrl,
+    fetchImpl: deps.fetchImpl,
+    units: input.units.map((u, idx) => ({
+      unit_id: u.unit_id?.trim() || `idx_${idx}`,
+      unit_kind: u.unit_kind,
+      text: u.clean_text,
+    })),
+    fallbackLang: input.detected_source_lang ?? "en-US",
+  });
+
   const res = deps.feedStore.importDraftFromStructured({
     ...(input.post_id ? { postId: input.post_id } : {}),
     region: input.region,
@@ -219,7 +250,8 @@ async function handleImportFeedPost(c: Context, deps: RecommendedFeedOpsDeps): P
     ...(input.source_url ? { sourceUrl: input.source_url } : {}),
     ...(input.excerpt ? { excerpt: input.excerpt } : {}),
     mediaKind: input.media_kind ?? "NONE",
-    ...(input.detected_source_lang ? { detectedSourceLang: input.detected_source_lang } : {}),
+    detectedSourceLang: input.detected_source_lang ?? lid.primaryLang,
+    unitLanguages: lid.unitLanguages,
     sortOrder: input.sort_order,
     publishAtMs: input.publish_at_ms ?? null,
     expireAtMs: input.expire_at_ms ?? null,
@@ -350,11 +382,19 @@ async function handleWarmupFeedPost(c: Context, deps: RecommendedFeedOpsDeps): P
     });
   }
 
+  const cloudVendors = deps.ttsVendorStore
+    ? await deps.ttsVendorStore.buildRuntimeCloudVendors(existing.region)
+    : undefined;
+  const usdToCnyRate = deps.routingPolicyStore?.getPolicy().usd_to_cny_rate;
+
   const warmup = await warmupRecommendedPostAudio({
     record: existing,
     ...(parsedBody.data.target_lang ? { targetLang: parsedBody.data.target_lang } : {}),
     diskAudioCache: deps.diskAudioCache,
     ...(deps.warmupTtsProvider ? { ttsProvider: deps.warmupTtsProvider } : {}),
+    ...(cloudVendors ? { cloudVendors } : {}),
+    ...(usdToCnyRate !== undefined ? { usdToCnyRate } : {}),
+    fetchImpl: deps.fetchImpl,
     tSilMaxMs: deps.runtimeParams.synthesis.t_sil_max_ms,
     targetLoudnessLufs: deps.runtimeParams.synthesis.target_loudness_lufs,
     maxTruePeakDbtp: deps.runtimeParams.synthesis.max_true_peak_dbtp,
@@ -450,10 +490,10 @@ export function registerRecommendedFeedOpsRoutes(app: Hono, deps: RecommendedFee
     );
   });
 
-  app.get("/v2/ops/feed/posts/:postId", (c) => {
+  app.get("/v2/ops/feed/posts/:postId", async (c) => {
     const traceId = resolveOpsTraceId(c);
     const postId = c.req.param("postId") ?? "";
-    const item = deps.feedStore.getAdminPost(postId);
+    let item = deps.feedStore.getAdminPost(postId);
     if (!item) {
       return respondError(c, {
         status: 404,
@@ -461,6 +501,20 @@ export function registerRecommendedFeedOpsRoutes(app: Hono, deps: RecommendedFee
         message: `Feed post '${postId}' was not found.`,
         trace_id: traceId,
       });
+    }
+    const missingUnitLang = item.canonical.units.some((u) => !item?.unit_languages?.[u.unit_id]);
+    if (missingUnitLang) {
+      const lid = await detectUnitsLanguagesViaLocalService({
+        orchestratorUrl: deps.orchestratorUrl,
+        fetchImpl: deps.fetchImpl,
+        units: item.canonical.units.map((u) => ({
+          unit_id: u.unit_id,
+          unit_kind: u.unit_kind,
+          text: u.clean_text,
+        })),
+        fallbackLang: item.card.detected_source_lang || "en-US",
+      });
+      item = deps.feedStore.updateUnitLanguages(postId, lid.unitLanguages, lid.primaryLang) ?? item;
     }
     return c.json({ item }, 200);
   });

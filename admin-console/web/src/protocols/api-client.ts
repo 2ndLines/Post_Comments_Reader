@@ -234,6 +234,11 @@ export interface AdminApiClientOptions {
   readonly disableLocalFallback?: boolean;
 }
 
+export interface AdminSessionLifecycleHandlers {
+  readonly onServerActivity?: (() => void) | undefined;
+  readonly onUnauthorized?: ((err: AdminApiError) => void) | undefined;
+}
+
 export class AdminApiClient {
   private readonly deploymentRegion: RegionCode;
   private readonly baseUrl: string;
@@ -244,6 +249,7 @@ export class AdminApiClient {
   private signedBearerToken: string | null = null;
   private csrfToken: string | null = null;
   private connectionMode: ClientConnectionMode = "LIVE_BACKEND";
+  private lifecycleHandlers: AdminSessionLifecycleHandlers = {};
 
   constructor(options: AdminApiClientOptions) {
     this.deploymentRegion = options.deploymentRegion;
@@ -295,6 +301,10 @@ export class AdminApiClient {
   clearSignedSession(): void {
     this.signedBearerToken = null;
     this.csrfToken = null;
+  }
+
+  setSessionLifecycleHandlers(handlers: AdminSessionLifecycleHandlers): void {
+    this.lifecycleHandlers = handlers;
   }
 
   setActivePersona(persona: AdminBearerTokenPayload): void {
@@ -403,6 +413,10 @@ export class AdminApiClient {
       this.throwHttpErrorFromBody(resp.status, rawText);
     }
 
+    if (this.signedBearerToken !== null) {
+      this.lifecycleHandlers.onServerActivity?.();
+    }
+
     try {
       return JSON.parse(rawText) as T;
     } catch {
@@ -415,23 +429,28 @@ export class AdminApiClient {
   }
 
   private throwHttpErrorFromBody(status: number, rawText: string): never {
+    let apiErr: AdminApiError | null = null;
     try {
       const parsed: unknown = JSON.parse(rawText);
       if (isAdminErrorPayload(parsed)) {
-        throw new AdminApiError(status, parsed);
+        apiErr = new AdminApiError(status, parsed);
       }
-    } catch (err) {
-      if (err instanceof AdminApiError) {
-        throw err;
-      }
+    } catch {
+      // Fallback below
     }
-    const fallbackCode = mapStatusToFallbackErrorCode(status);
-    const cleanMsg = rawText.trim().slice(0, 240) || ADMIN_ERROR_CODE_LABELS[fallbackCode];
-    throw new AdminApiError(status, {
-      error_code: fallbackCode,
-      message: cleanMsg,
-      trace_id: `trc_http_${status}`,
-    });
+    if (apiErr === null) {
+      const fallbackCode = mapStatusToFallbackErrorCode(status);
+      const cleanMsg = rawText.trim().slice(0, 240) || ADMIN_ERROR_CODE_LABELS[fallbackCode];
+      apiErr = new AdminApiError(status, {
+        error_code: fallbackCode,
+        message: cleanMsg,
+        trace_id: `trc_http_${status}`,
+      });
+    }
+    if (status === 401 && this.signedBearerToken !== null) {
+      this.lifecycleHandlers.onUnauthorized?.(apiErr);
+    }
+    throw apiErr;
   }
 
   private executeLocalFallback<T>(
