@@ -58,8 +58,17 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
   }
 
   public func pause() {
-    observePosition()
     isPausedByListener = true
+    holdSpeechNode()
+  }
+
+  /// Pauses the node without losing track time. A starved node has been rendering silence and its
+  /// sample time ran past the audio; re-anchor first, or resuming would jump ahead by that gap.
+  private func holdSpeechNode() {
+    observePosition()
+    if let sampleTime = currentNodeSampleTime() {
+      ledger.reanchorStarvedRun(nodeSampleTime: sampleTime)
+    }
     speechNode.pause()
   }
 
@@ -209,9 +218,8 @@ public actor AVAudioEngineRenderBackend: AudioRenderBackend {
   func handleSystemEvent(_ event: SystemEvent) {
     switch event {
     case .interruptionBegan, .outputRouteLost:
-      observePosition()
       isSuspendedBySystem = true
-      speechNode.pause()
+      holdSpeechNode()
     case .interruptionEnded:
       // The listener decides when to continue; the engine reports the suspension as a pause.
       break

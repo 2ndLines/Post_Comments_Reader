@@ -16,13 +16,19 @@ struct PlaybackTransportRegressionTests {
     let directory: URL
   }
 
+  /// One stream connection: the two-chapter fixture events, or a scripted attempt.
+  private enum FixtureStream {
+    case fixtureEvents
+    case attempt(MockStreamAttempt)
+  }
+
   private static let clipUrl1 = "https://global-edge.reader.internal/t1.pcm"
   private static let clipUrl2 = "https://global-edge.reader.internal/t2.pcm"
 
   /// Two chapters, each one 1 s clip after a 200 ms pause: track 0-1200 (ch_01), 1200-2400 (ch_02).
   private static func makeFixture(
     secondClipDelayMs: Int = 0,
-    streamAttempt: MockStreamAttempt? = nil,
+    streams: [FixtureStream] = [.fixtureEvents],
     isConnected: Bool = true,
     synthesizer: any OfflineSpeechSynthesizing = MockOfflineSpeechSynthesizer()
   ) async throws -> Fixture {
@@ -56,14 +62,19 @@ struct PlaybackTransportRegressionTests {
       + utterance(1, chapter: "ch_01", unit: unit1, url: clipUrl1)
       + "data: {\"event\":\"chapter_open\",\"chapter_id\":\"ch_02\",\"chapter_index\":1,\"title\":\"评论\",\"earcon_cue\":\"TOPIC_SWITCH\"}\n\n"
       + utterance(2, chapter: "ch_02", unit: unit2, url: clipUrl2)
-    let attempt =
-      streamAttempt
-      ?? .stream(chunks: [Data(events.utf8)], dropAfterLastChunk: false, initialDelayMs: 0)
+    let success = MockStreamAttempt.stream(
+      chunks: [Data(events.utf8)], dropAfterLastChunk: false, initialDelayMs: 0)
+    let attempts = streams.map { stream -> MockStreamAttempt in
+      switch stream {
+      case .fixtureEvents: return success
+      case .attempt(let attempt): return attempt
+      }
+    }
     let backend = InMemoryAudioRenderBackend()
     let publisher = SpyNowPlayingPublisher()
     let engine = makeTestEngine(
       postStore: postStore, keychain: keychain, cacheDirectory: dir.appendingPathComponent("c"),
-      streamTransport: MockStreamingTransport(attempts: [attempt]),
+      streamTransport: MockStreamingTransport(attempts: attempts),
       audioTransport: MockAudioPayloadTransport(payloadsByUrl: [
         clipUrl1: .success(pcm),
         clipUrl2: .delayedSuccess(data: pcm, delayMs: secondClipDelayMs),
@@ -76,11 +87,13 @@ struct PlaybackTransportRegressionTests {
   }
 
   private static func waitUntilScheduled(_ backend: InMemoryAudioRenderBackend, atLeastMs: Int)
-    async
+    async -> Bool
   {
-    for _ in 0..<400 where await backend.transportSnapshot().scheduledEndMs < atLeastMs {
-      try? await Task.sleep(nanoseconds: 5_000_000)
+    for _ in 0..<1_000 {
+      if await backend.transportSnapshot().scheduledEndMs >= atLeastMs { return true }
+      try? await Task.sleep(nanoseconds: 10_000_000)
     }
+    return false
   }
 
   @Test
@@ -89,7 +102,8 @@ struct PlaybackTransportRegressionTests {
     defer { try? FileManager.default.removeItem(at: fixture.directory) }
     let engine = fixture.engine
     let streaming = Task { try await engine.startPlayback(postId: "post_t", preferences: .init()) }
-    await Self.waitUntilScheduled(fixture.backend, atLeastMs: 1_200)
+    let firstClipScheduled = await Self.waitUntilScheduled(fixture.backend, atLeastMs: 1_200)
+    try #require(firstClipScheduled)
     await fixture.backend.advancePlayheadForTesting(byMilliseconds: 500)
     await engine.pausePlayback()
     _ = try await streaming.value  // utt_2 lands while paused
@@ -163,7 +177,7 @@ struct PlaybackTransportRegressionTests {
   @Test
   func failedStreamDoesNotStickInBufferingAndAsksForRestart() async throws {
     let fixture = try await Self.makeFixture(
-      streamAttempt: .httpError(statusCode: 402, jsonBody: "{}"))
+      streams: [.attempt(.httpError(statusCode: 402, jsonBody: "{}"))])
     defer { try? FileManager.default.removeItem(at: fixture.directory) }
     let engine = fixture.engine
     await #expect(throws: AudioEngineError.self) {
@@ -222,5 +236,41 @@ struct PlaybackTransportRegressionTests {
     await engine.preparePlayback(postId: "post_t")  // cancels the second reading too
     _ = try? await restart.value
     #expect(await speech.startedTexts.count == 3)
+  }
+
+  /// Full chain the user taps through: view model -> engine toggle -> restart via the starter.
+  @Test @MainActor
+  func tappingPlayAfterAFailedStreamRestartsItThroughTheViewModel() async throws {
+    let fixture = try await Self.makeFixture(
+      streams: [.attempt(.httpError(statusCode: 402, jsonBody: "{}")), .fixtureEvents])
+    defer { try? FileManager.default.removeItem(at: fixture.directory) }
+    let engine = fixture.engine
+    let starter = ControllerBackedPlayback(controller: engine)
+    let model = NowPlayingViewModel(
+      controller: engine, resumer: engine, seeker: engine, epochMsProvider: { 0 })
+    model.onRestartPlayback = { postId, prefs in
+      await starter.startPlayback(postId: postId, preferences: prefs)
+    }
+    await starter.startPlayback(postId: "post_t")
+    let reachedPaused = await Self.waitForState(engine) {
+      if case .paused = $0 { true } else { false }
+    }
+    #expect(reachedPaused)
+    await model.refresh()
+    await model.togglePlayPause()
+    let reachedPlaying = await Self.waitForState(engine) {
+      if case .playingCloudPrimary = $0 { true } else { false }
+    }
+    #expect(reachedPlaying)
+  }
+
+  private static func waitForState(
+    _ engine: PlaybackEngine, matching predicate: @Sendable (PlaybackSessionState) -> Bool
+  ) async -> Bool {
+    for _ in 0..<200 {
+      if predicate(await engine.currentState()) { return true }
+      try? await Task.sleep(nanoseconds: 10_000_000)
+    }
+    return false
   }
 }

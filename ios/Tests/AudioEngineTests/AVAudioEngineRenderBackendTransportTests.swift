@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 
@@ -136,6 +137,49 @@ struct AVAudioEngineRenderBackendTransportTests {
     let resumed = await backend.transportSnapshot()
     #expect(resumed.isRendering)
     #expect(!resumed.isSuspendedBySystem)
+    await backend.stop()
+  }
+
+  @Test
+  func pauseAfterStarvationDoesNotJumpAheadOnResume() async {
+    let backend = AVAudioEngineRenderBackend()
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 0.2), utteranceId: "u1", chapterId: "ch_01")
+    await Self.waitMs(600)
+    await backend.pause()
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 1), utteranceId: "u2", chapterId: "ch_01")
+    await backend.resume()
+    await Self.waitMs(150)
+    let snap = await backend.transportSnapshot()
+    #expect(snap.isRendering)
+    #expect(snap.positionMs > 220 && snap.positionMs < 600)
+    await backend.stop()
+  }
+
+  @Test
+  func positionIsTrackTimeAtFasterRates() async {
+    let backend = AVAudioEngineRenderBackend()
+    await backend.setPlaybackRate(2.0)
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 3), utteranceId: "u1", chapterId: "ch_01")
+    await Self.waitMs(500)
+    let positionMs = await backend.transportSnapshot().positionMs
+    #expect(positionMs > 700 && positionMs < 1_400)
+    await backend.stop()
+  }
+
+  @Test
+  func realInterruptionNotificationSuspends() async {
+    let backend = AVAudioEngineRenderBackend()
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 2), utteranceId: "u1", chapterId: "ch_01")
+    await Self.waitMs(100)
+    NotificationCenter.default.post(
+      name: AVAudioSession.interruptionNotification, object: nil,
+      userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
+    await Self.waitMs(100)
+    #expect(await backend.transportSnapshot().isSuspendedBySystem)
     await backend.stop()
   }
 }
