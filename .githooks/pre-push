@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+echo "[Harness Pre-Push] Running coverage floors, golden evaluation, and Workbench verification..."
+node scripts/harness/verify-anti-false-green.mjs --scope all
+node --experimental-transform-types --no-warnings eval/run_eval.mjs
+node scripts/harness/run-gate.mjs --suite workbench-web
+node scripts/harness/run-gate.mjs --suite workbench-ext

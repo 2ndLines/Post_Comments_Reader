@@ -535,8 +535,8 @@ function verifyStaticPlatformIaAndContracts(webClientStorage) {
   );
   assertCondition(
     qualityLabSrc.includes('1. 样本与清洗译制') &&
-      qualityLabSrc.includes('2. 脚本编导与进化') &&
-      qualityLabSrc.includes('3. 语音合成与声学波形') &&
+      qualityLabSrc.includes('2. 朗读脚本生成') &&
+      qualityLabSrc.includes('3. 语音合成') &&
       qualityLabSrc.includes('<Collapsible'),
     'quality-lab-view.tsx missing 3-step segmented workflow or Collapsible secondary drawers'
   );
@@ -606,15 +606,14 @@ function verifyStaticPlatformIaAndContracts(webClientStorage) {
     'ios-prefs-editor.tsx missing 4-segment user inspector tabs'
   );
   assertCondition(
-    infraViewSrc.includes('大模型') &&
+    infraViewSrc.includes('厂商与模型中心') &&
       infraViewSrc.includes('神经语音合成') &&
-      infraViewSrc.includes('大模型原生语音') &&
       infraViewSrc.includes('本机语音与缓存池') &&
       !infraViewSrc.includes('大模型 LLM') &&
       !infraViewSrc.includes('神经语音 NEURAL_TTS') &&
       !infraViewSrc.includes('原生语音 LLM_TTS') &&
       !infraViewSrc.includes('本机底座与缓存池'),
-    'infra-config-view.tsx missing 4-segment resource category switch'
+    'infra-config-view.tsx missing 3-segment resource category switch'
   );
 
   // 8. Static PM/QA readability guard across `tools/workbench/web/src/components/**/*.tsx`

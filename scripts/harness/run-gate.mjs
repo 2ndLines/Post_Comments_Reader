@@ -18,6 +18,16 @@ const explicitFilesArg = filesArgIdx >= 0 ? process.argv[filesArgIdx + 1] : null
 const dryRun = process.argv.includes('--dry-run');
 
 const ALL_SUITES = ['redlines', 'bff', 'ai', 'workbench-web', 'workbench-ext', 'admin', 'ios', 'eval'];
+const VALID_SUITES = new Set(['auto', 'all', ...ALL_SUITES, 'admin-server', 'admin-web']);
+
+if (suiteArgIdx >= 0 && (!requestedSuite || requestedSuite.startsWith('--'))) {
+  console.error(`[FAIL] Missing value for --suite. Valid suites: ${[...VALID_SUITES].join(', ')}`);
+  process.exit(1);
+}
+if (!VALID_SUITES.has(requestedSuite)) {
+  console.error(`[FAIL] Unknown --suite "${requestedSuite}". Valid suites: ${[...VALID_SUITES].join(', ')}`);
+  process.exit(1);
+}
 const FULL_ESCALATION_PATTERNS = [
   /^contracts\//,
   /^scripts\//,
