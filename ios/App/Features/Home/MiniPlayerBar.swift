@@ -58,6 +58,5 @@ struct MiniPlayerBar: View {
     .background {
       Color.clear.dsGlass(in: Rectangle(), fallback: DSColor.card).ignoresSafeArea(edges: .bottom)
     }
-    .overlay(alignment: .top) { DSEdgeFade(height: 48).offset(y: -48) }
   }
 }

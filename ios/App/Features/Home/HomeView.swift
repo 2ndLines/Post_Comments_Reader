@@ -9,23 +9,34 @@ struct HomeView: View {
   var onNotices: () -> Void = {}
   /// True while the mini player is showing, so the add button sits above it.
   var isMiniPlayerVisible = false
+  @State private var listPassesBottomEdge = true
 
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
       DSColor.background.ignoresSafeArea()
       ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
-          header
-          content
-        }
-        .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 120)
+        content
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 120)
       }
+      .immersiveTopBar { header.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 4) }
       .refreshable { await model.refresh() }
       .accessibilityIdentifier("home.scrollView")
+      .modifier(
+        BottomOverflowReader(contentBottomPaddingPt: 120, isOverflowing: $listPassesBottomEdge)
+      )
       .overlay(alignment: .bottom) {
-        // With the mini player up, the player draws its own fade along its top edge.
-        if !isMiniPlayerVisible { DSEdgeFade(height: 56).ignoresSafeArea(edges: .bottom) }
+        // Fade only while cards actually run under the bottom edge (mini player or home
+        // indicator); drawn below the add button so the button itself stays crisp.
+        if listPassesBottomEdge {
+          if isMiniPlayerVisible {
+            DSEdgeFade(height: 48)
+          } else {
+            DSEdgeFade(height: 56).ignoresSafeArea(edges: .bottom)
+          }
+        }
       }
+      .animation(.easeOut(duration: 0.2), value: listPassesBottomEdge)
       addButton
     }
     .task { await model.load() }
