@@ -1,16 +1,16 @@
 import SharedKit
-import XCTest
+import Testing
 
 @testable import PostCommentsReader
 
-final class AudioEngineBaselineTests: XCTestCase {
-  func testPlaybackStubTransitionsToBufferingAndPaused() async throws {
+struct AudioEngineBaselineTests {
+  @Test func `Playback stub transitions to buffering`() async throws {
     let engine = PlaybackEngineStub()
     let initialState = await engine.currentState()
-    XCTAssertEqual(initialState, .idle)
+    #expect(initialState == .idle)
     try await engine.startPlayback(
       postId: "sample_bifl_espresso_01", preferences: DirectorPreferences())
     let bufferingState = await engine.currentState()
-    XCTAssertEqual(bufferingState, .buffering(postId: "sample_bifl_espresso_01"))
+    #expect(bufferingState == .buffering(postId: "sample_bifl_espresso_01"))
   }
 }

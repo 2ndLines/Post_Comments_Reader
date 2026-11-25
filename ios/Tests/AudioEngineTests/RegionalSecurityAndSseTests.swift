@@ -1,36 +1,35 @@
 import CryptoKit
 import Foundation
 import SharedKit
-import XCTest
+import Testing
 
 @testable import PostCommentsReader
 
-final class RegionalSecurityAndSseTests: XCTestCase {
-  func testRegionalRouterBindsImmutablyToHomeRegionAndRejectsMismatch() throws {
+struct RegionalSecurityAndSseTests {
+  @Test func `Regional router binds immutably to home region and rejects mismatch`() throws {
     let cnRouter = RegionalEndpointRouter(homeRegion: .cnRegion)
-    XCTAssertEqual(
-      try cnRouter.orchestrateURL(tokenRegion: .cnRegion).absoluteString,
-      "https://cn-edge.reader.internal/v2/streams/orchestrate"
+    #expect(
+      try cnRouter.orchestrateURL(tokenRegion: .cnRegion).absoluteString
+        == "https://cn-edge.reader.internal/v2/streams/orchestrate"
     )
-    XCTAssertEqual(
-      cnRouter.onboardingSamplesURL().absoluteString,
-      "https://cn-edge.reader.internal/v2/onboarding/samples"
+    #expect(
+      cnRouter.onboardingSamplesURL().absoluteString
+        == "https://cn-edge.reader.internal/v2/onboarding/samples"
     )
-    XCTAssertThrowsError(try cnRouter.orchestrateURL(tokenRegion: .globalRegion)) { err in
-      XCTAssertEqual(
-        err as? AudioEngineError,
-        .regionBindingMismatch(expected: .cnRegion, actual: .globalRegion)
-      )
+    #expect(
+      throws: AudioEngineError.regionBindingMismatch(expected: .cnRegion, actual: .globalRegion)
+    ) {
+      try cnRouter.orchestrateURL(tokenRegion: .globalRegion)
     }
 
     let globalRouter = RegionalEndpointRouter(homeRegion: .globalRegion)
-    XCTAssertEqual(
-      try globalRouter.orchestrateURL(tokenRegion: .globalRegion).absoluteString,
-      "https://global-edge.reader.internal/v2/streams/orchestrate"
+    #expect(
+      try globalRouter.orchestrateURL(tokenRegion: .globalRegion).absoluteString
+        == "https://global-edge.reader.internal/v2/streams/orchestrate"
     )
   }
 
-  func testSpkiPinningSupportsPrimaryBackupRotationAndBlocksUntrustedChain() {
+  @Test func `SPKI pinning supports primary and backup rotation and blocks untrusted chain`() {
     let pinStore = RegionalSpkiPinStore(
       pinsByRegion: [
         .cnRegion: SpkiPinSet(
@@ -45,30 +44,27 @@ final class RegionalSecurityAndSseTests: XCTestCase {
     )
     let evaluator = SpkiPinningEvaluator(pinStore: pinStore)
 
-    XCTAssertEqual(
+    #expect(
       evaluator.evaluateChain(
         spkiSha256Hashes: ["leaf-other", "primary-cn-spki-hash-001"],
         region: .cnRegion
-      ),
-      .trusted(matchedPinType: .primary)
+      ) == .trusted(matchedPinType: .primary)
     )
-    XCTAssertEqual(
+    #expect(
       evaluator.evaluateChain(
         spkiSha256Hashes: ["backup-cn-spki-hash-002"],
         region: .cnRegion
-      ),
-      .trusted(matchedPinType: .backup)
+      ) == .trusted(matchedPinType: .backup)
     )
-    XCTAssertEqual(
+    #expect(
       evaluator.evaluateChain(
         spkiSha256Hashes: ["primary-global-spki-hash-001"],
         region: .cnRegion
-      ),
-      .rejected(reason: "SPKI_PIN_MISMATCH")
+      ) == .rejected(reason: "SPKI_PIN_MISMATCH")
     )
   }
 
-  func testRequestHmacSignerProducesRequiredHeadersAndDetectsTampering() async throws {
+  @Test func `Request HMAC signer produces required headers and detects tampering`() async throws {
     let secret = SymmetricKey(data: Data("pcr_cn_payload_hmac_secret_v26".utf8))
     let signer = RequestHmacSigner(
       signingKey: secret,
@@ -86,18 +82,18 @@ final class RegionalSecurityAndSseTests: XCTestCase {
       body: body
     )
 
-    XCTAssertEqual(headers["Authorization"], "Bearer tok_test_cn_v26")
-    XCTAssertEqual(headers["X-Trace-ID"], "trace_test_0001")
-    XCTAssertEqual(headers["X-Region-Code"], "CN-Region")
-    XCTAssertEqual(headers["X-Timestamp"], "1763600123")
-    XCTAssertEqual(headers["X-Nonce"], "0123456789abcdef0123456789abcdef")
-    XCTAssertEqual(headers["X-Device-Attest"], "attest_device_ok_v1")
+    #expect(headers["Authorization"] == "Bearer tok_test_cn_v26")
+    #expect(headers["X-Trace-ID"] == "trace_test_0001")
+    #expect(headers["X-Region-Code"] == "CN-Region")
+    #expect(headers["X-Timestamp"] == "1763600123")
+    #expect(headers["X-Nonce"] == "0123456789abcdef0123456789abcdef")
+    #expect(headers["X-Device-Attest"] == "attest_device_ok_v1")
     // Exact cross-end test vector matching backend-bff raw UTF-8 body canonical string
-    XCTAssertEqual(
-      headers["X-Payload-HMAC"],
-      "ad3e7e7a6c1d47fe2fe5a52884561ba5e7b6f58eae3c4d9ddf82a4a1bfafa521"
+    #expect(
+      headers["X-Payload-HMAC"]
+        == "ad3e7e7a6c1d47fe2fe5a52884561ba5e7b6f58eae3c4d9ddf82a4a1bfafa521"
     )
-    XCTAssertTrue(
+    #expect(
       signer.verifyHeaders(
         headers,
         method: "POST",
@@ -106,8 +102,8 @@ final class RegionalSecurityAndSseTests: XCTestCase {
         body: body
       )
     )
-    XCTAssertFalse(
-      signer.verifyHeaders(
+    #expect(
+      !signer.verifyHeaders(
         headers,
         method: "POST",
         path: "/v2/streams/orchestrate",
@@ -117,7 +113,9 @@ final class RegionalSecurityAndSseTests: XCTestCase {
     )
   }
 
-  func testOnboardingSampleLoaderFetchesWithoutAuthAndRejectsTamperedManifest() async throws {
+  @Test func `Onboarding sample loader fetches without auth and rejects tampered manifest`()
+    async throws
+  {
     let unit = CanonicalUnit(
       unitId: "u_sample_post",
       unitKind: .postBody,
@@ -182,29 +180,30 @@ final class RegionalSecurityAndSseTests: XCTestCase {
       transport: transport
     )
     let samples = try await loader.fetchSampleList()
-    XCTAssertEqual(samples.count, 1)
-    XCTAssertEqual(samples[0].postId, "sample_01")
+    #expect(samples.count == 1)
+    #expect(samples[0].postId == "sample_01")
     let recorded = await transport.recordedRequests
-    XCTAssertTrue(
+    #expect(
       recorded.allSatisfy {
         !$0.headers.keys.contains("Authorization") && !$0.headers.keys.contains("X-Payload-HMAC")
       }
     )
 
     let loaded = try await loader.loadAndVerifyManifest(from: samples[0].manifestUrl)
-    XCTAssertEqual(loaded.post.postId, "sample_01")
+    #expect(loaded.post.postId == "sample_01")
 
-    let badUrl = try XCTUnwrap(
+    let badUrl = try #require(
       URL(string: "https://global-edge.reader.internal/static/tampered.json"))
-    do {
+    await #expect(
+      throws: AudioEngineError.integrityViolation(postId: "sample_bad", unitId: "u_sample_post")
+    ) {
       _ = try await loader.loadAndVerifyManifest(from: badUrl)
-      XCTFail("Expected tampered manifest rejection")
-    } catch let err as AudioEngineError {
-      XCTAssertEqual(err, .integrityViolation(postId: "sample_bad", unitId: "u_sample_post"))
     }
   }
 
-  func testSseStreamingParsesAllEventsTriggersTuningEarconAndResumesLosslessly() async throws {
+  @Test func `SSE streaming parses all events, triggers tuning earcon, and resumes losslessly`()
+    async throws
+  {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_sse_\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -346,14 +345,14 @@ final class RegionalSecurityAndSseTests: XCTestCase {
     }
 
     let earconFired = await tuningTriggered.value
-    XCTAssertTrue(earconFired)
+    #expect(earconFired)
     let bodies = await transport.capturedBodies
     let capturedHeaders = await transport.capturedHeaders
-    XCTAssertEqual(bodies.count, 2)
-    XCTAssertEqual(capturedHeaders.count, 2)
+    #expect(bodies.count == 2)
+    #expect(capturedHeaders.count == 2)
     for (idx, hdrs) in capturedHeaders.enumerated() {
-      XCTAssertEqual(hdrs["Authorization"], "Bearer sse_bearer_token_v26")
-      XCTAssertTrue(
+      #expect(hdrs["Authorization"] == "Bearer sse_bearer_token_v26")
+      #expect(
         signer.verifyHeaders(
           hdrs,
           method: "POST",
@@ -369,25 +368,25 @@ final class RegionalSecurityAndSseTests: XCTestCase {
       OrchestrateRequestWireSpy.self,
       from: bodies[1]
     )
-    XCTAssertEqual(reconnectBody.resumeCursor?.ephemeralTaskId, "tsk_resume_9988")
-    XCTAssertEqual(reconnectBody.resumeCursor?.lastAckUtteranceSeq, 2)
+    #expect(reconnectBody.resumeCursor?.ephemeralTaskId == "tsk_resume_9988")
+    #expect(reconnectBody.resumeCursor?.lastAckUtteranceSeq == 2)
 
     // Verify deduplication: utterances 1, 2, 3, 4 exactly once each
     let uttSeqs = receivedEvents.compactMap { event -> Int? in
       if case .utteranceReady(let utt) = event { return utt.utteranceSeq }
       return nil
     }
-    XCTAssertEqual(uttSeqs, [1, 2, 3, 4])
+    #expect(uttSeqs == [1, 2, 3, 4])
 
     // Verify dual-track transcript binding: same-lang reads local cleanText only
     let cards = await client.transcriptCards()
-    let sameLangCard = try XCTUnwrap(cards.first(where: { $0.unitId == "u_cmt_1" }))
-    XCTAssertEqual(sameLangCard.originalText, "同语种本地未篡改评论正文")
-    XCTAssertNil(sameLangCard.translatedText)
+    let sameLangCard = try #require(cards.first(where: { $0.unitId == "u_cmt_1" }))
+    #expect(sameLangCard.originalText == "同语种本地未篡改评论正文")
+    #expect(sameLangCard.translatedText == nil)
 
-    let crossLangCard = try XCTUnwrap(cards.first(where: { $0.unitId == "u_cmt_2" }))
-    XCTAssertEqual(crossLangCard.originalText, "Original foreign comment text.")
-    XCTAssertEqual(crossLangCard.translatedText, "跨语种翻译后文本。")
+    let crossLangCard = try #require(cards.first(where: { $0.unitId == "u_cmt_2" }))
+    #expect(crossLangCard.originalText == "Original foreign comment text.")
+    #expect(crossLangCard.translatedText == "跨语种翻译后文本。")
   }
 }
 

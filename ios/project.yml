@@ -205,6 +205,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.PostCommentsReaderUITests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: PostCommentsReader
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
 
 schemes:
   PostCommentsReader:

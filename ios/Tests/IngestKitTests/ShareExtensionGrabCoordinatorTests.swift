@@ -1,7 +1,7 @@
 import Foundation
 import IngestKit
 import SharedKit
-import XCTest
+import Testing
 
 #if canImport(ShareExtensionCore)
   import ShareExtensionCore
@@ -63,8 +63,10 @@ private struct FixedClock: IngestionClock {
   func nowEpochMs() -> Int64 { fixedEpochMs }
 }
 
-final class ShareExtensionGrabCoordinatorTests: XCTestCase {
-  func testPublicAllowlistedSourceGrabsSealsPublicKeyEnvelopeAndDeliversAtomically() async throws {
+struct ShareExtensionGrabCoordinatorTests {
+  @Test func `Public allowlisted source grabs, seals envelope, and delivers atomically`()
+    async throws
+  {
     let inboxDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("pcr_share_inbox_\(UUID().uuidString)")
     let publicKeyUrl = FileManager.default.temporaryDirectory
@@ -102,35 +104,35 @@ final class ShareExtensionGrabCoordinatorTests: XCTestCase {
       clock: FixedClock(fixedEpochMs: 1_763_600_100_000)
     )
 
-    let url = try XCTUnwrap(URL(string: "https://www.reddit.com/r/swift/comments/abc123/test"))
+    let url = try #require(URL(string: "https://www.reddit.com/r/swift/comments/abc123/test"))
     let outcome = try await coordinator.processSharedURL(url)
     guard case .deliveredPublicPost(let envelopeURL, _, let unitCount) = outcome else {
-      XCTFail("Expected deliveredPublicPost outcome")
+      Issue.record("Expected deliveredPublicPost outcome")
       return
     }
-    XCTAssertTrue(envelopeURL.lastPathComponent.hasPrefix("ready_"))
-    XCTAssertEqual(unitCount, 2)
+    #expect(envelopeURL.lastPathComponent.hasPrefix("ready_"))
+    #expect(unitCount == 2)
 
     let files = try FileManager.default.contentsOfDirectory(atPath: inboxDir.path)
-    XCTAssertEqual(files.count, 1)
-    XCTAssertFalse(files.contains { $0.hasPrefix("tmp_") })
+    #expect(files.count == 1)
+    #expect(!files.contains { $0.hasPrefix("tmp_") })
 
     let envelopeData = try Data(contentsOf: envelopeURL)
     let sealed = try JSONDecoder().decode(SealedInboxEnvelope.self, from: envelopeData)
     let opened = try InboxEnvelopeCrypto.open(
       envelope: sealed, recipientPrivateKeyRaw: keys.privateKeyRaw)
     guard case .grabbedPublicPost(let post) = opened else {
-      XCTFail("Expected grabbedPublicPost inside sealed envelope")
+      Issue.record("Expected grabbedPublicPost inside sealed envelope")
       return
     }
-    XCTAssertEqual(post.clientCacheDomain, .publicDomain)
-    XCTAssertEqual(post.sourceDomain, "www.reddit.com")
-    XCTAssertEqual(post.units.count, 2)
-    XCTAssertEqual(post.units[0].unitKind, .postBody)
-    XCTAssertEqual(post.units[1].parentId, "u_post_main")
+    #expect(post.clientCacheDomain == .publicDomain)
+    #expect(post.sourceDomain == "www.reddit.com")
+    #expect(post.units.count == 2)
+    #expect(post.units[0].unitKind == .postBody)
+    #expect(post.units[1].parentId == "u_post_main")
   }
 
-  func testTimeoutDowngradesPublicSourceToDeferredEnvelopeAndDelivers() async throws {
+  @Test func `Timeout downgrades public source to deferred envelope and delivers`() async throws {
     let inboxDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("pcr_share_timeout_\(UUID().uuidString)")
     let publicKeyUrl = FileManager.default.temporaryDirectory
@@ -160,29 +162,30 @@ final class ShareExtensionGrabCoordinatorTests: XCTestCase {
       clock: FixedClock(fixedEpochMs: 1_763_600_200_000)
     )
 
-    let url = try XCTUnwrap(URL(string: "https://www.reddit.com/r/swift/comments/slow"))
+    let url = try #require(URL(string: "https://www.reddit.com/r/swift/comments/slow"))
     let outcome = try await coordinator.processSharedURL(url)
     guard case .deliveredDeferredLoginURL(let envelopeURL, let domain, let reason) = outcome else {
-      XCTFail("Expected timeout downgrade to deliveredDeferredLoginURL")
+      Issue.record("Expected timeout downgrade to deliveredDeferredLoginURL")
       return
     }
-    XCTAssertEqual(domain, "www.reddit.com")
-    XCTAssertEqual(reason, .publicGrabTimedOut)
+    #expect(domain == "www.reddit.com")
+    #expect(reason == .publicGrabTimedOut)
 
     let sealed = try JSONDecoder().decode(
       SealedInboxEnvelope.self, from: Data(contentsOf: envelopeURL))
     let opened = try InboxEnvelopeCrypto.open(
       envelope: sealed, recipientPrivateKeyRaw: keys.privateKeyRaw)
-    XCTAssertEqual(
-      opened,
-      .deferredLoginRequiredUrl(
-        url: "https://www.reddit.com/r/swift/comments/slow",
-        sourceDomain: "www.reddit.com"
-      )
+    #expect(
+      opened
+        == .deferredLoginRequiredUrl(
+          url: "https://www.reddit.com/r/swift/comments/slow",
+          sourceDomain: "www.reddit.com"
+        )
     )
   }
 
-  func testStrongLoginDomainDeliversDeferredEnvelopeWithoutFetchingAndSsrfIsRejected() async throws
+  @Test func `Strong login domain delivers deferred envelope without fetching and rejects SSRF`()
+    async throws
   {
     let inboxDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("pcr_share_login_\(UUID().uuidString)")
@@ -212,27 +215,27 @@ final class ShareExtensionGrabCoordinatorTests: XCTestCase {
       clock: FixedClock(fixedEpochMs: 1_763_600_300_000)
     )
 
-    let loginUrl = try XCTUnwrap(URL(string: "https://www.zhihu.com/question/12345"))
+    let loginUrl = try #require(URL(string: "https://www.zhihu.com/question/12345"))
     let outcome = try await coordinator.processSharedURL(loginUrl)
     guard case .deliveredDeferredLoginURL(_, let domain, let reason) = outcome else {
-      XCTFail("Expected login-required domain to defer without network grab")
+      Issue.record("Expected login-required domain to defer without network grab")
       return
     }
-    XCTAssertEqual(domain, "www.zhihu.com")
-    XCTAssertEqual(reason, .loginRequiredOrDynamicSource)
+    #expect(domain == "www.zhihu.com")
+    #expect(reason == .loginRequiredOrDynamicSource)
 
     // SSRF internal URL MUST fail and MUST NOT deliver any envelope
-    let ssrfUrl = try XCTUnwrap(URL(string: "https://internal.local/admin"))
-    do {
+    let ssrfUrl = try #require(URL(string: "https://internal.local/admin"))
+    await #expect(throws: OutboundSecurityError.self) {
       _ = try await coordinator.processSharedURL(ssrfUrl)
-      XCTFail("Expected SSRF URL to be rejected before deferring")
-    } catch is OutboundSecurityError {
-      let files = try FileManager.default.contentsOfDirectory(atPath: inboxDir.path)
-      XCTAssertEqual(files.count, 1)
     }
+    let files = try FileManager.default.contentsOfDirectory(atPath: inboxDir.path)
+    #expect(files.count == 1)
   }
 
-  func testHttp403LoginWallDowngradesAndRuntimeParamsConfigLoadsAccurately() async throws {
+  @Test func `HTTP 403 login wall downgrades and runtime params config loads accurately`()
+    async throws
+  {
     let runtimeJson = """
       {
         "ingestion": {
@@ -251,12 +254,12 @@ final class ShareExtensionGrabCoordinatorTests: XCTestCase {
       """
     let loadedConfig = try IngestionRuntimeConfig.load(
       fromRuntimeParamsData: Data(runtimeJson.utf8))
-    XCTAssertEqual(loadedConfig.nPrePosts, 3)
-    XCTAssertEqual(loadedConfig.cBatchComments, 70)
-    XCTAssertEqual(loadedConfig.nRedirMax, 3)
-    XCTAssertEqual(loadedConfig.bMaxBytes, 5_242_880)
-    XCTAssertEqual(loadedConfig.tauLineage, 0.85, accuracy: 0.0001)
-    XCTAssertEqual(loadedConfig.extGrabTimeoutMs, 2500)
+    #expect(loadedConfig.nPrePosts == 3)
+    #expect(loadedConfig.cBatchComments == 70)
+    #expect(loadedConfig.nRedirMax == 3)
+    #expect(loadedConfig.bMaxBytes == 5_242_880)
+    #expect(abs(loadedConfig.tauLineage - 0.85) <= 0.0001)
+    #expect(loadedConfig.extGrabTimeoutMs == 2500)
 
     let inboxDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("pcr_share_403_\(UUID().uuidString)")
@@ -281,13 +284,13 @@ final class ShareExtensionGrabCoordinatorTests: XCTestCase {
       inboxDirectory: inboxDir,
       clock: FixedClock(fixedEpochMs: 1_763_600_350_000)
     )
-    let url = try XCTUnwrap(URL(string: "https://www.reddit.com/r/private/comments/1"))
+    let url = try #require(URL(string: "https://www.reddit.com/r/private/comments/1"))
     let outcome = try await coordinator.processSharedURL(url)
     guard case .deliveredDeferredLoginURL(_, _, let reason) = outcome else {
-      XCTFail("Expected HTTP 403 login wall to downgrade to deferred envelope")
+      Issue.record("Expected HTTP 403 login wall to downgrade to deferred envelope")
       return
     }
-    XCTAssertEqual(reason, .publicGrabRequiresWebFallback)
+    #expect(reason == .publicGrabRequiresWebFallback)
 
     // Missing App Groups public key fails without SQLite/Keychain access
     let missingPubUrl = FileManager.default.temporaryDirectory
@@ -302,11 +305,8 @@ final class ShareExtensionGrabCoordinatorTests: XCTestCase {
       inboxDirectory: inboxDir,
       clock: FixedClock(fixedEpochMs: 1_763_600_360_000)
     )
-    do {
+    await #expect(throws: StorageSecurityError.encryptionKeyUnavailable) {
       _ = try await brokenKeyCoordinator.processSharedURL(url)
-      XCTFail("Expected missing App Groups public key error")
-    } catch StorageSecurityError.encryptionKeyUnavailable {
-      // expected
     }
   }
 }

@@ -1,12 +1,12 @@
 import CryptoKit
 import Foundation
 import SharedKit
-import XCTest
+import Testing
 
 @testable import PostCommentsReader
 
-final class AudioEngineEdgeCaseTests: XCTestCase {
-  func testRuntimeConfigParsesContractJsonValuesAccurately() throws {
+struct AudioEngineEdgeCaseTests {
+  @Test func `Runtime config parses contract JSON values accurately`() throws {
     let sampleJson = """
       {
         "selection": { "n_brief": 3, "n_min": 8, "n_max": 12, "n_deep": 20 },
@@ -18,21 +18,21 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
       }
       """
     let config = try AudioRuntimeConfig.loadFromContractJson(Data(sampleJson.utf8))
-    XCTAssertEqual(config.nBrief, 3)
-    XCTAssertEqual(config.tHedgeMs, 650)
-    XCTAssertEqual(config.tTtsTimeoutMs, 1000)
-    XCTAssertEqual(config.targetLoudnessLufs, -16.0)
-    XCTAssertEqual(config.maxTruePeakDbtp, -1.0)
-    XCTAssertEqual(config.pauseTurnMs, 200)
-    XCTAssertEqual(config.pauseTopicMs, 350)
-    XCTAssertEqual(config.pauseNarrativeMs, 550)
-    XCTAssertEqual(config.audioLruMaxBytes, 104_857_600)
-    XCTAssertEqual(config.audioPreloadBufferSec, 10.0)
-    XCTAssertEqual(config.prevGuardSec, 3.0)
-    XCTAssertEqual(config.rewindStepSec, 15.0)
+    #expect(config.nBrief == 3)
+    #expect(config.tHedgeMs == 650)
+    #expect(config.tTtsTimeoutMs == 1000)
+    #expect(config.targetLoudnessLufs == -16.0)
+    #expect(config.maxTruePeakDbtp == -1.0)
+    #expect(config.pauseTurnMs == 200)
+    #expect(config.pauseTopicMs == 350)
+    #expect(config.pauseNarrativeMs == 550)
+    #expect(config.audioLruMaxBytes == 104_857_600)
+    #expect(config.audioPreloadBufferSec == 10.0)
+    #expect(config.prevGuardSec == 3.0)
+    #expect(config.rewindStepSec == 15.0)
   }
 
-  func testLocalCacheHitReplaysWithoutNetworkDownloadAndSlidingPreloadWindowResumes()
+  @Test func `Local cache hit replays without network download and sliding preload window resumes`()
     async throws
   {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -83,12 +83,12 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
 
     try await engine.startPlayback(postId: "post_replay", preferences: DirectorPreferences())
     let countAfterFirst = await audioTransport.requestCountByUrl[audioUrl]
-    XCTAssertEqual(countAfterFirst, 1)
+    #expect(countAfterFirst == 1)
 
     // Second playback hits local encrypted cache -> ZERO additional audio network fetches
     try await engine.startPlayback(postId: "post_replay", preferences: DirectorPreferences())
     let countAfterSecond = await audioTransport.requestCountByUrl[audioUrl]
-    XCTAssertEqual(countAfterSecond, 1)
+    #expect(countAfterSecond == 1)
 
     // Preload window test via AudioMixerPipeline
     let mixer = AudioMixerPipeline(
@@ -98,15 +98,25 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     )
     await mixer.enqueuePreloadDuration(durationMs: 11_000)
     let fullBeforeDrain = await mixer.shouldPreloadNextSegment()
-    XCTAssertFalse(fullBeforeDrain)
+    #expect(!fullBeforeDrain)
     await mixer.consumePlayedDuration(durationMs: 4_000)
     let needMoreAfterDrain = await mixer.shouldPreloadNextSegment()
-    XCTAssertTrue(needMoreAfterDrain)
+    #expect(needMoreAfterDrain)
   }
 
-  func testHttpQuotaTierFupErrorsPropagateAndDoNotBypassViaOfflineFallback() async throws {
+  @Test(
+    arguments: [
+      (402, AudioEngineError.quotaExhaustedUpgradeRequired),
+      (403, AudioEngineError.tierUpgradeRequired),
+      (429, AudioEngineError.dailyFupExceeded),
+    ]
+  )
+  func `HTTP quota, tier, and FUP errors propagate without offline fallback`(
+    statusCode: Int,
+    expectedError: AudioEngineError
+  ) async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
-      "pcr_http_\(UUID().uuidString)")
+      "pcr_http_\(statusCode)_\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
 
     let keychain = InMemoryKeychainVault()
@@ -127,31 +137,23 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     )
     try await postStore.savePost(post, nowEpochMs: 1_763_600_000_000)
 
-    let cases: [(Int, AudioEngineError)] = [
-      (402, .quotaExhaustedUpgradeRequired),
-      (403, .tierUpgradeRequired),
-      (429, .dailyFupExceeded),
-    ]
-    for (statusCode, expectedError) in cases {
-      let engine = makeTestEngine(
-        postStore: postStore,
-        keychain: keychain,
-        cacheDirectory: dir.appendingPathComponent("cache_\(statusCode)"),
-        streamTransport: MockStreamingTransport(attempts: [
-          .httpError(statusCode: statusCode, jsonBody: "{}")
-        ]),
-        audioTransport: MockAudioPayloadTransport(payloadsByUrl: [:])
-      )
-      do {
-        try await engine.startPlayback(postId: "post_quota", preferences: DirectorPreferences())
-        XCTFail("Expected HTTP \(statusCode) error propagation")
-      } catch let err as AudioEngineError {
-        XCTAssertEqual(err, expectedError)
-      }
+    let engine = makeTestEngine(
+      postStore: postStore,
+      keychain: keychain,
+      cacheDirectory: dir.appendingPathComponent("cache_\(statusCode)"),
+      streamTransport: MockStreamingTransport(attempts: [
+        .httpError(statusCode: statusCode, jsonBody: "{}")
+      ]),
+      audioTransport: MockAudioPayloadTransport(payloadsByUrl: [:])
+    )
+    await #expect(throws: expectedError) {
+      try await engine.startPlayback(postId: "post_quota", preferences: DirectorPreferences())
     }
   }
 
-  func testOfflinePositiveUpvotesSortedDescendingForeignTranslationAndServerCircuitFallback()
+  @Test
+  func
+    `Offline fallback sorts positive upvotes descending, translates foreign text, and recovers from 503`()
     async throws
   {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -216,20 +218,21 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
 
     try await engine.startPlayback(postId: "post_en_with_pack", preferences: DirectorPreferences())
     let readingState = await engine.currentState()
-    XCTAssertEqual(
-      readingState,
-      .playingLocalOfflineFallback(postId: "post_en_with_pack", reason: .serverAllRoutesUnavailable)
+    #expect(
+      readingState
+        == .playingLocalOfflineFallback(
+          postId: "post_en_with_pack", reason: .serverAllRoutesUnavailable)
     )
     await renderBackend.advancePlayheadForTesting(byMilliseconds: 30_000)
     guard case .paused(let pausedPost, _, _) = await engine.currentState() else {
-      return XCTFail("expected paused at the end of the local reading")
+      Issue.record("expected paused at the end of the local reading")
+      return
     }
-    XCTAssertEqual(pausedPost, "post_en_with_pack")
+    #expect(pausedPost == "post_en_with_pack")
 
     let spoken = await offlineSynth.recordedUtterances.map(\.text)
-    XCTAssertEqual(
-      spoken,
-      [
+    #expect(
+      spoken == [
         "[本地译文:zh-CN] Main English post content for offline translation.",
         "[本地译文:zh-CN] Highest upvote valid engineering feedback.",
         "[本地译文:zh-CN] Second highest valid comparison review.",
@@ -238,7 +241,9 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     )
   }
 
-  func testMultiChapterOpenEmitsEarconPerUniqueChapterIdAndDeduplicatesRepeats() async throws {
+  @Test func `Multi-chapter open emits earcon per unique chapter ID and deduplicates repeats`()
+    async throws
+  {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_ch_earcon_\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -283,12 +288,14 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     try await engine.startPlayback(postId: "post_multichap", preferences: DirectorPreferences())
     // Cues are rendered onto the track at each unique chapter start, never played on arrival.
     let cues = await renderBackend.scheduledCueLeadIns()
-    XCTAssertEqual(cues, [.topicSwitch, .topicSwitch, .topicSwitch])
+    #expect(cues == [.topicSwitch, .topicSwitch, .topicSwitch])
     let playedOnArrival = await renderBackend.playedEarcons()
-    XCTAssertTrue(playedOnArrival.isEmpty)
+    #expect(playedOnArrival.isEmpty)
   }
 
-  func testOfflineSkipsNilDetectedSourceLangAndHandlesImageOnlyInForeignPost() async throws {
+  @Test func `Offline mode skips nil detected source lang and handles image-only in foreign post`()
+    async throws
+  {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_nil_img_\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -352,13 +359,12 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     try await engine.startPlayback(postId: "post_nil_lang", preferences: DirectorPreferences())
 
     let translatedInputs = await offlineTranslator.translatedInputs
-    XCTAssertEqual(translatedInputs, ["Main English post body."])
-    XCTAssertFalse(translatedInputs.contains(""))
+    #expect(translatedInputs == ["Main English post body."])
+    #expect(!translatedInputs.contains(""))
 
     let spokenTexts = await offlineSynth.recordedUtterances.map(\.text)
-    XCTAssertEqual(
-      spokenTexts,
-      [
+    #expect(
+      spokenTexts == [
         "当前帖为未译外语内容且本地翻译不可用，已自动跳过。",
         "[本地译文:zh-CN] Main English post body.",
         "该条内容包含图片，可在原文视图查阅。",
@@ -366,8 +372,9 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     )
     await renderBackend.advancePlayheadForTesting(byMilliseconds: 30_000)
     guard case .paused(let pausedPost, _, _) = await engine.currentState() else {
-      return XCTFail("expected paused at the end of the local reading")
+      Issue.record("expected paused at the end of the local reading")
+      return
     }
-    XCTAssertEqual(pausedPost, "post_en_with_img")
+    #expect(pausedPost == "post_en_with_img")
   }
 }

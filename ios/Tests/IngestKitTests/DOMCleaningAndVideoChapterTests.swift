@@ -1,7 +1,7 @@
 import Foundation
 import IngestKit
 import SharedKit
-import XCTest
+import Testing
 
 #if canImport(ShareExtensionCore)
   import ShareExtensionCore
@@ -32,8 +32,11 @@ private actor PassThroughDNSResolver: DNSResolving {
   }
 }
 
-final class DOMCleaningAndVideoChapterTests: XCTestCase {
-  func testDomCleaningLineageDegradationImageOnlyAndPerformanceUnder120Ms() throws {
+struct DOMCleaningAndVideoChapterTests {
+  @Test
+  func `DOM cleaning degrades low-confidence lineage, tags image-only, and stays under 120 ms`()
+    throws
+  {
     var htmlParts: [String] = []
     htmlParts.append(
       """
@@ -86,7 +89,7 @@ final class DOMCleaningAndVideoChapterTests: XCTestCase {
     let fullHtml = htmlParts.joined(separator: "\n")
 
     let extractor = DeterministicDOMExtractor()
-    let sourceUrl = try XCTUnwrap(URL(string: "https://www.reddit.com/r/swift/comments/perf"))
+    let sourceUrl = try #require(URL(string: "https://www.reddit.com/r/swift/comments/perf"))
     let config = IngestionRuntimeConfig(cBatchComments: 70, tauLineage: 0.85)
 
     let startNs = DispatchTime.now().uptimeNanoseconds
@@ -98,37 +101,38 @@ final class DOMCleaningAndVideoChapterTests: XCTestCase {
     )
     let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - startNs) / 1_000_000.0
 
-    XCTAssertLessThan(
-      elapsedMs, 120.0, "DOM extraction + cleaning exceeded 120 ms SLO: \(elapsedMs)ms")
-    XCTAssertEqual(post.detectedSourceLang, "zh-CN")
+    #expect(elapsedMs < 120.0, "DOM extraction + cleaning exceeded 120 ms SLO: \(elapsedMs)ms")
+    #expect(post.detectedSourceLang == "zh-CN")
     // 1 postBody + capped at 70 comments = 71 units
-    XCTAssertEqual(post.units.count, 71)
+    #expect(post.units.count == 71)
 
     let mainPost = post.units[0]
-    XCTAssertEqual(mainPost.unitKind, .postBody)
-    XCTAssertEqual(mainPost.cleanText, "主帖文本 &amp; 标签 &lt;script&gt;")
-    XCTAssertEqual(
-      mainPost.textSha256,
-      DeterministicTextCleaner.computeUnitSha256(
-        unitId: "u_post_main", authorId: "op_1", cleanText: mainPost.cleanText)
+    #expect(mainPost.unitKind == .postBody)
+    #expect(mainPost.cleanText == "主帖文本 &amp; 标签 &lt;script&gt;")
+    #expect(
+      mainPost.textSha256
+        == DeterministicTextCleaner.computeUnitSha256(
+          unitId: "u_post_main", authorId: "op_1", cleanText: mainPost.cleanText)
     )
 
     let lowConf = post.units[1]
-    XCTAssertEqual(lowConf.unitId, "u_low_conf")
-    XCTAssertNil(lowConf.parentId)
-    XCTAssertTrue(lowConf.lineageDegraded)
+    #expect(lowConf.unitId == "u_low_conf")
+    #expect(lowConf.parentId == nil)
+    #expect(lowConf.lineageDegraded)
 
     let highConf = post.units[2]
-    XCTAssertEqual(highConf.unitId, "u_high_conf")
-    XCTAssertEqual(highConf.parentId, "u_post_main")
-    XCTAssertFalse(highConf.lineageDegraded)
+    #expect(highConf.unitId == "u_high_conf")
+    #expect(highConf.parentId == "u_post_main")
+    #expect(!highConf.lineageDegraded)
 
     let imgOnly = post.units[3]
-    XCTAssertEqual(imgOnly.unitId, "u_img_only")
-    XCTAssertEqual(imgOnly.mediaOnlyType, .image)
+    #expect(imgOnly.unitId == "u_img_only")
+    #expect(imgOnly.mediaOnlyType == .image)
   }
 
-  func testVideoChapterThreeWayRoutingVadAndLocalAsr() async throws {
+  @Test func `Video chapter pipeline routes BGM skip, native track, and local ASR translation`()
+    async throws
+  {
     let sampleRateHz = 16_000.0
     let totalSamples = 16_000  // 1.0 sec
 
@@ -156,8 +160,8 @@ final class DOMCleaningAndVideoChapterTests: XCTestCase {
       urlValidator: OutboundURLSecurityValidator(dnsResolver: PassThroughDNSResolver())
     )
 
-    let dashAudioUrl = try XCTUnwrap(URL(string: "https://www.reddit.com/video/dash_audio.m4a"))
-    let fallbackVideoUrl = try XCTUnwrap(URL(string: "https://www.reddit.com/video/full.mp4"))
+    let dashAudioUrl = try #require(URL(string: "https://www.reddit.com/video/dash_audio.m4a"))
+    let fallbackVideoUrl = try #require(URL(string: "https://www.reddit.com/video/full.mp4"))
 
     // Branch A: SKIP_BGM
     let bgmResult = try await pipeline.process(
@@ -173,8 +177,8 @@ final class DOMCleaningAndVideoChapterTests: XCTestCase {
       targetLang: "zh-CN",
       passthroughLangs: ["en-US"]
     )
-    XCTAssertEqual(bgmResult.descriptor.videoChapterMode, .skipBgm)
-    XCTAssertNil(bgmResult.transcriptUnit)
+    #expect(bgmResult.descriptor.videoChapterMode == .skipBgm)
+    #expect(bgmResult.transcriptUnit == nil)
 
     // Branch B: NATIVE_TRACK (speech matches targetLang or passthroughLangs)
     let nativeResult = try await pipeline.process(
@@ -190,10 +194,10 @@ final class DOMCleaningAndVideoChapterTests: XCTestCase {
       targetLang: "zh-CN",
       passthroughLangs: ["en-US"]
     )
-    XCTAssertEqual(nativeResult.descriptor.videoChapterMode, .nativeTrack)
-    XCTAssertEqual(nativeResult.descriptor.detectedAudioLang, "en-US")
-    XCTAssertNil(nativeResult.transcriptUnit)
-    XCTAssertEqual(nativeResult.retainedOriginalAudioURL, dashAudioUrl)
+    #expect(nativeResult.descriptor.videoChapterMode == .nativeTrack)
+    #expect(nativeResult.descriptor.detectedAudioLang == "en-US")
+    #expect(nativeResult.transcriptUnit == nil)
+    #expect(nativeResult.retainedOriginalAudioURL == dashAudioUrl)
 
     // Branch C: LOCAL_ASR_TRANSLATE (speech mismatches targetLang and not in passthroughLangs)
     let asrResult = try await pipeline.process(
@@ -209,14 +213,14 @@ final class DOMCleaningAndVideoChapterTests: XCTestCase {
       targetLang: "zh-CN",
       passthroughLangs: ["en-US"]
     )
-    XCTAssertEqual(asrResult.descriptor.videoChapterMode, .localAsrTranslate)
-    XCTAssertEqual(asrResult.descriptor.detectedAudioLang, "ja-JP")
-    XCTAssertEqual(asrResult.retainedOriginalAudioURL, dashAudioUrl)
-    let unit = try XCTUnwrap(asrResult.transcriptUnit)
-    XCTAssertEqual(unit.unitKind, .videoTranscript)
-    XCTAssertEqual(unit.cleanText, "Foreign speech &lt;break&gt; transcript")
-    XCTAssertEqual(unit.textSha256.count, 64)
+    #expect(asrResult.descriptor.videoChapterMode == .localAsrTranslate)
+    #expect(asrResult.descriptor.detectedAudioLang == "ja-JP")
+    #expect(asrResult.retainedOriginalAudioURL == dashAudioUrl)
+    let unit = try #require(asrResult.transcriptUnit)
+    #expect(unit.unitKind == .videoTranscript)
+    #expect(unit.cleanText == "Foreign speech &lt;break&gt; transcript")
+    #expect(unit.textSha256.count == 64)
     let asrCalls = await asrMock.invocationCount
-    XCTAssertEqual(asrCalls, 1)
+    #expect(asrCalls == 1)
   }
 }

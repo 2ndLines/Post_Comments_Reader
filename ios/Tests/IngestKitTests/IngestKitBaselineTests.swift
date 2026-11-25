@@ -1,9 +1,9 @@
 import IngestKit
 import SharedKit
-import XCTest
+import Testing
 
-final class IngestKitBaselineTests: XCTestCase {
-  func testIngestModuleBaselineVersionMatchesContracts() {
-    XCTAssertEqual(IngestKitModule.moduleVersion, "2.6.0")
+struct IngestKitBaselineTests {
+  @Test func `Ingest module baseline version matches contracts`() {
+    #expect(IngestKitModule.moduleVersion == "2.6.0")
   }
 }

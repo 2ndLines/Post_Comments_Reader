@@ -1,7 +1,7 @@
 import Foundation
 import IngestKit
 import SharedKit
-import XCTest
+import Testing
 
 #if canImport(ShareExtensionCore)
   import ShareExtensionCore
@@ -70,8 +70,10 @@ private struct StaticClock: IngestionClock {
   func nowEpochMs() -> Int64 { nowMs }
 }
 
-final class InboxConsumerAndWebKitExtractorTests: XCTestCase {
-  func testInboxConsumerDecryptsSavesWipesConsumedAndShredsCorruptedEnvelopes() async throws {
+struct InboxConsumerAndWebKitExtractorTests {
+  @Test func `Inbox consumer decrypts, wipes consumed files, and shreds corrupted envelopes`()
+    async throws
+  {
     let inboxDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("pcr_ingest_inbox_\(UUID().uuidString)")
     let storeDir = FileManager.default.temporaryDirectory
@@ -158,22 +160,22 @@ final class InboxConsumerAndWebKitExtractorTests: XCTestCase {
     )
 
     let imported = try await consumer.consumeInboxEnvelopes()
-    XCTAssertEqual(imported.count, 1)
-    XCTAssertEqual(imported[0].postId, "post_pub_1")
+    #expect(imported.count == 1)
+    #expect(imported[0].postId == "post_pub_1")
 
     let shaValid = try await store.verifyUnitSha256(
       postId: "post_pub_1", unitId: "u_pub_1", expectedSha256: postUnit.textSha256)
-    XCTAssertTrue(shaValid)
+    #expect(shaValid)
 
     let remainingFiles = try FileManager.default.contentsOfDirectory(atPath: inboxDir.path)
-    XCTAssertEqual(remainingFiles, ["tmp_inflight.env"])
+    #expect(remainingFiles == ["tmp_inflight.env"])
 
     let pending = await consumer.pendingDeferredTasks()
-    XCTAssertEqual(pending.count, 1)
-    XCTAssertEqual(pending[0].sourceDomain, "www.zhihu.com")
+    #expect(pending.count == 1)
+    #expect(pending[0].sourceDomain == "www.zhihu.com")
   }
 
-  func testOnDemandWebKitExtractorEnforcesForegroundLockPrivateDomainAndBackgroundTeardown()
+  @Test func `On-demand WebKit extractor enforces foreground lock, private domain, and teardown`()
     async throws
   {
     let html = """
@@ -207,14 +209,12 @@ final class InboxConsumerAndWebKitExtractorTests: XCTestCase {
     )
 
     // 1. Background state MUST refuse creating WebKit container
-    let targetUrl = try XCTUnwrap(URL(string: "https://www.zhihu.com/question/42"))
-    do {
+    let targetUrl = try #require(URL(string: "https://www.zhihu.com/question/42"))
+    await #expect(throws: IngestError.backgroundExecutionForbidden) {
       _ = try await extractor.extractSinglePost(url: targetUrl, sourceDomain: "www.zhihu.com")
-      XCTFail("Expected backgroundExecutionForbidden when foreground/screen is inactive")
-    } catch IngestError.backgroundExecutionForbidden {
-      let created = await slowFactory.createdContainers
-      XCTAssertEqual(created.count, 0)
     }
+    let createdWhileBackground = await slowFactory.createdContainers
+    #expect(createdWhileBackground.isEmpty)
 
     // 2. Foreground active: extracts post with injected memory cookies & locks .privateDomain
     let fastFactory = MockWebContainerFactory(nextHTML: html, nextDelayMs: 10)
@@ -229,16 +229,16 @@ final class InboxConsumerAndWebKitExtractorTests: XCTestCase {
     await activeExtractor.setForegroundScreenActive(true)
     let post = try await activeExtractor.extractSinglePost(
       url: targetUrl, sourceDomain: "www.zhihu.com")
-    XCTAssertEqual(post.clientCacheDomain, .privateDomain)
-    XCTAssertEqual(post.units.count, 2)
+    #expect(post.clientCacheDomain == .privateDomain)
+    #expect(post.units.count == 2)
 
     let containers = await fastFactory.createdContainers
-    XCTAssertEqual(containers.count, 1)
+    #expect(containers.count == 1)
     let injected = await containers[0].injectedCookies
-    XCTAssertEqual(injected, cookies)
+    #expect(injected == cookies)
     // After extraction queue finishes, container is torn down & purged
     let activeCountAfterIdle = await activeExtractor.activeInstanceCount()
-    XCTAssertEqual(activeCountAfterIdle, 0)
+    #expect(activeCountAfterIdle == 0)
 
     // 3. Background transition mid-extraction cancels task, tears down container & purges web cache
     let longFactory = MockWebContainerFactory(nextHTML: html, nextDelayMs: 1000)
@@ -257,26 +257,23 @@ final class InboxConsumerAndWebKitExtractorTests: XCTestCase {
     try await Task.sleep(for: .milliseconds(50))
     await midFlightExtractor.handleDidEnterBackground()
 
-    do {
+    await #expect(throws: (any Error).self) {
       _ = try await extractionTask.value
-      XCTFail("Expected mid-flight extraction to cancel on background transition")
-    } catch {
-      // expected cancellation or background teardown error
     }
     let activeAfterBg = await midFlightExtractor.activeInstanceCount()
     let purgeCount = await midFlightExtractor.cachePurgeCount()
-    XCTAssertEqual(activeAfterBg, 0)
-    XCTAssertGreaterThanOrEqual(purgeCount, 1)
+    #expect(activeAfterBg == 0)
+    #expect(purgeCount >= 1)
     let bgContainers = await longFactory.createdContainers
     if let firstContainer = bgContainers.first {
       let didTeardown = await firstContainer.didTeardown
       let didPurge = await firstContainer.didPurgeCache
-      XCTAssertTrue(didTeardown)
-      XCTAssertTrue(didPurge)
+      #expect(didTeardown)
+      #expect(didPurge)
     }
   }
 
-  func testPrefetchBatchCapsAtNPrePostsReusesSingleContainerAndConsumerForwardsBackground()
+  @Test func `Prefetch batch caps at nPrePosts, reuses single container, and forwards background`()
     async throws
   {
     let html = """
@@ -300,16 +297,16 @@ final class InboxConsumerAndWebKitExtractorTests: XCTestCase {
     await extractor.setForegroundScreenActive(true)
 
     let urls = try (1...5).map { idx in
-      try XCTUnwrap(URL(string: "https://www.zhihu.com/question/\(idx)"))
+      try #require(URL(string: "https://www.zhihu.com/question/\(idx)"))
     }
     let posts = try await extractor.extractPrefetchBatch(urls: urls)
-    XCTAssertEqual(posts.count, 3)
-    XCTAssertTrue(posts.allSatisfy { $0.clientCacheDomain == .privateDomain })
+    #expect(posts.count == 3)
+    #expect(posts.allSatisfy { $0.clientCacheDomain == .privateDomain })
 
     let containers = await factory.createdContainers
-    XCTAssertEqual(containers.count, 1, "Single-instance container should be reused across batch")
+    #expect(containers.count == 1, "Single-instance container should be reused across batch")
     let activeAfterBatch = await extractor.activeInstanceCount()
-    XCTAssertEqual(activeAfterBatch, 0)
+    #expect(activeAfterBatch == 0)
 
     let inboxDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("pcr_bg_fwd_\(UUID().uuidString)")
@@ -329,10 +326,12 @@ final class InboxConsumerAndWebKitExtractorTests: XCTestCase {
     let purgesBefore = await extractor.cachePurgeCount()
     await consumer.handleDidEnterBackground()
     let purgesAfter = await extractor.cachePurgeCount()
-    XCTAssertEqual(purgesAfter, purgesBefore + 1)
+    #expect(purgesAfter == purgesBefore + 1)
   }
 
-  func testConsumerProcessesDeferredQueueIntoEncryptedStoreAndPreservesOnMissingKey() async throws {
+  @Test func `Consumer processes deferred queue into encrypted store and preserves on missing key`()
+    async throws
+  {
     let inboxDir = FileManager.default.temporaryDirectory
       .appendingPathComponent("pcr_defer_flow_\(UUID().uuidString)")
     let storeDir = FileManager.default.temporaryDirectory
@@ -381,29 +380,27 @@ final class InboxConsumerAndWebKitExtractorTests: XCTestCase {
     )
 
     // Missing private key must preserve ready_*.env and throw
-    do {
+    await #expect(throws: StorageSecurityError.encryptionKeyUnavailable) {
       _ = try await consumer.consumeInboxEnvelopes()
-      XCTFail("Expected encryptionKeyUnavailable when inbox private key is absent")
-    } catch StorageSecurityError.encryptionKeyUnavailable {
-      XCTAssertTrue(FileManager.default.fileExists(atPath: deliveredURL.path))
     }
+    #expect(FileManager.default.fileExists(atPath: deliveredURL.path))
 
     try await keychain.saveSecret(keys.privateKeyRaw, accountKey: "inbox.ecdh.private.v1")
     let immediate = try await consumer.consumeInboxEnvelopes()
-    XCTAssertTrue(immediate.isEmpty)
-    XCTAssertFalse(FileManager.default.fileExists(atPath: deliveredURL.path))
+    #expect(immediate.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: deliveredURL.path))
 
     await extractor.setForegroundScreenActive(true)
     let deepGrabbed = try await consumer.processPendingDeepGrabs()
-    XCTAssertEqual(deepGrabbed.count, 1)
-    XCTAssertEqual(deepGrabbed[0].clientCacheDomain, .privateDomain)
+    #expect(deepGrabbed.count == 1)
+    #expect(deepGrabbed[0].clientCacheDomain == .privateDomain)
     let verified = try await store.verifyUnitSha256(
       postId: deepGrabbed[0].postId,
       unitId: "u_def_post",
       expectedSha256: deepGrabbed[0].units[0].textSha256
     )
-    XCTAssertTrue(verified)
+    #expect(verified)
     let remainingPending = await consumer.pendingDeferredTasks()
-    XCTAssertTrue(remainingPending.isEmpty)
+    #expect(remainingPending.isEmpty)
   }
 }

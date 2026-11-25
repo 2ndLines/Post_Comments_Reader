@@ -1,12 +1,12 @@
 import CryptoKit
 import Foundation
 import SharedKit
-import XCTest
+import Testing
 
 @testable import PostCommentsReader
 
-final class IntegrityAndAudioMixerTests: XCTestCase {
-  func testTamperedTextSha256HaltsSessionAndBlocksDecoding100Percent() async throws {
+struct IntegrityAndAudioMixerTests {
+  @Test func `Tampered text SHA-256 halts session and blocks decoding 100 percent`() async throws {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_tamper_txt_\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -69,22 +69,23 @@ final class IntegrityAndAudioMixerTests: XCTestCase {
       renderBackend: renderBackend
     )
 
-    do {
+    await #expect(
+      throws: AudioEngineError.integrityViolation(postId: "post_tamper_txt", unitId: "u_cmt_sec")
+    ) {
       try await engine.startPlayback(postId: "post_tamper_txt", preferences: DirectorPreferences())
-      XCTFail("Expected integrity halt when text_sha256 mismatches")
-    } catch let err as AudioEngineError {
-      XCTAssertEqual(err, .integrityViolation(postId: "post_tamper_txt", unitId: "u_cmt_sec"))
     }
 
     let state = await engine.currentState()
-    XCTAssertEqual(state, .haltedIntegrityViolation(postId: "post_tamper_txt", unitId: "u_cmt_sec"))
+    #expect(state == .haltedIntegrityViolation(postId: "post_tamper_txt", unitId: "u_cmt_sec"))
     let metrics = await engine.metricsSnapshot()
-    XCTAssertEqual(metrics.clientSha256VerifyFailTotal, 1)
+    #expect(metrics.clientSha256VerifyFailTotal == 1)
     let scheduled = await renderBackend.scheduledSpeechBuffers()
-    XCTAssertTrue(scheduled.isEmpty)
+    #expect(scheduled.isEmpty)
   }
 
-  func testTamperedAudioSha256HaltsSessionNeverDecodesAndNeverCaches() async throws {
+  @Test func `Tampered audio SHA-256 halts session, never decodes, and never caches`()
+    async throws
+  {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_tamper_aud_\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -142,27 +143,27 @@ final class IntegrityAndAudioMixerTests: XCTestCase {
       renderBackend: renderBackend
     )
 
-    do {
+    await #expect(
+      throws: AudioEngineError.integrityViolation(postId: "post_tamper_aud", unitId: "u_post_1")
+    ) {
       try await engine.startPlayback(postId: "post_tamper_aud", preferences: DirectorPreferences())
-      XCTFail("Expected audio SHA-256 verification failure")
-    } catch let err as AudioEngineError {
-      XCTAssertEqual(err, .integrityViolation(postId: "post_tamper_aud", unitId: "u_post_1"))
     }
 
     let haltedState = await engine.currentState()
-    XCTAssertEqual(
-      haltedState,
-      .haltedIntegrityViolation(postId: "post_tamper_aud", unitId: "u_post_1")
+    #expect(
+      haltedState == .haltedIntegrityViolation(postId: "post_tamper_aud", unitId: "u_post_1")
     )
     let metrics = await engine.metricsSnapshot()
-    XCTAssertEqual(metrics.clientSha256VerifyFailTotal, 1)
+    #expect(metrics.clientSha256VerifyFailTotal == 1)
     let scheduledSpeech = await renderBackend.scheduledSpeechBuffers()
-    XCTAssertTrue(scheduledSpeech.isEmpty)
+    #expect(scheduledSpeech.isEmpty)
     let cacheFiles = (try? FileManager.default.contentsOfDirectory(atPath: cacheDir.path)) ?? []
-    XCTAssertTrue(cacheFiles.isEmpty)
+    #expect(cacheFiles.isEmpty)
   }
 
-  func testEncryptedAudioLruCacheZeroCostReplayAndFileProtection() async throws {
+  @Test func `Encrypted audio LRU cache supports zero-cost replay and excludes backup`()
+    async throws
+  {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_lru_\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -178,7 +179,7 @@ final class IntegrityAndAudioMixerTests: XCTestCase {
     )
 
     let resourceValues = try cacheDir.resourceValues(forKeys: [.isExcludedFromBackupKey])
-    XCTAssertEqual(resourceValues.isExcludedFromBackup, true)
+    #expect(resourceValues.isExcludedFromBackup == true)
 
     let payload1 = Data(repeating: 0x11, count: 60)
     let sha1 = sha256Hex(payload1)
@@ -205,11 +206,13 @@ final class IntegrityAndAudioMixerTests: XCTestCase {
       segmentId: "seg_1", postId: "p1", expectedSha256: sha1, nowEpochMs: 300)
     let hit2 = try await cache.loadVerifiedSegment(
       segmentId: "seg_2", postId: "p1", expectedSha256: sha2, nowEpochMs: 300)
-    XCTAssertNil(hit1)
-    XCTAssertEqual(hit2, payload2)
+    #expect(hit1 == nil)
+    #expect(hit2 == payload2)
   }
 
-  func testSinglePassAgcTruePeakLimiterSilenceFramesAndHedgedTakeover() async throws {
+  @Test func `Single-pass AGC, true-peak limiter, silence frames, and hedged takeover meet SLOs`()
+    async throws
+  {
     // 1. Test Single-Pass AGC toward -16.0 LUFS + -1.0 dBTP true peak limiter
     let sampleRateHz = 48_000
     let twoSecSamples = (0..<(sampleRateHz * 2)).map { idx -> Float in
@@ -247,11 +250,10 @@ final class IntegrityAndAudioMixerTests: XCTestCase {
       sampleRateHz: sampleRateHz,
       channelCount: 1
     )
-    XCTAssertEqual(AudioLoudnessMeter.measure(buffer: hotTail).integratedLufs, -16.0, accuracy: 1.5)
-    XCTAssertEqual(
-      AudioLoudnessMeter.measure(buffer: quietTail).integratedLufs, -16.0, accuracy: 1.5)
-    XCTAssertLessThanOrEqual(hotMeter.truePeakDbtp, -1.0 + 0.01)
-    XCTAssertLessThanOrEqual(quietMeter.truePeakDbtp, -1.0 + 0.01)
+    #expect(abs(AudioLoudnessMeter.measure(buffer: hotTail).integratedLufs - (-16.0)) <= 1.5)
+    #expect(abs(AudioLoudnessMeter.measure(buffer: quietTail).integratedLufs - (-16.0)) <= 1.5)
+    #expect(hotMeter.truePeakDbtp <= -1.0 + 0.01)
+    #expect(quietMeter.truePeakDbtp <= -1.0 + 0.01)
 
     // 2. Exact silence frame counts for 200 / 350 / 550 ms
     let f200 = SilenceFrameGenerator.generate(
@@ -260,10 +262,10 @@ final class IntegrityAndAudioMixerTests: XCTestCase {
       pauseBeforeMs: 350, sampleRateHz: 48_000, channelCount: 1)
     let f550 = SilenceFrameGenerator.generate(
       pauseBeforeMs: 550, sampleRateHz: 48_000, channelCount: 1)
-    XCTAssertEqual(f200.samples.count, 9_600)
-    XCTAssertEqual(f350.samples.count, 16_800)
-    XCTAssertEqual(f550.samples.count, 26_400)
-    XCTAssertTrue(f550.samples.allSatisfy { $0 == 0.0 })
+    #expect(f200.samples.count == 9_600)
+    #expect(f350.samples.count == 16_800)
+    #expect(f550.samples.count == 26_400)
+    #expect(f550.samples.allSatisfy { $0 == 0.0 })
 
     // 3. Hedged <=50ms failover switch & 10.0s preload sliding window
     let backupAudio = PcmAudioCodec.encodePcmFloat32(
@@ -288,17 +290,17 @@ final class IntegrityAndAudioMixerTests: XCTestCase {
       hedgedBackupUrl: "https://backup.internal/ok.pcm",
       expectedAudioSha256: backupSha
     )
-    XCTAssertTrue(fetched.usedHedgedSecondary)
-    XCTAssertLessThanOrEqual(fetched.switchDurationMs, 50.0)
-    XCTAssertEqual(fetched.data, backupAudio)
+    #expect(fetched.usedHedgedSecondary)
+    #expect(fetched.switchDurationMs <= 50.0)
+    #expect(fetched.data == backupAudio)
 
     // Preload window checks
     await hedgeMixer.enqueuePreloadDuration(durationMs: 6_000)
     let needMoreAt6s = await hedgeMixer.shouldPreloadNextSegment()
-    XCTAssertTrue(needMoreAt6s)
+    #expect(needMoreAt6s)
     await hedgeMixer.enqueuePreloadDuration(durationMs: 5_000)
     let needMoreAt11s = await hedgeMixer.shouldPreloadNextSegment()
-    XCTAssertFalse(needMoreAt11s)
+    #expect(!needMoreAt11s)
   }
 }
 

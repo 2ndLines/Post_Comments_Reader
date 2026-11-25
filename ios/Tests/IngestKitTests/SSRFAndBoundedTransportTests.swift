@@ -1,7 +1,7 @@
 import Foundation
 import IngestKit
 import SharedKit
-import XCTest
+import Testing
 
 #if canImport(ShareExtensionCore)
   import ShareExtensionCore
@@ -76,8 +76,8 @@ private actor MockPinnedTransport: PinnedEndpointTransporting {
   }
 }
 
-final class SSRFAndBoundedTransportTests: XCTestCase {
-  func testSchemePortAndUserInfoValidation() async throws {
+struct SSRFAndBoundedTransportTests {
+  @Test func `Validator enforces scheme, port, and userinfo rules`() async throws {
     let dns = ScriptedDNSResolver(queuesByHost: [
       "www.reddit.com": [["151.101.65.140"]],
       "public-http.example.org": [["93.184.216.34"]],
@@ -88,19 +88,19 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
     )
     let validator = OutboundURLSecurityValidator(dnsResolver: dns, publicPolicy: policy)
 
-    let validHttps = try XCTUnwrap(URL(string: "https://www.reddit.com/r/swift/comments/1"))
+    let validHttps = try #require(URL(string: "https://www.reddit.com/r/swift/comments/1"))
     let ticketHttps = try await validator.validateAndIssueTicket(for: validHttps)
-    XCTAssertEqual(ticketHttps.originalHost, "www.reddit.com")
-    XCTAssertEqual(ticketHttps.port, 443)
-    XCTAssertEqual(ticketHttps.pinnedIPAddress, "151.101.65.140")
+    #expect(ticketHttps.originalHost == "www.reddit.com")
+    #expect(ticketHttps.port == 443)
+    #expect(ticketHttps.pinnedIPAddress == "151.101.65.140")
 
-    let validExplicitPort = try XCTUnwrap(URL(string: "https://www.reddit.com:443/r/swift"))
+    let validExplicitPort = try #require(URL(string: "https://www.reddit.com:443/r/swift"))
     let ticketExplicit = try await validator.validateAndIssueTicket(for: validExplicitPort)
-    XCTAssertEqual(ticketExplicit.port, 443)
+    #expect(ticketExplicit.port == 443)
 
-    let validRegisteredHttp = try XCTUnwrap(URL(string: "http://public-http.example.org/post/1"))
+    let validRegisteredHttp = try #require(URL(string: "http://public-http.example.org/post/1"))
     let ticketHttp = try await validator.validateAndIssueTicket(for: validRegisteredHttp)
-    XCTAssertEqual(ticketHttp.port, 80)
+    #expect(ticketHttp.port == 80)
 
     let disallowedUrls = [
       "http://www.reddit.com/r/swift",
@@ -111,17 +111,16 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
       "gopher://127.0.0.1:6379/_INFO",
     ]
     for raw in disallowedUrls {
-      let url = try XCTUnwrap(URL(string: raw))
-      do {
+      let url = try #require(URL(string: raw))
+      await #expect(throws: (any Error).self) {
         _ = try await validator.validateAndIssueTicket(for: url)
-        XCTFail("Expected URL rejection for \(raw)")
-      } catch {
-        // expected OutboundSecurityError
       }
     }
   }
 
-  func testBlocksLoopbackPrivateMetadataCgnatUlaAndMappedIPv6() async throws {
+  @Test func `Validator blocks loopback, private, metadata, CGNAT, ULA, and mapped IPv6`()
+    async throws
+  {
     let blockedIPs = [
       "127.0.0.1",
       "127.255.255.254",
@@ -152,12 +151,12 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
     for ip in blockedIPs {
       let dns = ScriptedDNSResolver(queuesByHost: ["target.example.com": [[ip]]])
       let validator = OutboundURLSecurityValidator(dnsResolver: dns)
-      let url = try XCTUnwrap(URL(string: "https://target.example.com/path"))
-      do {
+      let url = try #require(URL(string: "https://target.example.com/path"))
+      await #expect {
         _ = try await validator.validateAndIssueTicket(for: url)
-        XCTFail("Expected SSRF block for resolved IP \(ip)")
-      } catch OutboundSecurityError.blockedNonPublicAddress {
-        // expected
+      } throws: { error in
+        if case OutboundSecurityError.blockedNonPublicAddress = error { return true }
+        return false
       }
     }
 
@@ -166,12 +165,12 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
       "mixed.example.com": [["93.184.216.34", "127.0.0.1"]]
     ])
     let mixedValidator = OutboundURLSecurityValidator(dnsResolver: mixedDns)
-    let mixedUrl = try XCTUnwrap(URL(string: "https://mixed.example.com/post"))
-    do {
+    let mixedUrl = try #require(URL(string: "https://mixed.example.com/post"))
+    await #expect {
       _ = try await mixedValidator.validateAndIssueTicket(for: mixedUrl)
-      XCTFail("Expected mixed DNS result with loopback IP to be blocked")
-    } catch OutboundSecurityError.blockedNonPublicAddress {
-      // expected
+    } throws: { error in
+      if case OutboundSecurityError.blockedNonPublicAddress = error { return true }
+      return false
     }
 
     // Obfuscated literal hosts (decimal/hex/octal) and non-blocked boundary 172.15.x / 172.32.x
@@ -186,12 +185,9 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
     let emptyDns = ScriptedDNSResolver(queuesByHost: [:])
     let literalValidator = OutboundURLSecurityValidator(dnsResolver: emptyDns)
     for raw in obfuscatedUrls {
-      let url = try XCTUnwrap(URL(string: raw))
-      do {
+      let url = try #require(URL(string: raw))
+      await #expect(throws: (any Error).self) {
         _ = try await literalValidator.validateAndIssueTicket(for: url)
-        XCTFail("Expected literal SSRF block for \(raw)")
-      } catch {
-        // expected OutboundSecurityError
       }
     }
 
@@ -202,13 +198,13 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
     ])
     let boundaryValidator = OutboundURLSecurityValidator(dnsResolver: boundaryDns)
     for host in ["edge-a.example.com", "edge-b.example.com", "v6.example.com"] {
-      let url = try XCTUnwrap(URL(string: "https://\(host)/ok"))
+      let url = try #require(URL(string: "https://\(host)/ok"))
       let ticket = try await boundaryValidator.validateAndIssueTicket(for: url)
-      XCTAssertFalse(ticket.pinnedIPAddress.isEmpty)
+      #expect(!ticket.pinnedIPAddress.isEmpty)
     }
   }
 
-  func testRedirectDnsRebindingBlockedAndPinnedTicketUsed() async throws {
+  @Test func `Redirect DNS rebinding is blocked and pinned ticket is used`() async throws {
     let dns = ScriptedDNSResolver(queuesByHost: [
       "rebind.example.com": [["93.184.216.34"], ["169.254.169.254"]]
     ])
@@ -232,20 +228,21 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
       urlValidator: validator,
       transport: transport
     )
-    let startUrl = try XCTUnwrap(URL(string: "https://rebind.example.com/start"))
+    let startUrl = try #require(URL(string: "https://rebind.example.com/start"))
 
-    do {
+    await #expect {
       _ = try await client.fetch(url: startUrl)
-      XCTFail("Expected DNS rebinding across redirect to be blocked")
-    } catch OutboundSecurityError.blockedNonPublicAddress {
-      let tickets = await transport.recordedTickets
-      XCTAssertEqual(tickets.count, 1)
-      XCTAssertEqual(tickets[0].pinnedIPAddress, "93.184.216.34")
-      XCTAssertEqual(tickets[0].originalHost, "rebind.example.com")
+    } throws: { error in
+      if case OutboundSecurityError.blockedNonPublicAddress = error { return true }
+      return false
     }
+    let tickets = await transport.recordedTickets
+    #expect(tickets.count == 1)
+    #expect(tickets[0].pinnedIPAddress == "93.184.216.34")
+    #expect(tickets[0].originalHost == "rebind.example.com")
   }
 
-  func testRedirectLimitEnforcedAtNRedirMax() async throws {
+  @Test func `Redirect limit is enforced at nRedirMax`() async throws {
     let dns = ScriptedDNSResolver(queuesByHost: [
       "www.reddit.com": [["151.101.65.140"]]
     ])
@@ -272,10 +269,10 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
       urlValidator: validator,
       transport: transportAllow
     )
-    let response = try await clientAllow.fetch(
-      url: try XCTUnwrap(URL(string: "https://www.reddit.com/start")))
-    XCTAssertEqual(response.statusCode, 200)
-    XCTAssertEqual(response.redirectCount, 3)
+    let startUrl = try #require(URL(string: "https://www.reddit.com/start"))
+    let response = try await clientAllow.fetch(url: startUrl)
+    #expect(response.statusCode == 200)
+    #expect(response.redirectCount == 3)
 
     // 4th redirect exceeds n_redir_max = 3
     let transportDeny = MockPinnedTransport(steps: [
@@ -286,16 +283,12 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
       urlValidator: validator,
       transport: transportDeny
     )
-    do {
-      _ = try await clientDeny.fetch(
-        url: try XCTUnwrap(URL(string: "https://www.reddit.com/start")))
-      XCTFail("Expected redirect limit exceeded error")
-    } catch OutboundSecurityError.redirectLimitExceeded(let maxRedirects) {
-      XCTAssertEqual(maxRedirects, 3)
+    await #expect(throws: OutboundSecurityError.redirectLimitExceeded(maxRedirects: 3)) {
+      _ = try await clientDeny.fetch(url: startUrl)
     }
   }
 
-  func testStreamingResponseSizeCircuitBreaker() async throws {
+  @Test func `Streaming response size circuit breaker stops oversized payloads`() async throws {
     let dns = ScriptedDNSResolver(queuesByHost: [
       "www.reddit.com": [["151.101.65.140"]]
     ])
@@ -315,12 +308,9 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
       urlValidator: validator,
       transport: headerOversizeTransport
     )
-    do {
-      _ = try await headerClient.fetch(
-        url: try XCTUnwrap(URL(string: "https://www.reddit.com/large")))
-      XCTFail("Expected header Content-Length overflow rejection")
-    } catch OutboundSecurityError.responseSizeLimitExceeded(let maxBytes) {
-      XCTAssertEqual(maxBytes, 1024)
+    let largeUrl = try #require(URL(string: "https://www.reddit.com/large"))
+    await #expect(throws: OutboundSecurityError.responseSizeLimitExceeded(maxBytes: 1024)) {
+      _ = try await headerClient.fetch(url: largeUrl)
     }
 
     // Case 2: Chunked streaming without Content-Length aborts as soon as cumulative bytes > bMaxBytes
@@ -340,18 +330,16 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
       urlValidator: validator,
       transport: chunkedOverflowTransport
     )
-    do {
-      _ = try await chunkClient.fetch(
-        url: try XCTUnwrap(URL(string: "https://www.reddit.com/stream")))
-      XCTFail("Expected streaming byte limit overflow rejection")
-    } catch OutboundSecurityError.responseSizeLimitExceeded(let maxBytes) {
-      XCTAssertEqual(maxBytes, 1024)
+    let streamUrl = try #require(URL(string: "https://www.reddit.com/stream"))
+    await #expect(throws: OutboundSecurityError.responseSizeLimitExceeded(maxBytes: 1024)) {
+      _ = try await chunkClient.fetch(url: streamUrl)
     }
   }
 
-  func testHttpWireParserBuildsSniHostHeaderAndDecodesChunkedFrames() throws {
+  @Test func `HTTP wire parser builds SNI Host header and decodes chunked frames`() throws {
+    let originalURL = try #require(URL(string: "https://www.reddit.com/r/swift?sort=top"))
     let ticket = PinnedEndpointTicket(
-      originalURL: try XCTUnwrap(URL(string: "https://www.reddit.com/r/swift?sort=top")),
+      originalURL: originalURL,
       scheme: "https",
       originalHost: "www.reddit.com",
       port: 443,
@@ -361,22 +349,26 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
     let reqString = String(
       decoding: HTTPWireParser.buildGETRequestData(ticket: ticket, extraHeaders: [:]),
       as: UTF8.self)
-    XCTAssertTrue(reqString.contains("GET /r/swift?sort=top HTTP/1.1\r\n"))
-    XCTAssertTrue(reqString.contains("Host: www.reddit.com\r\n"))
+    #expect(reqString.contains("GET /r/swift?sort=top HTTP/1.1\r\n"))
+    #expect(reqString.contains("Host: www.reddit.com\r\n"))
 
     let rawResponse = Data(
       "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Type: text/html\r\n\r\n5\r\nHello\r\n6\r\n World\r\n0\r\n\r\n"
         .utf8)
-    let head = try XCTUnwrap(HTTPWireParser.parseHead(from: rawResponse))
-    XCTAssertEqual(head.statusCode, 200)
-    XCTAssertTrue(head.isChunked)
+    let parsedHead = try HTTPWireParser.parseHead(from: rawResponse)
+    let head = try #require(parsedHead)
+    #expect(head.statusCode == 200)
+    #expect(head.isChunked)
     var decoder = ChunkedBodyDecoder()
     let body = try decoder.append(head.bodyPrefix)
-    XCTAssertTrue(decoder.isFinished)
-    XCTAssertEqual(String(decoding: body, as: UTF8.self), "Hello World")
+    #expect(decoder.isFinished)
+    #expect(String(decoding: body, as: UTF8.self) == "Hello World")
   }
 
-  func testAllowsTunFakeIpForPublicDomainsWhileBlockingLiteralPrivateAndLocalHosts() async throws {
+  @Test
+  func `Allows TUN fake IP for public domains while blocking literal private and local hosts`()
+    async throws
+  {
     let fakeIpDns = ScriptedDNSResolver(queuesByHost: [
       "news.ycombinator.com": [["198.18.4.136"]],
       "www.v2ex.com": [["198.18.4.249"]],
@@ -384,10 +376,10 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
     ])
     let validator = OutboundURLSecurityValidator(dnsResolver: fakeIpDns)
 
-    let hnUrl = try XCTUnwrap(URL(string: "https://news.ycombinator.com/item?id=42000000"))
+    let hnUrl = try #require(URL(string: "https://news.ycombinator.com/item?id=42000000"))
     let hnTicket = try await validator.validateAndIssueTicket(for: hnUrl)
-    XCTAssertEqual(hnTicket.originalHost, "news.ycombinator.com")
-    XCTAssertEqual(hnTicket.pinnedIPAddress, "198.18.4.136")
+    #expect(hnTicket.originalHost == "news.ycombinator.com")
+    #expect(hnTicket.pinnedIPAddress == "198.18.4.136")
 
     // Literal 198.18.x.x, HTTP loopback 127.0.0.1, and .local hostnames MUST stay blocked.
     for raw in [
@@ -396,12 +388,12 @@ final class SSRFAndBoundedTransportTests: XCTestCase {
       "https://printer.local/post",
       "https://localhost/admin",
     ] {
-      let url = try XCTUnwrap(URL(string: raw))
-      do {
+      let url = try #require(URL(string: raw))
+      await #expect {
         _ = try await validator.validateAndIssueTicket(for: url)
-        XCTFail("Expected non-public block for \(raw)")
-      } catch OutboundSecurityError.blockedNonPublicAddress {
-        // expected
+      } throws: { error in
+        if case OutboundSecurityError.blockedNonPublicAddress = error { return true }
+        return false
       }
     }
   }

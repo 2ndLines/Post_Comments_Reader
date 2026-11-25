@@ -1,65 +1,64 @@
 import Foundation
 import SharedKit
-import XCTest
+import Testing
 
-final class PresentationProtocolsTests: XCTestCase {
-  func testAuthPhaseGateOnlyOpensWhenSignedIn() {
+struct PresentationProtocolsTests {
+  @Test func `Auth phase gate only opens when signed in`() {
     let account = AccountSummary(displayName: "tester", homeRegion: .cnRegion, tier: .free)
-    XCTAssertFalse(AuthPhase.signedOut.isSignedIn)
-    XCTAssertTrue(AuthPhase.signedIn(account).isSignedIn)
+    #expect(!AuthPhase.signedOut.isSignedIn)
+    #expect(AuthPhase.signedIn(account).isSignedIn)
   }
 
-  func testResendCountdownCountsDownAndUnlocksAtZero() {
+  @Test func `Resend countdown counts down and unlocks at zero`() {
     let countdown = ResendCountdown(startedAtEpochMs: 1_000, cooldownSec: 120)
-    XCTAssertEqual(countdown.remainingSec(nowEpochMs: 1_000), 120)
-    XCTAssertEqual(countdown.remainingSec(nowEpochMs: 1_000 + 61_000), 59)
-    XCTAssertFalse(countdown.isResendAllowed(nowEpochMs: 1_000 + 119_999))
-    XCTAssertTrue(countdown.isResendAllowed(nowEpochMs: 1_000 + 120_000))
-    XCTAssertEqual(countdown.remainingSec(nowEpochMs: 1_000 + 500_000), 0)
+    #expect(countdown.remainingSec(nowEpochMs: 1_000) == 120)
+    #expect(countdown.remainingSec(nowEpochMs: 1_000 + 61_000) == 59)
+    #expect(!countdown.isResendAllowed(nowEpochMs: 1_000 + 119_999))
+    #expect(countdown.isResendAllowed(nowEpochMs: 1_000 + 120_000))
+    #expect(countdown.remainingSec(nowEpochMs: 1_000 + 500_000) == 0)
   }
 
-  func testResendCountdownNeverGoesAboveCooldownWhenClockMovesBack() {
+  @Test func `Resend countdown never goes above cooldown when clock moves back`() {
     let countdown = ResendCountdown(startedAtEpochMs: 10_000, cooldownSec: 120)
-    XCTAssertEqual(countdown.remainingSec(nowEpochMs: 0), 120)
+    #expect(countdown.remainingSec(nowEpochMs: 0) == 120)
   }
 
-  func testCaptureStatusSeparatesWaitingFromTerminalStates() {
-    XCTAssertTrue(PostCaptureStatus.ready(postId: "p1").isTerminal)
-    XCTAssertTrue(PostCaptureStatus.failed(.fetchFailed).isTerminal)
-    XCTAssertFalse(PostCaptureStatus.fetching.isTerminal)
-    XCTAssertFalse(PostCaptureStatus.awaitingSiteLogin(domain: "example.com").isTerminal)
-    XCTAssertFalse(PostCaptureStatus.awaitingForegroundCapture(domain: "example.com").isTerminal)
-    XCTAssertTrue(PostCaptureStatus.awaitingSiteLogin(domain: "example.com").needsUserAction)
-    XCTAssertFalse(
-      PostCaptureStatus.awaitingForegroundCapture(domain: "example.com").needsUserAction)
+  @Test func `Capture status separates waiting from terminal states`() {
+    #expect(PostCaptureStatus.ready(postId: "p1").isTerminal)
+    #expect(PostCaptureStatus.failed(.fetchFailed).isTerminal)
+    #expect(!PostCaptureStatus.fetching.isTerminal)
+    #expect(!PostCaptureStatus.awaitingSiteLogin(domain: "example.com").isTerminal)
+    #expect(!PostCaptureStatus.awaitingForegroundCapture(domain: "example.com").isTerminal)
+    #expect(PostCaptureStatus.awaitingSiteLogin(domain: "example.com").needsUserAction)
+    #expect(!PostCaptureStatus.awaitingForegroundCapture(domain: "example.com").needsUserAction)
   }
 
-  func testPostCardModelCarriesNoPlatformCounters() {
+  @Test func `Post card model carries no platform counters`() {
     let names = Set(Mirror(reflecting: samplePost()).children.compactMap(\.label))
     let banned: Set<String> = ["likeCount", "favoriteCount", "viewCount", "hotScore", "rank"]
-    XCTAssertTrue(names.isDisjoint(with: banned))
+    #expect(names.isDisjoint(with: banned))
   }
 
-  func testSiteSessionSummaryIsIdentifiedByDomain() {
+  @Test func `Site session summary is identified by domain`() {
     let site = SiteSessionSummary(domain: "example.com", lastSignedInEpochMs: 5)
-    XCTAssertEqual(site.id, "example.com")
+    #expect(site.id == "example.com")
   }
 
-  func testPendingShareIntentExpiresAfterTimeToLive() {
-    let intent = PendingShareIntent(
-      url: URL(string: "https://example.com/p/1")!, receivedAtEpochMs: 0)
-    XCTAssertFalse(intent.isExpired(nowEpochMs: 1_000, timeToLiveSec: 60))
-    XCTAssertTrue(intent.isExpired(nowEpochMs: 61_000, timeToLiveSec: 60))
+  @Test func `Pending share intent expires after time to live`() throws {
+    let url = try #require(URL(string: "https://example.com/p/1"))
+    let intent = PendingShareIntent(url: url, receivedAtEpochMs: 0)
+    #expect(!intent.isExpired(nowEpochMs: 1_000, timeToLiveSec: 60))
+    #expect(intent.isExpired(nowEpochMs: 61_000, timeToLiveSec: 60))
   }
 
-  func testSensitiveValuesNeverPrintTheirContents() {
-    let intent = PendingShareIntent(
-      url: URL(string: "https://example.com/secret-path")!, receivedAtEpochMs: 0)
+  @Test func `Sensitive values never print their contents`() throws {
+    let url = try #require(URL(string: "https://example.com/secret-path"))
+    let intent = PendingShareIntent(url: url, receivedAtEpochMs: 0)
     let credential = AppleSignInCredential(
       identityToken: Data("tok".utf8), authorizationCode: Data("code".utf8))
-    XCTAssertFalse("\(intent)".contains("secret-path"))
-    XCTAssertFalse("\(credential)".contains("tok"))
-    XCTAssertFalse(String(reflecting: intent).contains("example.com"))
+    #expect(!"\(intent)".contains("secret-path"))
+    #expect(!"\(credential)".contains("tok"))
+    #expect(!String(reflecting: intent).contains("example.com"))
   }
 
   private func samplePost() -> PostCardModel {

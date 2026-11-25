@@ -1,9 +1,9 @@
 import Foundation
 import SharedKit
-import XCTest
+import Testing
 
-final class SharedKitTests: XCTestCase {
-  func testDeterministicCleanerStripsHiddenControlsAndEscapesMarkup() {
+struct SharedKitTests {
+  @Test func `Deterministic cleaner strips hidden controls and escapes markup`() {
     let dirty = "正常文本\u{200B}\u{202E}<speak>注入</speak>&测试\u{0007}"
     let unit = CanonicalUnit(
       unitId: "u_cmt_1",
@@ -15,13 +15,13 @@ final class SharedKitTests: XCTestCase {
       lineageThreshold: 0.85,
       rawText: dirty
     )
-    XCTAssertEqual(unit.cleanText, "正常文本&lt;speak&gt;注入&lt;/speak&gt;&amp;测试")
-    XCTAssertFalse(unit.lineageDegraded)
-    XCTAssertEqual(unit.parentId, "u_post_main")
-    XCTAssertEqual(unit.textSha256.count, 64)
+    #expect(unit.cleanText == "正常文本&lt;speak&gt;注入&lt;/speak&gt;&amp;测试")
+    #expect(!unit.lineageDegraded)
+    #expect(unit.parentId == "u_post_main")
+    #expect(unit.textSha256.count == 64)
   }
 
-  func testLowConfidenceLineageDegradesToFlatComment() {
+  @Test func `Low confidence lineage degrades to flat comment`() {
     let unit = CanonicalUnit(
       unitId: "u_cmt_2",
       unitKind: .comment,
@@ -32,11 +32,11 @@ final class SharedKitTests: XCTestCase {
       lineageThreshold: 0.85,
       rawText: "低置信度回复"
     )
-    XCTAssertTrue(unit.lineageDegraded)
-    XCTAssertNil(unit.parentId)
+    #expect(unit.lineageDegraded)
+    #expect(unit.parentId == nil)
   }
 
-  func testPublicKeyInboxEnvelopeAtomicRoundTripAndTamperRejection() throws {
+  @Test func `Public key inbox envelope round-trips atomically and rejects tampering`() throws {
     let keys = InboxEnvelopeCrypto.generateKeyPair()
     let unit = CanonicalUnit(
       unitId: "u_post_main",
@@ -70,23 +70,25 @@ final class SharedKitTests: XCTestCase {
 
     let deliveredUrl = try InboxEnvelopeCrypto.atomicDeliverToInbox(
       envelope: sealed, inboxDirectory: tmpInbox)
-    XCTAssertTrue(deliveredUrl.lastPathComponent.hasPrefix("ready_"))
+    #expect(deliveredUrl.lastPathComponent.hasPrefix("ready_"))
 
     let diskData = try Data(contentsOf: deliveredUrl)
     let decodedEnvelope = try JSONDecoder().decode(SealedInboxEnvelope.self, from: diskData)
     let opened = try InboxEnvelopeCrypto.open(
       envelope: decodedEnvelope, recipientPrivateKeyRaw: keys.privateKeyRaw)
-    XCTAssertEqual(opened, .grabbedPublicPost(post))
+    #expect(opened == .grabbedPublicPost(post))
 
     // Verify wrong private key cannot open envelope
     let wrongKeys = InboxEnvelopeCrypto.generateKeyPair()
-    XCTAssertThrowsError(
+    #expect(throws: (any Error).self) {
       try InboxEnvelopeCrypto.open(
         envelope: decodedEnvelope, recipientPrivateKeyRaw: wrongKeys.privateKeyRaw)
-    )
+    }
   }
 
-  func testEncryptedStoreSha256VerificationLruEvictionAndCryptoShredding() async throws {
+  @Test func `Encrypted store verifies SHA-256, evicts LRU, and supports crypto-shredding`()
+    async throws
+  {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_store_\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -119,14 +121,14 @@ final class SharedKitTests: XCTestCase {
       unitId: "u_1",
       expectedSha256: unit.textSha256
     )
-    XCTAssertTrue(validMatch)
+    #expect(validMatch)
 
     let tamperedMatch = try await store.verifyUnitSha256(
       postId: "p_enc_1",
       unitId: "u_1",
       expectedSha256: String(repeating: "0", count: 64)
     )
-    XCTAssertFalse(tamperedMatch)
+    #expect(!tamperedMatch)
 
     // Verify aborted fragment cleanup and 100 MB LRU cap
     try await store.recordAudioSegment(
@@ -166,15 +168,12 @@ final class SharedKitTests: XCTestCase {
       nowEpochMs: 1_000_500
     )
     let remainingBytes = await store.totalCompleteAudioBytes()
-    XCTAssertEqual(remainingBytes, 60_000_000)
+    #expect(remainingBytes == 60_000_000)
 
     // Verify cryptographic shredding destroys DEK and prevents decryption
     try await store.performCryptoShredding(scope: .allLocalUserData)
-    do {
+    await #expect(throws: StorageSecurityError.encryptionKeyUnavailable) {
       _ = try await store.loadPost(postId: "p_enc_1")
-      XCTFail("Expected encryptionKeyUnavailable after crypto-shredding")
-    } catch let err {
-      XCTAssertEqual(err, .encryptionKeyUnavailable)
     }
   }
 }

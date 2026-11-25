@@ -1,12 +1,14 @@
 import CryptoKit
 import Foundation
 import SharedKit
-import XCTest
+import Testing
 
 @testable import PostCommentsReader
 
-final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
-  func testQuotaExhaustedHandoverFinishesCurrentSegmentAndReadsRemainingOffline() async throws {
+struct OfflineFallbackRemoteAndPrivacyTests {
+  @Test func `Quota exhausted handover finishes current segment and reads remaining offline`()
+    async throws
+  {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_handover_\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -70,12 +72,12 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
 
     // Cloud segment 1 completed cleanly, then gentle earcon played, then offline units u_2 and u_3 spoken
     let spoken = await offlineSynth.recordedUtterances
-    XCTAssertEqual(
-      spoken.map(\.text),
-      [
+    #expect(
+      spoken.map(\.text) == [
         "第二段配额归零后由本机离线不断句续读的内容。",
         "第三段离线接力译文。",
-      ])
+      ]
+    )
     // The local lines follow the cloud audio on the same track; the fallback cue sits in the
     // first local lead-in instead of being played the moment the handover arrives.
     let playedEarcons = await renderBackend.playedEarcons()
@@ -83,25 +85,30 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
     let cueStarts = await renderBackend.scheduledCueStartsMs()
     let speechCount = await renderBackend.scheduledSpeechBuffers().count
     let handoverState = await engine.currentState()
-    XCTAssertFalse(playedEarcons.contains(.fallbackAlert))
-    XCTAssertEqual(cueLeadIns, [.topicSwitch, .fallbackAlert])
-    XCTAssertEqual(cueStarts.first, 0)
-    XCTAssertEqual(cueStarts.last, 300)  // after the 200 ms lead-in and the 100 ms cloud clip
-    XCTAssertEqual(speechCount, 3)
-    XCTAssertEqual(
-      handoverState,
-      .playingLocalOfflineFallback(postId: "post_handover", reason: .midPostQuotaExhaustedHandover))
+    #expect(!playedEarcons.contains(.fallbackAlert))
+    #expect(cueLeadIns == [.topicSwitch, .fallbackAlert])
+    #expect(cueStarts.first == 0)
+    #expect(cueStarts.last == 300)  // after the 200 ms lead-in and the 100 ms cloud clip
+    #expect(speechCount == 3)
+    #expect(
+      handoverState
+        == .playingLocalOfflineFallback(
+          postId: "post_handover", reason: .midPostQuotaExhaustedHandover)
+    )
     // Played to the end: the session holds, and resuming starts the post again.
     await renderBackend.advancePlayheadForTesting(byMilliseconds: 10_000)
     guard case .paused(let pausedPost, _, _) = await engine.currentState() else {
-      return XCTFail("expected paused at the end of the local reading")
+      Issue.record("expected paused at the end of the local reading")
+      return
     }
-    XCTAssertEqual(pausedPost, "post_handover")
+    #expect(pausedPost == "post_handover")
     let resume = await engine.togglePlayPause()
-    XCTAssertEqual(resume, .restartRequired(postId: "post_handover"))
+    #expect(resume == .restartRequired(postId: "post_handover"))
   }
 
-  func testOfflineFallbackZeroUpvotesKeepsOrderFiltersJunkCapsThreeAndSkipsUntranslatedForeign()
+  @Test
+  func
+    `Offline fallback keeps zero-upvote order, filters junk, caps at three, and skips untranslated foreign`()
     async throws
   {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -192,10 +199,9 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
       postId: "post_foreign_nopack", preferences: DirectorPreferences())
 
     let spokenTexts = await offlineSynth.recordedUtterances.map(\.text)
-    XCTAssertFalse(spokenTexts.contains(where: { $0.contains("日本語") }))
-    XCTAssertEqual(
-      spokenTexts,
-      [
+    #expect(!spokenTexts.contains(where: { $0.contains("日本語") }))
+    #expect(
+      spokenTexts == [
         "当前帖为未译外语内容且本地翻译不可用，已自动跳过。",
         "主帖核心问题描述与背景说明。",
         "第一条有效实测反馈内容较充实。",
@@ -204,18 +210,23 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
       ]
     )
     let readingState = await engine.currentState()
-    XCTAssertEqual(
-      readingState,
-      .playingLocalOfflineFallback(postId: "post_zero_upvotes", reason: .clientNetworkDisconnected))
+    #expect(
+      readingState
+        == .playingLocalOfflineFallback(
+          postId: "post_zero_upvotes", reason: .clientNetworkDisconnected)
+    )
     // Reading finished: paused, and the lock screen no longer extrapolates progress.
     await renderBackend.advancePlayheadForTesting(byMilliseconds: 30_000)
     guard case .paused(let pausedPost, _, _) = await engine.currentState() else {
-      return XCTFail("expected paused at the end of the local reading")
+      Issue.record("expected paused at the end of the local reading")
+      return
     }
-    XCTAssertEqual(pausedPost, "post_zero_upvotes")
+    #expect(pausedPost == "post_zero_upvotes")
   }
 
-  func testRemoteCommandTripleClickBranchingAndBookmarkConfirmation() async throws {
+  @Test func `Remote command handles single, double, triple click and bookmark confirmation`()
+    async throws
+  {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_remote_\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -277,59 +288,51 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
     // Single click pause & resume
     await router.handleSingleClickToggle()
     let pausedState = await engine.currentState()
-    XCTAssertEqual(pausedState, .paused(postId: "post_remote", chapterId: "ch_01", elapsedMs: 0))
+    #expect(pausedState == .paused(postId: "post_remote", chapterId: "ch_01", elapsedMs: 0))
     await router.handleSingleClickToggle()
     let resumedState = await engine.currentState()
-    XCTAssertEqual(
-      resumedState,
-      .playingCloudPrimary(postId: "post_remote", chapterId: "ch_01", elapsedMs: 0)
+    #expect(
+      resumedState == .playingCloudPrimary(postId: "post_remote", chapterId: "ch_01", elapsedMs: 0)
     )
-
-    // Track (from the decoded 1 s clips, not the declared durations): silence 0-200 ms,
-    // utt_1 200-1200, ch_02 opens at 1200, silence 1200-1400, utt_2 1400-2400. Positions are
-    // post-absolute; SDD §7.2 measures the previous-chapter guard inside the current chapter.
 
     // Double click -> next chapter (ch_02) start + topicSwitch earcon; the audio really moves.
     await router.handleDoubleClickNextChapter()
     let nextState = await engine.currentState()
-    XCTAssertEqual(
-      nextState,
-      .playingCloudPrimary(postId: "post_remote", chapterId: "ch_02", elapsedMs: 1_200)
+    #expect(
+      nextState == .playingCloudPrimary(postId: "post_remote", chapterId: "ch_02", elapsedMs: 1_200)
     )
     let positionAfterNext = await renderBackend.transportSnapshot().positionMs
-    XCTAssertEqual(positionAfterNext, 1_200)
-    // The topic-switch cue sits at each chapter start on the track, so landing there plays it.
+    #expect(positionAfterNext == 1_200)
     let cueStartsMs = await renderBackend.scheduledCueStartsMs()
-    XCTAssertEqual(cueStartsMs, [0, 1_200])
+    #expect(cueStartsMs == [0, 1_200])
 
     // Triple click 800 ms into ch_02 (> guard) -> rewind inside ch_02, never before its start
     await renderBackend.advancePlayheadForTesting(byMilliseconds: 800)
     await router.handleTripleClickPreviousOrRewind(prevGuardSec: 0.5, rewindStepSec: 0.5)
     let rewoundState = await engine.currentState()
-    XCTAssertEqual(
-      rewoundState,
-      .playingCloudPrimary(postId: "post_remote", chapterId: "ch_02", elapsedMs: 1_500)
+    #expect(
+      rewoundState
+        == .playingCloudPrimary(postId: "post_remote", chapterId: "ch_02", elapsedMs: 1_500)
     )
 
     // Triple click 300 ms into ch_02 (<= guard) -> previous chapter (ch_01) start
     await router.handleTripleClickPreviousOrRewind(prevGuardSec: 0.5, rewindStepSec: 0.5)
     let prevState = await engine.currentState()
-    XCTAssertEqual(
-      prevState,
-      .playingCloudPrimary(postId: "post_remote", chapterId: "ch_01", elapsedMs: 0)
+    #expect(
+      prevState == .playingCloudPrimary(postId: "post_remote", chapterId: "ch_01", elapsedMs: 0)
     )
 
     // Bookmark command -> writes encrypted bookmark + plays confirmation earcon
     try await router.handleBookmarkCommand(nowEpochMs: 1_763_600_999_000)
     let bookmarks = try await engine.bookmarksForPost(postId: "post_remote")
-    XCTAssertEqual(bookmarks.count, 1)
-    XCTAssertEqual(bookmarks[0].chapterId, "ch_01")
-    XCTAssertEqual(bookmarks[0].unitId, "u_ch1")
+    #expect(bookmarks.count == 1)
+    #expect(bookmarks[0].chapterId == "ch_01")
+    #expect(bookmarks[0].unitId == "u_ch1")
     let earconsAfterBookmark = await renderBackend.playedEarcons()
-    XCTAssertTrue(earconsAfterBookmark.contains(.bookmarkConfirm))
+    #expect(earconsAfterBookmark.contains(.bookmarkConfirm))
   }
 
-  func testLockScreenPrivacyGuardRedactsAllSensitiveMetadataWhenEnabled() async {
+  @Test func `Lock screen privacy guard redacts all sensitive metadata when enabled`() async {
     let publisher = SpyNowPlayingPublisher()
     let guardService = LockScreenPrivacyGuard(publisher: publisher)
 
@@ -347,27 +350,27 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
 
     await guardService.publish(source: sensitive, isPrivacyEnabled: false)
     let publicMeta = await publisher.latestMetadata
-    XCTAssertEqual(publicMeta?.title, "某大厂真实内部薪资架构讨论")
-    XCTAssertEqual(publicMeta?.artist, "匿名作者A")
-    XCTAssertEqual(publicMeta?.chapterTitle, "真实加班实录")
-    XCTAssertEqual(publicMeta?.hasArtwork, true)
+    #expect(publicMeta?.title == "某大厂真实内部薪资架构讨论")
+    #expect(publicMeta?.artist == "匿名作者A")
+    #expect(publicMeta?.chapterTitle == "真实加班实录")
+    #expect(publicMeta?.hasArtwork == true)
 
     await guardService.publish(source: sensitive, isPrivacyEnabled: true)
     let redactedMeta = await publisher.latestMetadata
-    XCTAssertEqual(redactedMeta?.title, "私密收听中")
-    XCTAssertNil(redactedMeta?.artist)
-    XCTAssertNil(redactedMeta?.chapterTitle)
-    XCTAssertNil(redactedMeta?.subtitleSnippet)
-    XCTAssertEqual(redactedMeta?.hasArtwork, false)
-    XCTAssertFalse(
-      LockScreenPrivacyGuard.shouldRenderTranscriptCards(
+    #expect(redactedMeta?.title == "私密收听中")
+    #expect(redactedMeta?.artist == nil)
+    #expect(redactedMeta?.chapterTitle == nil)
+    #expect(redactedMeta?.subtitleSnippet == nil)
+    #expect(redactedMeta?.hasArtwork == false)
+    #expect(
+      !LockScreenPrivacyGuard.shouldRenderTranscriptCards(
         isAppForeground: false, isDeviceUnlocked: true)
     )
-    XCTAssertFalse(
-      LockScreenPrivacyGuard.shouldRenderTranscriptCards(
+    #expect(
+      !LockScreenPrivacyGuard.shouldRenderTranscriptCards(
         isAppForeground: true, isDeviceUnlocked: false)
     )
-    XCTAssertTrue(
+    #expect(
       LockScreenPrivacyGuard.shouldRenderTranscriptCards(
         isAppForeground: true, isDeviceUnlocked: true)
     )
