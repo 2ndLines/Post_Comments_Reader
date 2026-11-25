@@ -6,4 +6,7 @@ import SharedKit
 protocol PlaybackResuming: Sendable {
   func resumePlayback() async
   func setPlaybackRate(_ rate: Double) async
+  /// The playback core decides what a tap means from its live transport state, never from a
+  /// screen snapshot that may be half a second old.
+  func togglePlayPause() async -> PlaybackToggleOutcome
 }

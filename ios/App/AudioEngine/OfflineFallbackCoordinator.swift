@@ -18,7 +18,11 @@ public actor OfflineFallbackCoordinator {
   private let speechSynthesizer: any OfflineSpeechSynthesizing
   private let textTranslator: any OfflineTextTranslating
   private let mixer: AudioMixerPipeline
-  private let config: AudioRuntimeConfig
+  let config: AudioRuntimeConfig
+  /// Bumped by `stopSpeaking()`; a reading loop that sees a newer value stops at once.
+  private var readingGeneration: UInt64 = 0
+  private var isPaused = false
+  private var pauseWaiters: [CheckedContinuation<Void, Never>] = []
 
   public init(
     postStore: any EncryptedPostStoring,
@@ -36,8 +40,52 @@ public actor OfflineFallbackCoordinator {
     self.config = config
   }
 
+  /// Cancels the reading in progress: the current utterance is cut and no further unit is spoken.
   public func stopSpeaking() async {
+    readingGeneration &+= 1
+    releasePauseWaiters()
     await speechSynthesizer.stopSpeaking()
+  }
+
+  /// Holds the reading mid-utterance; the loop waits instead of moving on to the next unit.
+  public func pauseSpeaking() async {
+    isPaused = true
+    await speechSynthesizer.pauseSpeaking()
+  }
+
+  public func continueSpeaking() async {
+    releasePauseWaiters()
+    await speechSynthesizer.continueSpeaking()
+  }
+
+  private func releasePauseWaiters() {
+    isPaused = false
+    let waiters = pauseWaiters
+    pauseWaiters.removeAll()
+    for waiter in waiters { waiter.resume() }
+  }
+
+  /// Speaks one line on behalf of the reading started at `generation`, honouring pause and stop.
+  private func speak(_ text: String, languageCode: String, rate: Double, generation: UInt64)
+    async throws
+  {
+    try ensureCurrent(generation)
+    while isPaused {
+      await withCheckedContinuation { pauseWaiters.append($0) }
+      try ensureCurrent(generation)
+    }
+    try await speechSynthesizer.speak(text: text, languageCode: languageCode, rate: rate)
+    try ensureCurrent(generation)
+  }
+
+  private func ensureCurrent(_ generation: UInt64) throws {
+    if generation != readingGeneration { throw CancellationError() }
+  }
+
+  private func beginReading() -> UInt64 {
+    readingGeneration &+= 1
+    isPaused = false
+    return readingGeneration
   }
 
   public func executeQuotaExhaustedHandover(
@@ -46,14 +94,12 @@ public actor OfflineFallbackCoordinator {
     targetLanguage: TargetLanguageCode,
     playbackRate: Double
   ) async throws {
+    let generation = beginReading()
     await mixer.playEarcon(.fallbackAlert)
     for unit in handoverUnits {
       let text = try await integrityGate.verifyHandoverUnit(postId: postId, handoverUnit: unit)
-      try await speechSynthesizer.speak(
-        text: text,
-        languageCode: targetLanguage.rawValue,
-        rate: playbackRate
-      )
+      try await speak(
+        text, languageCode: targetLanguage.rawValue, rate: playbackRate, generation: generation)
     }
   }
 
@@ -62,8 +108,10 @@ public actor OfflineFallbackCoordinator {
     candidatePostIds: [String],
     languagePrefs: LanguagePreferences,
     playbackRate: Double,
-    reason: OfflineFallbackReason
+    reason: OfflineFallbackReason,
+    onReadingPost: (@Sendable (String) async -> Void)? = nil
   ) async throws -> OfflineFallbackOutcome {
+    let generation = beginReading()
     await mixer.playEarcon(.fallbackAlert)
     let queue = [startingPostId] + candidatePostIds.filter { $0 != startingPostId }
     var skipped: [String] = []
@@ -73,10 +121,12 @@ public actor OfflineFallbackCoordinator {
         skipped.append(postId)
         continue
       }
+      await onReadingPost?(post.postId)
       if let spokenCount = try await tryPlayCachedPost(
         post: post,
         languagePrefs: languagePrefs,
-        playbackRate: playbackRate
+        playbackRate: playbackRate,
+        generation: generation
       ) {
         return OfflineFallbackOutcome(
           activePostId: post.postId,
@@ -96,48 +146,20 @@ public actor OfflineFallbackCoordinator {
     )
   }
 
-  public func selectOfflineUnits(for post: CanonicalPost) -> [CanonicalUnit] {
-    let skipVideoTranscript = post.videoChapter.videoChapterMode == .skipBgm
-    let mainUnits = post.units.filter { unit in
-      if unit.unitKind == .videoTranscript { return !skipVideoTranscript }
-      return unit.unitKind == .postBody
-    }
-    let rawComments = post.units.filter { $0.unitKind == .comment }
-    let hasPositiveUpvotes = rawComments.contains { $0.upvotes > 0 }
-    let filtered = rawComments.enumerated().filter { !isLowInfoJunk($0.element) }
-
-    let ordered: [CanonicalUnit]
-    if hasPositiveUpvotes {
-      ordered =
-        filtered
-        .sorted { lhs, rhs in
-          if lhs.element.upvotes != rhs.element.upvotes {
-            return lhs.element.upvotes > rhs.element.upvotes
-          }
-          return lhs.offset < rhs.offset
-        }
-        .map(\.element)
-    } else {
-      ordered = filtered.map(\.element)
-    }
-    return mainUnits + Array(ordered.prefix(config.nBrief))
-  }
-
   private func tryPlayCachedPost(
     post: CanonicalPost,
     languagePrefs: LanguagePreferences,
-    playbackRate: Double
+    playbackRate: Double,
+    generation: UInt64
   ) async throws -> Int? {
     let targetLang = languagePrefs.targetLang.rawValue
     guard
       let sourceLang = post.detectedSourceLang?.trimmingCharacters(in: .whitespacesAndNewlines),
       !sourceLang.isEmpty
     else {
-      try await speechSynthesizer.speak(
-        text: Self.skipForeignNoticeText,
-        languageCode: targetLang,
-        rate: playbackRate
-      )
+      try await speak(
+        Self.skipForeignNoticeText, languageCode: targetLang, rate: playbackRate,
+        generation: generation)
       return nil
     }
 
@@ -146,17 +168,16 @@ public actor OfflineFallbackCoordinator {
       return try await speakSameLanguageUnits(
         for: post,
         languageCode: sourceLang,
-        playbackRate: playbackRate
+        playbackRate: playbackRate,
+        generation: generation
       )
     }
 
     let hasPack = await textTranslator.isLanguagePackAvailable(from: sourceLang, to: targetLang)
     guard hasPack else {
-      try await speechSynthesizer.speak(
-        text: Self.skipForeignNoticeText,
-        languageCode: targetLang,
-        rate: playbackRate
-      )
+      try await speak(
+        Self.skipForeignNoticeText, languageCode: targetLang, rate: playbackRate,
+        generation: generation)
       return nil
     }
 
@@ -164,23 +185,23 @@ public actor OfflineFallbackCoordinator {
       for: post,
       sourceLang: sourceLang,
       targetLang: targetLang,
-      playbackRate: playbackRate
+      playbackRate: playbackRate,
+      generation: generation
     )
   }
 
   private func speakSameLanguageUnits(
     for post: CanonicalPost,
     languageCode: String,
-    playbackRate: Double
+    playbackRate: Double,
+    generation: UInt64
   ) async throws -> Int {
     let units = selectOfflineUnits(for: post)
     for unit in units {
       let text =
         unit.mediaOnlyType == .image && unit.cleanText.isEmpty
         ? Self.imageOnlyNoticeText : unit.cleanText
-      try await speechSynthesizer.speak(
-        text: text, languageCode: languageCode, rate: playbackRate
-      )
+      try await speak(text, languageCode: languageCode, rate: playbackRate, generation: generation)
     }
     return units.count
   }
@@ -189,40 +210,23 @@ public actor OfflineFallbackCoordinator {
     for post: CanonicalPost,
     sourceLang: String,
     targetLang: String,
-    playbackRate: Double
+    playbackRate: Double,
+    generation: UInt64
   ) async throws -> Int {
     let units = selectOfflineUnits(for: post)
     for unit in units {
       if unit.mediaOnlyType == .image && unit.cleanText.isEmpty {
-        try await speechSynthesizer.speak(
-          text: Self.imageOnlyNoticeText, languageCode: targetLang, rate: playbackRate
-        )
+        try await speak(
+          Self.imageOnlyNoticeText, languageCode: targetLang, rate: playbackRate,
+          generation: generation)
       } else {
         let translated = try await textTranslator.translate(
           text: unit.cleanText, from: sourceLang, to: targetLang
         )
-        try await speechSynthesizer.speak(
-          text: translated, languageCode: targetLang, rate: playbackRate
-        )
+        try await speak(
+          translated, languageCode: targetLang, rate: playbackRate, generation: generation)
       }
     }
     return units.count
-  }
-
-  private func isLowInfoJunk(_ unit: CanonicalUnit) -> Bool {
-    guard unit.mediaOnlyType == .none else { return false }
-    let visible = unit.cleanText.filter { !$0.isWhitespace && !$0.isNewline }
-    guard visible.count >= config.minOfflineInfoGraphemes else { return true }
-    var counts: [Character: Int] = [:]
-    for char in visible { counts[char, default: 0] += 1 }
-    guard counts.count > 1 else { return true }
-    let total = Double(visible.count)
-    var entropy = 0.0
-    for count in counts.values {
-      let probability = Double(count) / total
-      entropy -= probability * log(probability)
-    }
-    let normalizedEntropy = entropy / log(total)
-    return normalizedEntropy < 0.15
   }
 }

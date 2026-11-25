@@ -34,6 +34,16 @@ actor StubPlaybackController: PlaybackControlling, PlaybackResuming, PlaybackSee
     resumedAt = Date()
   }
 
+  func togglePlayPause() async -> PlaybackToggleOutcome {
+    guard postId != nil else { return .ignored }
+    if resumedAt != nil {
+      await pausePlayback()
+      return .paused
+    }
+    await resumePlayback()
+    return .resumed
+  }
+
   func seek(toMilliseconds position: Int) async {
     elapsedBeforeMs = max(0, position)
     if resumedAt != nil { resumedAt = Date() }

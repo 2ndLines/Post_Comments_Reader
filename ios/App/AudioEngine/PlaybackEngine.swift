@@ -2,7 +2,14 @@ import Foundation
 import SharedKit
 
 /// Complete actor-isolated WBS-B2 audio playback, verification, mixing, and offline fallback engine.
+///
+/// Transport truth has exactly two owners: `session` (the listener's intent, the stream phase and
+/// the source mode) and the render backend (what is audible and where the playhead is). The public
+/// `PlaybackSessionState` is always derived from both, never stored, and every command re-checks
+/// `activeGeneration` after each suspension point so an older start cannot overwrite a newer one.
 public actor PlaybackEngine: PlaybackControlling {
+  static let transportMonitorIntervalMs = 500
+
   let postStore: any EncryptedPostStoring
   let sseClient: SseStreamingOrchestrationClient
   private let integrityGate: IntegrityAssertionGate
@@ -15,14 +22,15 @@ public actor PlaybackEngine: PlaybackControlling {
   private let utteranceExecutor: PlaybackUtteranceExecutor
   let remotePostLoader: (@Sendable (String) async throws -> CanonicalPost?)?
 
-  var state: PlaybackSessionState = .idle
+  var session = PlaybackSessionModel()
   var timeline = PlaybackTimelineTracker()
   var languagePrefs = LanguagePreferences()
   var candidateOfflinePostIds: [String] = []
   var playbackRate = 1.0
   var isLockScreenPrivacyEnabled = false
   var activeGeneration: UInt64 = 0
-  var isStreamingActive = false
+  var lastPublishedState: PlaybackSessionState = .idle
+  var transportMonitor: Task<Void, Never>?
 
   public init(
     postStore: any EncryptedPostStoring,
@@ -57,23 +65,6 @@ public actor PlaybackEngine: PlaybackControlling {
     _ = config
   }
 
-  public func currentState() async -> PlaybackSessionState {
-    let nowMs = await clock.nowEpochMs()
-    let elapsed = timeline.liveElapsedMs(nowEpochMs: nowMs, playbackRate: playbackRate)
-    if !isStreamingActive, timeline.clockAnchorEpochMs != nil, timeline.totalDurationMs > 0,
-      elapsed >= timeline.totalDurationMs
-    {
-      timeline.currentChapterElapsedMs = timeline.totalDurationMs
-      timeline.clockAnchorEpochMs = nil
-      if let postId = timeline.activePostId {
-        let chapterId = timeline.activeChapter?.chapterId ?? "ch_01"
-        state = .paused(postId: postId, chapterId: chapterId, elapsedMs: timeline.totalDurationMs)
-        return state
-      }
-    }
-    return timeline.resolvedState(current: state, nowEpochMs: nowMs, playbackRate: playbackRate)
-  }
-
   public func configureLanguagePreferences(_ prefs: LanguagePreferences) { languagePrefs = prefs }
 
   public func setPerPostOverride(_ overrideMode: PerPostOverride) {
@@ -91,10 +82,6 @@ public actor PlaybackEngine: PlaybackControlling {
   }
 
   public func setPlaybackRate(_ rate: Double) async {
-    let nowMs = await clock.nowEpochMs()
-    timeline.bankElapsed(
-      nowEpochMs: nowMs, playbackRate: playbackRate, keepRunning: timeline.clockAnchorEpochMs != nil
-    )
     playbackRate = min(3.0, max(0.5, rate))
     await mixer.setPlaybackRate(playbackRate)
     await publishNowPlayingMetadata()
@@ -117,40 +104,51 @@ public actor PlaybackEngine: PlaybackControlling {
   }
 
   public func startPlayback(postId: String, preferences: DirectorPreferences) async throws {
-    activeGeneration &+= 1
-    let generation = activeGeneration
-    let pausedDuringStart = pauseRequestedBeforeStart(postId: postId)
-    await mixer.stopRendering()
-    await offlineCoordinator.stopSpeaking()
-    state = .buffering(postId: postId)
-    if let pausedDuringStart {
-      state = pausedDuringStart
-      await mixer.pauseRendering()
-    }
+    // A pause tapped after `preparePlayback` but before this start is the listener's intent.
+    let keepsPreparedPause =
+      session.postId == postId && session.intent == .paused && session.phase == .idle
+    let generation = await beginSession(
+      postId: postId, intent: keepsPreparedPause ? .paused : .playing)
     guard await networkMonitor.isConnected() else {
-      try await runOfflineFallback(startingPostId: postId, reason: .clientNetworkDisconnected)
+      try await runOfflineFallback(
+        startingPostId: postId, reason: .clientNetworkDisconnected, generation: generation)
       return
     }
-    let post = try await resolveLocalOrRemotePost(postId: postId)
+    let post: CanonicalPost
+    do {
+      post = try await resolveLocalOrRemotePost(postId: postId)
+    } catch {
+      if generation == activeGeneration { session.phase = .failed }
+      throw error
+    }
     guard generation == activeGeneration else { return }
-    let nowMs = await clock.nowEpochMs()
-    try await postStore.savePost(post, nowEpochMs: nowMs)
+    try await postStore.savePost(post, nowEpochMs: await clock.nowEpochMs())
+    guard generation == activeGeneration else { return }
     timeline.resetForPost(post)
+    session.phase = .streaming
     await mixer.setPlaybackRate(playbackRate)
     await publishNowPlayingMetadata()
-    isStreamingActive = true
-    defer {
-      if generation == activeGeneration { isStreamingActive = false }
-    }
     do {
       try await streamAndVerifyPost(post: post, preferences: preferences, generation: generation)
+      if generation == activeGeneration, session.phase == .streaming { session.phase = .finished }
     } catch let err as AudioEngineError {
       guard generation == activeGeneration else { return }
-      isStreamingActive = false
-      try await handleStreamFailure(err, postId: postId)
+      try await handleStreamFailure(err, postId: postId, generation: generation)
     } catch is CancellationError {
       return
     }
+  }
+
+  /// Stops whatever was playing and opens a new generation for `postId`.
+  func beginSession(postId: String, intent: PlaybackTransportIntent) async -> UInt64 {
+    activeGeneration &+= 1
+    let generation = activeGeneration
+    session.begin(postId: postId, intent: intent)
+    await mixer.stopRendering()
+    await offlineCoordinator.stopSpeaking()
+    if intent == .paused { await mixer.pauseRendering() }
+    startTransportMonitor(generation: generation)
+    return generation
   }
 
   func resolveLocalOrRemotePost(postId: String) async throws -> CanonicalPost {
@@ -161,31 +159,6 @@ public actor PlaybackEngine: PlaybackControlling {
       return fetched
     }
     throw AudioEngineError.postNotFoundLocally(postId: postId)
-  }
-
-  public func pausePlayback() async {
-    let nowMs = await clock.nowEpochMs()
-    let paused = timeline.applyPause(current: state, nowEpochMs: nowMs, playbackRate: playbackRate)
-    if paused != state {
-      await mixer.pauseRendering()
-      await offlineCoordinator.stopSpeaking()
-      state = paused
-    }
-    await publishNowPlayingMetadata()
-  }
-
-  public func resumePlayback() async {
-    let nowMs = await clock.nowEpochMs()
-    if case .paused(let postId, let chapterId, let elapsedMs) = state,
-      timeline.totalDurationMs > 0, elapsedMs >= timeline.totalDurationMs
-    {
-      state = .paused(postId: postId, chapterId: chapterId, elapsedMs: 0)
-    }
-    let resumed = timeline.applyResume(current: state, nowEpochMs: nowMs)
-    guard resumed != state else { return }
-    await mixer.resumeRendering()
-    state = resumed
-    await publishNowPlayingMetadata()
   }
 
   public func setLockScreenPrivacyEnabled(_ isEnabled: Bool) async {
@@ -203,58 +176,60 @@ public actor PlaybackEngine: PlaybackControlling {
     )
     for try await item in stream {
       guard generation == activeGeneration, !Task.isCancelled else { return }
-      try await handleStreamEvent(item.event, postId: post.postId)
+      try await handleStreamEvent(item.event, postId: post.postId, generation: generation)
     }
   }
 
-  private func handleStreamEvent(_ event: SseStreamEvent, postId: String) async throws {
+  private func handleStreamEvent(_ event: SseStreamEvent, postId: String, generation: UInt64)
+    async throws
+  {
     switch event {
     case .sessionMeta(let meta):
       timeline.applySessionMeta(meta)
     case .videoChapterDirective:
       break
     case .chapterOpen(let chapter):
-      if timeline.recordChapterOpen(chapter) {
+      let trackEndMs = await mixer.transportSnapshot().scheduledEndMs
+      guard generation == activeGeneration else { return }
+      if timeline.recordChapterOpen(chapter, trackEndMs: trackEndMs) {
         await mixer.playEarcon(chapter.earconCue.localEarcon)
       }
     case .utteranceReady(let utt):
-      if try await utteranceExecutor.verifyFetchAndRender(utterance: utt, postId: postId) {
-        timeline.isUsingHedgedSecondary = true
-      }
-      await sseClient.acknowledgeUtterance(seq: utt.utteranceSeq)
-      let nowMs = await clock.nowEpochMs()
-      timeline.recordUtterance(utt, nowEpochMs: nowMs)
-      state = timeline.nextPlayingState(current: state)
-      await publishNowPlayingMetadata()
+      try await renderUtterance(utt, postId: postId, generation: generation)
     case .meteringCheckpoint(let ckpt):
       timeline.applyCheckpoint(ckpt)
     case .quotaExhaustedHandover(let handover):
-      try await handleQuotaHandover(handover, postId: postId)
+      try await handleQuotaHandover(handover, postId: postId, generation: generation)
     }
   }
 
-  private func handleQuotaHandover(_ handover: QuotaExhaustedHandoverEvent, postId: String)
+  private func renderUtterance(_ utt: UtteranceReadyEvent, postId: String, generation: UInt64)
     async throws
   {
-    timeline.remainingQuotaMs = handover.remainingQuotaMs
-    try await offlineCoordinator.executeQuotaExhaustedHandover(
-      postId: postId, handoverUnits: handover.handoverUnits,
-      targetLanguage: languagePrefs.targetLang, playbackRate: playbackRate
-    )
-    state = .playingLocalOfflineFallback(postId: postId, reason: .midPostQuotaExhaustedHandover)
+    let outcome = try await utteranceExecutor.verifyFetchAndRender(utterance: utt, postId: postId)
+    guard generation == activeGeneration else { return }
+    if outcome.usedHedgedSecondary { timeline.isUsingHedgedSecondary = true }
+    timeline.recordUtterance(utt, span: outcome.span)
+    await sseClient.acknowledgeUtterance(seq: utt.utteranceSeq)
     await publishNowPlayingMetadata()
   }
 
-  private func handleStreamFailure(_ error: AudioEngineError, postId: String) async throws {
-    if case .integrityViolation(let badPostId, let unitId) = error {
+  private func handleStreamFailure(_ error: AudioEngineError, postId: String, generation: UInt64)
+    async throws
+  {
+    if case .integrityViolation(_, let unitId) = error {
       await mixer.stopRendering()
-      timeline.clockAnchorEpochMs = nil
-      state = .haltedIntegrityViolation(postId: badPostId, unitId: unitId)
+      session.haltedUnitId = unitId
+      await publishNowPlayingMetadata()
       throw error
     }
     if PlaybackTimelineTracker.isNonFallbackError(error) {
+      // Audio already scheduled keeps playing; once it drains, resuming restarts the stream.
+      session.phase = .failed
+      await publishNowPlayingMetadata()
       throw error
     }
-    try await runOfflineFallback(startingPostId: postId, reason: .serverAllRoutesUnavailable)
+    try await runOfflineFallback(
+      startingPostId: postId, reason: .serverAllRoutesUnavailable, generation: generation)
   }
 }

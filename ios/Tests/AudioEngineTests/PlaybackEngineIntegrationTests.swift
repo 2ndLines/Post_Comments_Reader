@@ -133,11 +133,9 @@ struct PlaybackEngineIntegrationTests {
     }
 
     try await engine.startOfflineReading(postId: post.postId)
+    // The local reading has returned: the session holds instead of claiming it still plays.
     let offlineState = await engine.currentState()
-    #expect(
-      offlineState
-        == .playingLocalOfflineFallback(
-          postId: post.postId, reason: .midPostQuotaExhaustedHandover))
+    #expect(offlineState == .paused(postId: post.postId, chapterId: "ch_01", elapsedMs: 0))
     #expect(!(await speech.spoken).isEmpty)
   }
 }

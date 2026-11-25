@@ -151,12 +151,7 @@ final class NowPlayingViewModel: ObservableObject {
 
   func togglePlayPause() async {
     guard display.controlsEnabled else { return }
-    if display.isPlaying || display.isBuffering {
-      // Buffering means a stream is already starting: pause it rather than restarting from zero.
-      await controller.pausePlayback()
-    } else if display.isPaused {
-      await resumer.resumePlayback()
-    } else if let postId = display.postId {
+    if case .restartRequired(let postId) = await resumer.togglePlayPause() {
       await restartCurrentPost(postId: postId, prefs: preferences)
     }
     await refresh()

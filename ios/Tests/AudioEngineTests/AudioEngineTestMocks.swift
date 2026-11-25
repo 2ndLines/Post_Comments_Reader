@@ -205,6 +205,35 @@ final actor MockOfflineSpeechSynthesizer: OfflineSpeechSynthesizing {
   func stopSpeaking() async {}
 }
 
+/// Speech that blocks until the test finishes each utterance, so pause / resume / cancel can be
+/// exercised while a local reading is genuinely in progress.
+final actor GatedOfflineSpeechSynthesizer: OfflineSpeechSynthesizing {
+  private(set) var startedTexts: [String] = []
+  private(set) var pauseCount = 0
+  private(set) var continueCount = 0
+  private var pending: CheckedContinuation<Void, Never>?
+
+  func speak(text: String, languageCode: String, rate: Double) async throws {
+    startedTexts.append(text)
+    await withCheckedContinuation { pending = $0 }
+  }
+
+  func stopSpeaking() async { finishCurrentUtterance() }
+  func pauseSpeaking() async { pauseCount += 1 }
+  func continueSpeaking() async { continueCount += 1 }
+
+  func finishCurrentUtterance() {
+    pending?.resume()
+    pending = nil
+  }
+
+  func waitUntilStarted(count: Int) async {
+    for _ in 0..<200 where startedTexts.count < count {
+      try? await Task.sleep(nanoseconds: 5_000_000)
+    }
+  }
+}
+
 final actor MockOfflineTextTranslator: OfflineTextTranslating {
   private let supportedPairs: Set<String>
   private(set) var translatedInputs: [String] = []

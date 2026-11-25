@@ -69,7 +69,7 @@ public actor AudioMixerPipeline {
     chapterId: String,
     pauseBeforeMs: Int,
     durationMs: Int
-  ) async throws {
+  ) async throws -> RenderedTrackSpan {
     if pauseBeforeMs > 0 {
       let silence = SilenceFrameGenerator.generate(
         pauseBeforeMs: pauseBeforeMs,
@@ -79,9 +79,10 @@ public actor AudioMixerPipeline {
     }
     let decoded = try AudioPayloadDecoder.decode(audioData)
     let limited = limiter.process(buffer: decoded)
-    await renderBackend.scheduleSpeechBuffer(
+    let span = await renderBackend.scheduleSpeechBuffer(
       limited, utteranceId: utteranceId, chapterId: chapterId)
-    enqueuePreloadDuration(durationMs: durationMs)
+    enqueuePreloadDuration(durationMs: span.durationMs)
+    return span
   }
 
   public func setPlaybackRate(_ rate: Double) async {
@@ -108,6 +109,17 @@ public actor AudioMixerPipeline {
   public func stopRendering() async {
     await renderBackend.stop()
     bufferedDurationMs = 0
+  }
+
+  public func seekRendering(toMilliseconds positionMs: Int) async {
+    await renderBackend.seek(toMilliseconds: positionMs)
+  }
+
+  /// The only authority on what is audible and where the playhead is.
+  public func transportSnapshot() async -> RenderTransportSnapshot {
+    let snapshot = await renderBackend.transportSnapshot()
+    bufferedDurationMs = max(0, snapshot.scheduledEndMs - snapshot.positionMs)
+    return snapshot
   }
 
   public func fetchAudioWithHedgedBackup(

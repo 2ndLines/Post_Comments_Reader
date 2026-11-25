@@ -20,6 +20,18 @@ private actor SpyController: PlaybackControlling, PlaybackResuming, PlaybackSeek
   }
   func pausePlayback() async { calls.append("pause") }
   func resumePlayback() async { calls.append("resume") }
+  func togglePlayPause() async -> PlaybackToggleOutcome {
+    switch state {
+    case .paused:
+      calls.append("resume")
+      return .resumed
+    case .idle, .haltedIntegrityViolation:
+      return .ignored
+    default:
+      calls.append("pause")
+      return .paused
+    }
+  }
   func setPlaybackRate(_ rate: Double) async { calls.append("rate:\(rate)") }
   func seek(toMilliseconds position: Int) async { calls.append("seek:\(position)") }
   func handleRemoteNextChapter() async { calls.append("next") }

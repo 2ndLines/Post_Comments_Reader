@@ -31,44 +31,102 @@ public struct RenderedBufferEntry: Sendable, Equatable {
   public let buffer: PcmAudioBuffer
 }
 
+/// Where a scheduled utterance landed on the speech track, measured from the decoded audio itself.
+public struct RenderedTrackSpan: Sendable, Equatable {
+  public let startMs: Int
+  public let durationMs: Int
+
+  public init(startMs: Int, durationMs: Int) {
+    self.startMs = startMs
+    self.durationMs = durationMs
+  }
+}
+
+/// The render backend's account of what is actually audible. It is the single source of truth for
+/// playback position: nothing else in the engine may advance a clock of its own.
+public struct RenderTransportSnapshot: Sendable, Equatable {
+  /// Rendered position on the speech track (silence gaps included), independent of playback rate.
+  public let positionMs: Int
+  /// End of all audio handed to the backend so far.
+  public let scheduledEndMs: Int
+  /// Scheduled speech is being rendered right now (not paused, not suspended, not starved).
+  public let isRendering: Bool
+  /// The system took the output away (interruption, headphones unplugged, media reset).
+  public let isSuspendedBySystem: Bool
+
+  public init(positionMs: Int, scheduledEndMs: Int, isRendering: Bool, isSuspendedBySystem: Bool) {
+    self.positionMs = positionMs
+    self.scheduledEndMs = scheduledEndMs
+    self.isRendering = isRendering
+    self.isSuspendedBySystem = isSuspendedBySystem
+  }
+
+  public static let empty = RenderTransportSnapshot(
+    positionMs: 0, scheduledEndMs: 0, isRendering: false, isSuspendedBySystem: false)
+
+  public var hasDrained: Bool { scheduledEndMs > 0 && positionMs >= scheduledEndMs }
+}
+
+/// A single speech track plus an independent earcon lane. `pause` / `resume` express the listener's
+/// intent and are sticky: appending audio never resumes a paused track.
 public protocol AudioRenderBackend: Sendable {
+  @discardableResult
   func scheduleSpeechBuffer(_ buffer: PcmAudioBuffer, utteranceId: String, chapterId: String) async
+    -> RenderedTrackSpan
   func scheduleSilenceBuffer(_ buffer: PcmAudioBuffer) async
   func playEarcon(_ cue: EarconCue, buffer: PcmAudioBuffer) async
   func setPlaybackRate(_ rate: Double) async
   func pause() async
   func resume() async
   func stop() async
+  func seek(toMilliseconds positionMs: Int) async
+  func transportSnapshot() async -> RenderTransportSnapshot
 }
 
-extension AudioRenderBackend {
-  public func setPlaybackRate(_ rate: Double) async {}
-}
-
-/// Deterministic headless audio render spy/backend for Simulator & unit testing.
+/// Deterministic headless backend for unit tests: the playhead only moves when a test advances it,
+/// and only while the track is actually rendering, mirroring the production semantics.
 public actor InMemoryAudioRenderBackend: AudioRenderBackend {
+  private static let ledgerSampleRateHz = 48_000
   private var speechEntries: [RenderedBufferEntry] = []
   private var silenceBuffers: [PcmAudioBuffer] = []
   private var earcons: [EarconCue] = []
+  private var ledger = SpeechTrackLedger(
+    sampleRateHz: InMemoryAudioRenderBackend.ledgerSampleRateHz)
   private(set) var isPaused = false
   private(set) var isStopped = false
+  private(set) var isSuspendedBySystem = false
+  private(set) var playbackRate = 1.0
 
   public init() {}
 
+  @discardableResult
   public func scheduleSpeechBuffer(_ buffer: PcmAudioBuffer, utteranceId: String, chapterId: String)
+    -> RenderedTrackSpan
   {
     isStopped = false
     speechEntries.append(
       RenderedBufferEntry(utteranceId: utteranceId, chapterId: chapterId, buffer: buffer)
     )
+    let segment = ledger.append(frameCount: frames(of: buffer), isSilence: false)
+    ledger.markAllScheduled()
+    return RenderedTrackSpan(
+      startMs: ledger.milliseconds(fromFrames: segment.startFrame),
+      durationMs: ledger.milliseconds(fromFrames: segment.frameCount))
   }
 
   public func scheduleSilenceBuffer(_ buffer: PcmAudioBuffer) {
     silenceBuffers.append(buffer)
+    ledger.append(frameCount: frames(of: buffer), isSilence: true)
+    ledger.markAllScheduled()
   }
 
   public func playEarcon(_ cue: EarconCue, buffer: PcmAudioBuffer) {
+    guard !isPaused, !isSuspendedBySystem else { return }
     earcons.append(cue)
+  }
+
+  public func setPlaybackRate(_ rate: Double) {
+    playbackRate = rate
   }
 
   public func pause() {
@@ -78,11 +136,45 @@ public actor InMemoryAudioRenderBackend: AudioRenderBackend {
   public func resume() {
     isPaused = false
     isStopped = false
+    isSuspendedBySystem = false
   }
 
   public func stop() {
     isStopped = true
     isPaused = false
+    isSuspendedBySystem = false
+    ledger.reset()
+  }
+
+  public func seek(toMilliseconds positionMs: Int) {
+    ledger.beginRun(atFrame: ledger.frames(fromMilliseconds: positionMs))
+    ledger.markAllScheduled()
+  }
+
+  public func transportSnapshot() -> RenderTransportSnapshot {
+    RenderTransportSnapshot(
+      positionMs: ledger.positionMs, scheduledEndMs: ledger.endMs,
+      isRendering: isAudible && ledger.lastKnownFrame < ledger.endFrame,
+      isSuspendedBySystem: isSuspendedBySystem)
+  }
+
+  /// Test hook: lets wall-clock time pass. Track time advances only while audio is audible.
+  public func advancePlayheadForTesting(byMilliseconds elapsedMs: Int) {
+    guard isAudible else { return }
+    let target = ledger.lastKnownFrame + ledger.frames(fromMilliseconds: elapsedMs)
+    ledger.observe(nodeSampleTime: target - ledger.runOriginFrame)
+  }
+
+  /// Test hook: the system takes the audio session away (phone call, headphones unplugged).
+  public func simulateSystemSuspensionForTesting() {
+    isSuspendedBySystem = true
+  }
+
+  private var isAudible: Bool { !isPaused && !isStopped && !isSuspendedBySystem }
+
+  private func frames(of buffer: PcmAudioBuffer) -> Int {
+    let seconds = Double(buffer.frameCount) / Double(max(1, buffer.sampleRateHz))
+    return Int((seconds * Double(Self.ledgerSampleRateHz)).rounded())
   }
 
   public func scheduledSpeechBuffers() -> [RenderedBufferEntry] {
@@ -95,130 +187,6 @@ public actor InMemoryAudioRenderBackend: AudioRenderBackend {
 
   public func playedEarcons() -> [EarconCue] {
     earcons
-  }
-}
-
-/// Production AVAudioEngine multi-track audio render backend.
-public actor AVAudioEngineRenderBackend: AudioRenderBackend {
-  private static let renderSampleRateHz = 48_000
-  private let engine = AVAudioEngine()
-  private let speechNode = AVAudioPlayerNode()
-  private let timePitchNode = AVAudioUnitTimePitch()
-  private let earconNode = AVAudioPlayerNode()
-  private var isConfigured = false
-  /// User-requested pause. Late-arriving streamed buffers must not auto-resume a paused node.
-  private var isPausedByUser = false
-
-  public init() {}
-
-  public func scheduleSpeechBuffer(_ buffer: PcmAudioBuffer, utteranceId: String, chapterId: String)
-  {
-    scheduleOnSpeechNode(buffer)
-  }
-
-  public func scheduleSilenceBuffer(_ buffer: PcmAudioBuffer) {
-    scheduleOnSpeechNode(buffer)
-  }
-
-  private func scheduleOnSpeechNode(_ buffer: PcmAudioBuffer) {
-    ensureEngineRunning()
-    let normalized = AudioPayloadDecoder.resampleToMono(
-      buffer, targetSampleRateHz: Self.renderSampleRateHz)
-    guard let avBuffer = Self.makeAvBuffer(from: normalized) else { return }
-    speechNode.scheduleBuffer(avBuffer)
-    if !isPausedByUser, engine.isRunning, !speechNode.isPlaying { speechNode.play() }
-  }
-
-  public func playEarcon(_ cue: EarconCue, buffer: PcmAudioBuffer) {
-    ensureEngineRunning()
-    let normalized = AudioPayloadDecoder.resampleToMono(
-      buffer, targetSampleRateHz: Self.renderSampleRateHz)
-    guard let avBuffer = Self.makeAvBuffer(from: normalized) else { return }
-    earconNode.scheduleBuffer(avBuffer)
-    if engine.isRunning, !earconNode.isPlaying { earconNode.play() }
-  }
-
-  public func setPlaybackRate(_ rate: Double) {
-    timePitchNode.rate = Float(min(3.0, max(0.5, rate)))
-  }
-
-  /// Read-only transport observation for diagnostics and tests.
-  public func transportSnapshot() -> (isEngineRunning: Bool, isSpeechNodePlaying: Bool) {
-    (engine.isRunning, speechNode.isPlaying)
-  }
-
-  /// Simulates the engine being torn down by an audio-session interruption or route change.
-  public func simulateEngineStopForTesting() {
-    engine.stop()
-  }
-
-  public func pause() {
-    isPausedByUser = true
-    speechNode.pause()
-  }
-
-  public func resume() {
-    isPausedByUser = false
-    ensureEngineRunning()
-    if engine.isRunning { speechNode.play() }
-  }
-
-  public func stop() {
-    isPausedByUser = false
-    speechNode.stop()
-    earconNode.stop()
-  }
-
-  /// Configures the graph on first use and restarts the engine if the system stopped it
-  /// (audio-session interruption, route change, media-services reset).
-  private func ensureEngineRunning() {
-    configureIfNeeded()
-    guard !engine.isRunning else { return }
-    try? AVAudioSession.sharedInstance().setActive(true)
-    try? engine.start()
-  }
-
-  private func configureIfNeeded() {
-    guard !isConfigured else { return }
-    let session = AVAudioSession.sharedInstance()
-    try? session.setCategory(.playback, mode: .spokenAudio, options: [.allowBluetoothA2DP])
-    try? session.setActive(true)
-    let format = AVAudioFormat(
-      standardFormatWithSampleRate: Double(Self.renderSampleRateHz),
-      channels: 1
-    )
-    engine.attach(speechNode)
-    engine.attach(timePitchNode)
-    engine.attach(earconNode)
-    engine.connect(speechNode, to: timePitchNode, format: format)
-    engine.connect(timePitchNode, to: engine.mainMixerNode, format: format)
-    engine.connect(earconNode, to: engine.mainMixerNode, format: format)
-    try? engine.start()
-    isConfigured = true
-  }
-
-  private static func makeAvBuffer(from pcm: PcmAudioBuffer) -> AVAudioPCMBuffer? {
-    guard
-      let format = AVAudioFormat(
-        standardFormatWithSampleRate: Double(pcm.sampleRateHz),
-        channels: AVAudioChannelCount(pcm.channelCount)
-      ),
-      let avBuffer = AVAudioPCMBuffer(
-        pcmFormat: format,
-        frameCapacity: AVAudioFrameCount(pcm.frameCount)
-      )
-    else {
-      return nil
-    }
-    avBuffer.frameLength = AVAudioFrameCount(pcm.frameCount)
-    if let channelData = avBuffer.floatChannelData {
-      for channelIdx in 0..<pcm.channelCount {
-        for frame in 0..<pcm.frameCount {
-          channelData[channelIdx][frame] = pcm.samples[frame * pcm.channelCount + channelIdx]
-        }
-      }
-    }
-    return avBuffer
   }
 }
 

@@ -6,16 +6,23 @@ struct ChapterTimelineEntry: Sendable, Equatable {
   let chapterIndex: Int
   let title: String
   var unitIds: [String]
+  /// Where the chapter begins on the speech track (post-absolute).
+  let startMs: Int
   var totalDurationMs: Int
 }
 
 struct UtteranceTimingEntry: Sendable, Equatable {
   let utteranceSeq: Int
   let unitId: String?
+  /// Post-absolute start on the speech track, measured from the decoded audio.
   let startMs: Int
   let durationMs: Int
 }
 
+/// Post metadata plus the map from speech-track time to chapters and utterances.
+///
+/// It owns no clock. `positionMs` is only ever written from the render backend's snapshot, so every
+/// derived value (active chapter, transcript line, lock-screen elapsed time) follows real audio.
 struct PlaybackTimelineTracker: Sendable {
   var activePostId: String?
   var activePostTitle = ""
@@ -25,13 +32,12 @@ struct PlaybackTimelineTracker: Sendable {
   var chapters: [ChapterTimelineEntry] = []
   var utteranceTimings: [UtteranceTimingEntry] = []
   var announcedChapterIds: Set<String> = []
-  var currentChapterIndex = 0
-  var currentChapterElapsedMs = 0
   var estimatedPostDurationMs = 0
-  var clockAnchorEpochMs: Int64?
-  var pausedOfflineReason: OfflineFallbackReason?
+  /// Last rendered position reported by the backend (post-absolute, rate independent).
+  var positionMs = 0
+  /// End of all audio handed to the backend, leading silences included.
+  var scheduledEndMs = 0
   var isUsingHedgedSecondary = false
-  var wasHedgedBeforePause = false
   var billedStandardDurationMs = 0
   var remainingQuotaMs = 0
   var skippedPostIds: [String] = []
@@ -48,94 +54,58 @@ struct PlaybackTimelineTracker: Sendable {
     chapters = []
     utteranceTimings = []
     announcedChapterIds = []
-    currentChapterIndex = 0
-    currentChapterElapsedMs = 0
     let fallbackEntries = PlaybackEngineTranscriptMapper.buildEntries(
       cards: [], timings: [], post: post)
     estimatedPostDurationMs = fallbackEntries.map { $0.startMs + $0.durationMs }.max() ?? 0
-    clockAnchorEpochMs = nil
-    pausedOfflineReason = nil
+    positionMs = 0
+    scheduledEndMs = 0
     isUsingHedgedSecondary = false
-    wasHedgedBeforePause = false
   }
 
   var totalDurationMs: Int {
     let fromTimings = utteranceTimings.map { $0.startMs + $0.durationMs }.max() ?? 0
-    let fromChapters = chapters.reduce(0) { $0 + $1.totalDurationMs }
-    let streamed = max(fromTimings, fromChapters)
+    let streamed = max(fromTimings, scheduledEndMs)
     return streamed > 0 ? streamed : estimatedPostDurationMs
   }
 
-  func liveElapsedMs(nowEpochMs: Int64, playbackRate: Double) -> Int {
-    guard let anchor = clockAnchorEpochMs else { return max(0, currentChapterElapsedMs) }
-    let deltaMs = max(0, nowEpochMs - anchor)
-    let advanced = Int((Double(deltaMs) * playbackRate).rounded())
-    let raw = max(0, currentChapterElapsedMs + advanced)
-    return totalDurationMs > 0 ? min(raw, totalDurationMs) : raw
-  }
-
-  mutating func bankElapsed(nowEpochMs: Int64, playbackRate: Double, keepRunning: Bool) {
-    currentChapterElapsedMs = liveElapsedMs(nowEpochMs: nowEpochMs, playbackRate: playbackRate)
-    clockAnchorEpochMs = keepRunning ? nowEpochMs : nil
-  }
-
-  mutating func startClockIfNeeded(nowEpochMs: Int64) {
-    if clockAnchorEpochMs == nil {
-      clockAnchorEpochMs = nowEpochMs
-    }
-  }
-
+  /// Registers a chapter at the current end of the track. Returns whether it was newly announced.
   @discardableResult
-  mutating func recordChapterOpen(_ event: ChapterOpenEvent) -> Bool {
+  mutating func recordChapterOpen(_ event: ChapterOpenEvent, trackEndMs: Int) -> Bool {
     let isFirstAnnouncement = announcedChapterIds.insert(event.chapterId).inserted
     if !chapters.contains(where: { $0.chapterId == event.chapterId }) {
       chapters.append(
         ChapterTimelineEntry(
           chapterId: event.chapterId, chapterIndex: event.chapterIndex, title: event.title,
-          unitIds: [], totalDurationMs: 0
-        )
-      )
+          unitIds: [], startMs: trackEndMs, totalDurationMs: 0))
     }
     return isFirstAnnouncement
   }
 
-  mutating func recordUtterance(_ event: UtteranceReadyEvent, nowEpochMs: Int64) {
+  mutating func recordUtterance(_ event: UtteranceReadyEvent, span: RenderedTrackSpan) {
     if !chapters.contains(where: { $0.chapterId == event.chapterId }) {
       chapters.append(
         ChapterTimelineEntry(
           chapterId: event.chapterId, chapterIndex: chapters.count, title: activePostTitle,
-          unitIds: [], totalDurationMs: 0
-        )
-      )
+          unitIds: [], startMs: span.startMs, totalDurationMs: 0))
     }
     if let idx = chapters.firstIndex(where: { $0.chapterId == event.chapterId }) {
       if let unitId = event.unitId { chapters[idx].unitIds.append(unitId) }
-      chapters[idx].totalDurationMs += event.audioDescriptor.durationMs
+      chapters[idx].totalDurationMs += span.durationMs
     }
-    let startMs = utteranceTimings.last.map { $0.startMs + $0.durationMs } ?? 0
     utteranceTimings.append(
       UtteranceTimingEntry(
         utteranceSeq: event.utteranceSeq, unitId: event.unitId,
-        startMs: startMs, durationMs: max(0, event.audioDescriptor.durationMs)
-      )
-    )
-    startClockIfNeeded(nowEpochMs: nowEpochMs)
+        startMs: span.startMs, durationMs: max(0, span.durationMs)))
+    scheduledEndMs = max(scheduledEndMs, span.startMs + span.durationMs)
   }
 
-  mutating func applySeek(toMilliseconds positionMs: Int, nowEpochMs: Int64, isRunning: Bool) {
-    let targetMs = max(0, positionMs)
-    currentChapterElapsedMs = targetMs
-    clockAnchorEpochMs = isRunning ? nowEpochMs : nil
-    guard !chapters.isEmpty else { return }
-    var accumulatedMs = 0
-    for (idx, chapter) in chapters.enumerated() {
-      let chapterEnd = accumulatedMs + max(1, chapter.totalDurationMs)
-      if targetMs < chapterEnd || idx == chapters.count - 1 {
-        currentChapterIndex = idx
-        return
-      }
-      accumulatedMs += chapter.totalDurationMs
-    }
+  mutating func apply(_ snapshot: RenderTransportSnapshot) {
+    positionMs = snapshot.positionMs
+    scheduledEndMs = max(scheduledEndMs, snapshot.scheduledEndMs)
+  }
+
+  var currentChapterIndex: Int {
+    chapters.lastIndex(where: { $0.startMs <= positionMs }) ?? 0
   }
 
   var activeChapter: ChapterTimelineEntry? {
@@ -143,35 +113,13 @@ struct PlaybackTimelineTracker: Sendable {
     return chapters[currentChapterIndex]
   }
 
-  var activeUnitId: String { activeChapter?.unitIds.first ?? "u_unknown" }
+  var activeChapterId: String { activeChapter?.chapterId ?? "ch_01" }
 
-  func resolvedState(current: PlaybackSessionState, nowEpochMs: Int64, playbackRate: Double)
-    -> PlaybackSessionState
-  {
-    let elapsed = liveElapsedMs(nowEpochMs: nowEpochMs, playbackRate: playbackRate)
-    switch current {
-    case .playingCloudPrimary(let postId, let chapterId, _):
-      return .playingCloudPrimary(postId: postId, chapterId: chapterId, elapsedMs: elapsed)
-    case .playingCloudHedgedSecondary(let postId, let chapterId, _):
-      return .playingCloudHedgedSecondary(postId: postId, chapterId: chapterId, elapsedMs: elapsed)
-    default:
-      return current
-    }
-  }
+  /// Position inside the active chapter, as SDD §7.2 measures it for the previous-chapter guard.
+  var chapterElapsedMs: Int { max(0, positionMs - (activeChapter?.startMs ?? 0)) }
 
-  func nextPlayingState(current: PlaybackSessionState) -> PlaybackSessionState {
-    guard let postId = activePostId else { return current }
-    let chapterId = activeChapter?.chapterId ?? "ch_01"
-    if case .paused = current {
-      return .paused(postId: postId, chapterId: chapterId, elapsedMs: currentChapterElapsedMs)
-    }
-    if isUsingHedgedSecondary {
-      return .playingCloudHedgedSecondary(
-        postId: postId, chapterId: chapterId, elapsedMs: currentChapterElapsedMs
-      )
-    }
-    return .playingCloudPrimary(
-      postId: postId, chapterId: chapterId, elapsedMs: currentChapterElapsedMs
-    )
+  var activeUnitId: String {
+    let playing = utteranceTimings.last(where: { $0.startMs <= positionMs })?.unitId
+    return playing ?? activeChapter?.unitIds.first ?? "u_unknown"
   }
 }

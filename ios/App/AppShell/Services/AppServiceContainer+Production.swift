@@ -104,6 +104,9 @@ extension AppServiceContainer {
       favoriteStatus: { postId in await services.library.isFavorite(postId: postId) },
       onAppLaunch: {
         await services.playback.networkMonitor.startMonitoring()
+        await services.playback.remoteRouter.setRestartHandler { postId in
+          await starter.startPlayback(postId: postId)
+        }
         services.playback.remoteRouter.bindSystemRemoteCommandCenter()
         await services.inboxBootstrap.ensurePublicKeyExported()
       },

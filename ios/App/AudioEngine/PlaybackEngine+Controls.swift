@@ -3,24 +3,122 @@ import SharedKit
 
 extension PlaybackEngine {
   public func preparePlayback(postId: String) async {
-    activeGeneration &+= 1
-    await mixer.stopRendering()
-    await offlineCoordinator.stopSpeaking()
-    state = .buffering(postId: postId)
-    if let post = try? await resolveLocalOrRemotePost(postId: postId) {
-      let nowMs = await clock.nowEpochMs()
-      try? await postStore.savePost(post, nowEpochMs: nowMs)
-      timeline.resetForPost(post)
-      await publishNowPlayingMetadata()
+    let generation = await beginSession(postId: postId, intent: .playing)
+    guard let post = try? await resolveLocalOrRemotePost(postId: postId),
+      generation == activeGeneration
+    else { return }
+    try? await postStore.savePost(post, nowEpochMs: await clock.nowEpochMs())
+    guard generation == activeGeneration else { return }
+    timeline.resetForPost(post)
+    await publishNowPlayingMetadata()
+  }
+
+  /// Reads the backend, folds system facts (suspension, end of track) into intent, and derives the
+  /// public state. Publishes to the lock screen whenever the derived state changes.
+  public func currentState() async -> PlaybackSessionState {
+    let snapshot = await refreshTransport()
+    let state = session.resolvedState(
+      snapshot: snapshot, chapterId: timeline.activeChapterId,
+      isHedged: timeline.isUsingHedgedSecondary)
+    if !state.isEqualIgnoringElapsed(to: lastPublishedState) {
+      lastPublishedState = state
+      await publishNowPlayingMetadata(snapshot: snapshot)
     }
+    return state
+  }
+
+  @discardableResult
+  func refreshTransport() async -> RenderTransportSnapshot {
+    let snapshot = await mixer.transportSnapshot()
+    if session.mode == .cloud { timeline.apply(snapshot) }
+    let intentBefore = session.intent
+    session.reconcile(with: snapshot)
+    if intentBefore == .playing, session.intent == .paused {
+      // Make the hold explicit so audio arriving later cannot slip out.
+      await mixer.pauseRendering()
+    }
+    return snapshot
+  }
+
+  public func pausePlayback() async {
+    await refreshTransport()
+    guard session.postId != nil, session.haltedUnitId == nil, session.intent == .playing else {
+      return
+    }
+    session.intent = .paused
+    if case .offline = session.mode {
+      await offlineCoordinator.pauseSpeaking()
+    }
+    await mixer.pauseRendering()
+    await publishNowPlayingMetadata()
+  }
+
+  /// Whether a post is loaded and held by the listener (or by the system on their behalf).
+  public func isListenerPaused() async -> Bool {
+    await refreshTransport()
+    return session.postId != nil && session.intent == .paused
+  }
+
+  public func resumePlayback() async {
+    _ = await resumeOrRequestRestart()
+  }
+
+  @discardableResult
+  public func togglePlayPause() async -> PlaybackToggleOutcome {
+    await refreshTransport()
+    guard session.postId != nil, session.haltedUnitId == nil else { return .ignored }
+    if session.intent == .playing {
+      await pausePlayback()
+      return .paused
+    }
+    return await resumeOrRequestRestart()
+  }
+
+  private func resumeOrRequestRestart() async -> PlaybackToggleOutcome {
+    let snapshot = await refreshTransport()
+    switch session.resumeAction(snapshot: snapshot) {
+    case .none:
+      return .ignored
+    case .restartStream(let postId):
+      return .restartRequired(postId: postId)
+    case .continueLocalReading:
+      session.intent = .playing
+      await offlineCoordinator.continueSpeaking()
+    case .replayFromStart:
+      session.intent = .playing
+      await mixer.seekRendering(toMilliseconds: 0)
+      await mixer.resumeRendering()
+    case .continueTrack:
+      session.intent = .playing
+      await mixer.resumeRendering()
+    }
+    await publishNowPlayingMetadata()
+    return .resumed
   }
 
   public func seek(toMilliseconds positionMs: Int) async {
-    let nowMs = await clock.nowEpochMs()
-    let isRunning = timeline.clockAnchorEpochMs != nil
-    timeline.applySeek(toMilliseconds: positionMs, nowEpochMs: nowMs, isRunning: isRunning)
-    state = timeline.nextPlayingState(current: state)
+    guard session.mode == .cloud, session.haltedUnitId == nil, session.postId != nil else { return }
+    let snapshot = await refreshTransport()
+    let targetMs = min(max(0, positionMs), max(snapshot.scheduledEndMs, 0))
+    await mixer.seekRendering(toMilliseconds: targetMs)
+    await refreshTransport()
     await publishNowPlayingMetadata()
+  }
+
+  public func handleRemoteNextChapter() async {
+    await refreshTransport()
+    guard session.mode == .cloud, let targetMs = timeline.nextChapterStartMs else { return }
+    await mixer.playEarcon(.topicSwitch)
+    await seek(toMilliseconds: targetMs)
+  }
+
+  public func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {
+    await refreshTransport()
+    guard session.mode == .cloud else { return }
+    let target = timeline.previousOrRewindTarget(
+      prevGuardMs: Int(prevGuardSec * 1000.0), rewindStepMs: Int(rewindStepSec * 1000.0))
+    if target.switchedChapter { await mixer.playEarcon(.topicSwitch) }
+    await seek(toMilliseconds: target.targetMs)
   }
 
   public func transcriptEntries(forPostId postId: String) async -> [PlaybackTranscriptEntry] {
@@ -51,86 +149,41 @@ extension PlaybackEngine {
 
   public func currentElapsedMs() async -> Int? {
     guard timeline.activePostId != nil else { return nil }
-    let nowMs = await clock.nowEpochMs()
-    return timeline.liveElapsedMs(nowEpochMs: nowMs, playbackRate: playbackRate)
+    await refreshTransport()
+    return timeline.positionMs
   }
 
-  public func startOfflineReading(postId: String) async throws {
-    activeGeneration &+= 1
-    await mixer.stopRendering()
-    await offlineCoordinator.stopSpeaking()
-    state = .buffering(postId: postId)
-    if let post = try? await resolveLocalOrRemotePost(postId: postId) {
-      let nowMs = await clock.nowEpochMs()
-      try? await postStore.savePost(post, nowEpochMs: nowMs)
-      timeline.resetForPost(post)
-    }
-    try await runOfflineFallback(
-      startingPostId: postId,
-      reason: .midPostQuotaExhaustedHandover
-    )
-  }
-
-  func runOfflineFallback(startingPostId: String, reason: OfflineFallbackReason)
-    async throws
-  {
-    let outcome = try await offlineCoordinator.executeOfflineQueueFallback(
-      startingPostId: startingPostId,
-      candidatePostIds: candidateOfflinePostIds,
-      languagePrefs: languagePrefs,
-      playbackRate: playbackRate,
-      reason: reason
-    )
-    let nowMs = await clock.nowEpochMs()
-    state = timeline.applyOfflineOutcome(outcome, reason: reason, nowEpochMs: nowMs)
-    await publishNowPlayingMetadata()
-  }
-
-  func publishNowPlayingMetadata() async {
-    let source = timeline.buildNowPlayingSource(playbackRate: playbackRate)
+  func publishNowPlayingMetadata(snapshot: RenderTransportSnapshot? = nil) async {
+    let current: RenderTransportSnapshot
+    if let snapshot { current = snapshot } else { current = await mixer.transportSnapshot() }
+    let audibleRate = session.isAudible(snapshot: current) ? playbackRate : 0
+    let source = timeline.buildNowPlayingSource(audibleRate: audibleRate)
     await privacyGuard.publish(source: source, isPrivacyEnabled: isLockScreenPrivacyEnabled)
   }
 
-  /// A pause tapped between `preparePlayback` and `startPlayback` must survive the start's state reset.
-  func pauseRequestedBeforeStart(postId: String) -> PlaybackSessionState? {
-    guard case .paused(let pausedId, _, _) = state, pausedId == postId,
-      timeline.utteranceTimings.isEmpty
-    else { return nil }
-    return state
+  /// Keeps reconciling while the app is in the background (no UI polling), so an interruption or
+  /// the end of the track reaches the lock screen promptly.
+  func startTransportMonitor(generation: UInt64) {
+    transportMonitor?.cancel()
+    let intervalMs = Self.transportMonitorIntervalMs
+    transportMonitor = Task { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(nanoseconds: UInt64(intervalMs) * 1_000_000)
+        guard let self, await self.isCurrent(generation: generation) else { return }
+        _ = await self.currentState()
+      }
+    }
   }
 
-  public func togglePlayPause() async {
-    if case .paused = state { await resumePlayback() } else { await pausePlayback() }
-  }
-
-  public func handleRemoteNextChapter() async {
-    guard timeline.chapters.indices.contains(timeline.currentChapterIndex + 1) else { return }
-    let nowMs = await clock.nowEpochMs()
-    timeline.currentChapterIndex += 1
-    timeline.currentChapterElapsedMs = 0
-    if timeline.clockAnchorEpochMs != nil { timeline.clockAnchorEpochMs = nowMs }
-    await mixer.playEarcon(.topicSwitch)
-    state = timeline.nextPlayingState(current: state)
-    await publishNowPlayingMetadata()
-  }
-
-  public func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {
-    let nowMs = await clock.nowEpochMs()
-    let switchedChapter = timeline.applyPreviousOrRewind(
-      prevGuardSec: prevGuardSec, rewindStepSec: rewindStepSec,
-      nowEpochMs: nowMs, playbackRate: playbackRate
-    )
-    if switchedChapter { await mixer.playEarcon(.topicSwitch) }
-    state = timeline.nextPlayingState(current: state)
-    await publishNowPlayingMetadata()
-  }
+  func isCurrent(generation: UInt64) -> Bool { generation == activeGeneration }
 
   public func addBookmarkAtCurrentPosition(nowEpochMs: Int64) async throws {
+    await refreshTransport()
     guard let postId = timeline.activePostId else { return }
     let bookmark = PlaybackBookmark(
       bookmarkId: UUID().uuidString, postId: postId, unitId: timeline.activeUnitId,
-      chapterId: timeline.activeChapter?.chapterId ?? "ch_01",
-      offsetMs: timeline.currentChapterElapsedMs, createdAtEpochMs: nowEpochMs
+      chapterId: timeline.activeChapterId, offsetMs: timeline.chapterElapsedMs,
+      createdAtEpochMs: nowEpochMs
     )
     try await bookmarkStore?.saveBookmark(bookmark)
     await mixer.playEarcon(.bookmarkConfirm)
@@ -142,9 +195,24 @@ extension PlaybackEngine {
     await mixer.renderNativeTrackChapter(
       rawBuffer: buffer, chapterId: chapterId, utteranceId: unitId)
   }
+}
 
-  public func debugAdvanceChapterElapsedForTesting(elapsedMs: Int) {
-    timeline.currentChapterElapsedMs = max(0, elapsedMs)
-    state = timeline.nextPlayingState(current: state)
+extension PlaybackSessionState {
+  /// Compares everything except the moving position, so playback ticks are not state changes.
+  func isEqualIgnoringElapsed(to other: PlaybackSessionState) -> Bool {
+    switch (self, other) {
+    case (
+      .playingCloudPrimary(let lhsPost, let lhsChapter, _),
+      .playingCloudPrimary(let rhsPost, let rhsChapter, _)
+    ),
+      (
+        .playingCloudHedgedSecondary(let lhsPost, let lhsChapter, _),
+        .playingCloudHedgedSecondary(let rhsPost, let rhsChapter, _)
+      ),
+      (.paused(let lhsPost, let lhsChapter, _), .paused(let rhsPost, let rhsChapter, _)):
+      return lhsPost == rhsPost && lhsChapter == rhsChapter
+    default:
+      return self == other
+    }
   }
 }

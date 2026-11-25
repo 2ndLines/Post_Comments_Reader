@@ -213,11 +213,9 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
     )
 
     try await engine.startPlayback(postId: "post_en_with_pack", preferences: DirectorPreferences())
+    // The local reading has returned: the session holds instead of claiming it still plays.
     let state = await engine.currentState()
-    XCTAssertEqual(
-      state,
-      .playingLocalOfflineFallback(postId: "post_en_with_pack", reason: .serverAllRoutesUnavailable)
-    )
+    XCTAssertEqual(state, .paused(postId: "post_en_with_pack", chapterId: "ch_01", elapsedMs: 0))
 
     let spoken = await offlineSynth.recordedUtterances.map(\.text)
     XCTAssertEqual(
@@ -352,10 +350,8 @@ final class AudioEngineEdgeCaseTests: XCTestCase {
         "该条内容包含图片，可在原文视图查阅。",
       ]
     )
+    // The local reading has returned: the session holds instead of claiming it still plays.
     let state = await engine.currentState()
-    XCTAssertEqual(
-      state,
-      .playingLocalOfflineFallback(postId: "post_en_with_img", reason: .clientNetworkDisconnected)
-    )
+    XCTAssertEqual(state, .paused(postId: "post_en_with_img", chapterId: "ch_01", elapsedMs: 0))
   }
 }

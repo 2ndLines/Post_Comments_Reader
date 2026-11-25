@@ -13,59 +13,17 @@ extension PlaybackTimelineTracker {
     )
   }
 
-  func buildNowPlayingSource(playbackRate: Double) -> SensitiveNowPlayingSource {
+  /// `audibleRate` must be 0 whenever nothing is audible, otherwise the lock screen extrapolates a
+  /// moving progress bar over silence.
+  func buildNowPlayingSource(audibleRate: Double) -> SensitiveNowPlayingSource {
     let chapter = activeChapter
     return SensitiveNowPlayingSource(
       postId: activePostId ?? "", postTitle: activePostTitle, authorLabel: activeAuthorLabel,
       chapterTitle: chapter?.title ?? activePostTitle, subtitleSnippet: nil, hasArtwork: true,
-      elapsedSec: Double(currentChapterElapsedMs) / 1000.0,
-      durationSec: Double(max(totalDurationMs, chapter?.totalDurationMs ?? 0)) / 1000.0,
-      playbackRate: playbackRate
+      elapsedSec: Double(positionMs) / 1000.0,
+      durationSec: Double(totalDurationMs) / 1000.0,
+      playbackRate: audibleRate
     )
-  }
-
-  mutating func applyPause(
-    current: PlaybackSessionState, nowEpochMs: Int64, playbackRate: Double
-  ) -> PlaybackSessionState {
-    bankElapsed(nowEpochMs: nowEpochMs, playbackRate: playbackRate, keepRunning: false)
-    let elapsed = currentChapterElapsedMs
-    switch current {
-    case .playingCloudPrimary(let postId, let chapterId, _):
-      wasHedgedBeforePause = false
-      pausedOfflineReason = nil
-      return .paused(postId: postId, chapterId: chapterId, elapsedMs: elapsed)
-    case .playingCloudHedgedSecondary(let postId, let chapterId, _):
-      wasHedgedBeforePause = true
-      pausedOfflineReason = nil
-      return .paused(postId: postId, chapterId: chapterId, elapsedMs: elapsed)
-    case .playingLocalOfflineFallback(let postId, let reason):
-      wasHedgedBeforePause = false
-      pausedOfflineReason = reason
-      return .paused(
-        postId: postId, chapterId: activeChapter?.chapterId ?? "ch_01", elapsedMs: elapsed)
-    case .buffering(let postId):
-      wasHedgedBeforePause = false
-      pausedOfflineReason = nil
-      return .paused(
-        postId: postId, chapterId: activeChapter?.chapterId ?? "ch_01", elapsedMs: elapsed)
-    default:
-      return current
-    }
-  }
-
-  mutating func applyResume(current: PlaybackSessionState, nowEpochMs: Int64)
-    -> PlaybackSessionState
-  {
-    guard case .paused(let postId, let chapterId, let elapsedMs) = current else { return current }
-    currentChapterElapsedMs = elapsedMs
-    clockAnchorEpochMs = nowEpochMs
-    if let offlineReason = pausedOfflineReason {
-      pausedOfflineReason = nil
-      return .playingLocalOfflineFallback(postId: postId, reason: offlineReason)
-    }
-    return wasHedgedBeforePause
-      ? .playingCloudHedgedSecondary(postId: postId, chapterId: chapterId, elapsedMs: elapsedMs)
-      : .playingCloudPrimary(postId: postId, chapterId: chapterId, elapsedMs: elapsedMs)
   }
 
   mutating func applyCheckpoint(_ ckpt: MeteringCheckpointEvent) {
@@ -77,19 +35,6 @@ extension PlaybackTimelineTracker {
     aiGeneratedDisclosure = meta.complianceFlags.aiGeneratedDisclosure
     deepSynthesisWatermark = meta.complianceFlags.deepSynthesisWatermark
     if !meta.detectedSourceLang.isEmpty { activeSourceLang = meta.detectedSourceLang }
-  }
-
-  mutating func applyOfflineOutcome(
-    _ outcome: OfflineFallbackOutcome, reason: OfflineFallbackReason, nowEpochMs: Int64
-  ) -> PlaybackSessionState {
-    skippedPostIds = outcome.skippedPostIds
-    if let activeId = outcome.activePostId {
-      activePostId = activeId
-      clockAnchorEpochMs = nowEpochMs
-      return .playingLocalOfflineFallback(postId: activeId, reason: reason)
-    }
-    clockAnchorEpochMs = nil
-    return .idle
   }
 
   static func isNonFallbackError(_ error: AudioEngineError) -> Bool {
@@ -104,18 +49,23 @@ extension PlaybackTimelineTracker {
     }
   }
 
-  mutating func applyPreviousOrRewind(
-    prevGuardSec: Double, rewindStepSec: Double, nowEpochMs: Int64, playbackRate: Double
-  ) -> Bool {
-    bankElapsed(
-      nowEpochMs: nowEpochMs, playbackRate: playbackRate, keepRunning: clockAnchorEpochMs != nil)
-    let elapsedSec = Double(currentChapterElapsedMs) / 1000.0
-    if elapsedSec <= prevGuardSec {
-      currentChapterIndex = max(0, currentChapterIndex - 1)
-      currentChapterElapsedMs = 0
-      return true
+  /// Start of the chapter after the active one, if it has been streamed.
+  var nextChapterStartMs: Int? {
+    let next = currentChapterIndex + 1
+    return chapters.indices.contains(next) ? chapters[next].startMs : nil
+  }
+
+  /// SDD §7.2: within `prevGuardMs` of the chapter start go to the previous chapter's start,
+  /// otherwise rewind `rewindStepMs` without leaving the current chapter.
+  func previousOrRewindTarget(prevGuardMs: Int, rewindStepMs: Int)
+    -> (targetMs: Int, switchedChapter: Bool)
+  {
+    let chapterStartMs = activeChapter?.startMs ?? 0
+    if chapterElapsedMs <= prevGuardMs {
+      let previous = max(0, currentChapterIndex - 1)
+      let targetMs = chapters.indices.contains(previous) ? chapters[previous].startMs : 0
+      return (targetMs, true)
     }
-    currentChapterElapsedMs = max(0, currentChapterElapsedMs - Int(rewindStepSec * 1000.0))
-    return false
+    return (max(chapterStartMs, positionMs - rewindStepMs), false)
   }
 }

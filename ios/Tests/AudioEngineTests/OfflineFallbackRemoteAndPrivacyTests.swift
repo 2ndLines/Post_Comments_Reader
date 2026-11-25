@@ -78,11 +78,11 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
       ])
     let earcons = await renderBackend.playedEarcons()
     XCTAssertTrue(earcons.contains(.fallbackAlert))
+    // The local reading has returned, so the session holds instead of claiming to still play.
     let state = await engine.currentState()
-    XCTAssertEqual(
-      state,
-      .playingLocalOfflineFallback(postId: "post_handover", reason: .midPostQuotaExhaustedHandover)
-    )
+    XCTAssertEqual(state, .paused(postId: "post_handover", chapterId: "ch_01", elapsedMs: 0))
+    let resume = await engine.togglePlayPause()
+    XCTAssertEqual(resume, .restartRequired(postId: "post_handover"))
   }
 
   func testOfflineFallbackZeroUpvotesKeepsOrderFiltersJunkCapsThreeAndSkipsUntranslatedForeign()
@@ -187,11 +187,9 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
         "第三条有效观点给出了不同场景对比。",
       ]
     )
+    // Reading finished: paused, and the lock screen no longer extrapolates progress.
     let state = await engine.currentState()
-    XCTAssertEqual(
-      state,
-      .playingLocalOfflineFallback(postId: "post_zero_upvotes", reason: .clientNetworkDisconnected)
-    )
+    XCTAssertEqual(state, .paused(postId: "post_zero_upvotes", chapterId: "ch_01", elapsedMs: 0))
   }
 
   func testRemoteCommandTripleClickBranchingAndBookmarkConfirmation() async throws {
@@ -264,28 +262,33 @@ final class OfflineFallbackRemoteAndPrivacyTests: XCTestCase {
       .playingCloudPrimary(postId: "post_remote", chapterId: "ch_01", elapsedMs: 0)
     )
 
-    // Double click -> next chapter (ch_02) + topicSwitch earcon
+    // Track (from the decoded 1 s clips, not the declared durations): silence 0-200 ms,
+    // utt_1 200-1200, ch_02 opens at 1200, silence 1200-1400, utt_2 1400-2400. Positions are
+    // post-absolute; SDD §7.2 measures the previous-chapter guard inside the current chapter.
+
+    // Double click -> next chapter (ch_02) start + topicSwitch earcon; the audio really moves.
     await router.handleDoubleClickNextChapter()
     let nextState = await engine.currentState()
     XCTAssertEqual(
       nextState,
-      .playingCloudPrimary(postId: "post_remote", chapterId: "ch_02", elapsedMs: 0)
+      .playingCloudPrimary(postId: "post_remote", chapterId: "ch_02", elapsedMs: 1_200)
     )
+    let positionAfterNext = await renderBackend.transportSnapshot().positionMs
+    XCTAssertEqual(positionAfterNext, 1_200)
     let earconsAfterNext = await renderBackend.playedEarcons()
     XCTAssertTrue(earconsAfterNext.contains(.topicSwitch))
 
-    // Triple click with >3.0s elapsed -> rewind 15s inside ch_02
-    await engine.debugAdvanceChapterElapsedForTesting(elapsedMs: 18_500)
-    await router.handleTripleClickPreviousOrRewind(prevGuardSec: 3.0, rewindStepSec: 15.0)
+    // Triple click 800 ms into ch_02 (> guard) -> rewind inside ch_02, never before its start
+    await renderBackend.advancePlayheadForTesting(byMilliseconds: 800)
+    await router.handleTripleClickPreviousOrRewind(prevGuardSec: 0.5, rewindStepSec: 0.5)
     let rewoundState = await engine.currentState()
     XCTAssertEqual(
       rewoundState,
-      .playingCloudPrimary(postId: "post_remote", chapterId: "ch_02", elapsedMs: 3_500)
+      .playingCloudPrimary(postId: "post_remote", chapterId: "ch_02", elapsedMs: 1_500)
     )
 
-    // Triple click with <=3.0s elapsed -> switch to previous chapter (ch_01)
-    await engine.debugAdvanceChapterElapsedForTesting(elapsedMs: 2_000)
-    await router.handleTripleClickPreviousOrRewind(prevGuardSec: 3.0, rewindStepSec: 15.0)
+    // Triple click 300 ms into ch_02 (<= guard) -> previous chapter (ch_01) start
+    await router.handleTripleClickPreviousOrRewind(prevGuardSec: 0.5, rewindStepSec: 0.5)
     let prevState = await engine.currentState()
     XCTAssertEqual(
       prevState,

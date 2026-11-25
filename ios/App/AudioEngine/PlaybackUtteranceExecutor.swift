@@ -20,10 +20,15 @@ actor PlaybackUtteranceExecutor {
     self.clock = clock
   }
 
+  struct RenderOutcome: Sendable, Equatable {
+    let usedHedgedSecondary: Bool
+    let span: RenderedTrackSpan
+  }
+
   func verifyFetchAndRender(
     utterance: UtteranceReadyEvent,
     postId: String
-  ) async throws -> Bool {
+  ) async throws -> RenderOutcome {
     _ = try await integrityGate.verifyUtteranceTextBeforeDecode(
       postId: postId,
       utterance: utterance
@@ -48,14 +53,14 @@ actor PlaybackUtteranceExecutor {
       audioSha256: expectedSha,
       nowEpochMs: nowMs
     )
-    try await mixer.renderVerifiedUtterance(
+    let span = try await mixer.renderVerifiedUtterance(
       audioData: audioBytes,
       utteranceId: utterance.utteranceId,
       chapterId: utterance.chapterId,
       pauseBeforeMs: utterance.pauseBeforeMs,
       durationMs: utterance.audioDescriptor.durationMs
     )
-    return usedHedged
+    return RenderOutcome(usedHedgedSecondary: usedHedged, span: span)
   }
 
   private func loadOrDownloadAudio(

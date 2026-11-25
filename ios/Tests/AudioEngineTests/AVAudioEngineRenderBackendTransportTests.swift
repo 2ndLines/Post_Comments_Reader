@@ -3,34 +3,55 @@ import Testing
 
 @testable import PostCommentsReader
 
-/// Regression: user-visible transport state (play / pause) must always match the real AVAudioPlayerNode.
+/// Drives the real AVAudioEngine graph on the Simulator. Regression for the reported symptoms:
+/// pause that does not hold, progress that moves without sound, and silence after the system
+/// stops the engine.
+@Suite(.serialized)
 struct AVAudioEngineRenderBackendTransportTests {
-  private static func tone(durationSec: Double = 0.5) -> PcmAudioBuffer {
-    let frames = Int(48_000 * durationSec)
-    let samples = (0..<frames).map { Float(0.1 * sin(2.0 * .pi * 440.0 * Double($0) / 48_000.0)) }
-    return PcmAudioBuffer(samples: samples, sampleRateHz: 48_000, channelCount: 1)
+  private static func tone(durationSec: Double) -> PcmAudioBuffer {
+    let sampleRateHz = 48_000
+    let frames = Int(Double(sampleRateHz) * durationSec)
+    let samples = (0..<frames).map {
+      Float(0.1 * sin(2.0 * .pi * 440.0 * Double($0) / Double(sampleRateHz)))
+    }
+    return PcmAudioBuffer(samples: samples, sampleRateHz: sampleRateHz, channelCount: 1)
+  }
+
+  private static func waitMs(_ durationMs: Int) async {
+    try? await Task.sleep(nanoseconds: UInt64(durationMs) * 1_000_000)
   }
 
   @Test
-  func scheduleStartsPlaybackWhenNotPaused() async {
+  func positionFollowsRenderedAudio() async {
     let backend = AVAudioEngineRenderBackend()
-    await backend.scheduleSpeechBuffer(Self.tone(), utteranceId: "u1", chapterId: "ch_01")
+    let span = await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 2), utteranceId: "u1", chapterId: "ch_01")
+    #expect(span == RenderedTrackSpan(startMs: 0, durationMs: 2_000))
+    await Self.waitMs(400)
     let snap = await backend.transportSnapshot()
-    #expect(snap.isEngineRunning)
-    #expect(snap.isSpeechNodePlaying)
+    #expect(snap.isRendering)
+    #expect(snap.positionMs > 100 && snap.positionMs < 1_500)
     await backend.stop()
   }
 
   @Test
-  func lateUtteranceDoesNotResurrectPausedPlayback() async {
+  func pauseHoldsThroughLateUtterancesAndFreezesPosition() async {
     let backend = AVAudioEngineRenderBackend()
-    await backend.scheduleSpeechBuffer(Self.tone(), utteranceId: "u1", chapterId: "ch_01")
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 2), utteranceId: "u1", chapterId: "ch_01")
+    await Self.waitMs(200)
     await backend.pause()
-    #expect(await backend.transportSnapshot().isSpeechNodePlaying == false)
-
-    // Streaming keeps delivering utterances after the user pressed pause.
-    await backend.scheduleSpeechBuffer(Self.tone(), utteranceId: "u2", chapterId: "ch_01")
-    #expect(await backend.transportSnapshot().isSpeechNodePlaying == false)
+    let frozen = await backend.transportSnapshot().positionMs
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 1), utteranceId: "u2", chapterId: "ch_01")
+    await Self.waitMs(300)
+    let later = await backend.transportSnapshot()
+    #expect(!later.isRendering)
+    #expect(later.positionMs == frozen)
+    #expect(later.scheduledEndMs == 3_000)
+    await backend.resume()
+    await Self.waitMs(200)
+    #expect(await backend.transportSnapshot().positionMs > frozen)
     await backend.stop()
   }
 
@@ -38,36 +59,83 @@ struct AVAudioEngineRenderBackendTransportTests {
   func pauseBeforeFirstUtteranceIsHonored() async {
     let backend = AVAudioEngineRenderBackend()
     await backend.pause()
-    await backend.scheduleSpeechBuffer(Self.tone(), utteranceId: "u1", chapterId: "ch_01")
-    #expect(await backend.transportSnapshot().isSpeechNodePlaying == false)
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 1), utteranceId: "u1", chapterId: "ch_01")
+    await Self.waitMs(200)
+    let held = await backend.transportSnapshot()
+    #expect(!held.isRendering)
+    #expect(held.positionMs == 0)
     await backend.resume()
-    #expect(await backend.transportSnapshot().isSpeechNodePlaying)
+    await Self.waitMs(200)
+    #expect(await backend.transportSnapshot().isRendering)
     await backend.stop()
   }
 
   @Test
-  func scheduleRestartsEngineStoppedBySystem() async {
+  func starvedTrackDoesNotRunAheadOfAudio() async {
     let backend = AVAudioEngineRenderBackend()
-    await backend.scheduleSpeechBuffer(Self.tone(), utteranceId: "u1", chapterId: "ch_01")
-    await backend.simulateEngineStopForTesting()  // interruption / route change mid-stream
-    await backend.scheduleSpeechBuffer(Self.tone(), utteranceId: "u2", chapterId: "ch_01")
-    let snap = await backend.transportSnapshot()
-    #expect(snap.isEngineRunning)
-    #expect(snap.isSpeechNodePlaying)
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 0.2), utteranceId: "u1", chapterId: "ch_01")
+    await Self.waitMs(600)
+    let starved = await backend.transportSnapshot()
+    #expect(!starved.isRendering)
+    #expect(starved.positionMs == 200)
+    let span = await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 1), utteranceId: "u2", chapterId: "ch_01")
+    #expect(span.startMs == 200)
+    await Self.waitMs(300)
+    let refilled = await backend.transportSnapshot()
+    #expect(refilled.isRendering)
+    #expect(refilled.positionMs > 250 && refilled.positionMs < 1_000)
     await backend.stop()
   }
 
   @Test
-  func resumeRestartsStoppedEngine() async {
+  func seekMovesTheAudioNotJustTheClock() async {
     let backend = AVAudioEngineRenderBackend()
-    await backend.scheduleSpeechBuffer(Self.tone(), utteranceId: "u1", chapterId: "ch_01")
-    await backend.pause()
-    await backend.simulateEngineStopForTesting()  // what an interruption / route change does
-    #expect(await backend.transportSnapshot().isEngineRunning == false)
-    await backend.resume()
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 3), utteranceId: "u1", chapterId: "ch_01")
+    await backend.seek(toMilliseconds: 2_000)
+    await Self.waitMs(300)
     let snap = await backend.transportSnapshot()
-    #expect(snap.isEngineRunning)
-    #expect(snap.isSpeechNodePlaying)
+    #expect(snap.isRendering)
+    #expect(snap.positionMs > 2_050 && snap.positionMs < 2_800)
+    await backend.stop()
+  }
+
+  @Test
+  func engineConfigurationChangeRecoversWherePlaybackWas() async {
+    let backend = AVAudioEngineRenderBackend()
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 3), utteranceId: "u1", chapterId: "ch_01")
+    await Self.waitMs(400)
+    let before = await backend.transportSnapshot().positionMs
+    await backend.simulateSystemEventForTesting(.engineConfigurationChanged)
+    await Self.waitMs(300)
+    let after = await backend.transportSnapshot()
+    #expect(after.isRendering)
+    #expect(after.positionMs > before)
+    await backend.stop()
+  }
+
+  @Test
+  func interruptionSuspendsAndFreezesUntilResume() async {
+    let backend = AVAudioEngineRenderBackend()
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 3), utteranceId: "u1", chapterId: "ch_01")
+    await Self.waitMs(200)
+    await backend.simulateSystemEventForTesting(.interruptionBegan)
+    let frozen = await backend.transportSnapshot()
+    #expect(frozen.isSuspendedBySystem)
+    #expect(!frozen.isRendering)
+    await backend.simulateSystemEventForTesting(.interruptionEnded)
+    await Self.waitMs(300)
+    #expect(await backend.transportSnapshot().positionMs == frozen.positionMs)
+    await backend.resume()
+    await Self.waitMs(200)
+    let resumed = await backend.transportSnapshot()
+    #expect(resumed.isRendering)
+    #expect(!resumed.isSuspendedBySystem)
     await backend.stop()
   }
 }
