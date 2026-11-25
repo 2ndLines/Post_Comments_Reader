@@ -44,11 +44,13 @@ extension PlaybackEngine {
       let snapshot = await mixer.transportSnapshot()
       if await restoreReleasedSpeech(near: snapshot.positionMs, generation: generation) { continue }
       let aheadMs = snapshot.scheduledEndMs - snapshot.positionMs
-      let mustCover = coveringMs.map { snapshot.scheduledEndMs <= $0 } ?? false
-      guard aheadMs < mixer.preloadWindowMs || mustCover else { return }
+      let requiredCoverMs = [coveringMs, pendingResumeTargetMs].compactMap { $0 }.max()
+      let mustCover = requiredCoverMs.map { snapshot.scheduledEndMs <= $0 } ?? false
+      guard aheadMs < mixer.preloadWindowMs || mustCover else { break }
       guard await renderNextPending(trackEndMs: snapshot.scheduledEndMs, generation: generation)
-      else { return }
+      else { break }
     }
+    await applyPendingResumeIfReady(generation: generation)
   }
 
   /// Renders the next pending item. A chapter cue waits for its first utterance so the cue lands in

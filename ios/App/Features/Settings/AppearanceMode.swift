@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum AppearanceMode: CaseIterable, Equatable {
+enum AppearanceMode: String, Codable, CaseIterable, Equatable {
   case system, light, dark
 
   var title: String {

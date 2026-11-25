@@ -3,15 +3,6 @@ import IngestKit
 import ShareExtensionCore
 import SharedKit
 
-private struct ProductionStorageBundle {
-  let baseDir: URL
-  let keychain: any KeychainStoring
-  let postStore: any EncryptedPostStoring
-  let audioCache: EncryptedAudioCacheStore?
-  let bookmarkStore: (any BookmarkPersisting)?
-  let accounting: LocalStorageAccounting
-}
-
 private struct ProductionNetworkBundle {
   let config: BffRuntimeConfig
   let transport: any StreamingHttpTransport
@@ -36,6 +27,7 @@ private struct ProductionFeatureServices {
   let profileSync: BffAccountProfileSync
   let inboxBootstrap: InboxKeyBootstrap
   let diagnostics: ProductionDiagnosticsBundle
+  let sessionStore: BffSessionStore
 }
 
 extension AppServiceContainer {
@@ -58,8 +50,12 @@ extension AppServiceContainer {
   ) -> ProductionFeatureServices {
     let library = BffPostLibrary(
       config: network.config, transport: network.transport, sessionStore: network.sessionStore,
-      postStore: storage.postStore, epochMsProvider: epochMsProvider)
-    let notices = AppNoticeStore(epochMsProvider: epochMsProvider)
+      postStore: storage.postStore, epochMsProvider: epochMsProvider,
+      localStateStore: storage.userStateStore)
+    let queue = PersistentPlaybackQueue(
+      library: library, localStateStore: storage.userStateStore, epochMsProvider: epochMsProvider)
+    let notices = AppNoticeStore(
+      epochMsProvider: epochMsProvider, localStateStore: storage.userStateStore)
     let playback = makePlaybackEngine(storage: storage, network: network, library: library)
     let diagnostics = makeDiagnosticsBundle(
       DiagnosticsBundleDependencies(
@@ -72,10 +68,15 @@ extension AppServiceContainer {
       authenticator: BffAccountAuthenticator(
         config: network.config, transport: network.transport, sessionStore: network.sessionStore,
         signer: network.signer, postStore: storage.postStore, epochMsProvider: epochMsProvider,
-        networkMonitor: playback.networkMonitor, diagnostics: diagnostics.store),
-      library: library,
-      queue: PersistentPlaybackQueue(library: library),
-      playback: playback,
+        networkMonitor: playback.networkMonitor, diagnostics: diagnostics.store,
+        onEraseLocalState: {
+          await storage.userStateStore?.shredAllUserState()
+          try? await storage.bookmarkStore?.deleteAllBookmarks()
+          await library.resetInMemoryState()
+          await queue.resetInMemoryState()
+          await notices.resetInMemoryState()
+        }),
+      library: library, queue: queue, playback: playback,
       quota: BffQuotaGateService(
         config: network.config, transport: network.transport, sessionStore: network.sessionStore,
         playbackController: playback.engine, postStore: storage.postStore,
@@ -90,7 +91,7 @@ extension AppServiceContainer {
         playbackEngine: playback.engine),
       inboxBootstrap: InboxKeyBootstrap(
         keychain: storage.keychain, sharedContainerDirectory: sharedContainer),
-      diagnostics: diagnostics
+      diagnostics: diagnostics, sessionStore: network.sessionStore
     )
   }
 
@@ -103,25 +104,25 @@ extension AppServiceContainer {
     return AppServiceContainer(
       authenticator: services.authenticator, library: services.library, queue: services.queue,
       playbackController: services.playback.engine, playbackResumer: services.playback.engine,
-      playbackSeeker: services.playback.engine,
-      playbackStarter: starter,
+      playbackSeeker: services.playback.engine, playbackStarter: starter,
       quotaReserver: services.quota, quotaGate: services.quota, capturer: services.capturer,
       notices: services.notices,
       siteSessions: KeychainSiteSessionManager(keychain: storage.keychain),
       makeBrowserEngine: { WKBrowserEngine() }, epochMsProvider: epochMsProvider,
-      favoriteStatus: { postId in await services.library.isFavorite(postId: postId) },
-      onAppLaunch: { await performAppLaunch(services: services, starter: starter) },
+      favoriteStatus: { await services.library.isFavorite(postId: $0) },
+      onAppLaunch: {
+        await performAppLaunch(storage: storage, services: services, starter: starter)
+      },
       onSignedInRefresh: { await performSignedInRefresh(services: services) },
       fetchRemoteProfile: { await services.profileSync.fetchRemoteProfile() },
-      pushRemotePreferences: { targetLang, passthrough, overrideMode, director in
+      pushRemotePreferences: {
         await services.profileSync.pushPreferences(
-          targetLanguageCode: targetLang, passthroughLanguageCodes: passthrough,
-          perPostOverride: overrideMode, directorPreferences: director)
+          targetLanguageCode: $0, passthroughLanguageCodes: $1, perPostOverride: $2,
+          directorPreferences: $3)
       },
-      applyEngineLanguagePreferences: { targetLang, passthrough, overrideMode in
+      applyEngineLanguagePreferences: {
         await services.profileSync.applyEngineLanguagePreferences(
-          targetLanguageCode: targetLang, passthroughLanguageCodes: passthrough,
-          perPostOverride: overrideMode)
+          targetLanguageCode: $0, passthroughLanguageCodes: $1, perPostOverride: $2)
       },
       restartPlaybackWithPreferences: { await starter.startPlayback(postId: $0, preferences: $1) },
       measureStorageUsage: { await storage.accounting.measureUsage() },
@@ -135,13 +136,27 @@ extension AppServiceContainer {
       exportDiagnosticSummary: {
         await services.diagnostics.store.exportSanitizedSummary(region: $0, check: $1)
       },
-      clearDiagnosticEvents: { await services.diagnostics.store.clear() }
+      clearDiagnosticEvents: { await services.diagnostics.store.clear() },
+      activateLocalUserState: {
+        await performActivateLocalUserState(storage: storage, services: services)
+      },
+      deactivateLocalUserState: {
+        await performDeactivateLocalUserState(storage: storage, services: services)
+      },
+      persistLocalUserPreferences: { await storage.userStateStore?.saveUserPreferences($0) }
     )
   }
 
   private static func performAppLaunch(
-    services: ProductionFeatureServices, starter: ControllerBackedPlayback
+    storage: ProductionStorageBundle,
+    services: ProductionFeatureServices,
+    starter: ControllerBackedPlayback
   ) async {
+    await storage.accounting.setOnDidClearLocalData {
+      await services.library.resetInMemoryState()
+      await services.queue.resetInMemoryState()
+      await services.notices.resetInMemoryState()
+    }
     await services.playback.networkMonitor.startMonitoring()
     services.diagnostics.metricKit.start()
     await services.playback.remoteRouter.setRestartHandler {
@@ -151,36 +166,31 @@ extension AppServiceContainer {
     await services.inboxBootstrap.ensurePublicKeyExported()
   }
 
+  private static func performActivateLocalUserState(
+    storage: ProductionStorageBundle, services: ProductionFeatureServices
+  ) async -> PersistedUserPreferences? {
+    let accountId = await services.sessionStore.currentAccountId()
+    await storage.userStateStore?.activateAccount(accountId: accountId)
+    await services.library.reloadForActiveAccount()
+    await services.queue.reloadForActiveAccount()
+    await services.notices.reloadForActiveAccount()
+    return await storage.userStateStore?.loadUserPreferences()
+  }
+
+  private static func performDeactivateLocalUserState(
+    storage: ProductionStorageBundle, services: ProductionFeatureServices
+  ) async {
+    await storage.userStateStore?.deactivateAccount()
+    await services.library.resetInMemoryState()
+    await services.queue.resetInMemoryState()
+    await services.notices.resetInMemoryState()
+  }
+
   private static func performSignedInRefresh(services: ProductionFeatureServices) async {
     await services.library.refreshRecommendedFeed()
     let accountPosts = await services.library.refreshAccountPosts()
     await services.queue.syncAccountPosts(accountPosts)
     _ = await services.capturer.ingestSharedInboxEnvelopes()
-  }
-
-  private static func makeStorageBundle() -> ProductionStorageBundle {
-    #if targetEnvironment(simulator)
-      let keychain: any KeychainStoring = SimulatorResilientKeychainVault()
-    #else
-      let keychain: any KeychainStoring = SystemKeychainVault()
-    #endif
-    let baseDir = resolveAppStorageDirectory()
-    let postStore = makePersistentPostStore(baseDir: baseDir, keychain: keychain)
-    let audioCache = try? EncryptedAudioCacheStore(
-      cacheDirectory: baseDir.appendingPathComponent("audio_cache", isDirectory: true),
-      keychain: keychain,
-      postStore: postStore
-    )
-    let bookmarkStore = try? FileEncryptedBookmarkStore(
-      directory: baseDir.appendingPathComponent("bookmarks", isDirectory: true),
-      keychain: keychain
-    )
-    let accounting = LocalStorageAccounting(
-      baseDirectory: baseDir, audioCache: audioCache, postStore: postStore)
-    return ProductionStorageBundle(
-      baseDir: baseDir, keychain: keychain, postStore: postStore, audioCache: audioCache,
-      bookmarkStore: bookmarkStore, accounting: accounting
-    )
   }
 
   private static func makeNetworkBundle(config: BffRuntimeConfig, keychain: any KeychainStoring)
@@ -221,34 +231,11 @@ extension AppServiceContainer {
       postStore: storage.postStore, sseClient: sseClient, integrityGate: integrityGate,
       audioCache: storage.audioCache, mixer: mixer, localReading: localReading,
       privacyGuard: LockScreenPrivacyGuard(), bookmarkStore: storage.bookmarkStore,
-      networkMonitor: networkMonitor,
+      positionStore: storage.userStateStore, networkMonitor: networkMonitor,
       remotePostLoader: { postId in try await library.loadOrFetchCanonicalPost(postId: postId) }
     )
     let remoteRouter = RemoteCommandRouter(engine: engine)
     return ProductionPlaybackBundle(
       engine: engine, networkMonitor: networkMonitor, remoteRouter: remoteRouter)
-  }
-
-  private static func makeCaptureService(
-    sharedContainer: URL?,
-    storage: ProductionStorageBundle,
-    library: BffPostLibrary,
-    notices: AppNoticeStore
-  ) -> PostCaptureService {
-    let webKitExtractor = OnDemandWebKitExtractor(keychain: storage.keychain)
-    let inboxConsumer = sharedContainer.map { container in
-      InboxConsumerCoordinator(
-        inboxDirectory: container.appendingPathComponent("Inbox", isDirectory: true),
-        keychain: storage.keychain, postStore: storage.postStore, webKitExtractor: webKitExtractor
-      )
-    }
-    return PostCaptureService(
-      webKitExtractor: webKitExtractor, inboxConsumer: inboxConsumer,
-      postStore: storage.postStore, keychain: storage.keychain,
-      onPostPersisted: { post, title in
-        await library.registerCapturedPost(post, title: title)
-        await notices.record(kind: .postReady, relatedDomain: post.sourceDomain)
-      }
-    )
   }
 }

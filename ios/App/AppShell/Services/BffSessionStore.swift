@@ -119,6 +119,10 @@ actor BffSessionStore: AccessTokenProviding, HmacSigningKeyProviding {
     try? await keychain.deleteSecret(accountKey: Self.sessionAccountKey)
   }
 
+  func currentAccountId() async -> String? {
+    await loadSession()?.accountId
+  }
+
   func currentRegion() async -> RegionCode {
     await loadSession()?.homeRegion ?? defaultRegion
   }

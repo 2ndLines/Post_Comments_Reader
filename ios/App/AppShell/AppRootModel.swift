@@ -31,6 +31,9 @@ final class AppRootModel: ObservableObject {
     (String, Set<String>, PerPostOverride, DirectorPreferences) async -> Void
   let applyEngineLanguagePreferences: (String, Set<String>, PerPostOverride) async -> Void
   let applyTelemetryRegion: (RegionCode) async -> Void
+  let activateLocalUserState: () async -> PersistedUserPreferences?
+  let deactivateLocalUserState: () async -> Void
+  let persistLocalUserPreferences: (PersistedUserPreferences) async -> Void
   var libraryObservationTask: Task<Void, Never>?
   var forwardChanges: [AnyCancellable] = []
 
@@ -45,6 +48,9 @@ final class AppRootModel: ObservableObject {
     self.pushRemotePreferences = services.pushRemotePreferences
     self.applyEngineLanguagePreferences = services.applyEngineLanguagePreferences
     self.applyTelemetryRegion = services.applyTelemetryRegion
+    self.activateLocalUserState = services.activateLocalUserState
+    self.deactivateLocalUserState = services.deactivateLocalUserState
+    self.persistLocalUserPreferences = services.persistLocalUserPreferences
 
     home = HomeViewModel(
       library: services.library, queue: services.queue, playback: services.playbackStarter,

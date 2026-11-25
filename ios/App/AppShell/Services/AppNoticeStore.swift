@@ -1,18 +1,28 @@
 import Foundation
 import SharedKit
 
-/// Actor-isolated in-app notification store receiving live capture, login-expiry, and quota events.
+/// Actor-isolated encrypted-disk-backed in-app notification store.
 actor AppNoticeStore: AppNoticeProviding {
   private let epochMsProvider: @Sendable () -> Int64
+  private let localStateStore: EncryptedLocalUserStateStore?
   private var items: [AppNotice] = []
+  private var hasLoadedPersistedState = false
   private var continuations: [UUID: AsyncStream<[AppNotice]>.Continuation] = [:]
 
-  init(epochMsProvider: @escaping @Sendable () -> Int64, initialNotices: [AppNotice] = []) {
+  init(
+    epochMsProvider: @escaping @Sendable () -> Int64,
+    initialNotices: [AppNotice] = [],
+    localStateStore: EncryptedLocalUserStateStore? = nil
+  ) {
     self.epochMsProvider = epochMsProvider
     self.items = initialNotices
+    self.localStateStore = localStateStore
   }
 
-  func notices() async -> [AppNotice] { items }
+  func notices() async -> [AppNotice] {
+    await loadPersistedStateIfNeeded()
+    return items
+  }
 
   nonisolated func noticeUpdates() -> AsyncStream<[AppNotice]> {
     let (stream, continuation) = AsyncStream<[AppNotice]>.makeStream()
@@ -25,6 +35,7 @@ actor AppNoticeStore: AppNoticeProviding {
   }
 
   func markRead(noticeId: String) async {
+    await loadPersistedStateIfNeeded()
     items = items.map { item in
       guard item.id == noticeId, !item.isRead else { return item }
       return AppNotice(
@@ -35,10 +46,12 @@ actor AppNoticeStore: AppNoticeProviding {
         isRead: true
       )
     }
+    await localStateStore?.saveNotices(items)
     emit()
   }
 
   func record(kind: AppNoticeKind, relatedDomain: String?) async {
+    await loadPersistedStateIfNeeded()
     let notice = AppNotice(
       id: UUID().uuidString,
       kind: kind,
@@ -50,10 +63,32 @@ actor AppNoticeStore: AppNoticeProviding {
     if items.count > 50 {
       items = Array(items.prefix(50))
     }
+    await localStateStore?.saveNotices(items)
     emit()
   }
 
-  private func register(_ id: UUID, _ continuation: AsyncStream<[AppNotice]>.Continuation) {
+  func reloadForActiveAccount() async {
+    items = []
+    hasLoadedPersistedState = false
+    await loadPersistedStateIfNeeded()
+    emit()
+  }
+
+  func resetInMemoryState() {
+    items = []
+    hasLoadedPersistedState = false
+    emit()
+  }
+
+  private func loadPersistedStateIfNeeded() async {
+    guard !hasLoadedPersistedState else { return }
+    hasLoadedPersistedState = true
+    guard let persisted = await localStateStore?.loadNotices(), !persisted.isEmpty else { return }
+    items = persisted
+  }
+
+  private func register(_ id: UUID, _ continuation: AsyncStream<[AppNotice]>.Continuation) async {
+    await loadPersistedStateIfNeeded()
     continuations[id] = continuation
     continuation.yield(items)
   }

@@ -1,21 +1,32 @@
 import Foundation
 import SharedKit
 
-/// Dynamic playback queue backed by any `PostLibraryProviding` source so newly captured
-/// and fetched posts can be queued, reordered, and streamed to listeners in real time.
+/// Persistent playback queue backed by encrypted local disk storage and `PostLibraryProviding`.
 actor PersistentPlaybackQueue: PlaybackQueueManaging {
   private let library: any PostLibraryProviding
+  private let localStateStore: EncryptedLocalUserStateStore?
+  private let epochMsProvider: @Sendable () -> Int64
   private var orderedPostIds: [String]
   private var cachedCards: [String: PostCardModel] = [:]
+  private var removedPostIds: Set<String> = []
+  private var hasLoadedPersistedState = false
   private var continuations: [UUID: AsyncStream<[PostCardModel]>.Continuation] = [:]
 
-  init(library: any PostLibraryProviding, initialPostIds: [String] = []) {
+  init(
+    library: any PostLibraryProviding,
+    initialPostIds: [String] = [],
+    localStateStore: EncryptedLocalUserStateStore? = nil,
+    epochMsProvider: @escaping @Sendable () -> Int64 = AppServiceContainer.systemEpochMs
+  ) {
     self.library = library
+    self.localStateStore = localStateStore
+    self.epochMsProvider = epochMsProvider
     self.orderedPostIds = initialPostIds
   }
 
   func queue() async -> [PostCardModel] {
-    await resolvedItems()
+    await loadPersistedStateIfNeeded()
+    return await resolvedItems()
   }
 
   nonisolated func queueUpdates() -> AsyncStream<[PostCardModel]> {
@@ -29,48 +40,99 @@ actor PersistentPlaybackQueue: PlaybackQueueManaging {
   }
 
   func appendToQueue(postId: String) async {
+    await loadPersistedStateIfNeeded()
+    removedPostIds.remove(postId)
     guard !orderedPostIds.contains(postId) else { return }
     if let card = await library.card(forPostId: postId) {
       cachedCards[postId] = card
     }
     orderedPostIds.append(postId)
+    await persistState()
     await emit()
   }
 
   func syncAccountPosts(_ cards: [PostCardModel]) async {
+    await loadPersistedStateIfNeeded()
     var didChange = false
     for card in cards {
       cachedCards[card.postId] = card
-      if !orderedPostIds.contains(card.postId) {
+      if !removedPostIds.contains(card.postId), !orderedPostIds.contains(card.postId) {
         orderedPostIds.append(card.postId)
         didChange = true
       }
     }
     if didChange || !cards.isEmpty {
+      await persistState()
       await emit()
     }
   }
 
   func insertNext(postId: String) async {
+    await loadPersistedStateIfNeeded()
+    removedPostIds.remove(postId)
     if let card = await library.card(forPostId: postId) {
       cachedCards[postId] = card
     }
     orderedPostIds.removeAll { $0 == postId }
     orderedPostIds.insert(postId, at: 0)
+    await persistState()
     await emit()
   }
 
   func removeFromQueue(postId: String) async {
+    await loadPersistedStateIfNeeded()
     orderedPostIds.removeAll { $0 == postId }
+    removedPostIds.insert(postId)
+    await persistState()
     await emit()
   }
 
   func moveInQueue(postId: String, toIndex: Int) async {
+    await loadPersistedStateIfNeeded()
     guard let from = orderedPostIds.firstIndex(of: postId) else { return }
     let removed = orderedPostIds.remove(at: from)
     let clamped = min(max(0, toIndex), orderedPostIds.count)
     orderedPostIds.insert(removed, at: clamped)
+    await persistState()
     await emit()
+  }
+
+  func reloadForActiveAccount() async {
+    orderedPostIds = []
+    cachedCards = [:]
+    removedPostIds = []
+    hasLoadedPersistedState = false
+    await loadPersistedStateIfNeeded()
+    await emit()
+  }
+
+  func resetInMemoryState() async {
+    orderedPostIds = []
+    cachedCards = [:]
+    removedPostIds = []
+    hasLoadedPersistedState = false
+    await emit()
+  }
+
+  private func loadPersistedStateIfNeeded() async {
+    guard !hasLoadedPersistedState else { return }
+    hasLoadedPersistedState = true
+    guard let snapshot = await localStateStore?.loadQueueSnapshot() else { return }
+    if !snapshot.orderedPostIds.isEmpty { orderedPostIds = snapshot.orderedPostIds }
+    for card in snapshot.cachedCards { cachedCards[card.postId] = card }
+    removedPostIds = Set(snapshot.removedPostIds)
+  }
+
+  private func persistState() async {
+    guard let localStateStore else { return }
+    let cards = orderedPostIds.compactMap { cachedCards[$0] }
+    let snapshot = PersistedQueueSnapshot(
+      orderedPostIds: orderedPostIds,
+      cachedCards: cards,
+      removedPostIds: Array(removedPostIds).sorted(),
+      updatedAtEpochMs: epochMsProvider()
+    )
+    await localStateStore.saveQueueSnapshot(snapshot)
   }
 
   private func resolvedItems() async -> [PostCardModel] {
@@ -89,6 +151,7 @@ actor PersistentPlaybackQueue: PlaybackQueueManaging {
 
   private func register(_ id: UUID, _ continuation: AsyncStream<[PostCardModel]>.Continuation) async
   {
+    await loadPersistedStateIfNeeded()
     continuations[id] = continuation
     continuation.yield(await resolvedItems())
   }

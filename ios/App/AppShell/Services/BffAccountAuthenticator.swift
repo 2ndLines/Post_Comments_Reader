@@ -11,6 +11,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
   private let epochMsProvider: @Sendable () -> Int64
   private let networkMonitor: (any NetworkStatusMonitoring)?
   private let diagnostics: SanitizedDiagnosticsStore?
+  private let onEraseLocalState: (@Sendable () async -> Void)?
   private let encoder = JSONEncoder()
   let decoder = JSONDecoder()
 
@@ -24,7 +25,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     postStore: any EncryptedPostStoring,
     epochMsProvider: @escaping @Sendable () -> Int64,
     networkMonitor: (any NetworkStatusMonitoring)? = nil,
-    diagnostics: SanitizedDiagnosticsStore? = nil
+    diagnostics: SanitizedDiagnosticsStore? = nil,
+    onEraseLocalState: (@Sendable () async -> Void)? = nil
   ) {
     self.config = config
     self.transport = transport
@@ -34,6 +36,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     self.epochMsProvider = epochMsProvider
     self.networkMonitor = networkMonitor
     self.diagnostics = diagnostics
+    self.onEraseLocalState = onEraseLocalState
   }
 
   func currentPhase() async -> AuthPhase {
@@ -155,6 +158,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     } catch {
       throw .storageFailure
     }
+    await onEraseLocalState?()
     await sessionStore.clearSession()
     broadcast(.signedOut)
   }

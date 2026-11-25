@@ -32,6 +32,7 @@ extension AppRootModel {
       if let starter = self.playbackStarter as? ControllerBackedPlayback {
         await starter.updatePreferences(directorPrefs)
       }
+      await self.saveCurrentLocalPreferences()
       await self.pushRemotePreferences(
         self.settings.preferences.targetLanguageCode,
         self.settings.preferences.passthroughLanguageCodes,
@@ -42,6 +43,7 @@ extension AppRootModel {
     nowPlaying.onReadingModeChanged = { [weak self] mode in
       guard let self else { return }
       let overrideMode = Self.toPerPostOverride(mode)
+      await self.saveCurrentLocalPreferences()
       await self.applyEngineLanguagePreferences(
         self.settings.preferences.targetLanguageCode,
         self.settings.preferences.passthroughLanguageCodes,
@@ -70,6 +72,7 @@ extension AppRootModel {
     settings.onPreferencesChanged = { [weak self] prefs in
       guard let self else { return }
       let overrideMode = Self.toPerPostOverride(self.nowPlaying.readingMode)
+      await self.saveCurrentLocalPreferences()
       await self.applyEngineLanguagePreferences(
         prefs.targetLanguageCode, prefs.passthroughLanguageCodes, overrideMode)
       await self.nowPlaying.setRate(prefs.defaultRate)
@@ -144,9 +147,45 @@ extension AppRootModel {
     ).write(isSignedIn: next.isSignedIn)
     await shareIntents.phaseDidChange(next)
     if next.isSignedIn {
+      await restoreLocalUserStateOnSignIn()
       await syncRemoteAccountAndPosts()
       await home.load()
+    } else {
+      await deactivateLocalUserState()
     }
+  }
+
+  private func restoreLocalUserStateOnSignIn() async {
+    if let persisted = await activateLocalUserState() {
+      let restoredPrefs = persisted.toSettingsPreferences()
+      settings.applyPersistedPreferences(restoredPrefs)
+      await nowPlaying.setRate(restoredPrefs.defaultRate)
+      await nowPlaying.setLockScreenPrivacy(restoredPrefs.isLockScreenPrivacyEnabled)
+      if let modeRaw = persisted.readingModeRaw, let mode = ReadingMode(rawValue: modeRaw) {
+        nowPlaying.applyRemoteReadingMode(mode)
+      }
+      if let director = persisted.directorPreferences {
+        nowPlaying.applyRemoteDirectorPreferences(director)
+        if let starter = playbackStarter as? ControllerBackedPlayback {
+          await starter.updatePreferences(director)
+        }
+      }
+      let overrideMode = Self.toPerPostOverride(nowPlaying.readingMode)
+      await applyEngineLanguagePreferences(
+        restoredPrefs.targetLanguageCode, restoredPrefs.passthroughLanguageCodes, overrideMode)
+    }
+    await home.load()
+    await playlist.refresh()
+    await notices.refresh()
+  }
+
+  private func saveCurrentLocalPreferences() async {
+    let payload = PersistedUserPreferences(
+      from: settings.preferences,
+      directorPreferences: nowPlaying.preferences,
+      readingModeRaw: nowPlaying.readingMode.rawValue
+    )
+    await persistLocalUserPreferences(payload)
   }
 
   static func toPerPostOverride(_ mode: ReadingMode) -> PerPostOverride {

@@ -8,6 +8,7 @@ actor BffPostLibrary: PostLibraryProviding {
   let transport: any StreamingHttpTransport
   let sessionStore: BffSessionStore
   let postStore: any EncryptedPostStoring
+  let localStateStore: EncryptedLocalUserStateStore?
   let epochMsProvider: @Sendable () -> Int64
   let decoder = JSONDecoder()
 
@@ -18,6 +19,7 @@ actor BffPostLibrary: PostLibraryProviding {
   var capturedOrder: [String] = []
   var favoritePostIds: [String] = []
   var hasFetchedRemoteFeed = false
+  var hasLoadedPersistedState = false
   var continuations: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   init(
@@ -25,16 +27,19 @@ actor BffPostLibrary: PostLibraryProviding {
     transport: any StreamingHttpTransport,
     sessionStore: BffSessionStore,
     postStore: any EncryptedPostStoring,
-    epochMsProvider: @escaping @Sendable () -> Int64
+    epochMsProvider: @escaping @Sendable () -> Int64,
+    localStateStore: EncryptedLocalUserStateStore? = nil
   ) {
     self.config = config
     self.transport = transport
     self.sessionStore = sessionStore
     self.postStore = postStore
+    self.localStateStore = localStateStore
     self.epochMsProvider = epochMsProvider
   }
 
   func posts(in tab: HomeFeedTab) async -> [PostCardModel] {
+    await loadPersistedStateIfNeeded()
     switch tab {
     case .recommended:
       await refreshRecommendedIfNeeded()
@@ -45,6 +50,7 @@ actor BffPostLibrary: PostLibraryProviding {
   }
 
   func search(query: String) async -> [PostCardModel] {
+    await loadPersistedStateIfNeeded()
     let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     guard !needle.isEmpty else { return [] }
     return uniqueAllCards().filter {
@@ -55,7 +61,8 @@ actor BffPostLibrary: PostLibraryProviding {
   }
 
   func card(forPostId postId: String) async -> PostCardModel? {
-    resolveCard(postId: postId)
+    await loadPersistedStateIfNeeded()
+    return resolveCard(postId: postId)
   }
 
   nonisolated func libraryUpdates() -> AsyncStream<Void> {
@@ -69,23 +76,29 @@ actor BffPostLibrary: PostLibraryProviding {
   }
 
   func setFavorite(postId: String, isFavorite: Bool) async throws(StorageSecurityError) {
+    await loadPersistedStateIfNeeded()
     favoritePostIds.removeAll { $0 == postId }
     if isFavorite {
       favoritePostIds.insert(postId, at: 0)
     }
+    await persistState()
     notifyUpdated()
   }
 
-  func isFavorite(postId: String) -> Bool {
-    favoritePostIds.contains(postId)
+  func isFavorite(postId: String) async -> Bool {
+    await loadPersistedStateIfNeeded()
+    return favoritePostIds.contains(postId)
   }
 
   func deleteFavorite(postId: String) async throws(StorageSecurityError) {
+    await loadPersistedStateIfNeeded()
     favoritePostIds.removeAll { $0 == postId }
+    await persistState()
     notifyUpdated()
   }
 
   func registerCapturedPost(_ post: CanonicalPost, title: String) async {
+    await loadPersistedStateIfNeeded()
     let excerpt = post.units.first(where: { $0.unitKind == .postBody })?.cleanText
     let card = PostCardModel(
       postId: post.postId,
@@ -103,6 +116,7 @@ actor BffPostLibrary: PostLibraryProviding {
     if !favoritePostIds.contains(post.postId) {
       favoritePostIds.insert(post.postId, at: 0)
     }
+    await persistState()
     notifyUpdated()
   }
 

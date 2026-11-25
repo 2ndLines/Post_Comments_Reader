@@ -33,6 +33,7 @@ public actor FileEncryptedBookmarkStore: BookmarkPersisting {
   private let directory: URL
   private let keychain: any KeychainStoring
   private var inMemoryIndex: [PlaybackBookmark] = []
+  private var hasLoadedFromDisk = false
 
   public init(directory: URL, keychain: any KeychainStoring) throws(StorageSecurityError) {
     self.directory = directory
@@ -53,6 +54,7 @@ public actor FileEncryptedBookmarkStore: BookmarkPersisting {
   }
 
   public func saveBookmark(_ bookmark: PlaybackBookmark) async throws {
+    await loadFromDiskIfNeeded()
     inMemoryIndex.append(bookmark)
     let key = try await obtainOrCreateKey()
     let encoded = try JSONEncoder().encode(inMemoryIndex)
@@ -66,14 +68,32 @@ public actor FileEncryptedBookmarkStore: BookmarkPersisting {
   }
 
   public func loadBookmarks(postId: String) async throws -> [PlaybackBookmark] {
-    inMemoryIndex.filter { $0.postId == postId }
+    await loadFromDiskIfNeeded()
+    return inMemoryIndex.filter { $0.postId == postId }
   }
 
   public func deleteAllBookmarks() async throws {
     inMemoryIndex.removeAll()
+    hasLoadedFromDisk = true
     try await keychain.deleteSecret(accountKey: Self.keyAccount)
     let fileUrl = directory.appendingPathComponent("bookmarks.enc")
     try? FileManager.default.removeItem(at: fileUrl)
+  }
+
+  private func loadFromDiskIfNeeded() async {
+    guard !hasLoadedFromDisk else { return }
+    hasLoadedFromDisk = true
+    let fileUrl = directory.appendingPathComponent("bookmarks.enc")
+    guard FileManager.default.fileExists(atPath: fileUrl.path),
+      let keyRaw = try? await keychain.loadSecret(accountKey: Self.keyAccount),
+      let encrypted = try? Data(contentsOf: fileUrl),
+      let box = try? AES.GCM.SealedBox(combined: encrypted),
+      let plaintext = try? AES.GCM.open(box, using: SymmetricKey(data: keyRaw)),
+      let decoded = try? JSONDecoder().decode([PlaybackBookmark].self, from: plaintext)
+    else {
+      return
+    }
+    inMemoryIndex = decoded
   }
 
   private func obtainOrCreateKey() async throws(StorageSecurityError) -> SymmetricKey {

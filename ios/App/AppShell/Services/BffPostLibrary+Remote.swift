@@ -2,6 +2,58 @@ import Foundation
 import SharedKit
 
 extension BffPostLibrary {
+  func loadPersistedStateIfNeeded() async {
+    guard !hasLoadedPersistedState else { return }
+    hasLoadedPersistedState = true
+    guard let snapshot = await localStateStore?.loadLibrarySnapshot() else { return }
+    if !snapshot.recommendedCards.isEmpty { recommendedCards = snapshot.recommendedCards }
+    if !snapshot.accountCards.isEmpty {
+      accountCardsById = Dictionary(
+        uniqueKeysWithValues: snapshot.accountCards.map { ($0.postId, $0) })
+      accountOrder = snapshot.accountCards.map(\.postId)
+    }
+    if !snapshot.capturedCards.isEmpty {
+      capturedCardsById = Dictionary(
+        uniqueKeysWithValues: snapshot.capturedCards.map { ($0.postId, $0) })
+      capturedOrder = snapshot.capturedCards.map(\.postId)
+    }
+    if !snapshot.favoritePostIds.isEmpty { favoritePostIds = snapshot.favoritePostIds }
+  }
+
+  func persistState() async {
+    guard let localStateStore else { return }
+    let snapshot = PersistedLibrarySnapshot(
+      recommendedCards: recommendedCards,
+      accountCards: accountOrder.compactMap { accountCardsById[$0] },
+      capturedCards: capturedOrder.compactMap { capturedCardsById[$0] },
+      favoritePostIds: favoritePostIds,
+      updatedAtEpochMs: epochMsProvider()
+    )
+    await localStateStore.saveLibrarySnapshot(snapshot)
+  }
+
+  func reloadForActiveAccount() async {
+    resetInMemoryCollections()
+    await loadPersistedStateIfNeeded()
+    notifyUpdated()
+  }
+
+  func resetInMemoryState() {
+    resetInMemoryCollections()
+    notifyUpdated()
+  }
+
+  private func resetInMemoryCollections() {
+    recommendedCards = []
+    accountCardsById = [:]
+    accountOrder = []
+    capturedCardsById = [:]
+    capturedOrder = []
+    favoritePostIds = []
+    hasFetchedRemoteFeed = false
+    hasLoadedPersistedState = false
+  }
+
   func loadOrFetchCanonicalPost(postId: String) async throws -> CanonicalPost? {
     if let local = try? await postStore.loadPost(postId: postId) {
       return local
@@ -26,6 +78,7 @@ extension BffPostLibrary {
   }
 
   func refreshAccountPosts() async -> [PostCardModel] {
+    await loadPersistedStateIfNeeded()
     let token = await sessionStore.currentAccessToken()
     let region = await sessionStore.currentRegion()
     guard !token.isEmpty else {
@@ -57,17 +110,19 @@ extension BffPostLibrary {
     }
     accountCardsById = Dictionary(uniqueKeysWithValues: cards.map { ($0.postId, $0) })
     accountOrder = cards.map(\.postId)
+    await persistState()
     notifyUpdated()
     return cards
   }
 
   func refreshRecommendedIfNeeded() async {
+    await loadPersistedStateIfNeeded()
     guard !hasFetchedRemoteFeed else { return }
     hasFetchedRemoteFeed = true
     let token = await sessionStore.currentAccessToken()
     let region = await sessionStore.currentRegion()
     guard !token.isEmpty else {
-      recommendedCards = StubPostLibrary.defaultRecommended
+      if recommendedCards.isEmpty { recommendedCards = StubPostLibrary.defaultRecommended }
       return
     }
     let url = config.makeRouter(for: region).baseURL().appendingPathComponent("v2/feed/recommended")
@@ -85,6 +140,7 @@ extension BffPostLibrary {
       recommendedCards = response.items.map { item in
         item.toPostCardModel(isFavoriteOverride: favoritePostIds.contains(item.postId))
       }
+      await persistState()
       notifyUpdated()
       return
     }

@@ -1,5 +1,17 @@
 import Foundation
+import IngestKit
+import ShareExtensionCore
 import SharedKit
+
+struct ProductionStorageBundle {
+  let baseDir: URL
+  let keychain: any KeychainStoring
+  let postStore: any EncryptedPostStoring
+  let audioCache: EncryptedAudioCacheStore?
+  let bookmarkStore: (any BookmarkPersisting)?
+  let userStateStore: EncryptedLocalUserStateStore?
+  let accounting: LocalStorageAccounting
+}
 
 @MainActor
 struct ProductionDiagnosticsBundle {
@@ -19,6 +31,37 @@ struct DiagnosticsBundleDependencies {
 }
 
 extension AppServiceContainer {
+  static func makeStorageBundle() -> ProductionStorageBundle {
+    #if targetEnvironment(simulator)
+      let keychain: any KeychainStoring = SimulatorResilientKeychainVault()
+    #else
+      let keychain: any KeychainStoring = SystemKeychainVault()
+    #endif
+    let baseDir = resolveAppStorageDirectory()
+    let postStore = makePersistentPostStore(baseDir: baseDir, keychain: keychain)
+    let audioCache = try? EncryptedAudioCacheStore(
+      cacheDirectory: baseDir.appendingPathComponent("audio_cache", isDirectory: true),
+      keychain: keychain,
+      postStore: postStore
+    )
+    let bookmarkStore = try? FileEncryptedBookmarkStore(
+      directory: baseDir.appendingPathComponent("bookmarks", isDirectory: true),
+      keychain: keychain
+    )
+    let userStateStore = try? EncryptedLocalUserStateStore(
+      directory: baseDir.appendingPathComponent("user_state", isDirectory: true),
+      keychain: keychain
+    )
+    let accounting = LocalStorageAccounting(
+      baseDirectory: baseDir, audioCache: audioCache, postStore: postStore,
+      userStateStore: userStateStore, bookmarkStore: bookmarkStore
+    )
+    return ProductionStorageBundle(
+      baseDir: baseDir, keychain: keychain, postStore: postStore, audioCache: audioCache,
+      bookmarkStore: bookmarkStore, userStateStore: userStateStore, accounting: accounting
+    )
+  }
+
   static func makeDiagnosticsBundle(_ deps: DiagnosticsBundleDependencies)
     -> ProductionDiagnosticsBundle
   {
@@ -75,5 +118,28 @@ extension AppServiceContainer {
       FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
     return root.appendingPathComponent("PostCommentsReader", isDirectory: true)
+  }
+
+  static func makeCaptureService(
+    sharedContainer: URL?,
+    storage: ProductionStorageBundle,
+    library: BffPostLibrary,
+    notices: AppNoticeStore
+  ) -> PostCaptureService {
+    let webKitExtractor = OnDemandWebKitExtractor(keychain: storage.keychain)
+    let inboxConsumer = sharedContainer.map { container in
+      InboxConsumerCoordinator(
+        inboxDirectory: container.appendingPathComponent("Inbox", isDirectory: true),
+        keychain: storage.keychain, postStore: storage.postStore, webKitExtractor: webKitExtractor
+      )
+    }
+    return PostCaptureService(
+      webKitExtractor: webKitExtractor, inboxConsumer: inboxConsumer,
+      postStore: storage.postStore, keychain: storage.keychain,
+      onPostPersisted: { post, title in
+        await library.registerCapturedPost(post, title: title)
+        await notices.record(kind: .postReady, relatedDomain: post.sourceDomain)
+      }
+    )
   }
 }

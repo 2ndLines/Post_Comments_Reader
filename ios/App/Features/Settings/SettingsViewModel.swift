@@ -138,6 +138,12 @@ final class SettingsViewModel: ObservableObject {
     return String(appLocalized: "已完成订阅状态核验，当前方案为 \(tierName)。")
   }
 
+  func applyPersistedPreferences(_ persisted: SettingsPreferences) {
+    isApplyingRemoteProfile = true
+    defer { isApplyingRemoteProfile = false }
+    preferences = persisted
+  }
+
   func applyRemoteProfile(
     summary nextSummary: AccountSummary,
     remainingQuotaMs nextQuotaMs: Int? = nil,

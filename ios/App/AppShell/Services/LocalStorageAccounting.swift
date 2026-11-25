@@ -15,17 +15,28 @@ actor LocalStorageAccounting {
   private let audioCacheDirectory: URL
   private let audioCache: EncryptedAudioCacheStore?
   private let postStore: any EncryptedPostStoring
+  private let userStateStore: EncryptedLocalUserStateStore?
+  private let bookmarkStore: (any BookmarkPersisting)?
+  private var onDidClearLocalData: (@Sendable () async -> Void)?
 
   init(
     baseDirectory: URL,
     audioCache: EncryptedAudioCacheStore?,
-    postStore: any EncryptedPostStoring
+    postStore: any EncryptedPostStoring,
+    userStateStore: EncryptedLocalUserStateStore? = nil,
+    bookmarkStore: (any BookmarkPersisting)? = nil
   ) {
     self.baseDirectory = baseDirectory
     self.audioCacheDirectory = baseDirectory.appendingPathComponent(
       "audio_cache", isDirectory: true)
     self.audioCache = audioCache
     self.postStore = postStore
+    self.userStateStore = userStateStore
+    self.bookmarkStore = bookmarkStore
+  }
+
+  func setOnDidClearLocalData(_ handler: @escaping @Sendable () async -> Void) {
+    onDidClearLocalData = handler
   }
 
   func measureUsage() async -> StorageUsageSnapshot {
@@ -46,7 +57,12 @@ actor LocalStorageAccounting {
     try? await audioCache?.shredAllSegments()
     Self.removeContents(of: audioCacheDirectory)
     try? await postStore.performCryptoShredding(scope: .allLocalUserData)
+    await userStateStore?.shredAllUserState()
+    try? await bookmarkStore?.deleteAllBookmarks()
     Self.removeContents(of: baseDirectory.appendingPathComponent("posts", isDirectory: true))
+    Self.removeContents(of: baseDirectory.appendingPathComponent("user_state", isDirectory: true))
+    Self.removeContents(of: baseDirectory.appendingPathComponent("bookmarks", isDirectory: true))
+    await onDidClearLocalData?()
     return await measureUsage()
   }
 

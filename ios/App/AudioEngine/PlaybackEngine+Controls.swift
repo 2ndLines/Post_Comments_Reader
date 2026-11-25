@@ -34,14 +34,14 @@ extension PlaybackEngine {
     timeline.apply(snapshot)
     switch session.reconcile(with: snapshot, hasQueuedAudio: !pendingRender.isEmpty) {
     case .unchanged, .suspended:
-      // A suspended backend already holds its track and refuses to start until resumed; no
-      // listener pause is recorded, so the interruption's `shouldResume` can still apply.
+      if snapshot.isRendering { await persistCurrentPlaybackPosition(force: false) }
       return snapshot
     case .finished:
-      // Make the hold explicit so audio arriving later cannot slip out, and let the app we
-      // interrupted (music, another podcast) resume.
       await mixer.pauseRendering()
       await mixer.releaseAudioSession()
+      if let postId = timeline.activePostId {
+        await clearCompletedPlaybackPosition(postId: postId)
+      }
       return snapshot
     case .resumeAfterInterruption:
       await mixer.resumeRendering()
@@ -64,6 +64,7 @@ extension PlaybackEngine {
     guard session.intent == .playing else { return }
     session.setListenerIntent(.paused)
     await mixer.pauseRendering()
+    await persistCurrentPlaybackPosition(force: true)
     await publishNowPlayingMetadata()
   }
 
@@ -123,9 +124,8 @@ extension PlaybackEngine {
 
   public func seek(toMilliseconds positionMs: Int) async {
     guard session.haltedUnitId == nil, session.postId != nil else { return }
+    pendingResumeTargetMs = nil
     let generation = activeGeneration
-    // Decode up to the target if it lies beyond the preload window, then bring back any speech
-    // released behind the playhead before moving there.
     await pumpRendering(generation: generation, coveringMs: max(0, positionMs))
     let snapshot = await refreshTransport()
     let targetMs = min(max(0, positionMs), max(snapshot.scheduledEndMs, 0))
@@ -133,6 +133,7 @@ extension PlaybackEngine {
     await mixer.seekRendering(toMilliseconds: targetMs)
     await pumpRendering(generation: generation)
     await refreshTransport()
+    await persistCurrentPlaybackPosition(force: true)
     await publishNowPlayingMetadata()
   }
 

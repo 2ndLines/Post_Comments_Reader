@@ -34,6 +34,9 @@ struct AppServiceContainer {
   let loadDiagnosticEvents: () async -> [SanitizedDiagnosticEvent]
   let exportDiagnosticSummary: (RegionCode, ConnectivityCheckSnapshot?) async -> String
   let clearDiagnosticEvents: () async -> Void
+  let activateLocalUserState: () async -> PersistedUserPreferences?
+  let deactivateLocalUserState: () async -> Void
+  let persistLocalUserPreferences: (PersistedUserPreferences) async -> Void
 
   static func makeDevelopmentStub(
     authenticator: any AccountAuthenticating,
@@ -79,7 +82,10 @@ struct AppServiceContainer {
       exportDiagnosticSummary: { region, _ in
         "PostCommentsReader Sanitized Diagnostics\nregion=\(region.rawValue)\nevents=none"
       },
-      clearDiagnosticEvents: {}
+      clearDiagnosticEvents: {},
+      activateLocalUserState: { nil },
+      deactivateLocalUserState: {},
+      persistLocalUserPreferences: { _ in }
     )
   }
 
