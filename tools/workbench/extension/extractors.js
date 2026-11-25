@@ -4,20 +4,35 @@
   }
 
   const ZERO_WIDTH_RE = /\u200B|\u200C|\u200D|\uFEFF/g;
-  const DEFAULT_MAX_COMMENTS = 60;
+  const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/g;
+  const LATIN_WORD_RE = /[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g;
+
+  const RANDOM_COMMENTS_MODE = "RANDOM_10_30";
+  const RANDOM_COMMENTS_MIN = 10;
+  const RANDOM_COMMENTS_MAX = 30;
   const INCREMENTAL_FLUSH_SIZE = 8;
-  const SCROLL_WAIT_MIN_MS = 1200;
-  const SCROLL_WAIT_MAX_MS = 2800;
-  const EXPAND_EXTRA_MIN_MS = 400;
-  const EXPAND_EXTRA_MAX_MS = 850;
-  const READING_PAUSE_MIN_MS = 3500;
-  const READING_PAUSE_MAX_MS = 6000;
-  const READING_PAUSE_EVERY_MIN_STEPS = 4;
-  const READING_PAUSE_EVERY_MAX_STEPS = 7;
-  const SCROLL_RATIO_MIN = 0.55;
-  const SCROLL_RATIO_MAX = 0.85;
+
+  // Conservative pacing parameters (all time fields carry explicit _MS suffix)
+  const SCROLL_WAIT_MIN_MS = 3500;
+  const SCROLL_WAIT_MAX_MS = 7500;
+  const EXPAND_EXTRA_MIN_MS = 1200;
+  const EXPAND_EXTRA_MAX_MS = 2600;
+  const INITIAL_READ_MIN_MS = 3000;
+  const INITIAL_READ_MAX_MS = 14000;
+  const STEP_READING_DWELL_MIN_MS = 1800;
+  const STEP_READING_DWELL_MAX_MS = 18000;
+  const COMMENT_SCAN_OVERHEAD_MIN_MS = 550;
+  const COMMENT_SCAN_OVERHEAD_MAX_MS = 950;
+  const READING_PAUSE_MIN_MS = 6500;
+  const READING_PAUSE_MAX_MS = 13500;
+  const READING_PAUSE_EVERY_MIN_STEPS = 3;
+  const READING_PAUSE_EVERY_MAX_STEPS = 5;
+  const CJK_READ_CHARS_PER_SEC = 7.0; // ~420 CJK chars/min
+  const LATIN_READ_WORDS_PER_SEC = 3.8; // ~228 English words/min
+  const SCROLL_RATIO_MIN = 0.5;
+  const SCROLL_RATIO_MAX = 0.8;
   const MAX_STAGNANT_STEPS = 4;
-  const MAX_TOTAL_SCROLL_STEPS = 45;
+  const MAX_TOTAL_SCROLL_STEPS_HARD = 45;
 
   const RATE_LIMIT_PATTERNS = [
     /rate\s*limit\s*exceeded/i,
@@ -46,6 +61,60 @@
     const lo = Math.ceil(min);
     const hi = Math.floor(max);
     return Math.floor(Math.random() * (hi - lo + 1)) + lo;
+  }
+
+  function resolveTargetCommentLimit(rawValue) {
+    if (
+      rawValue === undefined ||
+      rawValue === null ||
+      rawValue === "" ||
+      rawValue === RANDOM_COMMENTS_MODE
+    ) {
+      return {
+        maxComments: randomInt(RANDOM_COMMENTS_MIN, RANDOM_COMMENTS_MAX),
+        isRandomLimit: true,
+      };
+    }
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return {
+        maxComments: randomInt(RANDOM_COMMENTS_MIN, RANDOM_COMMENTS_MAX),
+        isRandomLimit: true,
+      };
+    }
+    return {
+      maxComments: Math.max(5, Math.min(200, Math.round(parsed))),
+      isRandomLimit: false,
+    };
+  }
+
+  function estimateReadingDwellMs(units, minMs = STEP_READING_DWELL_MIN_MS, maxMs = STEP_READING_DWELL_MAX_MS) {
+    if (!Array.isArray(units) || units.length === 0) {
+      return 0;
+    }
+    let totalCjkChars = 0;
+    let totalLatinWords = 0;
+    for (const unit of units) {
+      const text = cleanText(unit?.clean_text || unit?.raw_text || "");
+      if (!text) {
+        continue;
+      }
+      const cjkMatches = text.match(CJK_CHAR_RE);
+      if (cjkMatches) {
+        totalCjkChars += cjkMatches.length;
+      }
+      const latinMatches = text.match(LATIN_WORD_RE);
+      if (latinMatches) {
+        totalLatinWords += latinMatches.length;
+      }
+    }
+    const cjkReadMs = (totalCjkChars / CJK_READ_CHARS_PER_SEC) * 1000;
+    const latinReadMs = (totalLatinWords / LATIN_READ_WORDS_PER_SEC) * 1000;
+    const scanOverheadMs =
+      units.length * randomInt(COMMENT_SCAN_OVERHEAD_MIN_MS, COMMENT_SCAN_OVERHEAD_MAX_MS);
+    const speedJitter = 0.85 + Math.random() * 0.35;
+    const estimatedMs = Math.round((cjkReadMs + latinReadMs + scanOverheadMs) * speedJitter);
+    return Math.max(minMs, Math.min(maxMs, estimatedMs));
   }
 
   async function interruptibleSleep(totalMs, shouldCancel) {
@@ -89,6 +158,23 @@
     return Number(((itemMs - rootMs) / 3_600_000).toFixed(2));
   }
 
+  function isDiscoursePage() {
+    const host = window.location.hostname.toLowerCase();
+    if (host === "linux.do" || host.endsWith(".linux.do")) {
+      return true;
+    }
+    const generator =
+      document.querySelector('meta[name="generator"]')?.getAttribute("content") || "";
+    if (/discourse/i.test(generator)) {
+      return true;
+    }
+    return Boolean(
+      document.querySelector(
+        ".post-stream article[data-post-id], .topic-post article[data-post-id]",
+      ),
+    );
+  }
+
   function detectPlatformKey() {
     const host = window.location.hostname.toLowerCase();
     if (
@@ -108,6 +194,9 @@
     if (host.includes("zhihu.com")) {
       return "ZHIHU";
     }
+    if (isDiscoursePage()) {
+      return "DISCOURSE";
+    }
     return "GENERIC";
   }
 
@@ -116,6 +205,10 @@
     if (key === "REDDIT") return "Reddit";
     if (key === "XHS") return "小红书";
     if (key === "ZHIHU") return "知乎";
+    if (key === "DISCOURSE") {
+      const host = window.location.hostname.toLowerCase();
+      return host === "linux.do" || host.endsWith(".linux.do") ? "Linux.do" : "Discourse";
+    }
     return "通用网页";
   }
 
@@ -564,14 +657,214 @@
     return { root, rootMeta, comments, hitEndBoundary: false };
   }
 
+  function parseDiscoursePostNumber(article) {
+    const idMatch = /^post_(\d+)$/.exec(article.id || "");
+    if (idMatch) {
+      return Number.parseInt(idMatch[1], 10);
+    }
+    const attrNum =
+      article.getAttribute("data-post-number") ||
+      article.closest(".topic-post")?.getAttribute("data-post-number") ||
+      "";
+    const parsedAttr = Number.parseInt(attrNum, 10);
+    if (Number.isFinite(parsedAttr) && parsedAttr > 0) {
+      return parsedAttr;
+    }
+    const postDateHref = article.querySelector("a.post-date")?.getAttribute("href") || "";
+    const hrefMatch = /\/t\/[^/]+\/\d+\/(\d+)/.exec(postDateHref);
+    if (hrefMatch) {
+      return Number.parseInt(hrefMatch[1], 10);
+    }
+    return 0;
+  }
+
+  function parseDiscourseTimestampMs(article) {
+    const relEl = article.querySelector(".post-date .relative-date[data-time], .relative-date[data-time]");
+    if (relEl) {
+      const rawMs = Number(relEl.getAttribute("data-time"));
+      if (Number.isFinite(rawMs) && rawMs > 0) {
+        return rawMs;
+      }
+    }
+    const timeEl = article.querySelector("time[datetime]");
+    if (timeEl) {
+      const ms = parseIsoMs(timeEl.getAttribute("datetime"));
+      if (ms > 0) {
+        return ms;
+      }
+    }
+    const titleEl = article.querySelector("a.post-date span[title], a.post-date[title]");
+    if (titleEl) {
+      return parseIsoMs(titleEl.getAttribute("title"));
+    }
+    return 0;
+  }
+
+  function parseDiscourseArticle(article, idx) {
+    if (article.closest("#suggested-topics, .more-topics__container")) {
+      return null;
+    }
+    const cookedEl = article.querySelector(".cooked");
+    if (!cookedEl) {
+      return null;
+    }
+    const rawText = (cookedEl.innerText || "").trim();
+    const cleaned = cleanText(rawText);
+    const hasImage = Boolean(
+      cookedEl.querySelector("img:not(.emoji):not(.avatar), video, .lightbox-wrapper"),
+    );
+    if (!cleaned && !hasImage) {
+      return null;
+    }
+
+    const postNumber = parseDiscoursePostNumber(article);
+    const rawPostId = (article.getAttribute("data-post-id") || "").trim();
+    const postId = rawPostId || (postNumber > 0 ? `num_${postNumber}` : `dom_${idx + 1}`);
+    const userId = (article.getAttribute("data-user-id") || "").trim();
+
+    const metaEl = article.querySelector(".topic-meta-data");
+    const username =
+      cleanText(metaEl?.querySelector(".username a, .username")?.textContent || "") ||
+      cleanText(article.querySelector("a[data-user-card]")?.getAttribute("data-user-card") || "");
+    const fullName = cleanText(metaEl?.querySelector(".full-name a, .full-name")?.textContent || "");
+    const authorLabel =
+      fullName && username && fullName.toLowerCase() !== username.toLowerCase()
+        ? `${fullName} (@${username})`
+        : username || fullName || "Discourse 用户";
+
+    return {
+      postId,
+      postNumber,
+      userId,
+      username,
+      authorLabel,
+      rawText: rawText || "[仅图片/媒体内容]",
+      cleanText: cleaned || "[仅图片/媒体内容]",
+      timeMs: parseDiscourseTimestampMs(article),
+      hasImage,
+    };
+  }
+
+  function scanDiscourseDom(lockedRootMeta) {
+    const articles = Array.from(
+      document.querySelectorAll(
+        ".post-stream article[data-post-id], .topic-post article[data-post-id], .post-stream article[id^='post_']",
+      ),
+    );
+
+    const parsed = [];
+    for (let i = 0; i < articles.length; i += 1) {
+      const item = parseDiscourseArticle(articles[i], i);
+      if (item) {
+        parsed.push(item);
+      }
+    }
+
+    let root = null;
+    let rootMeta = lockedRootMeta || null;
+
+    if (!rootMeta && parsed.length > 0) {
+      let rootItem = parsed.find((p) => p.postNumber === 1) || null;
+      if (!rootItem && parsed.every((p) => p.postNumber === 0) && window.scrollY < 100) {
+        rootItem = parsed[0];
+      }
+
+      if (rootItem) {
+        const title =
+          cleanText(
+            document.querySelector(
+              "#topic-title h1 .fancy-title, #topic-title .fancy-title, h1.topic-title, #topic-title h1, h1",
+            )?.innerText || "",
+          ) ||
+          document.title ||
+          "Discourse 主题";
+        const rootUnitId = `dc_${rootItem.postId}`;
+        const rawBody =
+          rootItem.rawText && rootItem.rawText !== title
+            ? `${title}\n\n${rootItem.rawText}`
+            : title;
+        const cleanBody =
+          rootItem.cleanText && rootItem.cleanText !== title
+            ? `${title}\n\n${rootItem.cleanText}`
+            : title;
+
+        root = {
+          unit_id: rootUnitId,
+          unit_kind: "POST_BODY",
+          author_label: rootItem.authorLabel,
+          is_op: true,
+          parent_id: null,
+          depth: 0,
+          published_offset_hours: 0,
+          raw_text: rawBody.slice(0, 16_000),
+          clean_text: cleanBody.slice(0, 16_000),
+          has_image: rootItem.hasImage,
+        };
+        rootMeta = {
+          rootUnitId,
+          rootPostId: rootItem.postId,
+          rootUserId: rootItem.userId,
+          rootUsername: rootItem.username.toLowerCase(),
+          rootAuthor: rootItem.authorLabel,
+          rootTimeMs: rootItem.timeMs,
+          title: title.slice(0, 200),
+        };
+      }
+    }
+
+    const comments = [];
+    if (rootMeta) {
+      for (const item of parsed) {
+        if (item.postNumber === 1 || item.postId === rootMeta.rootPostId) {
+          continue;
+        }
+        const isSameOp = Boolean(
+          (rootMeta.rootUserId && item.userId && rootMeta.rootUserId === item.userId) ||
+            (rootMeta.rootUsername &&
+              item.username &&
+              rootMeta.rootUsername === item.username.toLowerCase()) ||
+            (rootMeta.rootAuthor && item.authorLabel === rootMeta.rootAuthor),
+        );
+        comments.push({
+          unit_id: `dc_${item.postId}`,
+          unit_kind: "COMMENT",
+          author_label: item.authorLabel,
+          is_op: isSameOp,
+          parent_id: rootMeta.rootUnitId,
+          depth: 1,
+          published_offset_hours: offsetHours(item.timeMs, rootMeta.rootTimeMs),
+          raw_text: item.rawText.slice(0, 16_000),
+          clean_text: item.cleanText.slice(0, 16_000),
+          has_image: item.hasImage,
+        });
+      }
+    }
+
+    const footerEl = document.querySelector(
+      "#suggested-topics, .more-topics__container, .topic-footer-main-buttons",
+    );
+    const hasSpinner = Boolean(document.querySelector(".post-stream .spinner"));
+    const atDocBottom =
+      window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 160;
+    const footerVisible = Boolean(
+      footerEl && footerEl.getBoundingClientRect().top <= window.innerHeight + 160,
+    );
+    const hitEndBoundary = Boolean(rootMeta && !hasSpinner && atDocBottom && footerVisible);
+
+    return { root, rootMeta, comments, hitEndBoundary };
+  }
+
   function scanGenericDom(lockedRootMeta) {
     if (lockedRootMeta) {
       return { root: null, rootMeta: lockedRootMeta, comments: [], hitEndBoundary: true };
     }
     const title =
       cleanText(document.querySelector("h1")?.innerText || "") || document.title || "网页贴文";
+    const articleNodes = document.querySelectorAll("article");
     const scope =
-      document.querySelector("article") || document.querySelector("main") || document.body;
+      (articleNodes.length === 1 ? articleNodes[0] : null) ||
+      document.querySelector("main") ||
+      document.body;
     const rawParas = Array.from(scope.querySelectorAll("p, blockquote"))
       .map((el) => cleanText(el.innerText || ""))
       .filter((t) => t.length >= 12);
@@ -591,7 +884,7 @@
       has_image: Boolean(scope.querySelector("img")),
     };
     const comments = [];
-    for (let i = 10; i < Math.min(rawParas.length, 10 + DEFAULT_MAX_COMMENTS); i += 1) {
+    for (let i = 10; i < Math.min(rawParas.length, 10 + RANDOM_COMMENTS_MAX); i += 1) {
       comments.push({
         unit_id: `web_seg_${i - 9}`,
         unit_kind: "COMMENT",
@@ -627,6 +920,7 @@
     if (platformKey === "REDDIT") return scanRedditDom(lockedRootMeta);
     if (platformKey === "XHS") return scanXiaohongshuDom(lockedRootMeta);
     if (platformKey === "ZHIHU") return scanZhihuDom(lockedRootMeta);
+    if (platformKey === "DISCOURSE") return scanDiscourseDom(lockedRootMeta);
     return scanGenericDom(lockedRootMeta);
   }
 
@@ -780,23 +1074,28 @@
       const platformKey = detectPlatformKey();
       const platform = platformLabel(platformKey);
       const sourceUrl = window.location.href;
-      const maxComments = Math.max(
-        5,
-        Math.min(200, Number(config.maxComments) || DEFAULT_MAX_COMMENTS),
+      const { maxComments, isRandomLimit } = resolveTargetCommentLimit(config.maxComments);
+      const maxScrollSteps = Math.min(
+        MAX_TOTAL_SCROLL_STEPS_HARD,
+        Math.max(18, Math.ceil(maxComments * 1.2)),
       );
       const pushMode = config.pushMode === "ONE_SHOT" ? "ONE_SHOT" : "INCREMENTAL";
       const cacheDomain = config.cacheDomain === "PUBLIC" ? "PUBLIC" : "PRIVATE";
       const accountId = String(config.accountId || "");
       const bffUrl = String(config.bffUrl || "http://127.0.0.1:8787");
       const scrollTarget = resolveScrollTarget(platformKey);
+      const startedAtMs = Date.now();
 
       const baseStatus = {
         platform,
         sourceUrl,
         pushMode,
         maxComments,
+        isRandomLimit,
         phase: "LOCATING_ROOT",
-        message: "正在定位并锁定主帖正文（如已下滑将自动回到顶部）…",
+        message: isRandomLimit
+          ? `本次随机设定上限 ${maxComments} 条评论，正在定位并锁定主帖正文…`
+          : "正在定位并锁定主帖正文（如已下滑将自动回到顶部）…",
         title: document.title || sourceUrl,
         rootLocked: false,
         postBodyCount: 0,
@@ -855,7 +1154,7 @@
       let pendingDelta = [];
 
       const collectComments = (list) => {
-        let added = 0;
+        const addedUnits = [];
         for (const c of list) {
           if (commentsById.size >= maxComments) {
             break;
@@ -870,12 +1169,12 @@
           commentsById.set(c.unit_id, c);
           seenFingerprints.add(fp);
           pendingDelta.push(c);
-          added += 1;
+          addedUnits.push(c);
         }
-        return added;
+        return addedUnits;
       };
 
-      collectComments(initialComments);
+      const initialAddedUnits = collectComments(initialComments);
 
       let pushedBatches = 0;
       let pushedCommentCount = 0;
@@ -928,7 +1227,7 @@
           await pushBatchToBff("REPLACE", batch1);
         }
 
-        // Step 3: Auto-scroll with randomized pauses, smooth variable steps, and rate-limit circuit breaker
+        // Step 3: Auto-scroll with larger randomized intervals, reading-speed dwell, and rate-limit circuit breaker
         let stagnantSteps = 0;
         let hitEndBoundary = firstScan.hitEndBoundary;
         let stoppedReason = "";
@@ -939,7 +1238,29 @@
         const isCancelled = () => this.runToken !== myToken || this.stopRequested;
 
         if (!hitEndBoundary && commentsById.size < maxComments) {
-          for (let step = 0; step < MAX_TOTAL_SCROLL_STEPS; step += 1) {
+          // Initial reading dwell proportional to locked main post + visible initial comments
+          const initialDwellMs = estimateReadingDwellMs(
+            [lockedRoot, ...initialAddedUnits],
+            INITIAL_READ_MIN_MS,
+            INITIAL_READ_MAX_MS,
+          );
+          if (initialDwellMs > 0) {
+            await this.emitStatus({
+              ...baseStatus,
+              phase: "SCROLLING",
+              title: lockedRootMeta.title,
+              rootLocked: true,
+              postBodyCount: 1,
+              commentCount: commentsById.size,
+              pushedBatches,
+              pushedCommentCount,
+              previewUnits: buildPreview(),
+              message: `按首屏内容阅读速度停顿 ${(initialDwellMs / 1000).toFixed(1)} 秒后开始下滑（目标 ${maxComments} 条）…`,
+            });
+            await interruptibleSleep(initialDwellMs, isCancelled);
+          }
+
+          for (let step = 0; step < maxScrollSteps; step += 1) {
             if (this.runToken !== myToken) {
               return;
             }
@@ -969,7 +1290,7 @@
               pushedBatches,
               pushedCommentCount,
               previewUnits: buildPreview(),
-              message: `正在模拟人工平滑下滑抓取评论（${commentsById.size} / ${maxComments} 条，随机间隔 ${(waitMs / 1000).toFixed(1)} 秒）…`,
+              message: `正在降频平滑下滑抓取评论（${commentsById.size} / ${maxComments} 条，基础随机间隔 ${(waitMs / 1000).toFixed(1)} 秒）…`,
             });
 
             const clickedExpand = clickSafeExpandButtons(platformKey);
@@ -998,12 +1319,13 @@
             const scrolled = afterY > beforeY + 2;
 
             const stepScan = scanPlatformDom(platformKey, lockedRootMeta);
-            const added = collectComments(stepScan.comments);
+            const addedUnits = collectComments(stepScan.comments);
+            const addedCount = addedUnits.length;
             if (stepScan.hitEndBoundary) {
               hitEndBoundary = true;
             }
 
-            if (added === 0 && !clickedExpand) {
+            if (addedCount === 0 && !clickedExpand) {
               stagnantSteps += scrolled ? 1 : 2;
             } else {
               stagnantSteps = 0;
@@ -1027,6 +1349,37 @@
               stoppedReason = "已到达当前可加载评论底部";
               break;
             }
+            if (commentsById.size >= maxComments) {
+              stoppedReason = `已达目标上限（${maxComments} 条评论）`;
+              break;
+            }
+
+            // Reading-speed dwell proportional to newly captured comments & their text length
+            if (addedCount > 0) {
+              const readingDwellMs = estimateReadingDwellMs(addedUnits);
+              if (readingDwellMs > 0) {
+                await this.emitStatus({
+                  ...baseStatus,
+                  phase: "SCROLLING",
+                  title: lockedRootMeta.title,
+                  rootLocked: true,
+                  postBodyCount: 1,
+                  commentCount: commentsById.size,
+                  pushedBatches,
+                  pushedCommentCount,
+                  previewUnits: buildPreview(),
+                  message: `本屏新增 ${addedCount} 条评论，按阅读速度停顿 ${(readingDwellMs / 1000).toFixed(1)} 秒（${commentsById.size} / ${maxComments} 条）…`,
+                });
+                await interruptibleSleep(readingDwellMs, isCancelled);
+                if (this.runToken !== myToken) {
+                  return;
+                }
+                if (this.stopRequested) {
+                  stoppedReason = "已按用户指令停止采集";
+                  break;
+                }
+              }
+            }
 
             // Periodic longer reading pause to avoid mechanical scroll rhythm
             if (step + 1 === nextReadingPauseStep && commentsById.size < maxComments) {
@@ -1045,7 +1398,7 @@
                 pushedBatches,
                 pushedCommentCount,
                 previewUnits: buildPreview(),
-                message: `防风控阶段性停顿 ${(pauseMs / 1000).toFixed(1)} 秒（已采集 ${commentsById.size} / ${maxComments} 条）…`,
+                message: `阶段性较长停顿 ${(pauseMs / 1000).toFixed(1)} 秒（已采集 ${commentsById.size} / ${maxComments} 条）…`,
               });
               await interruptibleSleep(pauseMs, isCancelled);
             }
@@ -1056,7 +1409,7 @@
           stoppedReason = "当前页全部内容已采集完毕";
         }
 
-        // Step 4: Final flush
+        // Step 4: Final flush (do not auto-scroll back to top to avoid unnecessary scripted scrolling)
         if (pushMode === "INCREMENTAL" && pendingDelta.length > 0) {
           const remaining = pendingDelta;
           pendingDelta = [];
@@ -1077,7 +1430,7 @@
           await pushBatchToBff("REPLACE", [lockedRoot, ...Array.from(commentsById.values())]);
         }
 
-        scrollToTop(scrollTarget);
+        const elapsedSec = Math.max(1, Math.round((Date.now() - startedAtMs) / 1000));
         this.running = false;
         await this.emitStatus({
           ...baseStatus,
@@ -1089,7 +1442,7 @@
           pushedBatches,
           pushedCommentCount: commentsById.size,
           previewUnits: buildPreview(),
-          message: `采集并推送完成（${stoppedReason || "已同步"}）：主帖 1 段、评论 ${commentsById.size} 条（共 ${pushedBatches} 批）。`,
+          message: `采集并推送完成（${stoppedReason || "已同步"}）：主帖 1 段、评论 ${commentsById.size} 条（共 ${pushedBatches} 批，耗时 ${elapsedSec} 秒）。`,
         });
       } catch (err) {
         this.running = false;
