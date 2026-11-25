@@ -46,6 +46,34 @@
     return (h >>> 0).toString(36);
   }
 
+  function hasSubstantiveImage(container) {
+    if (!container || typeof container.querySelectorAll !== "function") {
+      return false;
+    }
+    const imgs = Array.from(container.querySelectorAll("img"));
+    for (const img of imgs) {
+      if (img.closest && img.closest("header, nav, footer, .avatar, .author, .user-info, .emoji")) {
+        continue;
+      }
+      const cls = String(img.className || "");
+      const alt = String(img.getAttribute?.("alt") || "");
+      const src = String(img.getAttribute?.("src") || "");
+      if (/(?:avatar|emoji|icon|logo|badge|favicon)/i.test(`${cls} ${alt} ${src}`)) {
+        continue;
+      }
+      if (/^data:image\/svg\+xml/i.test(src) || /\.svg(?:\?|$)/i.test(src)) {
+        continue;
+      }
+      const rect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
+      const w = Math.max(Number(img.naturalWidth || 0), Number(rect?.width || 0));
+      const h = Math.max(Number(img.naturalHeight || 0), Number(rect?.height || 0));
+      if (w >= 160 && h >= 120) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function isSubstackPage() {
     const host = window.location.hostname.toLowerCase();
     if (host === "substack.com" || host.endsWith(".substack.com")) {
@@ -433,7 +461,7 @@
           published_offset_hours: 0,
           raw_text: fullClean.slice(0, 16_000),
           clean_text: fullClean.slice(0, 16_000),
-          has_image: Boolean(bodyEl?.querySelector("img, picture, video")),
+          has_image: hasSubstantiveImage(bodyEl),
         };
         rootMeta = {
           rootUnitId,
@@ -535,7 +563,8 @@
           published_offset_hours: 0,
           raw_text: bodyText.slice(0, 16_000),
           clean_text: bodyText.slice(0, 16_000),
-          has_image: true,
+          has_image: false,
+          has_video: true,
         };
         rootMeta = {
           rootUnitId,
@@ -1065,7 +1094,7 @@
           published_offset_hours: 0,
           raw_text: fullText.slice(0, 16_000),
           clean_text: fullText.slice(0, 16_000),
-          has_image: Boolean(document.querySelector('main img, [data-test="gallery-image"]')),
+          has_image: Boolean(document.querySelector('[data-test="gallery-image"]')),
         };
         rootMeta = {
           rootUnitId,

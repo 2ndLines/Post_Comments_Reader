@@ -248,12 +248,17 @@ async function handlePushAdminDraft(msg) {
   }
 
   const title = String(rawPayload.title || "未命名样帖草稿").trim().slice(0, 300) || "未命名样帖草稿";
-  const hasImage = Array.isArray(rawPayload.units) && rawPayload.units.some((u) => Boolean(u?.has_image));
+  const postBodyUnits = Array.isArray(rawPayload.units)
+    ? rawPayload.units.filter((u) => u?.unit_kind === "POST_BODY")
+    : [];
+  const hasVideo = postBodyUnits.some((u) => Boolean(u?.has_video));
+  const hasImage = postBodyUnits.some((u) => Boolean(u?.has_image));
+  const mediaKind = hasVideo ? "VIDEO" : hasImage ? "IMAGE" : "NONE";
   const body = {
     mode: "structured",
     region: session.profile.bound_region,
     title,
-    media_kind: hasImage ? "IMAGE" : "NONE",
+    media_kind: mediaKind,
     auto_summarize: Boolean(rawPayload.auto_summarize),
     units,
   };

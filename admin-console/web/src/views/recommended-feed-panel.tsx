@@ -1207,6 +1207,9 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
 
   useEffect(() => () => revokeAudioUrl(), [revokeAudioUrl]);
 
+  const busyRef = useRef(false);
+  busyRef.current = busy;
+
   const reload = useCallback(async () => {
     setLoading(true);
     try {
@@ -1220,9 +1223,40 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
     }
   }, [props.client, props.regionCode]);
 
+  const reloadSilently = useCallback(async () => {
+    if (busyRef.current || document.visibilityState === "hidden") {
+      return;
+    }
+    try {
+      const res = await props.client.listRecommendedFeedPosts({ region: props.regionCode });
+      setData(res);
+    } catch {
+      // Keep current list on transient background poll failure
+    }
+  }, [props.client, props.regionCode]);
+
   useEffect(() => {
     void reload();
   }, [reload]);
+
+  useEffect(() => {
+    const AUTO_REFRESH_INTERVAL_MS = 8_000;
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        void reloadSilently();
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    const timerId = window.setInterval(() => {
+      void reloadSilently();
+    }, AUTO_REFRESH_INTERVAL_MS);
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      window.clearInterval(timerId);
+    };
+  }, [reloadSilently]);
 
   const runAction = async (fn: () => Promise<void>): Promise<boolean> => {
     setBusy(true);
