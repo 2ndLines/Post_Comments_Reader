@@ -272,7 +272,8 @@ _INDONESIAN_EXCLUSIVE_WORDS: frozenset[str] = frozenset(
 )
 
 _SCRIPT_DETECTORS: tuple[tuple[int, int, str], ...] = (
-    (0x3040, 0x30FF, "ja-JP"),
+    (0x3041, 0x3096, "ja-JP"),
+    (0x30A1, 0x30FA, "ja-JP"),
     (0xAC00, 0xD7AF, "ko-KR"),
     (0x1100, 0x11FF, "ko-KR"),
     (0x0E00, 0x0E7F, "th-TH"),
@@ -305,9 +306,32 @@ def classify_language_tier(lang_code: str) -> LanguageTier:
     return "TIER_3"
 
 
-def _detect_script_table(text: str) -> str | None:
-    for lo, hi, lang in _SCRIPT_DETECTORS:
-        if any(lo <= ord(ch) <= hi for ch in text):
+def _count_latin_letters(text: str) -> int:
+    return sum(
+        1
+        for ch in text
+        if ("A" <= ch <= "Z") or ("a" <= ch <= "z") or (0x00C0 <= ord(ch) <= 0x024F)
+    )
+
+
+def _is_script_dominant(script_count: int, latin_count: int) -> bool:
+    if script_count <= 0:
+        return False
+    if latin_count == 0:
+        return True
+    return script_count >= latin_count * 0.35
+
+
+def _detect_script_table(text: str, latin_count: int) -> str | None:
+    kana_count = sum(
+        1 for ch in text if (0x3041 <= ord(ch) <= 0x3096) or (0x30A1 <= ord(ch) <= 0x30FA)
+    )
+    cjk_count = sum(1 for ch in text if 0x4E00 <= ord(ch) <= 0x9FFF)
+    if kana_count > 0 and _is_script_dominant(kana_count + cjk_count, latin_count):
+        return "ja-JP"
+    for lo, hi, lang in _SCRIPT_DETECTORS[2:]:
+        count = sum(1 for ch in text if lo <= ord(ch) <= hi)
+        if _is_script_dominant(count, latin_count):
             return lang
     return None
 
@@ -321,22 +345,31 @@ def _classify_cjk_variant(text: str) -> str:
 
 
 def _detect_non_latin_script(text: str) -> str | None:
-    if hit := _detect_script_table(text):
+    latin_count = _count_latin_letters(text)
+    if hit := _detect_script_table(text, latin_count):
         return hit
-    if any(0x4E00 <= ord(ch) <= 0x9FFF for ch in text):
+    cjk_count = sum(1 for ch in text if 0x4E00 <= ord(ch) <= 0x9FFF)
+    if _is_script_dominant(cjk_count, latin_count):
         return _classify_cjk_variant(text)
-    if any(0x0400 <= ord(ch) <= 0x04FF for ch in text):
+    cyrillic_count = sum(1 for ch in text if 0x0400 <= ord(ch) <= 0x04FF)
+    if _is_script_dominant(cyrillic_count, latin_count):
         if any(ch.lower() in _UKRAINIAN_CYRILLIC_MARKERS for ch in text):
             return "uk-UA"
         return "ru-RU"
-    if any(0x0600 <= ord(ch) <= 0x06FF for ch in text):
+    arabic_count = sum(1 for ch in text if 0x0600 <= ord(ch) <= 0x06FF)
+    if _is_script_dominant(arabic_count, latin_count):
         if any(ch in _PERSIAN_URDU_MARKERS for ch in text):
             return "fa-IR"
         return "ar-SA"
-    if any(
-        ord(ch) > 0x024F and ch.isalpha() and not unicodedata.name(ch, "").startswith("LATIN")
+    other_non_latin = sum(
+        1
         for ch in text
-    ):
+        if ord(ch) > 0x024F
+        and ch.isalpha()
+        and unicodedata.category(ch) != "Lm"
+        and not unicodedata.name(ch, "").startswith("LATIN")
+    )
+    if _is_script_dominant(other_non_latin, latin_count):
         return "und-t3"
     return None
 

@@ -209,19 +209,37 @@ function classifyCjkFallback(text: string): string {
 }
 
 const SIMPLE_SCRIPT_RULES: readonly { readonly pattern: RegExp; readonly lang: string }[] = [
-  { pattern: /[\u3040-\u30FF]/, lang: "ja-JP" },
-  { pattern: /[\uAC00-\uD7AF\u1100-\u11FF]/, lang: "ko-KR" },
-  { pattern: /[\u0E00-\u0E7F]/, lang: "th-TH" },
-  { pattern: /[\u0900-\u097F]/, lang: "hi-IN" },
+  { pattern: /[\uAC00-\uD7AF\u1100-\u11FF]/g, lang: "ko-KR" },
+  { pattern: /[\u0E00-\u0E7F]/g, lang: "th-TH" },
+  { pattern: /[\u0900-\u097F]/g, lang: "hi-IN" },
 ];
 
+function isScriptDominant(scriptCount: number, latinCount: number): boolean {
+  if (scriptCount <= 0) return false;
+  return latinCount === 0 || scriptCount >= latinCount * 0.35;
+}
+
+function countPattern(text: string, pattern: RegExp): number {
+  return (text.match(pattern) ?? []).length;
+}
+
 function detectNonLatinScriptFallback(text: string): string | null {
-  for (const rule of SIMPLE_SCRIPT_RULES) {
-    if (rule.pattern.test(text)) return rule.lang;
+  const latinCount = countPattern(text, /[A-Za-z\u00C0-\u024F]/g);
+  const kanaCount = countPattern(text, /[\u3041-\u3096\u30A1-\u30FA]/g);
+  const cjkCount = countPattern(text, /[\u4E00-\u9FFF]/g);
+  if (kanaCount > 0 && isScriptDominant(kanaCount + cjkCount, latinCount)) {
+    return "ja-JP";
   }
-  if (/[\u4E00-\u9FFF]/.test(text)) return classifyCjkFallback(text);
-  if (/[\u0400-\u04FF]/.test(text)) return UKRAINIAN_CHAR_RE.test(text) ? "uk-UA" : "ru-RU";
-  if (/[\u0600-\u06FF]/.test(text)) return PERSIAN_CHAR_RE.test(text) ? "fa-IR" : "ar-SA";
+  for (const rule of SIMPLE_SCRIPT_RULES) {
+    if (isScriptDominant(countPattern(text, rule.pattern), latinCount)) return rule.lang;
+  }
+  if (isScriptDominant(cjkCount, latinCount)) return classifyCjkFallback(text);
+  if (isScriptDominant(countPattern(text, /[\u0400-\u04FF]/g), latinCount)) {
+    return UKRAINIAN_CHAR_RE.test(text) ? "uk-UA" : "ru-RU";
+  }
+  if (isScriptDominant(countPattern(text, /[\u0600-\u06FF]/g), latinCount)) {
+    return PERSIAN_CHAR_RE.test(text) ? "fa-IR" : "ar-SA";
+  }
   return null;
 }
 

@@ -301,6 +301,14 @@ const LEAST_PRIVILEGE_OPERATOR_DIRECTORY_HINT: readonly {
   { adminId: "adm_sec_sun", label: "独立治理审批官 (APPROVER)" },
 ];
 
+const LOCAL_DEV_DEFAULT_PASSWORD =
+  (import.meta as { readonly env?: Record<string, string | boolean | undefined> }).env
+    ?.VITE_ADMIN_DEV_PASSWORD ?? "PcrAdmin!2026";
+const LOCAL_DEV_DEFAULT_MFA_CODE = "123456";
+const IS_LOCAL_DEV_MODE = Boolean(
+  (import.meta as { readonly env?: Record<string, string | boolean | undefined> }).env?.DEV,
+);
+
 export function AdminLoginScreen(props: {
   readonly regionCode: RegionCode;
   readonly busy: boolean;
@@ -310,6 +318,14 @@ export function AdminLoginScreen(props: {
   const [adminId, setAdminId] = useState("adm_ops_chen");
   const [password, setPassword] = useState("");
   const [mfaCode, setMfaCode] = useState("");
+
+  const handleSelectOperatorRole = (selectedAdminId: string) => {
+    setAdminId(selectedAdminId);
+    if (IS_LOCAL_DEV_MODE) {
+      setPassword(String(LOCAL_DEV_DEFAULT_PASSWORD));
+      setMfaCode(LOCAL_DEV_DEFAULT_MFA_CODE);
+    }
+  };
 
   const canSubmit =
     !props.busy &&
@@ -422,7 +438,9 @@ export function AdminLoginScreen(props: {
 
           <div className="admin-login-roles-box">
             <div className="metric-card-sub" style={{ fontWeight: 600 }}>
-              本合规区域最小权限角色目录（点击可填入账号 ID）
+              {IS_LOCAL_DEV_MODE
+                ? "本合规区域最小权限角色目录（本地开发态：点击角色自动填入账号、口令与 MFA 码）"
+                : "本合规区域最小权限角色目录（点击可填入账号 ID）"}
             </div>
             <div className="admin-login-roles-grid">
               {LEAST_PRIVILEGE_OPERATOR_DIRECTORY_HINT.map((entry) => (
@@ -431,7 +449,7 @@ export function AdminLoginScreen(props: {
                   type="button"
                   className="btn"
                   style={{ justifyContent: "space-between", fontSize: "12px" }}
-                  onClick={() => setAdminId(entry.adminId)}
+                  onClick={() => handleSelectOperatorRole(entry.adminId)}
                 >
                   <span className="mono-code">{entry.adminId}</span>
                   <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>

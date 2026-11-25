@@ -258,3 +258,13 @@ def test_local_language_detect_endpoint_separates_body_and_multilingual_comments
     assert by_id["u_c_ar"] == "ar-SA"
     assert by_id["u_c_vi"] == "vi-VN"
     assert by_id["u_c_fr"] == "fr-FR"
+
+
+def test_english_post_with_stray_kanji_or_prolonged_mark_stays_english() -> None:
+    body = (
+        "29 years old, living at home. After graduating from 7 years as a local TV announcer, "
+        "I've just come dancing back to my childhood room. Even while living alone, I did my "
+        "own cooking, and I visited 東京 once to learn ramen recipes."
+    )
+    assert detect_text_language(body) == "en-US"
+    assert detect_text_language("Saoriー") == "en-US"

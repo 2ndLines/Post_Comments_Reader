@@ -468,10 +468,38 @@ function handleDeleteFeedPost(c: Context, deps: RecommendedFeedOpsDeps): Respons
   );
 }
 
+async function backfillMissingUnitLanguagesForList(
+  deps: RecommendedFeedOpsDeps,
+  region?: import("../../domain/contracts").RegionCode,
+): Promise<void> {
+  const summaries = deps.feedStore.listAdminPosts(region ? { region } : undefined);
+  for (const summary of summaries) {
+    const full = deps.feedStore.getAdminPost(summary.post_id);
+    if (!full) continue;
+    const missing = full.canonical.units.some((u) => !full.unit_languages?.[u.unit_id]);
+    if (!missing) continue;
+    const lid = await detectUnitsLanguagesViaLocalService({
+      orchestratorUrl: deps.orchestratorUrl,
+      fetchImpl: deps.fetchImpl,
+      units: full.canonical.units.map((u) => ({
+        unit_id: u.unit_id,
+        unit_kind: u.unit_kind,
+        text: u.clean_text,
+      })),
+      fallbackLang: full.card.detected_source_lang || "en-US",
+    });
+    deps.feedStore.updateUnitLanguages(full.post_id, lid.unitLanguages, lid.primaryLang);
+  }
+}
+
 export function registerRecommendedFeedOpsRoutes(app: Hono, deps: RecommendedFeedOpsDeps): void {
-  app.get("/v2/ops/feed/posts", (c) => {
+  app.get("/v2/ops/feed/posts", async (c) => {
     const regionQuery = RegionCodeSchema.safeParse(c.req.query("region"));
     const statusQuery = RecommendedFeedStatusSchema.safeParse(c.req.query("status"));
+    await backfillMissingUnitLanguagesForList(
+      deps,
+      regionQuery.success ? regionQuery.data : undefined,
+    );
     const items = deps.feedStore.listAdminPosts({
       ...(regionQuery.success ? { region: regionQuery.data } : {}),
       ...(statusQuery.success ? { status: statusQuery.data } : {}),
