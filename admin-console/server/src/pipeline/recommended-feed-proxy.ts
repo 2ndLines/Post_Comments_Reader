@@ -101,6 +101,7 @@ const RecommendedFeedUpdateBodySchema = z
 const RecommendedFeedWarmupBodySchema = z
   .object({
     target_lang: z.string().min(2).max(16).optional(),
+    max_chars: z.number().int().min(20).max(2000).optional(),
   })
   .strict();
 
@@ -482,6 +483,7 @@ function registerMutationRoutes(app: Hono<AdminAppEnv>, deps: RecommendedFeedPro
         metadata: {
           operation: "RECOMMENDED_FEED_WARMUP",
           target_lang: parsed.data.target_lang ?? "default",
+          max_chars: parsed.data.max_chars ?? 200,
         },
       });
       return c.json(forwarded.data, 200);

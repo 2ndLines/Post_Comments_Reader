@@ -63,12 +63,18 @@ export interface CanonicalRecommendedPost {
   readonly units: readonly CanonicalUnit[];
 }
 
+export const DEFAULT_WARMUP_MAX_CHARS = 200;
+export const MIN_WARMUP_MAX_CHARS = 20;
+export const MAX_WARMUP_MAX_CHARS = 2000;
+
 export interface RecommendedWarmupSlice {
   readonly utterance_id: string;
   readonly unit_id: string;
   readonly unit_kind: CanonicalUnit["unit_kind"];
   readonly detected_lang?: string;
   readonly provider_used?: string;
+  readonly char_count?: number;
+  readonly truncated?: boolean;
   readonly voice_slot: string;
   readonly cache_key: string;
   readonly preview_url: string;
@@ -80,6 +86,9 @@ export interface RecommendedAudioWarmupState {
   readonly status: "NOT_WARMED" | "WARMED";
   readonly warmed_at_ms: number | null;
   readonly target_lang: string | null;
+  readonly max_chars?: number;
+  readonly char_count?: number;
+  readonly truncated?: boolean;
   readonly slice_count: number;
   readonly total_duration_ms: number;
   readonly cache_keys: readonly string[];
@@ -214,6 +223,7 @@ export const UpdateRecommendedFeedRequestSchema = z
 export const WarmupRecommendedFeedRequestSchema = z
   .object({
     target_lang: FeedLanguageTagSchema.optional(),
+    max_chars: z.number().int().min(MIN_WARMUP_MAX_CHARS).max(MAX_WARMUP_MAX_CHARS).optional(),
     updated_by: z.string().min(1).max(128).optional(),
   })
   .strict();
@@ -239,6 +249,7 @@ interface RecommendedPostEntry {
 
 interface PersistedRecommendedFeedFile {
   readonly version: 1;
+  readonly default_warmup_max_chars?: number;
   readonly records: readonly RecommendedFeedRecord[];
 }
 
@@ -753,9 +764,18 @@ function validateImportUnitsContent(params: {
   return null;
 }
 
+function clampWarmupMaxChars(raw: unknown): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) {
+    return DEFAULT_WARMUP_MAX_CHARS;
+  }
+  const rounded = Math.round(raw);
+  return Math.min(MAX_WARMUP_MAX_CHARS, Math.max(MIN_WARMUP_MAX_CHARS, rounded));
+}
+
 export class PersistentRecommendedFeedStore {
   private readonly filePath: string;
   private readonly records = new Map<string, RecommendedFeedRecord>();
+  private defaultWarmupMaxChars = DEFAULT_WARMUP_MAX_CHARS;
 
   constructor(
     dataDir: string,
@@ -765,6 +785,16 @@ export class PersistentRecommendedFeedStore {
     this.loadFromDisk();
   }
 
+  public getDefaultWarmupMaxChars(): number {
+    return this.defaultWarmupMaxChars;
+  }
+
+  public setDefaultWarmupMaxChars(nextMaxChars: number): number {
+    this.defaultWarmupMaxChars = clampWarmupMaxChars(nextMaxChars);
+    this.flushToDisk();
+    return this.defaultWarmupMaxChars;
+  }
+
   private loadFromDisk(): void {
     const parsed = readJsonFileOrNullSync(this.filePath);
     if (
@@ -772,7 +802,11 @@ export class PersistentRecommendedFeedStore {
       parsed !== null &&
       Array.isArray((parsed as { records?: unknown }).records)
     ) {
-      const rawList = (parsed as PersistedRecommendedFeedFile).records;
+      const fileObj = parsed as PersistedRecommendedFeedFile;
+      if (typeof fileObj.default_warmup_max_chars === "number") {
+        this.defaultWarmupMaxChars = clampWarmupMaxChars(fileObj.default_warmup_max_chars);
+      }
+      const rawList = fileObj.records;
       for (const item of rawList) {
         if (isPersistedRecordShape(item)) {
           this.records.set(item.post_id, item);
@@ -792,6 +826,7 @@ export class PersistentRecommendedFeedStore {
   private flushToDisk(): void {
     const payload: PersistedRecommendedFeedFile = {
       version: 1,
+      default_warmup_max_chars: this.defaultWarmupMaxChars,
       records: [...this.records.values()].sort(compareFeedOrder),
     };
     writeSecureJsonFileSync(this.filePath, payload);
@@ -1373,9 +1408,53 @@ function resolveWarmupUnitProvider(params: {
   };
 }
 
+function buildWarmupBodySnippet(
+  units: readonly CanonicalUnit[],
+  maxChars: number,
+  tSilMaxMs: number,
+): {
+  readonly unit: CanonicalUnit;
+  readonly snippetText: string;
+  readonly charCount: number;
+  readonly truncated: boolean;
+} | null {
+  const bodyUnits = units.filter((u) => u.unit_kind === "POST_BODY");
+  const primaryUnit = bodyUnits[0] ?? units[0];
+  if (!primaryUnit) {
+    return null;
+  }
+  const combinedBodyRaw =
+    bodyUnits.length > 0
+      ? bodyUnits
+          .map((u) => u.clean_text.trim())
+          .filter((t) => t.length > 0)
+          .join("\n\n")
+      : primaryUnit.clean_text.trim();
+  const fullSanitized = sanitizeTtsInputText(combinedBodyRaw, 16_000, tSilMaxMs);
+  const codePoints = Array.from(fullSanitized);
+  if (codePoints.length <= maxChars) {
+    return {
+      unit: primaryUnit,
+      snippetText: fullSanitized,
+      charCount: codePoints.length,
+      truncated: false,
+    };
+  }
+  const truncatedText = codePoints.slice(0, maxChars).join("").trim();
+  return {
+    unit: primaryUnit,
+    snippetText: truncatedText,
+    charCount: Array.from(truncatedText).length,
+    truncated: true,
+  };
+}
+
 async function synthesizeWarmupUnitSlice(params: {
   readonly record: RecommendedFeedRecord;
   readonly unit: CanonicalUnit;
+  readonly snippetText: string;
+  readonly charCount: number;
+  readonly truncated: boolean;
   readonly index: number;
   readonly voiceSlot: string;
   readonly unitLang: string;
@@ -1386,7 +1465,6 @@ async function synthesizeWarmupUnitSlice(params: {
   readonly usdToCnyRate?: number;
   readonly fetchImpl?: typeof fetch;
   readonly fallbackProvider: TtsProviderPort;
-  readonly tSilMaxMs: number;
   readonly targetLoudnessLufs: number;
   readonly maxTruePeakDbtp: number;
 }): Promise<RecommendedWarmupSlice> {
@@ -1400,9 +1478,8 @@ async function synthesizeWarmupUnitSlice(params: {
     ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
     fallbackProvider: params.fallbackProvider,
   });
-  const cleanTtsText = sanitizeTtsInputText(params.unit.clean_text, 1200, params.tSilMaxMs);
   const cacheKey = computePublicAudioCacheKey({
-    ttsCleanText: cleanTtsText,
+    ttsCleanText: params.snippetText,
     targetLang: params.unitLang,
     providerVoiceId: routed.cacheVoiceId,
     emotion: "NEUTRAL",
@@ -1413,7 +1490,7 @@ async function synthesizeWarmupUnitSlice(params: {
     async () =>
       routed.provider.synthesizeUtterance({
         ephemeralTaskId: `warmup_${params.record.post_id}`,
-        text: cleanTtsText,
+        text: params.snippetText,
         targetLang: params.unitLang,
         voiceSlot: params.voiceSlot,
         emotion: "NEUTRAL",
@@ -1437,6 +1514,8 @@ async function synthesizeWarmupUnitSlice(params: {
     unit_kind: params.unit.unit_kind,
     detected_lang: params.unitLang,
     provider_used: routed.provider.providerName,
+    char_count: params.charCount,
+    truncated: params.truncated,
     voice_slot: params.voiceSlot,
     cache_key: cacheKey,
     preview_url: `/v2/streams/audio/public/${cacheKey}`,
@@ -1448,6 +1527,7 @@ async function synthesizeWarmupUnitSlice(params: {
 export async function warmupRecommendedPostAudio(params: {
   readonly record: RecommendedFeedRecord;
   readonly targetLang?: string;
+  readonly maxChars?: number;
   readonly diskAudioCache: DiskBackedDualDomainAudioCache;
   readonly ttsProvider?: TtsProviderPort;
   readonly cloudVendors?: readonly CloudTtsVendorConfig[];
@@ -1459,6 +1539,7 @@ export async function warmupRecommendedPostAudio(params: {
   readonly nowEpochMs: () => number;
 }): Promise<RecommendedAudioWarmupState> {
   const fallbackProvider = new DeterministicWavTtsProvider();
+  const effectiveMaxChars = clampWarmupMaxChars(params.maxChars ?? DEFAULT_WARMUP_MAX_CHARS);
   const explicitTargetLang = params.targetLang?.trim() ?? "";
   const defaultTargetLang =
     explicitTargetLang || params.record.card.detected_source_lang || "en-US";
@@ -1471,43 +1552,57 @@ export async function warmupRecommendedPostAudio(params: {
     ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
   };
 
-  const authorSlots = new Map<string, string>();
-  let previousSlot: string | null = null;
-  const previewSlices: RecommendedWarmupSlice[] = [];
-  const cacheKeys: string[] = [];
-  let totalDurationMs = 0;
-
-  for (const [idx, unit] of params.record.canonical.units.entries()) {
-    const voiceSlot = resolveFeedVoiceSlot(unit, authorSlots, previousSlot);
-    previousSlot = voiceSlot;
-    const unitLang =
-      explicitTargetLang || params.record.unit_languages?.[unit.unit_id] || defaultTargetLang;
-    const slice = await synthesizeWarmupUnitSlice({
-      record: params.record,
-      unit,
-      index: idx,
-      voiceSlot,
-      unitLang,
-      watermarkProfile,
-      diskAudioCache: params.diskAudioCache,
-      ...sharedProviderOpts,
-      fallbackProvider,
-      tSilMaxMs: params.tSilMaxMs,
-      targetLoudnessLufs: params.targetLoudnessLufs,
-      maxTruePeakDbtp: params.maxTruePeakDbtp,
-    });
-    cacheKeys.push(slice.cache_key);
-    totalDurationMs += slice.duration_ms;
-    previewSlices.push(slice);
+  const snippet = buildWarmupBodySnippet(
+    params.record.canonical.units,
+    effectiveMaxChars,
+    params.tSilMaxMs,
+  );
+  if (!snippet) {
+    return {
+      status: "WARMED",
+      warmed_at_ms: params.nowEpochMs(),
+      target_lang: defaultTargetLang,
+      max_chars: effectiveMaxChars,
+      char_count: 0,
+      truncated: false,
+      slice_count: 0,
+      total_duration_ms: 0,
+      cache_keys: [],
+      preview_slices: [],
+    };
   }
+
+  const authorSlots = new Map<string, string>();
+  const voiceSlot = resolveFeedVoiceSlot(snippet.unit, authorSlots, null);
+  const unitLang =
+    explicitTargetLang || params.record.unit_languages?.[snippet.unit.unit_id] || defaultTargetLang;
+  const slice = await synthesizeWarmupUnitSlice({
+    record: params.record,
+    unit: snippet.unit,
+    snippetText: snippet.snippetText,
+    charCount: snippet.charCount,
+    truncated: snippet.truncated,
+    index: 0,
+    voiceSlot,
+    unitLang,
+    watermarkProfile,
+    diskAudioCache: params.diskAudioCache,
+    ...sharedProviderOpts,
+    fallbackProvider,
+    targetLoudnessLufs: params.targetLoudnessLufs,
+    maxTruePeakDbtp: params.maxTruePeakDbtp,
+  });
 
   return {
     status: "WARMED",
     warmed_at_ms: params.nowEpochMs(),
-    target_lang: defaultTargetLang,
-    slice_count: previewSlices.length,
-    total_duration_ms: totalDurationMs,
-    cache_keys: cacheKeys,
-    preview_slices: previewSlices,
+    target_lang: unitLang,
+    max_chars: effectiveMaxChars,
+    char_count: snippet.charCount,
+    truncated: snippet.truncated,
+    slice_count: 1,
+    total_duration_ms: slice.duration_ms,
+    cache_keys: [slice.cache_key],
+    preview_slices: [slice],
   };
 }

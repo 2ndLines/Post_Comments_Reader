@@ -775,14 +775,19 @@ export class AdminApiClient {
 
   warmupRecommendedFeedPost(
     postId: string,
-    targetLang?: string,
+    options?: string | { readonly targetLang?: string; readonly maxChars?: number },
   ): Promise<{ readonly item: RecommendedFeedRecordDetail }> {
+    const targetLang = typeof options === "string" ? options : options?.targetLang;
+    const maxChars = typeof options === "string" ? undefined : options?.maxChars;
     return this.requestLiveEndpoint<{ readonly item: RecommendedFeedRecordDetail }>(
       ADMIN_API_ROUTES.recommendedFeedWarmup(postId),
       {
         method: "POST",
         withIdempotency: true,
-        bodyObj: targetLang ? { target_lang: targetLang } : {},
+        bodyObj: {
+          ...(targetLang ? { target_lang: targetLang } : {}),
+          ...(maxChars !== undefined ? { max_chars: maxChars } : {}),
+        },
       },
     );
   }

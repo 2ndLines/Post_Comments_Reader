@@ -424,12 +424,18 @@ describe("Recommended Feed Persistence, Ops Lifecycle, Warmup & Emergency Takedo
         audio_warmup: {
           status: string;
           slice_count: number;
+          max_chars: number;
+          char_count: number;
+          truncated: boolean;
           cache_keys: string[];
-          preview_slices: { preview_url: string; cache_key: string }[];
+          preview_slices: { preview_url: string; cache_key: string; unit_kind: string }[];
         };
       };
       expect(warmupJson.audio_warmup.status).toBe("WARMED");
-      expect(warmupJson.audio_warmup.slice_count).toBe(2);
+      expect(warmupJson.audio_warmup.slice_count).toBe(1);
+      expect(warmupJson.audio_warmup.max_chars).toBe(200);
+      expect(warmupJson.audio_warmup.truncated).toBe(false);
+      expect(warmupJson.audio_warmup.preview_slices[0]?.unit_kind).toBe("POST_BODY");
       const firstPreviewUrl = warmupJson.audio_warmup.preview_slices[0]?.preview_url ?? "";
       expect(firstPreviewUrl).toContain("/v2/streams/audio/public/");
 
@@ -527,7 +533,7 @@ describe("Recommended Feed Persistence, Ops Lifecycle, Warmup & Emergency Takedo
         removed_cache_entries: number;
       };
       expect(takedownJson.item.status).toBe("ARCHIVED");
-      expect(takedownJson.removed_cache_entries).toBeGreaterThanOrEqual(2);
+      expect(takedownJson.removed_cache_entries).toBeGreaterThanOrEqual(1);
 
       // Post & its cached PUBLIC audio must immediately return 404
       const canonicalAfter = await runtime.app.request(
@@ -858,6 +864,105 @@ describe("Recommended Feed Persistence, Ops Lifecycle, Warmup & Emergency Takedo
       expect(uZh && imported.item.unit_languages[uZh.unit_id]).toBe("zh-CN");
       expect(uYue && imported.item.unit_languages[uYue.unit_id]).toBe("yue-HK");
       expect(uJa && imported.item.unit_languages[uJa.unit_id]).toBe("ja-JP");
+
+      // Warmup must use ONLY POST_BODY capped at default 200 chars (short body -> full body; long body -> truncated; configurable max_chars)
+      const shortWarmupRes = await runtime.app.request(
+        "/v2/ops/feed/posts/feed_multilingual_ext_01/warmup",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      expect(shortWarmupRes.status).toBe(200);
+      const shortWarmup = (await shortWarmupRes.json()) as {
+        audio_warmup: {
+          slice_count: number;
+          max_chars: number;
+          char_count: number;
+          truncated: boolean;
+        };
+      };
+      expect(shortWarmup.audio_warmup.slice_count).toBe(1);
+      expect(shortWarmup.audio_warmup.max_chars).toBe(200);
+      expect(shortWarmup.audio_warmup.truncated).toBe(false);
+      expect(shortWarmup.audio_warmup.char_count).toBe(
+        "Claude Code helps developers understand complex codebases quickly.".length,
+      );
+
+      // Import a post with a long 360-char body + comment and verify default 200-char truncation and custom 80-char override
+      const longBody = "这是一段用于测试预热长度截断的长正文内容。".repeat(20);
+      const longImpRes = await runtime.app.request("/v2/ops/feed/posts/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "structured",
+          post_id: "feed_long_body_warmup_01",
+          title: "长正文预热截断测试",
+          auto_summarize: false,
+          units: [
+            { unit_kind: "POST_BODY", author_id: "op_long", clean_text: longBody },
+            {
+              unit_kind: "COMMENT",
+              author_id: "c_long",
+              clean_text: "这条评论绝对不应该被纳入预热语音合成。",
+            },
+          ],
+        }),
+      });
+      expect(longImpRes.status).toBe(201);
+
+      const defaultCapRes = await runtime.app.request(
+        "/v2/ops/feed/posts/feed_long_body_warmup_01/warmup",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+      );
+      expect(defaultCapRes.status).toBe(200);
+      const defaultCap = (await defaultCapRes.json()) as {
+        audio_warmup: {
+          slice_count: number;
+          max_chars: number;
+          char_count: number;
+          truncated: boolean;
+        };
+      };
+      expect(defaultCap.audio_warmup.slice_count).toBe(1);
+      expect(defaultCap.audio_warmup.max_chars).toBe(200);
+      expect(defaultCap.audio_warmup.char_count).toBe(200);
+      expect(defaultCap.audio_warmup.truncated).toBe(true);
+
+      const customCapRes = await runtime.app.request(
+        "/v2/ops/feed/posts/feed_long_body_warmup_01/warmup",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ max_chars: 80 }),
+        },
+      );
+      expect(customCapRes.status).toBe(200);
+      const customCap = (await customCapRes.json()) as {
+        audio_warmup: {
+          slice_count: number;
+          max_chars: number;
+          char_count: number;
+          truncated: boolean;
+        };
+      };
+      expect(customCap.audio_warmup.slice_count).toBe(1);
+      expect(customCap.audio_warmup.max_chars).toBe(80);
+      expect(customCap.audio_warmup.char_count).toBe(80);
+      expect(customCap.audio_warmup.truncated).toBe(true);
+
+      // List endpoint summary exposes the persisted default_warmup_max_chars
+      const listAfterRes = await runtime.app.request("/v2/ops/feed/posts?region=Global-Region");
+      expect(listAfterRes.status).toBe(200);
+      const listAfter = (await listAfterRes.json()) as {
+        summary: { default_warmup_max_chars: number };
+      };
+      expect(listAfter.summary.default_warmup_max_chars).toBe(80);
     } finally {
       removeDirSafe(dataDir);
     }

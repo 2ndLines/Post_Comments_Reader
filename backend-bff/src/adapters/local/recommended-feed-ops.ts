@@ -382,6 +382,10 @@ async function handleWarmupFeedPost(c: Context, deps: RecommendedFeedOpsDeps): P
     });
   }
 
+  const effectiveMaxChars =
+    parsedBody.data.max_chars !== undefined
+      ? deps.feedStore.setDefaultWarmupMaxChars(parsedBody.data.max_chars)
+      : deps.feedStore.getDefaultWarmupMaxChars();
   const cloudVendors = deps.ttsVendorStore
     ? await deps.ttsVendorStore.buildRuntimeCloudVendors(existing.region)
     : undefined;
@@ -390,6 +394,7 @@ async function handleWarmupFeedPost(c: Context, deps: RecommendedFeedOpsDeps): P
   const warmup = await warmupRecommendedPostAudio({
     record: existing,
     ...(parsedBody.data.target_lang ? { targetLang: parsedBody.data.target_lang } : {}),
+    maxChars: effectiveMaxChars,
     diskAudioCache: deps.diskAudioCache,
     ...(deps.warmupTtsProvider ? { ttsProvider: deps.warmupTtsProvider } : {}),
     ...(cloudVendors ? { cloudVendors } : {}),
@@ -484,6 +489,7 @@ export function registerRecommendedFeedOpsRoutes(app: Hono, deps: RecommendedFee
           archived_count: allForRegion.filter((item) => item.status === "ARCHIVED").length,
           warmed_count: allForRegion.filter((item) => item.audio_warmup.status === "WARMED").length,
           sample_pinned_post_id: allForRegion.find((item) => item.is_sample)?.post_id ?? null,
+          default_warmup_max_chars: deps.feedStore.getDefaultWarmupMaxChars(),
         },
       },
       200,

@@ -807,35 +807,78 @@ function ArchivedPostsSection(props: {
   );
 }
 
+const DEFAULT_WARMUP_MAX_CHARS = 200;
+const MIN_WARMUP_MAX_CHARS = 20;
+const MAX_WARMUP_MAX_CHARS = 2000;
+
+function clampWarmupMaxChars(raw: number): number {
+  if (!Number.isFinite(raw)) return DEFAULT_WARMUP_MAX_CHARS;
+  return Math.min(MAX_WARMUP_MAX_CHARS, Math.max(MIN_WARMUP_MAX_CHARS, Math.round(raw)));
+}
+
 function DetailAudioSection(props: {
   readonly detail: RecommendedFeedRecordDetail;
   readonly isOperations: boolean;
   readonly busy: boolean;
+  readonly warmupMaxChars: number;
+  readonly onChangeWarmupMaxChars: (nextMaxChars: number) => void;
   readonly audioUrl: string | null;
   readonly playingSliceKey: string | null;
-  readonly onWarmup: (postId: string) => Promise<void>;
+  readonly onWarmup: (postId: string, maxChars: number) => Promise<void>;
   readonly onAuditionSlice: (slice: RecommendedWarmupSlice) => Promise<void>;
 }): ReactNode {
   const { detail } = props;
+  const charMetaText =
+    detail.audio_warmup.char_count !== undefined
+      ? `，正文 ${detail.audio_warmup.char_count} 字${detail.audio_warmup.truncated ? "（已截断）" : "（完整正文）"}${detail.audio_warmup.max_chars !== undefined ? ` / 上限 ${detail.audio_warmup.max_chars} 字` : ""}`
+      : "";
   return (
     <div className="surface-card">
-      <div className="page-header-row" style={{ marginBottom: "8px" }}>
+      <div
+        className="page-header-row"
+        style={{ marginBottom: "8px", gap: "8px", flexWrap: "wrap" }}
+      >
         <span className="metric-card-title">公共音频预热</span>
         {props.isOperations ? (
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={props.busy}
-            onClick={() => void props.onWarmup(detail.post_id)}
-          >
-            <Flame size={14} strokeWidth={1.75} aria-hidden="true" />
-            <span>{detail.audio_warmup.status === "WARMED" ? "重新生成音频" : "生成公共音频"}</span>
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <label
+              htmlFor="detail-warmup-max-chars"
+              className="metric-card-sub"
+              style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+            >
+              <span>正文上限</span>
+              <input
+                id="detail-warmup-max-chars"
+                type="number"
+                min={MIN_WARMUP_MAX_CHARS}
+                max={MAX_WARMUP_MAX_CHARS}
+                step={10}
+                className="input-control mono-code"
+                style={{ width: "84px", padding: "4px 8px" }}
+                value={props.warmupMaxChars}
+                onChange={(ev) =>
+                  props.onChangeWarmupMaxChars(clampWarmupMaxChars(Number(ev.target.value)))
+                }
+              />
+              <span>字</span>
+            </label>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={props.busy}
+              onClick={() => void props.onWarmup(detail.post_id, props.warmupMaxChars)}
+            >
+              <Flame size={14} strokeWidth={1.75} aria-hidden="true" />
+              <span>
+                {detail.audio_warmup.status === "WARMED" ? "重新生成音频" : "生成公共音频"}
+              </span>
+            </button>
+          </div>
         ) : null}
       </div>
       <div className="metric-card-sub">
         状态 {detail.audio_warmup.status === "WARMED" ? "已预热" : "未预热"}，共{" "}
-        {detail.audio_warmup.slice_count} 段，总时长{" "}
+        {detail.audio_warmup.slice_count} 段{charMetaText}，总时长{" "}
         {formatSec(Math.round(detail.audio_warmup.total_duration_ms / 1000))}
       </div>
       {props.audioUrl ? (
@@ -866,6 +909,7 @@ function DetailAudioSection(props: {
               <div className="mono-code" style={{ fontSize: "12px" }}>
                 {slice.unit_kind} · {slice.voice_slot}
                 {slice.detected_lang ? ` · ${formatLanguageDisplayLabel(slice.detected_lang)}` : ""}
+                {slice.char_count !== undefined ? ` · ${slice.char_count} 字` : ""}
                 {slice.provider_used ? ` · ${slice.provider_used}` : ""} ·{" "}
                 {formatSec(Math.max(1, Math.round(slice.duration_ms / 1000)))}
               </div>
@@ -890,6 +934,8 @@ function DetailAndAuditionSideSheet(props: {
   readonly regionCode: ViewCommonProps["regionCode"];
   readonly isOperations: boolean;
   readonly busy: boolean;
+  readonly warmupMaxChars: number;
+  readonly onChangeWarmupMaxChars: (nextMaxChars: number) => void;
   readonly audioUrl: string | null;
   readonly playingSliceKey: string | null;
   readonly onClose: () => void;
@@ -903,7 +949,7 @@ function DetailAndAuditionSideSheet(props: {
       readonly status: RecommendedFeedStatus;
     },
   ) => Promise<void>;
-  readonly onWarmup: (postId: string) => Promise<void>;
+  readonly onWarmup: (postId: string, maxChars?: number) => Promise<void>;
   readonly onSummarize: (postId: string) => Promise<void>;
   readonly onAuditionSlice: (slice: RecommendedWarmupSlice) => Promise<void>;
 }): ReactNode {
@@ -975,6 +1021,8 @@ function DetailAndAuditionSideSheet(props: {
         detail={detail}
         isOperations={props.isOperations}
         busy={props.busy}
+        warmupMaxChars={props.warmupMaxChars}
+        onChangeWarmupMaxChars={props.onChangeWarmupMaxChars}
         audioUrl={props.audioUrl}
         playingSliceKey={props.playingSliceKey}
         onWarmup={props.onWarmup}
@@ -1269,6 +1317,7 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
   const [takedownTarget, setTakedownTarget] = useState<RecommendedFeedAdminSummary | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [playingSliceKey, setPlayingSliceKey] = useState<string | null>(null);
+  const [warmupMaxChars, setWarmupMaxChars] = useState<number>(DEFAULT_WARMUP_MAX_CHARS);
 
   const revokeAudioUrl = useCallback(() => {
     setAudioUrl((prev) => {
@@ -1282,6 +1331,12 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
 
   const busyRef = useRef(false);
   busyRef.current = busy;
+  const warmupMaxCharsDirtyRef = useRef(false);
+
+  const handleChangeWarmupMaxChars = useCallback((nextMaxChars: number) => {
+    warmupMaxCharsDirtyRef.current = true;
+    setWarmupMaxChars(clampWarmupMaxChars(nextMaxChars));
+  }, []);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -1289,6 +1344,12 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
       setErrorMsg(null);
       const res = await props.client.listRecommendedFeedPosts({ region: props.regionCode });
       setData(res);
+      if (
+        !warmupMaxCharsDirtyRef.current &&
+        typeof res.summary.default_warmup_max_chars === "number"
+      ) {
+        setWarmupMaxChars(clampWarmupMaxChars(res.summary.default_warmup_max_chars));
+      }
     } catch (err) {
       setErrorMsg(toErrorMessage(err));
     } finally {
@@ -1384,14 +1445,23 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
     });
   };
 
-  const handleWarmup = async (postId: string) => {
+  const handleWarmup = async (postId: string, maxCharsOverride?: number) => {
+    const effectiveMaxChars = clampWarmupMaxChars(maxCharsOverride ?? warmupMaxChars);
     await runAction(async () => {
-      const res = await props.client.warmupRecommendedFeedPost(postId);
+      const res = await props.client.warmupRecommendedFeedPost(postId, {
+        maxChars: effectiveMaxChars,
+      });
+      warmupMaxCharsDirtyRef.current = false;
       if (detail?.post_id === postId) {
         setDetail(res.item);
       }
+      const usedChars = res.item.audio_warmup.char_count;
+      const charInfo =
+        usedChars !== undefined
+          ? `正文 ${usedChars} 字${res.item.audio_warmup.truncated ? "（已截断）" : "（完整正文）"}，`
+          : "";
       setFeedback(
-        `已完成 ${postId} 的公共音频预热，共 ${res.item.audio_warmup.slice_count} 段，总时长 ${formatSec(Math.round(res.item.audio_warmup.total_duration_ms / 1000))}。`,
+        `已完成 ${postId} 的公共音频预热，${charInfo}总时长 ${formatSec(Math.round(res.item.audio_warmup.total_duration_ms / 1000))}。`,
       );
       await reload();
     });
@@ -1484,6 +1554,27 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
           {!isOperations ? <ReadOnlyRoleBadge /> : null}
         </div>
         <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+          {isOperations ? (
+            <label
+              htmlFor="toolbar-warmup-max-chars"
+              className="metric-card-sub"
+              style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+            >
+              <span>预热正文上限</span>
+              <input
+                id="toolbar-warmup-max-chars"
+                type="number"
+                min={MIN_WARMUP_MAX_CHARS}
+                max={MAX_WARMUP_MAX_CHARS}
+                step={10}
+                className="input-control mono-code"
+                style={{ width: "80px", padding: "4px 8px" }}
+                value={warmupMaxChars}
+                onChange={(ev) => handleChangeWarmupMaxChars(Number(ev.target.value))}
+              />
+              <span>字</span>
+            </label>
+          ) : null}
           <button type="button" className="btn" onClick={() => setShowSecondaryPanel((v) => !v)}>
             {showSecondaryPanel ? (
               <ChevronUp size={14} strokeWidth={1.75} aria-hidden="true" />
@@ -1558,6 +1649,8 @@ export function RecommendedFeedOpsPanel(props: RecommendedFeedOpsPanelProps): Re
         regionCode={props.regionCode}
         isOperations={isOperations}
         busy={busy}
+        warmupMaxChars={warmupMaxChars}
+        onChangeWarmupMaxChars={handleChangeWarmupMaxChars}
         audioUrl={audioUrl}
         playingSliceKey={playingSliceKey}
         onClose={() => {

@@ -634,6 +634,8 @@ export interface RecommendedWarmupSlice {
   readonly unit_kind: UnitKind;
   readonly detected_lang?: string;
   readonly provider_used?: string;
+  readonly char_count?: number;
+  readonly truncated?: boolean;
   readonly voice_slot: string;
   readonly cache_key: string;
   readonly preview_url: string;
@@ -645,6 +647,9 @@ export interface RecommendedAudioWarmupState {
   readonly status: "NOT_WARMED" | "WARMED";
   readonly warmed_at_ms: number | null;
   readonly target_lang: string | null;
+  readonly max_chars?: number;
+  readonly char_count?: number;
+  readonly truncated?: boolean;
   readonly slice_count: number;
   readonly total_duration_ms: number;
   readonly cache_keys: readonly string[];
@@ -727,6 +732,7 @@ export interface RecommendedFeedListResponse {
     readonly archived_count: number;
     readonly warmed_count: number;
     readonly sample_pinned_post_id: string | null;
+    readonly default_warmup_max_chars?: number;
   };
 }
 
