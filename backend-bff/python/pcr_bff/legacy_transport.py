@@ -7,10 +7,19 @@ from fastapi import Request
 from starlette.background import BackgroundTask
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
-_HOP_HEADERS = frozenset({
-    b"connection", b"keep-alive", b"proxy-authenticate", b"proxy-authorization",
-    b"proxy-connection", b"te", b"trailer", b"transfer-encoding", b"upgrade",
-})
+_HOP_HEADERS = frozenset(
+    {
+        b"connection",
+        b"keep-alive",
+        b"proxy-authenticate",
+        b"proxy-authorization",
+        b"proxy-connection",
+        b"te",
+        b"trailer",
+        b"transfer-encoding",
+        b"upgrade",
+    }
+)
 
 
 def _end_to_end_headers(headers: Iterable[tuple[bytes, bytes]]) -> list[tuple[bytes, bytes]]:
@@ -24,12 +33,15 @@ def _end_to_end_headers(headers: Iterable[tuple[bytes, bytes]]) -> list[tuple[by
     return [(key, value) for key, value in rows if key not in _HOP_HEADERS | nominated]
 
 
-async def _stream_body(response: httpx.Response) -> AsyncIterator[bytes]:
+async def stream_upstream_body(
+    response: httpx.Response, *, decode_content: bool = False
+) -> AsyncIterator[bytes]:
     try:
         if response.is_stream_consumed:
             yield response.content
         else:
-            async for chunk in response.aiter_raw():
+            content = response.aiter_bytes() if decode_content else response.aiter_raw()
+            async for chunk in content:
                 yield chunk
     finally:
         await response.aclose()
@@ -66,7 +78,7 @@ async def forward_to_legacy(
         )
 
     response = StreamingResponse(
-        _stream_body(upstream),
+        stream_upstream_body(upstream),
         status_code=upstream.status_code,
         background=BackgroundTask(upstream.aclose),
     )

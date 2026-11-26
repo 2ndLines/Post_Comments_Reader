@@ -11,6 +11,7 @@ def main() -> None:
         port=int(os.environ.get("PCR_BFF_PORT", "8787")),
         access_log=False,
         proxy_headers=False,
+        workers=1,
     )
 
 

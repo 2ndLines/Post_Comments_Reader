@@ -66,15 +66,18 @@ def _account_summary(
 
 
 def register_account_routes(
-    app: FastAPI, settings: RuntimeSettings, security: SecurityGate
+    app: FastAPI,
+    settings: RuntimeSettings,
+    security: SecurityGate,
+    ledger: QuotaLedger | None = None,
 ) -> None:
-    ledger = QuotaLedger(settings.data_dir)
+    quota = ledger or QuotaLedger(settings.data_dir)
 
     @app.api_route("/v2/account/me", methods=["GET", "HEAD"])
     def account_me(request: Request) -> dict[str, object]:
         principal = security.authorize_bearer(request.headers)
         stored = _read_user(settings.data_dir, principal.user_id)
-        if stored.get("erased") or ledger.is_account_erased(principal.user_id):
+        if stored.get("erased") or quota.is_account_erased(principal.user_id):
             raise GatewayError(
                 401,
                 "ACCOUNT_ERASED",
@@ -82,7 +85,7 @@ def register_account_routes(
                 extract_sanitized_trace_id(request.headers.get("x-trace-id")),
             )
 
-        response: dict[str, object] = {"account": _account_summary(principal, stored, ledger)}
+        response: dict[str, object] = {"account": _account_summary(principal, stored, quota)}
         if "ios_prefs" in stored:
             response["ios_prefs"] = stored["ios_prefs"]
         return response

@@ -3,9 +3,12 @@ name = "pcr-backend-bff"
 version = "2.6.0"
 requires-python = ">=3.13,<3.15"
 dependencies = [
+    "cryptography>=44",
     "fastapi>=0.115.0",
     "httpx>=0.28.0",
+    "pydantic>=2.11",
     "uvicorn>=0.34.0",
+    "websockets>=15",
 ]
 
 [dependency-groups]

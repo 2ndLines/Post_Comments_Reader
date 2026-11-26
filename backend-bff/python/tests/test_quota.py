@@ -40,6 +40,22 @@ def test_zero_quota_rejects_without_charging_a_daily_call() -> None:
     assert ledger.get_account_usage_snapshot("alice", "FREE").daily_calls_used == 0
 
 
+def test_storekit_grant_is_idempotent_after_restart_and_cannot_restore_erased_quota(
+    tmp_path: Path,
+) -> None:
+    ledger = QuotaLedger(tmp_path)
+    assert ledger.apply_storekit_grant_once("account-a", "PLUS", "grant-a") == 36_000_000
+    assert ledger.deduct_synthesized_duration_ms("account-a", 2000) == 35_998_000
+
+    restored = QuotaLedger(tmp_path)
+    assert restored.apply_storekit_grant_once("account-a", "PLUS", "grant-a") == 35_998_000
+    assert restored.erase_user_ledger("account-a") == 1
+    assert restored.apply_storekit_grant_once("account-a", "PLUS", "grant-b") is None
+    raw = (tmp_path / "quota_ledger.json").read_text(encoding="utf-8")
+    assert "storekit_grants" not in raw
+    assert "grant-a" not in raw
+
+
 def test_persistent_ledger_reads_and_writes_typescript_records(tmp_path: Path) -> None:
     file = tmp_path / "quota_ledger.json"
     event = {

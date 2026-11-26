@@ -2,11 +2,13 @@
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from starlette.responses import JSONResponse, Response
 
+from pcr_bff.native_tts import AudioChunk
 from pcr_bff.security import extract_sanitized_trace_id
 from pcr_bff.settings import RuntimeSettings
 
@@ -14,7 +16,7 @@ _CACHE_KEY = re.compile(r"[a-zA-Z0-9_-]{8,140}")
 _SHA256_HEX = re.compile(r"[0-9a-fA-F]{64}")
 
 
-def _sniff_mime_type(audio_bytes: bytes) -> str:
+def sniff_mime_type(audio_bytes: bytes) -> str:
     if audio_bytes.startswith(b"RIFF") and audio_bytes.startswith(b"WAVE", 8):
         return "audio/wav"
     if audio_bytes.startswith(b"ID3") or (
@@ -57,12 +59,20 @@ def _read_public_chunk(cache_dir: Path | None, cache_key: str) -> tuple[bytes, s
     return audio_bytes, sha256_hex
 
 
-def register_public_audio_route(app: FastAPI, settings: RuntimeSettings) -> None:
+def register_public_audio_route(
+    app: FastAPI,
+    settings: RuntimeSettings,
+    get_cached: Callable[[str], AudioChunk | None] | None = None,
+) -> None:
     cache_dir = settings.data_dir / "public-audio-cache" if settings.data_dir else None
 
     @app.api_route("/v2/streams/audio/public/{cache_key}", methods=["GET", "HEAD"])
     def public_audio(cache_key: str, request: Request) -> Response:
-        chunk = _read_public_chunk(cache_dir, cache_key)
+        if get_cached is None:
+            chunk = _read_public_chunk(cache_dir, cache_key)
+        else:
+            cached = get_cached(cache_key)
+            chunk = (cached.audio_bytes, cached.audio_sha256) if cached else None
         if chunk is None:
             return JSONResponse(
                 {
@@ -75,6 +85,6 @@ def register_public_audio_route(app: FastAPI, settings: RuntimeSettings) -> None
         audio_bytes, sha256_hex = chunk
         return Response(
             audio_bytes,
-            media_type=_sniff_mime_type(audio_bytes),
+            media_type=sniff_mime_type(audio_bytes),
             headers={"X-Cache-Domain": "PUBLIC", "X-Audio-SHA256": sha256_hex},
         )

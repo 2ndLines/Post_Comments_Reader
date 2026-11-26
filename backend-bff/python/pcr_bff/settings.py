@@ -39,6 +39,11 @@ class RuntimeSettings:
     edge_origin_url: str = "https://global-edge.reader.internal"
     data_dir: Path | None = None
     legacy_upstream_url: str | None = None
+    orchestrator_url: str = "http://127.0.0.1:8788"
+    require_cloud_tts: bool = False
+    use_macos_tts: bool = False
+    enable_ops_routes: bool = False
+    production_mode: bool = False
     auth_secrets: Mapping[str, str] | None = None
     hmac_secrets: Mapping[str, str] | None = None
 
@@ -54,12 +59,21 @@ class RuntimeSettings:
         region = source.get("PCR_DEPLOY_REGION", "Global-Region")
         edge = "cn-edge" if region == "CN-Region" else "global-edge"
         data_dir = source.get("PCR_BFF_DATA_DIR")
+        production = source.get("NODE_ENV", "").strip().lower() == "production"
+        tts_mode = source.get("PCR_BFF_TTS_MODE", "").strip().lower()
         return cls(
             deploy_region=region,
             dynamic_region_routing=source.get("PCR_BFF_DYNAMIC_REGION_ROUTING", "1") == "1",
-            edge_origin_url=source.get("PCR_BFF_EDGE_ORIGIN_URL", f"https://{edge}.reader.internal"),
+            edge_origin_url=source.get(
+                "PCR_BFF_EDGE_ORIGIN_URL", f"https://{edge}.reader.internal"
+            ),
             data_dir=Path(data_dir) if data_dir else None,
             legacy_upstream_url=source.get("PCR_BFF_PYTHON_UPSTREAM_URL") or None,
+            orchestrator_url=source.get("PCR_ORCHESTRATOR_URL", "http://127.0.0.1:8788"),
+            require_cloud_tts=production or tts_mode == "cloud",
+            use_macos_tts=not production and tts_mode == "macos",
+            enable_ops_routes=not production and source.get("PCR_ENABLE_OPS_ROUTES") == "1",
+            production_mode=production,
             auth_secrets=_per_region_secrets(source, "AUTH"),
             hmac_secrets=_per_region_secrets(source, "HMAC"),
         )

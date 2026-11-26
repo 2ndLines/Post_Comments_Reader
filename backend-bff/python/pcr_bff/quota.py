@@ -5,7 +5,7 @@ import math
 import os
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
@@ -421,6 +421,7 @@ class QuotaLedger:
         self._accounts: dict[str, _AccountState] = {}
         self._receipts: dict[str, BillingReceiptRecord] = {}
         self._erased_hashes: set[str] = set()
+        self._storekit_grants: dict[str, set[str]] = {}
         if self._path is not None:
             self._restore(self._path)
 
@@ -448,6 +449,10 @@ class QuotaLedger:
         self._erased_hashes.update(
             value for value in _string_entries(document.get("erased_account_hashes")) if value
         )
+        for account_hash, value in (_as_object(document.get("storekit_grants")) or {}).items():
+            grant_ids = {item for item in _string_entries(value) if _hex_digest(item)}
+            if grant_ids and account_hash not in self._erased_hashes and _hex_digest(account_hash):
+                self._storekit_grants[account_hash] = grant_ids
 
     def _persist(self) -> None:
         if self._path is None:
@@ -461,6 +466,11 @@ class QuotaLedger:
         }
         if self._erased_hashes:
             document["erased_account_hashes"] = sorted(self._erased_hashes)
+        if self._storekit_grants:
+            document["storekit_grants"] = {
+                account_hash: sorted(grants)
+                for account_hash, grants in self._storekit_grants.items()
+            }
         _atomic_write(self._path, document)
 
     def _ensure_account(self, user_id: str, tier: str) -> tuple[_AccountState, bool]:
@@ -545,7 +555,9 @@ class QuotaLedger:
             keys = [key for key, receipt in self._receipts.items() if receipt.user_id == user_id]
             for key in keys:
                 del self._receipts[key]
-            self._erased_hashes.add(_account_hash(user_id))
+            account_hash = _account_hash(user_id)
+            self._storekit_grants.pop(account_hash, None)
+            self._erased_hashes.add(account_hash)
             self._persist()
             return erased + len(keys)
 
@@ -566,6 +578,37 @@ class QuotaLedger:
                 account.remaining_quota_ms, self.monthly_quota_ms(new_tier)
             )
             self._persist()
+            return account.remaining_quota_ms
+
+    def apply_storekit_grant_once(self, user_id: str, tier: str, grant_id: str) -> int | None:
+        """Persist the quota floor and receipt marker in the same atomic write."""
+        account_hash = _account_hash(user_id)
+        grant_hash = sha256(grant_id.encode("utf-8")).hexdigest()
+        with self._lock:
+            if account_hash in self._erased_hashes:
+                return None
+            grants = self._storekit_grants.setdefault(account_hash, set())
+            if grant_hash in grants:
+                return self.get_remaining_quota_ms(user_id, tier)
+
+            existing = self._accounts.get(user_id)
+            previous = replace(existing) if existing is not None else None
+            account, _ = self._ensure_account(user_id, tier)
+            account.remaining_quota_ms = max(
+                account.remaining_quota_ms, self.monthly_quota_ms(tier)
+            )
+            grants.add(grant_hash)
+            try:
+                self._persist()
+            except OSError:
+                grants.remove(grant_hash)
+                if not grants:
+                    self._storekit_grants.pop(account_hash)
+                if previous is None:
+                    self._accounts.pop(user_id)
+                else:
+                    self._accounts[user_id] = previous
+                raise
             return account.remaining_quota_ms
 
     def reset_daily_calls(self, user_id: str, tier: str) -> None:
