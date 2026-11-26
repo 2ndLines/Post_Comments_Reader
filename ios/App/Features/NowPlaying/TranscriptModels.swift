@@ -31,6 +31,8 @@ struct TranscriptLine: Identifiable, Equatable {
   var unitId: String?
   /// False until the line's audio has been synthesized; `startMs` is only meaningful once true.
   var isAudioReady = true
+  /// Ready and on the track being played, so seeking to `startMs` reaches it.
+  var isOnTrack = true
 
   var isImageOnly: Bool { role == .imageOnly }
   var isIndented: Bool { role == .reply }
@@ -49,6 +51,6 @@ extension TranscriptLine {
     self.init(
       id: entry.id, speaker: entry.speaker, text: entry.text, role: mappedRole,
       startMs: entry.startMs, sourceText: entry.sourceText, unitId: entry.unitId,
-      isAudioReady: entry.isAudioReady)
+      isAudioReady: entry.isAudioReady, isOnTrack: entry.isOnTrack)
   }
 }

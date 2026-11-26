@@ -163,8 +163,12 @@ components:
           maxLength: 128
           description: >
             Optional. The unit the listener tapped. The full post is still planned (same seqs and
-            cache keys), but utterances before the first one belonging to this unit are not
-            synthesized or emitted. Ignored when not one of `units`, and on resume.
+            cache keys). Synthesis starts at the first utterance belonging to this unit; the
+            utterances skipped before it are synthesized after the rest of the post. With
+            `resume_cursor` it moves the same session: pending utterances are emitted from the
+            first one belonging to this unit or a later one, then the earlier ones. Utterances
+            may therefore arrive out of seq order; clients order them by `utterance_seq`.
+            Ignored when not one of `units`.
         units:
           type: array
           minItems: 1

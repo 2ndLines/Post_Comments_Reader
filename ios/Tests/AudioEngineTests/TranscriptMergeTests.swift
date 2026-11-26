@@ -56,7 +56,22 @@ struct TranscriptMergeTests {
     #expect(local.allSatisfy { $0.isAudioReady })
   }
 
-  @Test func `Start unit is sent only on a fresh request`() throws {
+  @Test func `Ready lines off the track sort by seq and are not seekable`() {
+    let entries = PlaybackEngineTranscriptMapper.buildEntries(
+      cards: [
+        card(seq: 3, unit: "u2", kind: .sameLangVerbatim),
+        card(seq: 1, unit: "u0", kind: .sameLangVerbatim),
+      ],
+      timings: [
+        UtteranceTimingEntry(utteranceSeq: 3, unitId: "u2", startMs: 0, durationMs: 2_000)
+      ],
+      post: post, isStreamingCloud: true)
+    #expect(entries.map(\.unitId) == ["u0", "u1", "u2"])
+    #expect(entries.map(\.isAudioReady) == [true, false, true])
+    #expect(entries.map(\.isOnTrack) == [false, false, true])
+  }
+
+  @Test func `Start unit is encoded only when present`() throws {
     let fresh = OrchestrateRequestWire(
       post: post, languagePrefs: LanguagePreferences(), directorPrefs: DirectorPreferences(),
       resumeCursor: nil, startUnitId: "u2")

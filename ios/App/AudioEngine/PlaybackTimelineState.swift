@@ -67,6 +67,16 @@ struct PlaybackTimelineTracker: Sendable {
     isUsingHedgedSecondary = false
   }
 
+  /// A jump rebuilds the track from the tapped unit: its timings start again at 0.
+  mutating func resetTrack() {
+    chapters = []
+    utteranceTimings = []
+    announcedChapterIds = []
+    positionMs = 0
+    scheduledEndMs = 0
+    pendingDurationEstimateMs = 0
+  }
+
   var totalDurationMs: Int {
     let fromTimings = utteranceTimings.map { $0.startMs + $0.durationMs }.max() ?? 0
     let streamed = max(fromTimings, scheduledEndMs) + pendingDurationEstimateMs

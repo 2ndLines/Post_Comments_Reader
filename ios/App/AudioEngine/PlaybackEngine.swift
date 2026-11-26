@@ -36,6 +36,13 @@ public actor PlaybackEngine: PlaybackControlling {
   var renderedUtterances: [RenderedUtteranceRecord] = []
   var pumpingGeneration: UInt64?
   var lastPersistedPlayback: PlaybackPositionRecord?
+  /// Bumped per post session (not per jump): verified audio arriving for an older one is dropped.
+  var sessionEpoch: UInt64 = 0
+  var verifiedBySeq: [Int: VerifiedUtteranceAudio] = [:]
+  var chapterCuesBeforeSeq: [Int: [ChapterOpenEvent]] = [:]
+  var arrivedChapterCues: [ChapterOpenEvent] = []
+  var trackFeed = TrackFeedCursor()
+  var streamTask: Task<Void, Error>?
 
   public init(
     postStore: any EncryptedPostStoring,
@@ -114,14 +121,20 @@ public actor PlaybackEngine: PlaybackControlling {
     try await startPlayback(postId: postId, preferences: preferences, startUnitId: nil)
   }
 
+  /// With a start unit and the same cloud post already streaming or streamed, the session moves
+  /// there (`moveTrack`); otherwise the post starts from scratch at `startUnitId`.
   public func startPlayback(
     postId: String, preferences: DirectorPreferences, startUnitId: String?
   ) async throws {
+    if let startUnitId, canMoveTrack(withinPostId: postId) {
+      return try await moveTrack(toUnitId: startUnitId, preferences: preferences)
+    }
     // A pause tapped after `preparePlayback` but before this start is the listener's intent.
     let keepsPreparedPause =
       session.postId == postId && session.intent == .paused && session.phase == .idle
     let generation = await beginSession(
       postId: postId, intent: keepsPreparedPause ? .paused : .playing)
+    trackFeed = TrackFeedCursor(anchorUnitId: startUnitId)
     guard await networkMonitor.isConnected() else {
       try await runLocalQueueReading(
         startingPostId: postId, reason: .clientNetworkDisconnected, generation: generation)
@@ -142,19 +155,9 @@ public actor PlaybackEngine: PlaybackControlling {
     session.phase = .streaming
     await mixer.setPlaybackRate(playbackRate)
     await publishNowPlayingMetadata()
-    do {
-      try await streamAndVerifyPost(
-        post: post, preferences: preferences, startUnitId: startUnitId, generation: generation)
-      if generation == activeGeneration, session.phase == .streaming {
-        session.phase = .finished
-        await pumpRendering(generation: generation)  // flushes a trailing chapter cue
-      }
-    } catch let err as AudioEngineError {
-      guard generation == activeGeneration else { return }
-      try await handleStreamFailure(err, postId: postId, generation: generation)
-    } catch is CancellationError {
-      return
-    }
+    try await runCloudStream(
+      post: post, preferences: preferences, startUnitId: startUnitId, continuesSession: false,
+      generation: generation)
   }
 
   /// Stops whatever was playing and opens a new generation for `postId`.
@@ -162,6 +165,10 @@ public actor PlaybackEngine: PlaybackControlling {
     activeGeneration &+= 1
     let generation = activeGeneration
     session.begin(postId: postId, intent: intent)
+    streamTask?.cancel()
+    streamTask = nil
+    sessionEpoch &+= 1
+    resetVerifiedAudio()
     clearRenderQueue()
     await mixer.stopRendering()
     await localReading.cancel()
@@ -185,46 +192,7 @@ public actor PlaybackEngine: PlaybackControlling {
     await publishNowPlayingMetadata()
   }
 
-  private func streamAndVerifyPost(
-    post: CanonicalPost, preferences: DirectorPreferences, startUnitId: String?,
-    generation: UInt64
-  ) async throws {
-    let activeMixer = mixer
-    let stream = sseClient.streamOrchestration(
-      post: post, languagePrefs: languagePrefs, directorPrefs: preferences,
-      startUnitId: startUnitId,
-      onTuningWaitEarconRequired: { await activeMixer.playEarcon(.tuningWait) }
-    )
-    for try await item in stream {
-      guard generation == activeGeneration, !Task.isCancelled else { return }
-      try await handleStreamEvent(item.event, postId: post.postId, generation: generation)
-    }
-  }
-
-  private func handleStreamEvent(_ event: SseStreamEvent, postId: String, generation: UInt64)
-    async throws
-  {
-    switch event {
-    case .sessionMeta(let meta):
-      timeline.applySessionMeta(meta)
-    case .videoChapterDirective:
-      break
-    case .chapterOpen(let chapter):
-      // The cue is rendered into the chapter's first lead-in, not played on arrival.
-      await enqueueForRendering(.chapterCue(chapter), generation: generation)
-    case .utteranceReady(let utt):
-      let verified = try await utteranceExecutor.verifyAndStash(utterance: utt, postId: postId)
-      guard generation == activeGeneration else { return }
-      await sseClient.acknowledgeUtterance(seq: utt.utteranceSeq)
-      await enqueueForRendering(.utterance(verified), generation: generation)
-    case .meteringCheckpoint(let ckpt):
-      timeline.applyCheckpoint(ckpt)
-    case .quotaExhaustedHandover(let handover):
-      try await handleQuotaHandover(handover, postId: postId, generation: generation)
-    }
-  }
-
-  private func handleStreamFailure(_ error: AudioEngineError, postId: String, generation: UInt64)
+  func handleStreamFailure(_ error: AudioEngineError, postId: String, generation: UInt64)
     async throws
   {
     if case .integrityViolation(_, let unitId) = error {

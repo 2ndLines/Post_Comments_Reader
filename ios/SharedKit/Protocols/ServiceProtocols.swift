@@ -118,6 +118,9 @@ public struct PlaybackTranscriptEntry: Sendable, Equatable, Identifiable {
   public let durationMs: Int
   /// False while the line's audio has not been synthesized yet; `startMs` is then meaningless.
   public let isAudioReady: Bool
+  /// Ready audio that is on the track being played, so `startMs` locates it. A ready line off the
+  /// track (before a jump target) plays by moving the track to it, with no new synthesis.
+  public let isOnTrack: Bool
 
   public init(
     id: Int,
@@ -128,7 +131,8 @@ public struct PlaybackTranscriptEntry: Sendable, Equatable, Identifiable {
     role: TranscriptSpeakerRole,
     startMs: Int,
     durationMs: Int = 0,
-    isAudioReady: Bool = true
+    isAudioReady: Bool = true,
+    isOnTrack: Bool? = nil
   ) {
     self.id = id
     self.unitId = unitId
@@ -139,6 +143,7 @@ public struct PlaybackTranscriptEntry: Sendable, Equatable, Identifiable {
     self.startMs = max(0, startMs)
     self.durationMs = max(0, durationMs)
     self.isAudioReady = isAudioReady
+    self.isOnTrack = isAudioReady && (isOnTrack ?? true)
   }
 }
 

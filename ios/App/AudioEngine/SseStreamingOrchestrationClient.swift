@@ -18,10 +18,12 @@ public actor SseStreamingOrchestrationClient {
   private let regionProvider: (@Sendable () async -> RegionCode)?
 
   private var ephemeralTaskId: String?
+  /// Every seq up to this one is acknowledged. After a jump utterances arrive out of seq order, so
+  /// the cursor never claims a seq that is still missing: the server replays everything after it.
   private var lastAckUtteranceSeq = 0
-  /// Highest seq already handed to the consumer. A resume replays everything after the last
-  /// *ack*, which can trail what was yielded, so replays are deduplicated against this instead.
-  private var lastYieldedUtteranceSeq = 0
+  private var ackedSeqsAboveCursor: Set<Int> = []
+  /// Seqs already handed to the consumer; replays after a resume are deduplicated against them.
+  private var yieldedUtteranceSeqs: Set<Int> = []
   private var cards: [TranscriptCardEntry] = []
   private var sawFirstAudio = false
 
@@ -44,8 +46,10 @@ public actor SseStreamingOrchestrationClient {
   }
 
   public func acknowledgeUtterance(seq: Int) {
-    if seq > lastAckUtteranceSeq {
-      lastAckUtteranceSeq = seq
+    guard seq > lastAckUtteranceSeq else { return }
+    ackedSeqsAboveCursor.insert(seq)
+    while ackedSeqsAboveCursor.remove(lastAckUtteranceSeq + 1) != nil {
+      lastAckUtteranceSeq += 1
     }
   }
 
@@ -56,7 +60,8 @@ public actor SseStreamingOrchestrationClient {
   public func resetSession() {
     ephemeralTaskId = nil
     lastAckUtteranceSeq = 0
-    lastYieldedUtteranceSeq = 0
+    ackedSeqsAboveCursor = []
+    yieldedUtteranceSeqs = []
     cards = []
     sawFirstAudio = false
   }
@@ -67,6 +72,7 @@ public actor SseStreamingOrchestrationClient {
     directorPrefs: DirectorPreferences,
     tokenRegion: RegionCode? = nil,
     startUnitId: String? = nil,
+    continuesSession: Bool = false,
     onTuningWaitEarconRequired: (@Sendable () async -> Void)? = nil
   ) -> AsyncThrowingStream<OrchestrationStreamItem, Error> {
     let params = StreamRequestParameters(
@@ -74,7 +80,8 @@ public actor SseStreamingOrchestrationClient {
       languagePrefs: languagePrefs,
       directorPrefs: directorPrefs,
       tokenRegion: tokenRegion,
-      startUnitId: startUnitId
+      startUnitId: startUnitId,
+      continuesSession: continuesSession
     )
     return AsyncThrowingStream { continuation in
       let task = Task {
@@ -98,7 +105,12 @@ public actor SseStreamingOrchestrationClient {
     onTuningWait: (@Sendable () async -> Void)?,
     continuation: AsyncThrowingStream<OrchestrationStreamItem, Error>.Continuation
   ) async throws {
-    resetSession()
+    // A jump continues the session it moves: same task id, cursor and cards.
+    if !params.continuesSession || ephemeralTaskId == nil {
+      resetSession()
+    } else {
+      sawFirstAudio = false
+    }
     let tuningTask = startTuningEarconTimer(callback: onTuningWait)
     defer { tuningTask?.cancel() }
 
@@ -157,7 +169,7 @@ public actor SseStreamingOrchestrationClient {
       languagePrefs: params.languagePrefs,
       directorPrefs: params.directorPrefs,
       resumeCursor: cursor,
-      startUnitId: cursor == nil ? params.startUnitId : nil
+      startUnitId: params.startUnitId
     )
     return try JSONEncoder().encode(payload)
   }
@@ -186,7 +198,7 @@ public actor SseStreamingOrchestrationClient {
     }
     var card: TranscriptCardEntry?
     if case .utteranceReady(let utt) = event {
-      if utt.utteranceSeq <= lastYieldedUtteranceSeq { return }
+      guard yieldedUtteranceSeqs.insert(utt.utteranceSeq).inserted else { return }
       if !sawFirstAudio {
         sawFirstAudio = true
         tuningTask?.cancel()
@@ -196,7 +208,6 @@ public actor SseStreamingOrchestrationClient {
       cards.append(built)
       card = built
     }
-    if case .utteranceReady(let utt) = event { lastYieldedUtteranceSeq = utt.utteranceSeq }
     continuation.yield(OrchestrationStreamItem(event: event, transcriptCard: card))
   }
 

@@ -1,7 +1,8 @@
 import Foundation
 import SharedKit
 
-/// Tapping a block whose audio isn't synthesized yet restarts synthesis at that block,
+/// Tapping a block off the track moves playback there in the same session (synthesizing it first
+/// when its audio isn't ready),
 /// and handles cold-start restoration of the last played post and subtitle number.
 extension NowPlayingViewModel {
   var activePostId: String? { display.postId ?? restoredPlayback?.postId }
@@ -122,10 +123,10 @@ extension NowPlayingViewModel {
   func activeLineId(atElapsedMs elapsedMs: Int) -> Int {
     if let pendingJumpUnitId {
       let pending = transcript.first { $0.unitId == pendingJumpUnitId }
-      if let pending, !pending.isAudioReady { return pending.id }
+      if let pending, !pending.isOnTrack { return pending.id }
       self.pendingJumpUnitId = nil
     }
-    let playing = transcript.filter { $0.isAudioReady && $0.startMs <= elapsedMs }
+    let playing = transcript.filter { $0.isOnTrack && $0.startMs <= elapsedMs }
       .max { $0.startMs < $1.startMs }
     return playing?.id ?? 0
   }

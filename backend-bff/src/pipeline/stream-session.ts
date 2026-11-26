@@ -302,6 +302,33 @@ interface UtteranceLoopState {
   completedWithoutFallback: boolean;
   /** Items are skipped (not synthesized) until one belongs to this unit; null once reached. */
   skipUntilUnitId: string | null;
+  /** Items passed over before the start unit, synthesized after the rest to fill the gap. */
+  skippedItems: PlannedVoiceUtterance[];
+}
+
+/** How long a resume waits for the stream it replaces to stop and save its record. */
+const RESUME_HANDOFF_WAIT_MS = 15_000;
+
+/**
+ * A jump within a session: pending items in plan order, starting at the first one that belongs
+ * to the start unit or a later unit, then the earlier ones. Without a usable start unit the
+ * pending items keep their order, so a plain reconnect is unchanged.
+ */
+export function rotatePendingToStartUnit(
+  pendingItems: readonly PlannedVoiceUtterance[],
+  startUnitId: string | null | undefined,
+  unitOrder: readonly string[],
+): PlannedVoiceUtterance[] {
+  const targetIdx = startUnitId ? unitOrder.indexOf(startUnitId) : -1;
+  if (targetIdx < 0) {
+    return [...pendingItems];
+  }
+  const sorted = [...pendingItems].sort((a, b) => a.utteranceSeq - b.utteranceSeq);
+  const pivot = sorted.findIndex((item) => unitOrder.indexOf(item.unitId) >= targetIdx);
+  if (pivot < 0) {
+    return [...pendingItems];
+  }
+  return [...sorted.slice(pivot), ...sorted.slice(0, pivot)];
 }
 
 /** The requested start unit, or null when absent or not part of this post (play from the top). */
@@ -322,8 +349,7 @@ function skipsBeforeStartUnit(item: PlannedVoiceUtterance, state: UtteranceLoopS
     state.skipUntilUnitId = null;
     return false;
   }
-  // A session that skipped part of the post is not a complete relisten receipt.
-  state.completedWithoutFallback = false;
+  state.skippedItems.push(item);
   return true;
 }
 
@@ -571,7 +597,39 @@ function buildUtteranceReadyEvent(
 }
 
 export class StreamOrchestrationService {
+  /** Streams still running per session, so a resume can wait for the one it replaces. */
+  private readonly activeRuns = new Map<string, Promise<void>>();
+
   constructor(private readonly deps: StreamSessionDeps) {}
+
+  private async trackRun(ephemeralTaskId: string, run: () => Promise<void>): Promise<void> {
+    const running = run();
+    this.activeRuns.set(ephemeralTaskId, running);
+    try {
+      await running;
+    } finally {
+      if (this.activeRuns.get(ephemeralTaskId) === running) {
+        this.activeRuns.delete(ephemeralTaskId);
+      }
+    }
+  }
+
+  /**
+   * A jump reconnects while the previous stream of the session may still be stopping; its final
+   * save holds the items still pending, so the resume reads the record only after it.
+   */
+  private async awaitPreviousRun(ephemeralTaskId: string): Promise<void> {
+    const running = this.activeRuns.get(ephemeralTaskId);
+    if (!running) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, RESUME_HANDOFF_WAIT_MS);
+    });
+    await Promise.race([running.catch(() => undefined), timeout]);
+    clearTimeout(timer);
+  }
 
   public async handleOrchestrate(
     context: VerifiedGatewayContext,
@@ -586,6 +644,7 @@ export class StreamOrchestrationService {
         resumeTaskId,
         request.resume_cursor?.last_ack_utterance_seq ?? 0,
         effectiveOriginUrl,
+        request,
       );
     }
 
@@ -651,7 +710,9 @@ export class StreamOrchestrationService {
     ephemeralTaskId: string,
     lastAckSeq: number,
     effectiveOriginUrl: string,
+    request: OrchestrateRequest,
   ): Promise<Result<Response, BffError>> {
+    await this.awaitPreviousRun(ephemeralTaskId);
     const found = await this.deps.resumeSessions.getSessionForResume(
       ephemeralTaskId,
       context.principal.accountScopeHash,
@@ -684,7 +745,11 @@ export class StreamOrchestrationService {
     const remainingEvents = found.value.sessionEvents
       .filter((entry) => entry.afterUtteranceSeq > lastAckSeq)
       .map((entry) => entry.event);
-    const pendingItems = found.value.pendingItems ?? [];
+    const pendingItems = rotatePendingToStartUnit(
+      found.value.pendingItems ?? [],
+      request.start_unit_id,
+      request.units.map((u) => u.unit_id),
+    );
 
     this.deps.observability.emitLog({
       timestamp_ms: this.deps.nowEpochMs(),
@@ -723,15 +788,17 @@ export class StreamOrchestrationService {
 
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
-        await service.executeResumeContinuation({
-          controller,
-          isCancelled: () => cancelled,
-          context,
-          session,
-          remainingEvents,
-          pendingItems,
-          effectiveOriginUrl,
-        });
+        await service.trackRun(session.ephemeralTaskId, () =>
+          service.executeResumeContinuation({
+            controller,
+            isCancelled: () => cancelled,
+            context,
+            session,
+            remainingEvents,
+            pendingItems,
+            effectiveOriginUrl,
+          }),
+        );
       },
       cancel() {
         cancelled = true;
@@ -807,7 +874,7 @@ export class StreamOrchestrationService {
       openChapterId: loopRes.openChapterId,
       chapterIndex: loopRes.chapterIndex,
       billedDurationMsSoFar: loopRes.billedDurationMs,
-      pendingItems: params.pendingItems.slice(loopRes.processedCount),
+      pendingItems: loopRes.remainingItems,
       completed: loopRes.completedWithoutFallback && !params.isCancelled(),
     });
 
@@ -997,20 +1064,22 @@ export class StreamOrchestrationService {
 
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
-        await service.executeStreamLifecycle({
-          controller,
-          isCancelled: () => cancelled,
-          context,
-          request,
-          effectiveCacheDomain,
-          effectiveOriginUrl,
-          sessionTtsGateway,
-          ephemeralTaskId,
-          plan,
-          plannedItems,
-          sessionDerivedKeyBytes,
-          requestStartMs,
-        });
+        await service.trackRun(ephemeralTaskId, () =>
+          service.executeStreamLifecycle({
+            controller,
+            isCancelled: () => cancelled,
+            context,
+            request,
+            effectiveCacheDomain,
+            effectiveOriginUrl,
+            sessionTtsGateway,
+            ephemeralTaskId,
+            plan,
+            plannedItems,
+            sessionDerivedKeyBytes,
+            requestStartMs,
+          }),
+        );
       },
       cancel() {
         cancelled = true;
@@ -1101,21 +1170,23 @@ export class StreamOrchestrationService {
 
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
-        await service.executeFastTrackLifecycle({
-          controller,
-          isCancelled: () => cancelled,
-          iterator,
-          firstAfterMeta,
-          context,
-          request,
-          effectiveCacheDomain,
-          effectiveOriginUrl,
-          sessionTtsGateway,
-          ephemeralTaskId,
-          plan,
-          sessionDerivedKeyBytes,
-          requestStartMs,
-        });
+        await service.trackRun(ephemeralTaskId, () =>
+          service.executeFastTrackLifecycle({
+            controller,
+            isCancelled: () => cancelled,
+            iterator,
+            firstAfterMeta,
+            context,
+            request,
+            effectiveCacheDomain,
+            effectiveOriginUrl,
+            sessionTtsGateway,
+            ephemeralTaskId,
+            plan,
+            sessionDerivedKeyBytes,
+            requestStartMs,
+          }),
+        );
       },
       cancel() {
         cancelled = true;
@@ -1163,6 +1234,7 @@ export class StreamOrchestrationService {
       chapterIndex: 0,
       completedWithoutFallback: true,
       skipUntilUnitId: resolveStartUnitId(params.request),
+      skippedItems: [],
     };
 
     let pendingItems: PlannedVoiceUtterance[] = [];
@@ -1173,6 +1245,7 @@ export class StreamOrchestrationService {
         const phase2 = await this.runFastTrackPhase2(params, phase1, state, pushEvent);
         pendingItems = phase2.pendingItems;
       }
+      pendingItems.push(...(await this.fillSkippedGap(params, state, pushEvent)));
 
       if (this.deps.onStreamSynthesizedPost && state.persistedSlices.length > 0) {
         this.deps.onStreamSynthesizedPost({
@@ -1418,7 +1491,7 @@ export class StreamOrchestrationService {
       recordedEvents,
       publicCacheKeys: loopResult.publicCacheKeys,
       utteranceIds: loopResult.utteranceIds,
-      pendingItems: params.plannedItems.slice(loopResult.processedCount),
+      pendingItems: loopResult.remainingItems,
       billedDurationMsSoFar: loopResult.billedDurationMs,
       openChapterId: loopResult.openChapterId,
       chapterIndex: loopResult.chapterIndex,
@@ -1490,6 +1563,8 @@ export class StreamOrchestrationService {
     readonly persistedSlices: StreamPersistedUtteranceSlice[];
     readonly completedWithoutFallback: boolean;
     readonly processedCount: number;
+    /** Items not synthesized yet, in the order a resume continues with them. */
+    readonly remainingItems: PlannedVoiceUtterance[];
     readonly billedDurationMs: number;
     readonly openChapterId: string | null;
     readonly chapterIndex: number;
@@ -1504,10 +1579,13 @@ export class StreamOrchestrationService {
       chapterIndex: params.initialChapterIndex ?? 0,
       completedWithoutFallback: true,
       skipUntilUnitId: params.startUnitId ?? null,
+      skippedItems: [],
     };
 
     const processedCount = await this.executeUtteranceItemsWithState(params, state, pushEvent);
+    const unfilled = await this.fillSkippedGap(params, state, pushEvent);
     return {
+      remainingItems: [...params.plannedItems.slice(processedCount), ...unfilled],
       publicCacheKeys: state.publicCacheKeys,
       utteranceIds: state.utteranceIds,
       persistedSlices: state.persistedSlices,
@@ -1517,6 +1595,39 @@ export class StreamOrchestrationService {
       openChapterId: state.openChapterId,
       chapterIndex: state.chapterIndex,
     };
+  }
+
+  /**
+   * After the rest of the post, synthesizes what was passed over before the start unit, so later
+   * taps on those blocks find their audio. Returns the items still not synthesized.
+   */
+  private async fillSkippedGap(
+    params: Omit<
+      Parameters<StreamOrchestrationService["executeUtteranceItemsWithState"]>[0],
+      "plannedItems"
+    >,
+    state: UtteranceLoopState,
+    pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean,
+  ): Promise<PlannedVoiceUtterance[]> {
+    const skipped = state.skippedItems;
+    state.skippedItems = [];
+    if (skipped.length === 0) {
+      return [];
+    }
+    if (params.isCancelled() || !state.completedWithoutFallback) {
+      return skipped;
+    }
+    const processedCount = await this.executeUtteranceItemsWithState(
+      { ...params, plannedItems: skipped },
+      state,
+      pushEvent,
+    );
+    const unfilled = skipped.slice(processedCount);
+    if (unfilled.length > 0) {
+      // Part of the post was never synthesized: not a complete relisten receipt.
+      state.completedWithoutFallback = false;
+    }
+    return unfilled;
   }
 
   private async executeUtteranceItemsWithState(

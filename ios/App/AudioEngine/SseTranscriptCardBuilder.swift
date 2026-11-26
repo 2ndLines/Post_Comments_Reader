@@ -7,6 +7,8 @@ struct StreamRequestParameters: Sendable {
   let directorPrefs: DirectorPreferences
   let tokenRegion: RegionCode?
   var startUnitId: String?
+  /// Moves the current session (resume cursor plus start unit) instead of starting a new one.
+  var continuesSession = false
 }
 
 private struct TranscriptCardFields {

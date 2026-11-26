@@ -7,14 +7,16 @@ enum PlaybackEngineTranscriptMapper {
   private static let minimumLineDurationMs = 3_000
 
   /// With the post known, every unit is listed in post order and marked ready once its audio
-  /// has arrived, so the listener sees the whole thread and can tap any block. `isStreamingCloud`
-  /// is false for on-device reading, where every line can be spoken at once.
+  /// has arrived, so the listener sees the whole thread and can tap any block. A ready line is on
+  /// the track when it has a timing there. `isStreamingCloud` is false for on-device reading,
+  /// where every line can be spoken at once. Cards may arrive out of seq order after a jump.
   static func buildEntries(
-    cards: [TranscriptCardEntry],
+    cards unordered: [TranscriptCardEntry],
     timings: [UtteranceTimingEntry],
     post: CanonicalPost?,
     isStreamingCloud: Bool = false
   ) -> [PlaybackTranscriptEntry] {
+    let cards = unordered.sorted { $0.utteranceSeq < $1.utteranceSeq }
     guard let post else { return mapStreamingCards(cards, timings: timings, post: nil) }
     if cards.isEmpty { return mapCanonicalPost(post, isAudioReady: !isStreamingCloud) }
     return mergeReadyCards(mapStreamingCards(cards, timings: timings, post: post), into: post)
@@ -74,7 +76,8 @@ enum PlaybackEngineTranscriptMapper {
         role: speakerRole(for: card, unit: unit),
         startMs: startMs,
         durationMs: durationMs,
-        isAudioReady: timing != nil
+        isAudioReady: true,
+        isOnTrack: timing != nil
       )
     }
   }
@@ -152,6 +155,7 @@ extension PlaybackTranscriptEntry {
   fileprivate func withId(_ newId: Int) -> PlaybackTranscriptEntry {
     PlaybackTranscriptEntry(
       id: newId, unitId: unitId, speaker: speaker, text: text, sourceText: sourceText, role: role,
-      startMs: startMs, durationMs: durationMs, isAudioReady: isAudioReady)
+      startMs: startMs, durationMs: durationMs, isAudioReady: isAudioReady,
+      isOnTrack: isOnTrack)
   }
 }

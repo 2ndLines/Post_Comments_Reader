@@ -65,6 +65,7 @@ extension PlaybackEngine {
       targetLanguage: languagePrefs.targetLang)
     guard generation == activeGeneration else { return }
     session.mode = .local(reason: .midPostQuotaExhaustedHandover)
+    queueVerifiedAudio()  // cloud audio still waiting for a gap goes first; no more is coming
     enqueueLocalLines(lines)
     await pumpRendering(generation: generation)
     await publishNowPlayingMetadata()

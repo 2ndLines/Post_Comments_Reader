@@ -66,7 +66,7 @@ final class NowPlayingViewModel: ObservableObject {
       return await jumpToRestoredOrLine(line)
     }
     guard display.controlsEnabled else { return }
-    guard line.isAudioReady else { return await jump(to: line) }
+    guard line.isOnTrack else { return await jump(to: line) }
     pendingJumpUnitId = nil
     await seeker?.seek(toMilliseconds: line.startMs)
     if display.isPaused { await resumer.resumePlayback() }
