@@ -139,17 +139,17 @@ Post_Comments_Reader/
 **接口与边界契约：**
 - Produces: 根目录统一包管理工作区（锁定同一套 `typescript`、`vite`、`@biomejs/biome`、`vitest`、`zod` 版本），暴露根级 `pnpm verify`（串联 lint + typecheck + unit test）。
 
-- [ ] **Step 1：编写工作区依赖版本一致性校验测试**
+- [x] **Step 1：编写工作区依赖版本一致性校验测试**
   创建 `scripts/check-workspace-deps.test.mjs`，断言所有工作区子包的 `typescript`、`zod`、`@biomejs/biome` 版本完全一致且只存在根目录唯一 `pnpm-lock.yaml`。
-- [ ] **Step 2：运行测试确认当前多锁文件与版本分裂失败**
+- [x] **Step 2：运行测试确认当前多锁文件与版本分裂失败**
   Run: `node --test scripts/check-workspace-deps.test.mjs`
   Expected: FAIL（子目录存在独立 `pnpm-lock.yaml` 且 TS/Vite 版本不一致）。
-- [ ] **Step 3：配置根工作区、抽取 `packages/tooling` 并合并锁文件**
+- [x] **Step 3：配置根工作区、抽取 `packages/tooling` 并合并锁文件**
   建立 `pnpm-workspace.yaml` 纳入 `packages/*`、`backend-bff`、`admin-console/*`、`tools/workbench/web`（及后续 `apps/*`）；统一依赖版本，移除子目录冗余锁文件，配置 `turbo.json` 任务拓扑。
-- [ ] **Step 4：执行工作区依赖测试与全仓既有校验**
+- [x] **Step 4：执行工作区依赖测试与全仓既有校验**
   Run: `node --test scripts/check-workspace-deps.test.mjs && pnpm verify`
   Expected: PASS（全子包 lint、typecheck、单测全部通过）。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add package.json pnpm-workspace.yaml pnpm-lock.yaml turbo.json biome.json packages/tooling/ backend-bff/ admin-console/ tools/workbench/web/ Makefile scripts/
   git commit -m "build(monorepo): unify pnpm workspace, lockfile, and shared typescript tooling"

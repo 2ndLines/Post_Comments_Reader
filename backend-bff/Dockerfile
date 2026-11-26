@@ -8,18 +8,21 @@ ENV NODE_ENV=production \
     PCR_ORCHESTRATOR_URL=http://backend-orchestrator:8788 \
     PCR_DEPLOY_REGION=Global-Region
 
-RUN npm install -g pnpm@12 \
+RUN npm install -g pnpm@12.18.0 \
     && mkdir -p /app/backend-bff /data/bff \
     && chown -R node:node /app /data
 
-WORKDIR /app/backend-bff
+WORKDIR /app
 
-COPY --chown=node:node backend-bff/package.json backend-bff/pnpm-lock.yaml backend-bff/pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile --prod --ignore-scripts
+COPY --chown=node:node package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY --chown=node:node backend-bff/package.json ./backend-bff/
+RUN pnpm install --filter @pcr/backend-bff... --frozen-lockfile --prod --ignore-scripts
 
 COPY --chown=node:node contracts /app/contracts
-COPY --chown=node:node backend-bff/tsconfig.json backend-bff/run-server.mjs ./
-COPY --chown=node:node backend-bff/src ./src
+COPY --chown=node:node backend-bff/tsconfig.json backend-bff/run-server.mjs ./backend-bff/
+COPY --chown=node:node backend-bff/src ./backend-bff/src
+
+WORKDIR /app/backend-bff
 
 USER node
 

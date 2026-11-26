@@ -1,11 +1,12 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory workbench workbench-docker workbench-stop workbench-docker-stop dev-orchestrator dev-bff workbench-web lint-workbench-web test-workbench verify-mainline dev-admin verify-anti-false-green generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin lint test-ios test-ios-ui test-bff test-ai test-admin test harness-verify clean
+.PHONY: help status-inventory verify-workspace workbench workbench-docker workbench-stop workbench-docker-stop dev-orchestrator dev-bff workbench-web lint-workbench-web test-workbench verify-mainline dev-admin verify-anti-false-green generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin lint test-ios test-ios-ui test-bff test-ai test-admin test harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
 help:
 	@echo "Available targets:"
 	@echo "  make status-inventory        - Print frontend/backend module inventory, file presence, and redline check"
+	@echo "  make verify-workspace        - Verify monorepo dependency alignment and run pnpm verify (lint/typecheck/test)"
 	@echo "  make workbench               - Start stack on host (default; auto-stops project Docker containers first)"
 	@echo "  make workbench-docker        - Start stack in local Docker (auto-stops host workbench first)"
 	@echo "  make workbench-stop          - Stop host workbench processes on 8787/8788/5179"
@@ -34,6 +35,9 @@ check-contracts:
 
 status-inventory:
 	@node scripts/verify-module-inventory.mjs
+
+verify-workspace:
+	@node --test scripts/check-workspace-deps.test.mjs && pnpm verify
 
 workbench-stop:
 	@set -e; \
@@ -153,4 +157,4 @@ harness-verify:
 	@node scripts/harness/run-gate.mjs --suite all
 
 clean:
-	@rm -rf ios/DerivedData ios/build backend-bff/dist backend-bff/.wrangler admin-console/server/dist admin-console/web/dist
+	@rm -rf .turbo ios/DerivedData ios/build backend-bff/dist backend-bff/.wrangler admin-console/server/dist admin-console/web/dist tools/workbench/web/dist

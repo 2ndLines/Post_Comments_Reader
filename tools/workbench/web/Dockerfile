@@ -4,14 +4,18 @@ FROM node:24-slim
 ENV PCR_WORKBENCH_HOST=0.0.0.0 \
     PCR_BFF_PROXY_TARGET=http://backend-bff:8787
 
-RUN npm install -g pnpm@12 \
-    && mkdir -p /app/tools/workbench/web \
+RUN npm install -g pnpm@12.18.0 \
+    && mkdir -p /app/packages/tooling /app/tools/workbench/web \
     && chown -R node:node /app
 
-WORKDIR /app/tools/workbench/web
+WORKDIR /app
 
-COPY --chown=node:node tools/workbench/web/package.json tools/workbench/web/pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile --ignore-scripts
+COPY --chown=node:node package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY --chown=node:node packages/tooling/package.json ./packages/tooling/
+COPY --chown=node:node tools/workbench/web/package.json ./tools/workbench/web/
+RUN pnpm install --filter @pcr/workbench-web... --frozen-lockfile --ignore-scripts
+
+WORKDIR /app/tools/workbench/web
 
 COPY --chown=node:node tools/workbench/web/index.html \
     tools/workbench/web/tsconfig.json \

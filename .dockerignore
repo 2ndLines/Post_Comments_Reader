@@ -28,6 +28,7 @@ tools/workbench/.workbench-data
 # Dependencies & build caches
 **/node_modules
 **/dist
+**/.turbo
 **/.wrangler
 **/.venv
 **/__pycache__

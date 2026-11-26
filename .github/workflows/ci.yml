@@ -15,8 +15,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Validate Contracts & Redlines
-        run: node scripts/lint-redlines.mjs
+      - name: Validate Contracts, Redlines & Workspace Alignment
+        run: |
+          node scripts/lint-redlines.mjs
+          node --test scripts/check-workspace-deps.test.mjs
 
   backend-and-orchestrator:
     name: Backend BFF & AI Orchestrator
@@ -25,18 +27,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: 'pnpm'
-          cache-dependency-path: backend-bff/pnpm-lock.yaml
+          cache-dependency-path: pnpm-lock.yaml
       - uses: astral-sh/setup-uv@v5
-      - name: Install & Verify Backend BFF
+      - name: Install Workspace Dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify Backend BFF
         working-directory: backend-bff
         run: |
-          pnpm install --frozen-lockfile
           pnpm run lint
           pnpm run typecheck
           pnpm test
@@ -49,10 +50,9 @@ jobs:
           uv run pytest -q
       - name: Enforce Anti-False-Green Coverage Floors & Canaries
         run: node scripts/harness/verify-anti-false-green.mjs --scope all
-      - name: Install Admin Dependencies & Run Golden Evaluation Gate
+      - name: Run Golden Evaluation Gate
         run: |
           command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
-          pnpm --dir admin-console install --frozen-lockfile
           node --experimental-transform-types --no-warnings eval/run_eval.mjs
 
   admin-and-workbench:
@@ -62,25 +62,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Install & Verify Admin Console (Server & Web)
-        working-directory: admin-console
+          cache: 'pnpm'
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install Workspace Dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify Shared Tooling (@pcr/tooling)
         run: |
-          pnpm install --frozen-lockfile
-          pnpm --dir server run lint
-          pnpm --dir server run typecheck
-          pnpm --dir server test
-          pnpm --dir web run lint
-          pnpm --dir web run typecheck
-          pnpm --dir web test
-          pnpm --dir web run build
-      - name: Install & Verify Workbench Web & Extension
+          pnpm --filter @pcr/tooling run lint
+          pnpm --filter @pcr/tooling run typecheck
+          pnpm --filter @pcr/tooling test
+      - name: Verify Admin Console (Server & Web)
         run: |
-          pnpm --dir tools/workbench/web install --frozen-lockfile
+          pnpm --dir admin-console/server run lint
+          pnpm --dir admin-console/server run typecheck
+          pnpm --dir admin-console/server test
+          pnpm --dir admin-console/web run lint
+          pnpm --dir admin-console/web run typecheck
+          pnpm --dir admin-console/web test
+          pnpm --dir admin-console/web run build
+      - name: Verify Workbench Web & Extension
+        run: |
           node scripts/harness/run-gate.mjs --suite workbench-web
           node scripts/harness/run-gate.mjs --suite workbench-ext
 

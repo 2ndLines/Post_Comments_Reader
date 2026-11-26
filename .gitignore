@@ -24,7 +24,8 @@ ios/.build/
 *.ipa
 *.dSYM.zip
 
-# Node / TypeScript / Wrangler
+# Node / TypeScript / Wrangler / Turborepo
+.turbo/
 node_modules/
 backend-bff/node_modules/
 backend-bff/dist/
@@ -34,6 +35,8 @@ admin-console/server/node_modules/
 admin-console/server/dist/
 admin-console/web/node_modules/
 admin-console/web/dist/
+tools/workbench/web/node_modules/
+tools/workbench/web/dist/
 prototype/ios-app/node_modules/
 prototype/ios-app/dist/
 coverage/

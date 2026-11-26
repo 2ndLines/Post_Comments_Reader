@@ -1,0 +1,15 @@
+packages:
+  - 'packages/*'
+  - 'apps/*'
+  - 'apps/testbench/*'
+  - 'backend-bff'
+  - 'admin-console'
+  - 'admin-console/server'
+  - 'admin-console/web'
+  - 'tools/workbench/web'
+
+allowBuilds:
+  '@biomejs/biome': true
+  esbuild: true
+  workerd: true
+  msw: false
