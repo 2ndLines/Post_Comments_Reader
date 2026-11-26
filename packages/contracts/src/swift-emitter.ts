@@ -1,0 +1,266 @@
+import { z } from "zod";
+import {
+  CacheDomainSchema,
+  DensityTierSchema,
+  EmotionTagSchema,
+  ErrorCodeSchema,
+  EvidenceModeSchema,
+  PlaybackStyleSchema,
+  RegionCodeSchema,
+  TierCodeSchema,
+  UtteranceKindSchema,
+} from "./common.ts";
+import {
+  AudioDescriptorSchema,
+  DirectorPrefsSchema,
+  HandoverUnitSchema,
+  MeteringCheckpointEventSchema,
+  MeteringStageSchema,
+  QuotaExhaustedHandoverEventSchema,
+  ResumeCursorSchema,
+  UtteranceReadyEventSchema,
+  WindowPausedEventSchema,
+} from "./streams.ts";
+import type { AnyZodSchema } from "./zod-to-openapi.ts";
+
+interface SwiftEnumSpec {
+  readonly name: string;
+  readonly schema: z.ZodEnum<[string, ...string[]]>;
+}
+
+interface SwiftStructSpec {
+  readonly name: string;
+  readonly schema: z.ZodObject<z.ZodRawShape>;
+  readonly emitPublicInit: boolean;
+}
+
+const SWIFT_TYPE_BY_SCHEMA = new Map<AnyZodSchema, string>([
+  [RegionCodeSchema, "ConvergedRegionCode"],
+  [TierCodeSchema, "ConvergedTierCode"],
+  [CacheDomainSchema, "ConvergedCacheDomain"],
+  [EmotionTagSchema, "ConvergedEmotionTag"],
+  [DensityTierSchema, "ConvergedDensityTier"],
+  [PlaybackStyleSchema, "ConvergedPlaybackStyle"],
+  [EvidenceModeSchema, "ConvergedEvidenceMode"],
+  [UtteranceKindSchema, "ConvergedUtteranceKind"],
+  [MeteringStageSchema, "ConvergedMeteringStage"],
+  [ErrorCodeSchema, "ConvergedErrorCode"],
+  [ResumeCursorSchema, "ConvergedResumeCursor"],
+  [AudioDescriptorSchema, "ConvergedAudioDescriptor"],
+  [HandoverUnitSchema, "ConvergedHandoverUnit"],
+]);
+
+const SWIFT_ENUMS: readonly SwiftEnumSpec[] = [
+  { name: "ConvergedRegionCode", schema: RegionCodeSchema },
+  { name: "ConvergedTierCode", schema: TierCodeSchema },
+  { name: "ConvergedCacheDomain", schema: CacheDomainSchema },
+  { name: "ConvergedEmotionTag", schema: EmotionTagSchema },
+  { name: "ConvergedDensityTier", schema: DensityTierSchema },
+  { name: "ConvergedPlaybackStyle", schema: PlaybackStyleSchema },
+  { name: "ConvergedEvidenceMode", schema: EvidenceModeSchema },
+  { name: "ConvergedUtteranceKind", schema: UtteranceKindSchema },
+  { name: "ConvergedMeteringStage", schema: MeteringStageSchema },
+  { name: "ConvergedErrorCode", schema: ErrorCodeSchema },
+];
+
+const SWIFT_STRUCTS: readonly SwiftStructSpec[] = [
+  { name: "ConvergedDirectorPrefs", schema: DirectorPrefsSchema, emitPublicInit: true },
+  { name: "ConvergedResumeCursor", schema: ResumeCursorSchema, emitPublicInit: true },
+  { name: "ConvergedAudioDescriptor", schema: AudioDescriptorSchema, emitPublicInit: false },
+  {
+    name: "ConvergedUtteranceReadyEvent",
+    schema: UtteranceReadyEventSchema,
+    emitPublicInit: false,
+  },
+  { name: "ConvergedWindowPausedEvent", schema: WindowPausedEventSchema, emitPublicInit: false },
+  {
+    name: "ConvergedMeteringCheckpointEvent",
+    schema: MeteringCheckpointEventSchema,
+    emitPublicInit: false,
+  },
+  { name: "ConvergedHandoverUnit", schema: HandoverUnitSchema, emitPublicInit: false },
+  {
+    name: "ConvergedQuotaExhaustedHandoverEvent",
+    schema: QuotaExhaustedHandoverEventSchema,
+    emitPublicInit: false,
+  },
+];
+
+const SWIFT_RESERVED_CASE_ALIASES: Readonly<Record<string, string>> = {
+  public: "publicDomain",
+  private: "privateDomain",
+};
+
+function toSwiftCamelCase(raw: string): string {
+  const parts = raw.split(/[-_]+/).filter((part) => part.length > 0);
+  const camel = parts
+    .map((part, idx) => {
+      const lower = part.toLowerCase();
+      if (idx === 0) {
+        return lower;
+      }
+      return `${lower.slice(0, 1).toUpperCase()}${lower.slice(1)}`;
+    })
+    .join("");
+  if (Object.hasOwn(SWIFT_RESERVED_CASE_ALIASES, camel)) {
+    return SWIFT_RESERVED_CASE_ALIASES[camel] ?? camel;
+  }
+  return camel;
+}
+
+function unwrapSwiftField(schema: AnyZodSchema): {
+  readonly inner: AnyZodSchema;
+  readonly optional: boolean;
+} {
+  let current: AnyZodSchema = schema;
+  let optional = false;
+  while (true) {
+    if (current instanceof z.ZodOptional || current instanceof z.ZodNullable) {
+      optional = true;
+      current = current._def.innerType;
+      continue;
+    }
+    if (current instanceof z.ZodEffects) {
+      current = current._def.schema;
+      continue;
+    }
+    break;
+  }
+  return { inner: current, optional };
+}
+
+function isIntegerNumberSchema(schema: z.ZodNumber): boolean {
+  return schema._def.checks.some((check) => check.kind === "int");
+}
+
+function resolveSwiftScalarType(inner: AnyZodSchema): string {
+  const mapped = SWIFT_TYPE_BY_SCHEMA.get(inner);
+  if (mapped) {
+    return mapped;
+  }
+  if (inner instanceof z.ZodString || inner instanceof z.ZodEnum) {
+    return "String";
+  }
+  if (inner instanceof z.ZodLiteral) {
+    return typeof inner._def.value === "number" ? "Int" : "String";
+  }
+  if (inner instanceof z.ZodNumber) {
+    return isIntegerNumberSchema(inner) ? "Int" : "Double";
+  }
+  if (inner instanceof z.ZodBoolean) {
+    return "Bool";
+  }
+  if (inner instanceof z.ZodArray) {
+    return `[${resolveSwiftType(inner.element)}]`;
+  }
+  throw new Error(`Unsupported Zod type for Swift emitter: ${inner.constructor.name}`);
+}
+
+function resolveSwiftType(schema: AnyZodSchema): string {
+  const { inner, optional } = unwrapSwiftField(schema);
+  const baseType = resolveSwiftScalarType(inner);
+  return optional ? `${baseType}?` : baseType;
+}
+
+function emitSwiftEnum(spec: SwiftEnumSpec): string {
+  const lines: string[] = [
+    `public enum ${spec.name}: String, Codable, Sendable, Equatable, CaseIterable {`,
+  ];
+  for (const rawValue of spec.schema.options) {
+    const caseName = toSwiftCamelCase(rawValue);
+    lines.push(`  case ${caseName} = "${rawValue}"`);
+  }
+  lines.push("}");
+  return lines.join("\n");
+}
+
+function emitCodingKeys(
+  fields: readonly { readonly camel: string; readonly jsonKey: string }[],
+): string[] {
+  const lines: string[] = ["  enum CodingKeys: String, CodingKey {"];
+  for (const field of fields) {
+    if (field.camel === field.jsonKey) {
+      lines.push(`    case ${field.camel}`);
+    } else {
+      lines.push(`    case ${field.camel} = "${field.jsonKey}"`);
+    }
+  }
+  lines.push("  }");
+  return lines;
+}
+
+function wrapSwiftParamLines(params: readonly string[], maxWidth: number): string[] {
+  const lines: string[] = [];
+  let current = "    ";
+  for (let i = 0; i < params.length; i += 1) {
+    const token = `${params[i] ?? ""}${i < params.length - 1 ? "," : ""}`;
+    const candidate = current === "    " ? `    ${token}` : `${current} ${token}`;
+    if (candidate.length > maxWidth && current !== "    ") {
+      lines.push(current);
+      current = `    ${token}`;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current !== "    ") {
+    lines.push(current);
+  }
+  return lines;
+}
+
+function emitPublicInit(
+  fields: readonly { readonly camel: string; readonly swiftType: string }[],
+): string[] {
+  const paramTokens = fields.map((f) => `${f.camel}: ${f.swiftType}`);
+  const singleLine = `  public init(${paramTokens.join(", ")}) {`;
+  const header =
+    singleLine.length <= 100
+      ? [singleLine]
+      : ["  public init(", ...wrapSwiftParamLines(paramTokens, 100), "  ) {"];
+  const body = fields.map((f) => `    self.${f.camel} = ${f.camel}`);
+  return [...header, ...body, "  }"];
+}
+
+function emitSwiftStruct(spec: SwiftStructSpec): string {
+  const shape = spec.schema.shape;
+  const fields: { readonly camel: string; readonly jsonKey: string; readonly swiftType: string }[] =
+    [];
+  for (const jsonKey of Object.keys(shape)) {
+    const fieldSchema = shape[jsonKey];
+    if (!fieldSchema) {
+      continue;
+    }
+    fields.push({
+      camel: toSwiftCamelCase(jsonKey),
+      jsonKey,
+      swiftType: resolveSwiftType(fieldSchema),
+    });
+  }
+
+  const lines: string[] = [`public struct ${spec.name}: Codable, Sendable, Equatable {`];
+  for (const field of fields) {
+    lines.push(`  public let ${field.camel}: ${field.swiftType}`);
+  }
+  if (spec.emitPublicInit) {
+    lines.push(...emitPublicInit(fields));
+  }
+  if (fields.some((f) => f.camel !== f.jsonKey)) {
+    lines.push(...emitCodingKeys(fields));
+  }
+  lines.push("}");
+  return lines.join("\n");
+}
+
+export function generateSwiftContractsSource(): string {
+  const header = [
+    "// GENERATED BY @pcr/contracts — DO NOT EDIT MANUALLY.",
+    "// Run `pnpm contracts:gen` to regenerate and `pnpm contracts:check` to verify sync.",
+    "import Foundation",
+  ].join("\n");
+  const sections: string[] = [
+    header,
+    ...SWIFT_ENUMS.map(emitSwiftEnum),
+    ...SWIFT_STRUCTS.map(emitSwiftStruct),
+  ];
+  return `${sections.join("\n\n")}\n`;
+}

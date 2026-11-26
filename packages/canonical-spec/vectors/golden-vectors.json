@@ -1,0 +1,114 @@
+{
+  "specVersion": "2.0.0",
+  "hashAlgorithm": "SHA-256(uint32_be(len(utf8(unitId))) || utf8(unitId) || uint32_be(len(utf8(authorId))) || utf8(authorId) || uint32_be(len(utf8(cleanText))) || utf8(cleanText))",
+  "vectors": [
+    {
+      "id": "collision_pair_a",
+      "description": "Boundary collision resistance pair A: unitId='ab', authorId='c', cleanText='x'",
+      "unitId": "ab",
+      "authorId": "c",
+      "rawText": "x",
+      "expectedClean": "x",
+      "expectedHash": "10bf43dc936a87c93403897596fd286853356d87fcf2df8bb27bcfe24475d2ef"
+    },
+    {
+      "id": "collision_pair_b",
+      "description": "Boundary collision resistance pair B: unitId='a', authorId='bc', cleanText='x'",
+      "unitId": "a",
+      "authorId": "bc",
+      "rawText": "x",
+      "expectedClean": "x",
+      "expectedHash": "aaee22bba20ae036bcd06ea4e8bea9f5c920ed55873822ac99f55888a51aaad2"
+    },
+    {
+      "id": "cjk_punctuation",
+      "description": "CJK text with fullwidth punctuation verifying multi-byte UTF-8 length prefix",
+      "unitId": "u_cjk_1",
+      "authorId": "author_cn",
+      "rawText": "  你好，世界！日本語テスト・한국어。  ",
+      "expectedClean": "你好，世界！日本語テスト・한국어。",
+      "expectedHash": "435faf3f40d9347359ca584b5fc1332994e8b70d3379e65ab5f66e81bd8abb8c"
+    },
+    {
+      "id": "emoji_zwj_and_zero_width",
+      "description": "Preserves Emoji ZWJ sequences while stripping stray U+200B, U+2060, and U+FEFF",
+      "unitId": "u_emoji_1",
+      "authorId": "author_2",
+      "rawText": "Family: 👨‍👩‍👧\u200b\u2060\ufeff ok 👩‍💻",
+      "expectedClean": "Family: 👨‍👩‍👧 ok 👩‍💻",
+      "expectedHash": "c01e7ce882867259431c2c0aa481dd96806f90ac6fd381164120841a3eb05236"
+    },
+    {
+      "id": "bidi_overrides_stripped",
+      "description": "Strips all Unicode Bidi override and isolate characters (U+202A-U+202E, U+2066-U+2069) plus directional marks",
+      "unitId": "u_bidi_1",
+      "authorId": "author_3",
+      "rawText": "\u202a\u202b\u202csafe\u202d \u202etext\u2066 \u2067alert\u2068\u2069\u200e\u200f",
+      "expectedClean": "safe text alert",
+      "expectedHash": "765abea8fd58a34a5e876ed9eeb956d3351a1091bdc876480a598d81655b051f"
+    },
+    {
+      "id": "html_entities_and_nfc",
+      "description": "Single-pass named, decimal, and hex HTML entity decoding plus NFD to NFC normalization",
+      "unitId": "u_html_1",
+      "authorId": "author_4",
+      "rawText": "Tom &amp; Jerry &lt;3 &gt; 2 &quot;hi&quot; &#39;ok&#39; &#65; &#x42; &amp;lt; e\u0301",
+      "expectedClean": "Tom & Jerry <3 > 2 \"hi\" 'ok' A B &lt; é",
+      "expectedHash": "c97ebe98fc3e3a2b660c999619d34b425ab4a10de0a59da81359caa7503ffc0b"
+    },
+    {
+      "id": "html_entity_smuggled_controls",
+      "description": "Decodes entity-smuggled control, zero-width, Bidi, and CRLF sequences before stripping and newline collapse",
+      "unitId": "u_smuggle_1",
+      "authorId": "author_5",
+      "rawText": "A&#8203;&#x202E;&#7;B&#13;&#10;&#10;&#10;C",
+      "expectedClean": "AB\n\nC",
+      "expectedHash": "686ad9a1c1b838acf484a0eda7fd69ab3bde7ec723fe73e439cbc76281b19e96"
+    },
+    {
+      "id": "line_endings_and_whitespace_trim",
+      "description": "Normalizes CRLF/CR to LF, collapses 3+ newlines to double LF, and trims outer whitespace",
+      "unitId": "u_lines_1",
+      "authorId": "author_6",
+      "rawText": "  \t\r\nLine 1\r\n\r\n\r\n\r\nLine 2\rLine 3\n\n\nLine 4 \u3000\n ",
+      "expectedClean": "Line 1\n\nLine 2\nLine 3\n\nLine 4",
+      "expectedHash": "1a11ac5d654d7d50a311c6606bea0db6f4de022cc4b41791bdf5b970e36e8b24"
+    },
+    {
+      "id": "empty_string",
+      "description": "Handles empty raw text deterministically",
+      "unitId": "u_empty_1",
+      "authorId": "author_7",
+      "rawText": "",
+      "expectedClean": "",
+      "expectedHash": "53aa7f094f9cc16c35036ba6d29d3ce779ba9dfde30746de2eb8b42b7b306ddc"
+    },
+    {
+      "id": "whitespace_only",
+      "description": "Collapses whitespace-only and invisible-only content to empty string",
+      "unitId": "u_ws_1",
+      "authorId": "author_8",
+      "rawText": " \t\r\n\u00a0\u3000\u200b\ufeff ",
+      "expectedClean": "",
+      "expectedHash": "3f40f752affcfc070ad28b773e7dba98859ef421079915bca01b3cba91b4a66f"
+    },
+    {
+      "id": "pure_emoji",
+      "description": "Preserves pure multi-codepoint Emoji ZWJ sequence unchanged",
+      "unitId": "u_pe_1",
+      "authorId": "author_9",
+      "rawText": "👨‍👩‍👧‍👦🚀✨",
+      "expectedClean": "👨‍👩‍👧‍👦🚀✨",
+      "expectedHash": "5fe5fa7408feef4ad2612b4d26cb223d49e023ab47149339ea12c6c1070f3f21"
+    },
+    {
+      "id": "controls_c0_c1_preserve_tab_lf",
+      "description": "Strips C0/DEL/C1 controls while preserving horizontal tab and line feed",
+      "unitId": "u_ctrl_1",
+      "authorId": "author_10",
+      "rawText": "a\u0000\u0007\tb\u007f\u0085\u009fc\nd",
+      "expectedClean": "a\tbc\nd",
+      "expectedHash": "75e35fc448537bef5647b3359c9883168518811705a893eaae2d3d40343c5ec8"
+    }
+  ]
+}

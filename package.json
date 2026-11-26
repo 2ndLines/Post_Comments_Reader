@@ -11,6 +11,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "build": "turbo run build",
+    "contracts:gen": "pnpm --filter @pcr/contracts run generate",
+    "contracts:check": "pnpm --filter @pcr/contracts run check",
     "verify": "turbo run lint typecheck test"
   },
   "devDependencies": {

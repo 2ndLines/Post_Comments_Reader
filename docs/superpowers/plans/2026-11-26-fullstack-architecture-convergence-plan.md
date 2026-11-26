@@ -173,17 +173,17 @@ Post_Comments_Reader/
   - `signConfigBundle(payload: ConfigBundlePayload, privateKeyPem: string): SignedBundle` 与 `verifyConfigBundle(bundle: SignedBundle, publicKeysPem: string[]): ConfigBundlePayload`；
   - `pnpm contracts:gen` 自动生成 OpenAPI 规范与 Swift 契约模型并支持 CI 零差异检查。
 
-- [ ] **Step 1：编写长度前缀防碰撞测试、配置包签名篡改测试与双端黄金向量失败测试**
+- [x] **Step 1：编写长度前缀防碰撞测试、配置包签名篡改测试与双端黄金向量失败测试**
   在 `packages/canonical-spec/tests/vectors.test.ts` 与 `ios/Tests/SharedKitTests/CanonicalSpecVectorTests.swift` 中加入 `{unitId: "ab", authorId: "c", cleanText: "x"}` vs `{unitId: "a", authorId: "bc", cleanText: "x"}` 不碰撞断言，以及 CJK、Emoji ZWJ、Bidi 控制符、零宽字符向量断言。
-- [ ] **Step 2：运行 TS 与 iOS 单测确认失败**
+- [x] **Step 2：运行 TS 与 iOS 单测确认失败**
   Run: `pnpm --filter @pcr/canonical-spec test && make test-ios`
   Expected: FAIL（`computeUnitHashV2` 尚未实现）。
-- [ ] **Step 3：实现双端确定性清洗与长度前缀哈希、`Zod` 契约生成器及 `Ed25519` 配置包验签器**
+- [x] **Step 3：实现双端确定性清洗与长度前缀哈希、`Zod` 契约生成器及 `Ed25519` 配置包验签器**
   按单一职责编写纯函数实现（每个函数复杂度 `<= 10`），输出 `contracts/` 生成产物并确保 `pnpm contracts:check` 可校验工作区无未同步手改。
-- [ ] **Step 4：运行双端黄金向量、契约同步检查与配置包验签测试**
+- [x] **Step 4：运行双端黄金向量、契约同步检查与配置包验签测试**
   Run: `pnpm --filter @pcr/canonical-spec test && pnpm --filter @pcr/contracts test && pnpm --filter @pcr/config-schema test && make test-ios`
   Expected: PASS（TS 与 Swift 对全部黄金测试向量产出 100% 相同摘要）。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add packages/canonical-spec/ packages/contracts/ packages/config-schema/ contracts/ ios/
   git commit -m "feat(contracts): add length-prefixed canonical hash vectors, zod codegen, and config bundle signing"

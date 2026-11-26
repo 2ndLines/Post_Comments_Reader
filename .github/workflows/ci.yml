@@ -69,11 +69,12 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - name: Install Workspace Dependencies
         run: pnpm install --frozen-lockfile
-      - name: Verify Shared Tooling (@pcr/tooling)
+      - name: Verify Shared Packages (@pcr/tooling, @pcr/canonical-spec, @pcr/contracts, @pcr/config-schema) & Contracts Sync
         run: |
-          pnpm --filter @pcr/tooling run lint
-          pnpm --filter @pcr/tooling run typecheck
-          pnpm --filter @pcr/tooling test
+          pnpm contracts:check
+          pnpm --filter "./packages/*" run lint
+          pnpm --filter "./packages/*" run typecheck
+          pnpm --filter "./packages/*" test
       - name: Verify Admin Console (Server & Web)
         run: |
           pnpm --dir admin-console/server run lint
