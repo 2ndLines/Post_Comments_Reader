@@ -11,9 +11,12 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from pcr_bff.app import create_app
+from pcr_bff.native_audio import NativeAudioCache
+from pcr_bff.native_audio_archive import NormalizedAudio
 from pcr_bff.quota import QuotaLedger
 from pcr_bff.settings import RuntimeSettings
 
@@ -130,11 +133,14 @@ def _upstream(request: httpx.Request) -> httpx.Response:
     )
 
 
-def _client(data_dir: Path, *, require_cloud_tts: bool = False) -> TestClient:
+def _client(
+    data_dir: Path, *, require_cloud_tts: bool = False, archive_public_audio: bool = False
+) -> TestClient:
     app = create_app(
         RuntimeSettings(
             data_dir=data_dir,
             require_cloud_tts=require_cloud_tts,
+            archive_public_audio=archive_public_audio,
             auth_secrets={_REGION: _AUTH.decode()},
             hmac_secrets={_REGION: _HMAC.decode()},
         ),
@@ -207,6 +213,46 @@ def test_public_receipt_replays_after_restart_without_new_billing(tmp_path: Path
             "reply"
         ]
         assert second[-1]["billed_standard_duration_ms"] == 0
+
+
+def test_public_archive_is_served_under_a_distinct_url_without_breaking_existing_receipts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def normalize(
+        _executable: str,
+        audio_bytes: bytes,
+        target_lufs: float,
+        target_peak_dbtp: float,
+    ) -> NormalizedAudio:
+        return NormalizedAudio(audio_bytes + b"archive variant", target_lufs, target_peak_dbtp)
+
+    monkeypatch.setattr("pcr_bff.native_audio_archive.shutil.which", lambda _: "fixture-ffmpeg")
+    monkeypatch.setattr("pcr_bff.native_audio_archive.normalize_public_audio", normalize)
+    cache = NativeAudioCache(tmp_path)
+    with _client(tmp_path, archive_public_audio=True) as client:
+        first = _events(_post(client, _PATH, _payload("PUBLIC")))
+        raw_path, digest = _first_audio(first)
+        deadline = time.monotonic() + 3
+        while cache.get_archived_public(raw_path.rsplit("/", 1)[-1]) is None:
+            assert time.monotonic() < deadline, "Archive did not finish"
+            time.sleep(0.02)
+        second = _events(_post(client, _PATH, _payload("PUBLIC"), "second-listener"))
+        archived_path, archived_digest = _first_audio(second)
+        replay = _events(_post(client, _PATH, _payload("PUBLIC")))
+        assert _first_audio(replay) == (raw_path, digest)
+        assert archived_path != raw_path
+        assert sha256(client.get(raw_path).content).hexdigest() == digest
+        assert sha256(client.get(archived_path).content).hexdigest() == archived_digest
+
+
+def _first_audio(events: list[dict[str, object]]) -> tuple[str, str]:
+    event = next(event for event in events if event["event"] == "utterance_ready")
+    descriptor = event["audio_descriptor"]
+    assert isinstance(descriptor, dict)
+    digest = descriptor["audio_sha256"]
+    assert isinstance(digest, str)
+    return urlsplit(descriptor["stream_url"]).path, digest
 
 
 def test_configured_domain_exclusion_forces_private_storage(tmp_path: Path) -> None:

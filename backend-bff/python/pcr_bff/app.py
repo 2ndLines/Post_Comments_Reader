@@ -13,17 +13,23 @@ from pcr_bff.account_routes import register_account_routes
 from pcr_bff.cors import LocalCors
 from pcr_bff.legacy_transport import forward_to_legacy
 from pcr_bff.native_audio import NativeAudioCache
+from pcr_bff.native_audio_archive import PublicAudioArchiver
 from pcr_bff.native_auth import register_native_auth
 from pcr_bff.native_billing import register_native_billing
 from pcr_bff.native_erasure import register_erasure_route
 from pcr_bff.native_macos_tts import MacOsSayTtsProvider
 from pcr_bff.native_oidc import OidcVerifier, register_oidc_routes
 from pcr_bff.native_ops import register_ops_proxy
+from pcr_bff.native_ops_config import register_ops_config
+from pcr_bff.native_ops_reports import register_ops_reports
 from pcr_bff.native_plan import HttpOrchestrator
-from pcr_bff.native_stream import NativeStreamService, StreamParams
+from pcr_bff.native_stream import NativeStreamService, ProviderResolver, StreamParams
 from pcr_bff.native_stream_routes import register_stream_routes
 from pcr_bff.native_tts import DeterministicWavTtsProvider, TtsProvider, TtsUnavailableError
 from pcr_bff.native_tts_cloud import ConfiguredCloudTts
+from pcr_bff.native_verification import register_verification_routes
+from pcr_bff.native_verification_ops import register_verification_ops
+from pcr_bff.native_x_auth import register_x_auth_route
 from pcr_bff.public_audio import register_public_audio_route
 from pcr_bff.public_routes import register_public_routes
 from pcr_bff.quota import QuotaLedger
@@ -57,6 +63,22 @@ def _tts_namespace(config: RuntimeSettings) -> str:
     return "macos" if config.use_macos_tts else "preview"
 
 
+def _build_streams(config: RuntimeSettings, provider: ProviderResolver) -> NativeStreamService:
+    cache = NativeAudioCache(config.data_dir)
+    params = StreamParams.defaults()
+    archive = None
+    if config.data_dir is not None and (config.archive_public_audio or config.require_cloud_tts):
+        archive = PublicAudioArchiver(cache, params.target_loudness_lufs, params.max_true_peak_dbtp)
+    return NativeStreamService(
+        QuotaLedger(config.data_dir),
+        cache,
+        provider,
+        params,
+        cache_namespace=_tts_namespace(config),
+        archiver=archive,
+    )
+
+
 def _register_runtime_routes(
     app: FastAPI, config: RuntimeSettings, streams: NativeStreamService | None
 ) -> None:
@@ -78,6 +100,8 @@ def _register_runtime_routes(
         register_account_routes(app, config, security, ledger)
         account_store = register_native_auth(app, config, security, ledger)
         register_oidc_routes(app, account_store)
+        register_x_auth_route(app, account_store)
+        register_verification_routes(app, account_store)
         billing_store = register_native_billing(app, config, security, account_store)
         register_stream_routes(app, config, security, streams)
         register_erasure_route(
@@ -90,9 +114,17 @@ def _register_runtime_routes(
             erase_billing=billing_store.erase_for_account_scope,
         )
         if config.enable_ops_routes and not config.production_mode:
-            register_ops_proxy(app, config.orchestrator_url)
+            _register_native_ops(app, config, streams.cache)
     elif shared_data_dir:
         register_public_audio_route(app, config)
+
+
+def _register_native_ops(app: FastAPI, config: RuntimeSettings, cache: NativeAudioCache) -> None:
+    register_ops_proxy(app, config.orchestrator_url)
+    register_ops_config(app, config.data_dir, cache)
+    if config.data_dir is not None:
+        register_ops_reports(app, config.data_dir)
+        register_verification_ops(app, config.data_dir)
 
 
 def create_app(
@@ -119,18 +151,7 @@ def create_app(
             subscription_tier=principal.subscription_tier,
         )
 
-    ledger = QuotaLedger(config.data_dir) if upstream is None else None
-    streams = (
-        NativeStreamService(
-            ledger,
-            NativeAudioCache(config.data_dir),
-            resolve_tts,
-            StreamParams.defaults(),
-            cache_namespace=_tts_namespace(config),
-        )
-        if ledger is not None
-        else None
-    )
+    streams = _build_streams(config, resolve_tts) if upstream is None else None
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -157,6 +178,7 @@ def create_app(
                     )
                     application.state.orchestrator_client = planner_client
                     application.state.oidc_verifier = OidcVerifier(vendor_client)
+                    application.state.vendor_client = vendor_client
                     cloud_tts = _cloud_tts(config, vendor_client)
                     cleanup = asyncio.create_task(_purge_streams(streams))
                     try:

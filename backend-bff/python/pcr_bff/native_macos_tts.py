@@ -178,7 +178,13 @@ class MacOsSayTtsProvider:
             duration_ms = _audio_duration_ms(audio_bytes)
         except (OSError, TimeoutError, wave.Error, EOFError):
             raise TtsUnavailableError(_UNAVAILABLE) from None
-        return AudioChunk(audio_bytes, duration_ms, hashlib.sha256(audio_bytes).hexdigest())
+        return AudioChunk(
+            audio_bytes,
+            duration_ms,
+            hashlib.sha256(audio_bytes).hexdigest(),
+            provider_used=self.provider_name,
+            voice_used=voice,
+        )
 
     async def _speak(self, voice: str, clean_text: str, emotion: str) -> bytes:
         with tempfile.TemporaryDirectory(prefix="pcr-macos-tts-") as tmp:

@@ -9,6 +9,7 @@ from pathlib import Path
 from secrets import token_hex
 
 from pcr_bff.native_audio import NativeAudioCache, PrivateAudioGone, now_epoch_ms
+from pcr_bff.native_audio_archive import PublicAudioArchiver
 from pcr_bff.native_macos_tts import MacOsSayTtsProvider
 from pcr_bff.native_plan import (
     Draft,
@@ -45,6 +46,8 @@ class StreamParams:
     voice_pool: int
     max_pause_ms: int
     pause_turn_ms: int
+    target_loudness_lufs: float
+    max_true_peak_dbtp: float
 
     @classmethod
     def defaults(cls) -> StreamParams:
@@ -54,6 +57,8 @@ class StreamParams:
             params["k_voice"],
             params["t_sil_max_ms"],
             params["pause_turn_ms"],
+            params["target_loudness_lufs"],
+            params["max_true_peak_dbtp"],
         )
 
 
@@ -187,6 +192,7 @@ class NativeStreamService:
         *,
         clock: Callable[[], int] = now_epoch_ms,
         cache_namespace: str = "preview",
+        archiver: PublicAudioArchiver | None = None,
     ) -> None:
         self.ledger = ledger
         self.cache = cache
@@ -194,6 +200,7 @@ class NativeStreamService:
         self.params = params
         self.clock = clock
         self.cache_namespace = cache_namespace
+        self.archiver = archiver
         self._sessions: dict[str, StreamSession] = {}
         self._private_receipts: dict[str, BillingReceiptRecord] = {}
         self._public_inflight: dict[str, asyncio.Task[AudioChunk]] = {}
@@ -268,6 +275,8 @@ class NativeStreamService:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if self.archiver is not None:
+            await self.archiver.close()
 
     async def open_session(
         self,
@@ -432,6 +441,9 @@ class NativeStreamService:
     ) -> AudioChunk:
         chunk = await self._generate(session, item, text)
         await asyncio.to_thread(self.cache.put_public, key, chunk)
+        await asyncio.to_thread(self.cache.record_public_lookup, hit=False)
+        if self.archiver is not None:
+            self.archiver.enqueue(key, chunk)
         return chunk
 
     def _release_public(self, key: str, task: asyncio.Task[AudioChunk]) -> None:
@@ -452,16 +464,34 @@ class NativeStreamService:
 
         voice = await self._cache_voice(session, item.voice_slot)
         key = _public_key(session, item, cleaned, voice)
-        cached = await asyncio.to_thread(self.cache.get_public, key)
-        if cached is None:
-            task = self._public_inflight.get(key)
-            if task is None:
-                task = asyncio.create_task(self._cache_public(session, item, cleaned, key))
-                self._public_inflight[key] = task
-                task.add_done_callback(lambda done: self._release_public(key, done))
-            cached = await asyncio.shield(task)
+        key, cached = await self._public_slice(session, item, cleaned, key)
         session.public_keys.append(key)
         return cached, f"{session.origin}/v2/streams/audio/public/{key}"
+
+    async def _public_slice(
+        self, session: StreamSession, item: PlannedUtterance, cleaned: str, key: str
+    ) -> tuple[str, AudioChunk]:
+        if self.archiver is not None:
+            archive = await asyncio.to_thread(self.cache.get_archived_public, key)
+            if archive is not None:
+                await asyncio.to_thread(self.cache.record_public_lookup, hit=True)
+                return archive
+        cached = await asyncio.to_thread(self.cache.get_public, key)
+        if cached is not None:
+            if self.archiver is not None:
+                self.archiver.enqueue(key, cached)
+            await asyncio.to_thread(self.cache.record_public_lookup, hit=True)
+            return key, cached
+        task = self._public_inflight.get(key)
+        if task is not None:
+            cached = await asyncio.shield(task)
+            await asyncio.to_thread(self.cache.record_public_lookup, hit=True)
+            return key, cached
+        task = asyncio.create_task(self._cache_public(session, item, cleaned, key))
+        self._public_inflight[key] = task
+        task.add_done_callback(lambda done: self._release_public(key, done))
+        cached = await asyncio.shield(task)
+        return key, cached
 
     async def _cache_voice(self, session: StreamSession, voice_slot: str) -> str:
         if self.cache_namespace == "preview":

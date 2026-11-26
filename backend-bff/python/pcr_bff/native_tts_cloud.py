@@ -482,7 +482,13 @@ class HttpCloudTtsProvider:
         if duration_ms is None:
             units = len(clean_text.encode("utf-16-le", "surrogatepass")) // 2
             duration_ms = min(45_000, max(800, units * 135))
-        return AudioChunk(audio, duration_ms, hashlib.sha256(audio).hexdigest())
+        return AudioChunk(
+            audio,
+            duration_ms,
+            hashlib.sha256(audio).hexdigest(),
+            provider_used=self.provider_name,
+            voice_used=voice,
+        )
 
 
 class _HedgedCloudTtsProvider(HedgedTtsProvider):

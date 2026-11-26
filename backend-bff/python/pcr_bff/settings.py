@@ -42,6 +42,7 @@ class RuntimeSettings:
     orchestrator_url: str = "http://127.0.0.1:8788"
     require_cloud_tts: bool = False
     use_macos_tts: bool = False
+    archive_public_audio: bool = False
     enable_ops_routes: bool = False
     production_mode: bool = False
     auth_secrets: Mapping[str, str] | None = None
@@ -72,6 +73,9 @@ class RuntimeSettings:
             orchestrator_url=source.get("PCR_ORCHESTRATOR_URL", "http://127.0.0.1:8788"),
             require_cloud_tts=production or tts_mode == "cloud",
             use_macos_tts=not production and tts_mode == "macos",
+            archive_public_audio=production
+            or tts_mode == "cloud"
+            or source.get("PCR_BFF_ARCHIVE_PUBLIC_AUDIO") == "1",
             enable_ops_routes=not production and source.get("PCR_ENABLE_OPS_ROUTES") == "1",
             production_mode=production,
             auth_secrets=_per_region_secrets(source, "AUTH"),

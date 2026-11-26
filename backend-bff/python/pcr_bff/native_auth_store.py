@@ -145,6 +145,16 @@ def _account_erased(trace_id: str) -> GatewayError:
     return GatewayError(401, "ACCOUNT_ERASED", "Account has been erased.", trace_id)
 
 
+def _assert_verified_region(record: Mapping[str, object], region: str, trace_id: str) -> None:
+    if record.get("home_region") != region:
+        raise GatewayError(
+            403,
+            "HOME_REGION_MISMATCH",
+            "Account home_region does not match this regional gateway.",
+            trace_id,
+        )
+
+
 def _digest_password(password: str, salt: bytes, iterations: int) -> bytes:
     # The legacy runtime encodes malformed surrogate pairs as U+FFFD.
     value = password.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
@@ -328,6 +338,24 @@ class NativeAccountStore:
                 raise _credentials_error(trace_id)
             return self._login_outcome(record, trace_id)
 
+    def login_or_register_verified_email(
+        self, email: str, region: str, trace_id: str
+    ) -> dict[str, object]:
+        path = self.path
+        if path is None:
+            raise _storage_error(trace_id)
+        with self._lock:
+            records = _read_records(path, trace_id)
+            existing = _active_record(records, email)
+            if existing is not None:
+                _assert_verified_region(existing, region, trace_id)
+                return self._login_outcome(existing, trace_id, is_new_account=False)
+            self._session_keys(region, trace_id)
+            registration = RegisterUserRequest.model_construct(email=email)
+            created = _new_record(registration, region, "FREE", _now_epoch_ms())
+            _save_records(path, [*records, created], trace_id)
+            return self._login_outcome(created, trace_id, is_new_account=True)
+
     def upsert_verified_identity(
         self,
         *,
@@ -346,6 +374,8 @@ class NativeAccountStore:
             records = _read_records(path, trace_id)
             identity = _by_identity(records, provider, provider_sub_hash)
             if identity is not None:
+                if provider == "phone" and home_region is not None:
+                    _assert_verified_region(identity, home_region, trace_id)
                 return self._login_outcome(identity, trace_id, is_new_account=False)
             existing = _active_record(records, email) if email else None
             if existing is not None and email_verified:

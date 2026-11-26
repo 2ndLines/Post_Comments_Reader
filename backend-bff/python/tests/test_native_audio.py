@@ -44,6 +44,29 @@ def test_public_audio_is_available_after_restarting_with_same_directory(tmp_path
     assert NativeAudioCache(tmp_path).get_public(key) == chunk
 
 
+def test_archived_public_audio_keeps_original_url_and_digest_stable(tmp_path: Path) -> None:
+    raw = AudioChunk(b"raw fixture", 500, sha256(b"raw fixture").hexdigest(), "fixture", "voice")
+    normalized = AudioChunk(b"normalized fixture", 500, sha256(b"normalized fixture").hexdigest())
+    key = "pub_aud_v24_" + "a" * 64
+    cache = NativeAudioCache(tmp_path)
+    cache.put_public(key, raw)
+    cache.put_archived_public(key, raw.audio_sha256, normalized, -16.1, -1.4)
+
+    restarted = NativeAudioCache(tmp_path)
+    match = restarted.get_archived_public(key)
+    assert match is not None
+    archive_key, chunk = match
+    assert archive_key != key
+    assert chunk == normalized
+    assert chunk.provider_used == "fixture"
+    assert chunk.voice_used == "voice"
+    assert restarted.get_public(archive_key) == normalized
+    assert restarted.get_public(key) == raw
+
+    cache.put_archived_public(key, "a" * 64, raw, -16.0, -1.0)
+    assert restarted.get_archived_public(key) == match
+
+
 def test_private_signed_url_has_its_advertised_whole_second_deadline() -> None:
     clock_ms = 1_800_000_000_000
     cache = NativeAudioCache(None, now_epoch_ms=lambda: clock_ms)

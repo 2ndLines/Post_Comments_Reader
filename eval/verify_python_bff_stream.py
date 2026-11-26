@@ -109,8 +109,79 @@ def authenticate(client: httpx.Client, name: str, *, register: bool) -> Account:
         f"Authentication failed: {response.status_code}",
     )
     session = response.json()["session"]
-    require(session["home_region"] == REGION, "Authentication returned a different region")
+    require(
+        session["home_region"] == REGION, "Authentication returned a different region"
+    )
     return Account(session["access_token"], session["hmac_signing_key"])
+
+
+def verify_codes(client: httpx.Client) -> None:
+    for route, contact in (
+        ("email-code", {"email": "verified-fixture@acceptance.invalid"}),
+        ("phone-code", {"phone": "+12025550121"}),
+    ):
+        fields = contact | {"home_region": REGION}
+        send_path = f"/v2/auth/{route}/send"
+        verify_path = f"/v2/auth/{route}/verify"
+        issued = client.post(send_path, json=fields)
+        require(issued.status_code == 200, f"{route} fixture could not be issued")
+        require(
+            client.post(send_path, json=fields).status_code == 429,
+            "Resend lost cooldown",
+        )
+        submitted = fields | {"code": issued.json()["dev_preview_code"]}
+        verified = client.post(verify_path, json=submitted)
+        require(verified.status_code == 200, f"{route} fixture could not authenticate")
+        session = verified.json()["session"]
+        account = Account(session["access_token"], session["hmac_signing_key"])
+        require(
+            client.get("/v2/account/me", headers=account.bearer()).status_code == 200,
+            "Code sign-in did not issue a usable session",
+        )
+        require(
+            client.post(verify_path, json=submitted).status_code != 200,
+            "Verification code could be consumed twice",
+        )
+    print(
+        "[ok] Email and phone code sign-in, resend cooldown and single-use consumption"
+    )
+
+
+def seed_ops_data(client: httpx.Client) -> None:
+    delivery = client.put(
+        "/v2/ops/verification/providers",
+        json={
+            "allow_global_sms": True,
+            "regions": {
+                "Global-Region": {
+                    "email_primary": "dev_mock",
+                    "sms_primary": "dev_mock",
+                }
+            },
+        },
+    )
+    require(delivery.status_code == 200, "Verification provider configuration failed")
+    config_path = "/v2/ops/routing/config"
+    require(
+        client.get(config_path).status_code == 200,
+        "Routing configuration was unavailable",
+    )
+    updated = client.put(config_path, json={"max_run_budget_cny": 9})
+    require(updated.status_code == 200, "Routing update failed")
+    require(
+        client.post("/v2/ops/routing/simulate", json={}).status_code == 200,
+        "Routing simulation failed",
+    )
+    run = client.post(
+        "/v2/ops/reports/runs",
+        json={
+            "run_id": "run_acceptance",
+            "title": "Acceptance fixture",
+            "run_kind": "CONCURRENCY_LOAD",
+            "gate_status": "PASS",
+        },
+    )
+    require(run.status_code == 201, "Report write failed")
 
 
 def unit(unit_id: str, kind: str, text: str, upvotes: int) -> dict[str, object]:
@@ -162,7 +233,12 @@ def payload(post_id: str, domain: str) -> JsonObject:
             "detected_audio_lang": None,
         },
         "units": [
-            unit("main", "POST_BODY", "Notes from a week of comparing home coffee grinders.", 100),
+            unit(
+                "main",
+                "POST_BODY",
+                "Notes from a week of comparing home coffee grinders.",
+                100,
+            ),
             *(
                 unit(f"reply-{index}", "COMMENT", " ".join((text,) * 4), 20 - index)
                 for index, text in enumerate(details)
@@ -175,15 +251,21 @@ def signed_post(
     client: httpx.Client, account: Account, request: dict[str, object]
 ) -> httpx.Response:
     body = json.dumps(request).encode()
-    return client.post(STREAM_PATH, content=body, headers=account.signed("POST", STREAM_PATH, body))
+    return client.post(
+        STREAM_PATH, content=body, headers=account.signed("POST", STREAM_PATH, body)
+    )
 
 
 def read_events(response: httpx.Response) -> Iterator[JsonObject]:
     require(response.status_code == 200, f"Stream failed: HTTP {response.status_code}")
     require(
-        response.headers.get("content-type", "").startswith("text/event-stream"), "Missing SSE type"
+        response.headers.get("content-type", "").startswith("text/event-stream"),
+        "Missing SSE type",
     )
-    require(response.headers.get("x-accel-buffering") == "no", "Missing SSE buffering header")
+    require(
+        response.headers.get("x-accel-buffering") == "no",
+        "Missing SSE buffering header",
+    )
     kind = None
     for line in response.iter_lines():
         if line.startswith("event: "):
@@ -207,39 +289,71 @@ def relative_audio(event: JsonObject) -> str:
     return stream_url.path + (f"?{stream_url.query}" if stream_url.query else "")
 
 
-def assert_audio(client: httpx.Client, account: Account, event: JsonObject, domain: str) -> None:
+def assert_audio(
+    client: httpx.Client, account: Account, event: JsonObject, domain: str
+) -> None:
     path = relative_audio(event)
     response = client.get(path, headers=account.bearer())
-    require(response.status_code == 200, f"{domain} audio failed: HTTP {response.status_code}")
-    require(response.headers.get("X-Cache-Domain") == domain, "Audio crossed the cache domain")
+    require(
+        response.status_code == 200,
+        f"{domain} audio failed: HTTP {response.status_code}",
+    )
+    require(
+        response.headers.get("X-Cache-Domain") == domain,
+        "Audio crossed the cache domain",
+    )
     digest = sha256(response.content).hexdigest()
-    require(digest == event["audio_descriptor"]["audio_sha256"], "Audio SHA-256 mismatch")
-    require(response.headers.get("X-Audio-SHA256") == digest, "Audio response digest mismatch")
+    require(
+        digest == event["audio_descriptor"]["audio_sha256"], "Audio SHA-256 mismatch"
+    )
+    require(
+        response.headers.get("X-Audio-SHA256") == digest,
+        "Audio response digest mismatch",
+    )
     require(response.content[:4] == b"RIFF", "Deterministic audio lacks its WAV header")
 
 
 def current_quota_ms(client: httpx.Client, account: Account) -> int:
     response = client.get("/v2/account/me", headers=account.bearer())
-    require(response.status_code == 200, f"Account quota failed: HTTP {response.status_code}")
+    require(
+        response.status_code == 200,
+        f"Account quota failed: HTTP {response.status_code}",
+    )
     return int(response.json()["account"]["remaining_quota_ms"])
 
 
-def disconnect_and_resume(client: httpx.Client, alice: Account, bob: Account) -> JsonObject:
+def disconnect_and_resume(
+    client: httpx.Client, alice: Account, bob: Account
+) -> JsonObject:
     request = payload("private-acceptance", "PRIVATE")
     initial_ms = current_quota_ms(client, alice)
     body = json.dumps(request).encode()
     with client.stream(
-        "POST", STREAM_PATH, content=body, headers=alice.signed("POST", STREAM_PATH, body)
+        "POST",
+        STREAM_PATH,
+        content=body,
+        headers=alice.signed("POST", STREAM_PATH, body),
     ) as response:
         events = read_events(response)
         meta = next(events)
         require(meta["event"] == "session_meta", "SSE metadata did not lead the stream")
-        require(meta["effective_cache_domain"] == "PRIVATE", "Wrong private session domain")
+        require(
+            meta["effective_cache_domain"] == "PRIVATE", "Wrong private session domain"
+        )
         first = next(event for event in events if event["event"] == "utterance_ready")
 
-    require("synthesized_text" not in first, "Private source text was included in the SSE frame")
-    require(first.get("unit_id") == "main", "Main-post fast track did not provide the first audio")
-    require(first["text_sha256"] == request["units"][0]["text_sha256"], "Verbatim digest changed")
+    require(
+        "synthesized_text" not in first,
+        "Private source text was included in the SSE frame",
+    )
+    require(
+        first.get("unit_id") == "main",
+        "Main-post fast track did not provide the first audio",
+    )
+    require(
+        first["text_sha256"] == request["units"][0]["text_sha256"],
+        "Verbatim digest changed",
+    )
     assert_audio(client, alice, first, "PRIVATE")
     denied_audio = client.get(relative_audio(first), headers=bob.bearer())
     require(denied_audio.status_code == 403, "Second account could fetch private audio")
@@ -251,7 +365,9 @@ def disconnect_and_resume(client: httpx.Client, alice: Account, bob: Account) ->
     }
     resumed_request = request | {"resume_cursor": cursor}
     denied_resume = signed_post(client, bob, resumed_request)
-    require(denied_resume.status_code == 403, "Second account could resume private session")
+    require(
+        denied_resume.status_code == 403, "Second account could resume private session"
+    )
     resumed = list(read_events(signed_post(client, alice, resumed_request)))
     sequences = [event["utterance_seq"] for event in ready(resumed)]
     require(
@@ -262,7 +378,10 @@ def disconnect_and_resume(client: httpx.Client, alice: Account, bob: Account) ->
     )
     billed_ms = resumed[-1]["billed_standard_duration_ms"]
     final_ms = current_quota_ms(client, alice)
-    require(initial_ms - billed_ms == final_ms < pending_ms < initial_ms, "Resume billing drifted")
+    require(
+        initial_ms - billed_ms == final_ms < pending_ms < initial_ms,
+        "Resume billing drifted",
+    )
     print(
         "[ok] Signed PRIVATE HTTP/SSE, digest and isolation "
         f"with early disconnect/resume ({len(sequences)} frames)"
@@ -281,8 +400,14 @@ def public_competition(
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         first, second = list(pool.map(listen, (alice, bob)))
-    require(first[0]["effective_cache_domain"] == "PUBLIC", "Public request resolved to PRIVATE")
-    require(first[0]["ephemeral_task_id"] != second[0]["ephemeral_task_id"], "Task IDs were reused")
+    require(
+        first[0]["effective_cache_domain"] == "PUBLIC",
+        "Public request resolved to PRIVATE",
+    )
+    require(
+        first[0]["ephemeral_task_id"] != second[0]["ephemeral_task_id"],
+        "Task IDs were reused",
+    )
     require(len(ready(first)) > 1, "Public session returned only one audio slice")
     require(
         [relative_audio(item) for item in ready(first)]
@@ -301,7 +426,9 @@ def verify_erasure(
     assert_audio(client, bob, private_bob, "PRIVATE")
     path = "/v2/account/erasure"
     result = client.request("DELETE", path, headers=bob.signed("DELETE", path, b""))
-    require(result.status_code == 200, f"Account erasure failed: HTTP {result.status_code}")
+    require(
+        result.status_code == 200, f"Account erasure failed: HTTP {result.status_code}"
+    )
     erased = result.json()
     require(
         erased["user_erased"]
@@ -310,7 +437,8 @@ def verify_erasure(
         "Erasure reported missing wipes",
     )
     require(
-        client.get(relative_audio(private_bob), headers=bob.bearer()).status_code == 404,
+        client.get(relative_audio(private_bob), headers=bob.bearer()).status_code
+        == 404,
         "Erased account still had private audio",
     )
     assert_audio(client, alice, private_alice, "PRIVATE")
@@ -326,6 +454,31 @@ def verify_restart(
     quota_ms: int,
 ) -> None:
     with httpx.Client(base_url=origin, timeout=15, trust_env=False) as client:
+        delivery = client.get("/v2/ops/verification/providers")
+        require(
+            delivery.status_code == 200,
+            "Verification provider configuration was unavailable",
+        )
+        require(
+            delivery.json()["credentials"]["allow_global_sms"] is True,
+            "Verification provider configuration did not survive restart",
+        )
+        routing = client.get("/v2/ops/routing/config").json()
+        require(
+            routing["max_run_budget_cny"] == 9,
+            "Routing configuration did not survive restart",
+        )
+        report_path = "/v2/ops/reports/runs"
+        runs = client.get(report_path).json()["runs"]
+        require(
+            [item["run_id"] for item in runs] == ["run_acceptance"],
+            "Report data did not survive restart",
+        )
+        require(
+            client.delete(f"{report_path}/run_acceptance").status_code == 200,
+            "Persisted report could not be deleted",
+        )
+        print("[ok] Workbench routing and reports recovered after restart")
         alice = authenticate(client, "alice", register=False)
         require(current_quota_ms(client, alice) == quota_ms, "Quota changed on restart")
         repeated = list(read_events(signed_post(client, alice, public_request)))
@@ -334,12 +487,16 @@ def verify_restart(
             "Persistent receipt wasn't reused",
         )
         require(
-            repeated[-1]["billed_standard_duration_ms"] == 0, "Public relisten incurred a charge"
+            repeated[-1]["billed_standard_duration_ms"] == 0,
+            "Public relisten incurred a charge",
         )
         require(current_quota_ms(client, alice) == quota_ms, "Relisten changed quota")
         assert_audio(client, alice, ready(repeated)[0], "PUBLIC")
         require(
-            client.get(relative_audio(alice_private), headers=alice.bearer()).status_code == 404,
+            client.get(
+                relative_audio(alice_private), headers=alice.bearer()
+            ).status_code
+            == 404,
             "Private audio survived restart",
         )
         require(
@@ -348,7 +505,8 @@ def verify_restart(
         )
         require(
             client.post(
-                "/v2/auth/login", json={"email": "bob@acceptance.invalid", "password": PASSWORD}
+                "/v2/auth/login",
+                json={"email": "bob@acceptance.invalid", "password": PASSWORD},
             ).status_code
             == 401,
             "Erased account could sign in after restart",
@@ -384,6 +542,8 @@ def verify(bff_python: Path, orchestrator_python: Path) -> None:
             "PCR_BFF_HMAC_SECRET_GLOBAL": f"fixture-{uuid4().hex}",
             "PCR_DEPLOY_REGION": REGION,
             "PCR_ENABLE_OPS_ROUTES": "1",
+            "PCR_ALLOW_GLOBAL_SMS": "1",
+            "PCR_DEV_EXPOSE_EMAIL_CODE": "1",
             "NODE_ENV": "development",
         }
         with serve(
@@ -398,6 +558,8 @@ def verify(bff_python: Path, orchestrator_python: Path) -> None:
                     client.get("/v2/ops/orchestrator/healthz").status_code == 200,
                     "Native Workbench proxy did not reach Orchestrator",
                 )
+                seed_ops_data(client)
+                verify_codes(client)
                 alice = authenticate(client, "alice", register=True)
                 bob = authenticate(client, "bob", register=True)
                 private_first = disconnect_and_resume(client, alice, bob)
@@ -406,7 +568,9 @@ def verify(bff_python: Path, orchestrator_python: Path) -> None:
                 quota_ms = current_quota_ms(client, alice)
 
         with serve(bff_command, bff_env, state_dir / "bff-restarted.log") as origin:
-            verify_restart(origin, bob, private_first, public_request, public_events, quota_ms)
+            verify_restart(
+                origin, bob, private_first, public_request, public_events, quota_ms
+            )
 
 
 if __name__ == "__main__":
@@ -415,7 +579,9 @@ if __name__ == "__main__":
         "--bff-python", type=Path, default=ROOT / "backend-bff/python/.venv/bin/python"
     )
     parser.add_argument(
-        "--orchestrator-python", type=Path, default=ROOT / "backend-orchestrator/.venv/bin/python"
+        "--orchestrator-python",
+        type=Path,
+        default=ROOT / "backend-orchestrator/.venv/bin/python",
     )
     arguments = parser.parse_args()
     verify(arguments.bff_python.absolute(), arguments.orchestrator_python.absolute())

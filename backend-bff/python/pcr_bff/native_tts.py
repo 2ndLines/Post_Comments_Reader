@@ -6,7 +6,7 @@ import math
 import struct
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol, TypedDict
 
 from pcr_bff.native_tts_cleanup import clamp_pause_ms as clamp_pause_ms
@@ -21,6 +21,8 @@ class AudioChunk:
     audio_bytes: bytes
     duration_ms: int
     audio_sha256: str
+    provider_used: str | None = field(default=None, compare=False)
+    voice_used: str | None = field(default=None, compare=False)
 
 
 class TtsProvider(Protocol):
@@ -105,7 +107,13 @@ class DeterministicWavTtsProvider:
         duration_ms = min(45_000, max(800, utf16_len * 120))
         seed = "|".join((self.provider_name, target_lang, voice_slot, emotion, clean_text))
         audio = await asyncio.to_thread(_deterministic_pcm, seed, duration_ms)
-        return AudioChunk(audio, duration_ms, hashlib.sha256(audio).hexdigest())
+        return AudioChunk(
+            audio,
+            duration_ms,
+            hashlib.sha256(audio).hexdigest(),
+            provider_used=self.provider_name,
+            voice_used=voice_slot,
+        )
 
 
 class TtsUnavailableError(RuntimeError):
