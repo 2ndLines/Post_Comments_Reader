@@ -27,13 +27,14 @@
 ### 1.2 文档元数据与架构定案基线
 
 * **文档名称**：Post&Comments Reader 后端系统设计文档（Backend SDD）
-* **版本号**：`v1.0.0`
-* **修订日期**：`2026-11-25`
+* **版本号**：`v1.1.0`
+* **修订日期**：`2026-11-26`
 * **关联上位与同级文档**：`docs/sdd.md`、`docs/prd.md`、`docs/deployment_and_docker_spec.md`、`contracts/`
 * **已确认架构定案**：
   * **后端统一技术栈**：全 TypeScript（`Node.js` + `Hono` + `Zod`），底层基础设施为 `PostgreSQL` + `Redis` + 兼容 S3/R2 协议的对象存储；废弃既有 `backend-bff/python/` 迁移计划，并将 `backend-orchestrator` 既有文本编排与校验能力分阶段平滑迁入 TypeScript 统一工程。
   * **`PRIVATE` 私有缓存策略**：允许文本产物与音频产物在服务端以**账号独享、静态加密**形态落盘缓存，强制绑定不可逆 `account_scope_hash` 物理隔离、配置明确有效期上限、并接入账号注销全量物理擦除闭环（后续须同步修订 `docs/sdd.md` 与对应验收红线）。
   * **用户计费与配额形态**：采用**统一额度池**模式；底层模型基座严格按各模型厂商原始计价口径（文本按输入/输出 Token，语音按字符、Token 或音频时长）精确计量与记账，向用户侧按统一折算规则实时核销单一余额池（后续须同步修订 `docs/prd.md`、`docs/sdd.md` 及 `contracts/` 契约）。
+  * **防超前合成与额度保护机制**：SSE 推流严禁无流控全篇预合成，强制实行**滑动窗口按需预取 + 断流即停 + 暂停超时断流续播**，确保用户暂停、锁屏、切帖或跳段时不会白白合成未收听段落并误扣额度。
 
 ### 1.3 自定义符号与外部依赖参数说明
 
@@ -47,6 +48,10 @@
 | $T_{\text{pub\_audio\_ttl\_hours}}$ | 公共域音频切片缓存生存时长 | 正整数小时（`hours`），参数化配置 | 运行期缓存策略配置 |
 | $T_{\text{priv\_ttl\_hours}}$ | 私有独享域文本与音频缓存最大生存时长 | 正整数小时（`hours`），超期自动物理清理 | 《安全工程与运维规范》 / `docs/sdd.md` |
 | $T_{\text{resume\_ttl\_sec}}$ | 断线续播会话状态保留窗口 | 正整数秒（`sec`） | `contracts/runtime_params.default.json` |
+| $W_{\text{ahead\_sec}}$ | 单轮 SSE 滑动窗口允许超前合成的最大累计音频时长上限 | 正整数秒（`sec`），参数化配置 | `contracts/runtime_params.default.json` |
+| $N_{\text{ahead\_max}}$ | 单轮 SSE 滑动窗口允许超前合成的最大句子数上限 | 正整数句，参数化配置 | `contracts/runtime_params.default.json` |
+| $W_{\text{low\_water\_sec}}$ | 客户端本地待播音频剩余时长低水位线（跌破后续拉下一窗口） | 正整数秒（`sec`），约束 $0 < W_{\text{low\_water\_sec}} < W_{\text{ahead\_sec}}$ | 《客户端播放缓冲规范》 / `contracts/runtime_params.default.json` |
+| $T_{\text{pause\_abort\_sec}}$ | 客户端进入暂停态后主动断开 SSE 连接的宽限超时阈值 | 正整数秒（`sec`），参数化配置 | 《客户端播放缓冲规范》 / `contracts/runtime_params.default.json` |
 | $T_{\text{hedge\_ms}}$ | 语音主备对冲竞速触发延迟阈值 | 正整数毫秒（`ms`） | `contracts/runtime_params.default.json` |
 | $T_{\text{tts\_timeout\_ms}}$ | 单次云端语音厂商调用超时上限 | 正整数毫秒（`ms`） | `contracts/runtime_params.default.json` |
 | $T_{\text{llm\_timeout\_ms}}$ | 单次云端文本大模型调用超时上限 | 正整数毫秒（`ms`） | 厂商配置表 |
@@ -190,11 +195,11 @@ sequenceDiagram
     L2->>LLM: 匿名 ephemeral_task_id 请求编排与译制 (主帖快车道优先)
     LLM-->>L2: 流式产出校验后脚本句 + 原始 Token 用量
     L2->>L4: 写入对应域文本缓存 + 核销文本消耗额度
-    loop 逐句到达且未取消连接
+    loop 逐句到达且未取消连接且未达窗口上限
       L2->>L2: 若位于 start_unit_id 之前则跳过不合成不扣费
       L2->>L4: 查对应域音频缓存 (含厂商与真实音色维度)
       alt 音频缓存未命中
-        L2->>TTS: 请求单句语音合成 (自动路由走对冲容灾)
+        L2->>TTS: 请求单句语音合成 (绑定连接 AbortSignal，自动路由走对冲容灾)
         TTS-->>L2: 音频字节流 + 原始字符/Token/时长用量 + 真实音色
         L2->>L4: 写入对应域音频缓存 (PUBLIC 触发异步响度归档)
       end
@@ -202,14 +207,20 @@ sequenceDiagram
       alt 额度归零
         L2->>L4: 持久化终态与 handover 接力载荷 (阻断续传重入合成)
         L2-->>Client: SSE 推送 quota_exhausted_handover 并结束云端合成
-      else 额度充足
+      else 达到单轮窗口上限 (W_ahead_sec 或 N_ahead_max)
+        L2->>L4: 持久化续播游标与剩余待合成队列
+        L2-->>Client: SSE 推送窗口收束事件 (含 resume_cursor) 并停止本轮合成
+      else 额度充足且未满窗
         L2-->>Client: SSE 实时推送 utterance_ready 与 metering_checkpoint
       end
     end
   end
 ```
 
-关键工程约束（吸收代码评审缺陷闭环）：
+关键工程约束（含防超前扣费与评审缺陷闭环）：
+* **滑动窗口按需预取（杜绝整篇无控合成）**：服务端单轮 SSE 推流必须受双阈值硬上限约束——累计已合成时长达到 $W_{\text{ahead\_sec}}$ 或句数达到 $N_{\text{ahead\_max}}$（任一先触发）时，立即停止继续调用云端语音基座，保存剩余待合成脚本及续播状态并发送窗口收束事件（携带 `resume_cursor`）正常结束本轮流；待客户端本地剩余可播音频跌至低水位线 $W_{\text{low\_water\_sec}}$ 时，再携带 `resume_cursor` 发起下一窗口续拉，期间不重跑文本编排且不重复扣减已下发段落；
+* **暂停超时断流与连接取消即时中止**：客户端进入暂停态且持续超过 $T_{\text{pause\_abort\_sec}}$ 后，须主动断开当前 SSE 连接并记录已收到的最新段号（恢复播放时携带 `resume_cursor` 续拉）；服务端一旦感知连接断开（`cancel` / `abort`），必须立即通过 `AbortSignal` 中止正在进行的下游请求并阻断后续句子进入合成，确保单次异常中断的最大未消费误差严格收敛至当前在途单句以内；
+* **跳段起播严禁静默回填前段**：客户端携带 `start_unit_id` 点播指定正文或评论时，服务端仅从目标单元起按滑动窗口向后合成推送，严禁在播完后段后未经用户主动操作而自动回填合成跳过的前段内容，防止隐性扣费与额度浪费；
 * **编排候选集严格边界校验**：文本模型返回的评论选拔结果必须严格落在重排候选集内并按首个引用去重，阻断主帖或越界评论重复播报；
 * **暖缓存跳播一致性**：命中复听回执或缓存时，必须先于事件回放按 `start_unit_id` 裁剪目标单元之前的语句，同时保留 `session_meta` 与目标单元所属章节的 `chapter_open` 事件及原始语句序号；
 * **配额耗尽终态锁死**：当会话因余额归零发出 `quota_exhausted_handover` 后，必须在续播会话存储中持久化云端合成终态与离线接力载荷；客户端断线重连携带 `resume_cursor` 时仅可重发同一接力事件，严禁再次触发云端文本或语音合成；
@@ -320,14 +331,17 @@ stateDiagram-v2
   DeductText --> ActiveStream: Q_pool > 0 进入逐句语音
   DeductText --> ExhaustedHandover: Q_pool <= 0
   ActiveStream --> DeductTts: 语音基座单句合成完成 -> 核销 ΔQ_tts
-  DeductTts --> ActiveStream: Q_pool > 0 推送 metering_checkpoint
+  DeductTts --> ActiveStream: Q_pool > 0 且未满窗 -> 推送 metering_checkpoint
+  DeductTts --> WindowPaused: 达到 W_ahead_sec 或 N_ahead_max -> 保存 resume_cursor 收束本轮
   DeductTts --> ExhaustedHandover: Q_pool <= 0 持久化终态并推送 handover
-  ActiveStream --> Completed: 全篇完成或客户端主动断开即停
+  WindowPaused --> ActiveStream: 客户端缓冲跌至 W_low_water_sec 或恢复播放 -> 携带 resume_cursor 续拉
+  ActiveStream --> Completed: 全篇完成或客户端暂停超时/切帖主动断流即停
   ExhaustedHandover --> [*]: 后续续传仅重发 handover 绝不重入合成
   Completed --> [*]
 ```
 
 核心防套利与一致性约束：
+* **防超前合成误扣保护**：计费核销严格与滑动窗口预取上限（$W_{\text{ahead\_sec}}$ / $N_{\text{ahead\_max}}$）及连接活性绑定；未达续拉条件、连接已断开或跳段跳过的前段严禁提前合成并扣减 $Q_{\text{pool}}$，保障用户仅对实际缓冲与收听的段落承担费用。
 * **周期自动刷新与幂等授予**：账本持久化每个账户的当前计费周期标识（自然月或订阅周期），免费档与付费档跨周期时自动幂等重置周期额度；内购回执校验严格基于交易唯一 ID 幂等入账，禁止重放刷额。
 * **缓存复听零扣费锚定**：仅当命中有效缓存（`PUBLIC` 公共缓存或该账号 $H_{\text{acct}}$ 下存活的 `PRIVATE` 独享缓存）且未触发新一次模型调用时，豁免本次模型额度扣减；若缓存已过期清除或用户更改偏好触发重新生成，则按新消耗正常核销。
 * **非终端来源免扣用户池**：`admin_feed_summarize`、`admin_feed_warmup`、`workbench_tts_audition`、`workbench_prompt_evolve` 与 `ops_llm_probe` 仅记入平台分标签财务账单，绝不扣减终端用户额度池。
@@ -358,6 +372,7 @@ stateDiagram-v2
 ### 阶段一：止损清理与语音基座 / 数据层收口（当前优先）
 * 废弃并归档 `docs/superpowers/plans/2026-11-25-python-bff-migration.md`，清理未切流的 `backend-bff/python/` 过渡代码与相关冗余配置，恢复 TypeScript 为 `backend-bff` 唯一运行时；
 * 修复后端代码评审中识别的 P0/P1 安全与一致性缺陷（生产 Fail-Closed、私有音频不再明文写入工作区、配额耗尽终态防续传重入、账本周期刷新、暖缓存 `start_unit_id` 裁剪、公共音频缓存键绑定真实厂商与音色）；
+* 在流式调度中落地**滑动窗口按需预取（$W_{\text{ahead\_sec}}$ / $N_{\text{ahead\_max}}$）**、连接断开 `AbortSignal` 即时中止与跳段禁回填前段约束，彻底消除暂停或弃听导致的整篇误扣费；
 * 在 TypeScript 侧落盘**统一语音模型基座（L3）**、**统一双域数据与缓存层接口（L4）**与**服务端硬编码 `caller_source` 对象标签体系（L1）**，将 `/v2/streams/orchestrate`、`/v2/ops/tts/synthesize-script`、音色试听与推荐预热全部收口至唯一底层管线；
 * 在研发测试台架前端补齐**正式客户端实流播放验证模式**与**指定段号起播/切段互斥暂停**。
 
@@ -368,5 +383,5 @@ stateDiagram-v2
 * 完成全量单元、集成、反假绿覆盖率与黑盒主线验收后，下线独立 Python `backend-orchestrator` 进程与容器，消除跨进程凭证同步与双套运行时维护成本。
 
 ### 阶段三：跨端契约与商业化规格协同升级
-* 同步修订 `docs/sdd.md`（更新后端统一 TypeScript 技术栈、`PRIVATE` 加密独享缓存生命周期条款及统一额度池状态机）与 `docs/prd.md`（明确统一额度池展示与消耗说明）；
-* 按变更审批规程升级 `contracts/` 中的跨端 OpenAPI 与 JSON Schema（纳入统一额度池余量字段、同步样帖鉴权契约），并联动更新 iOS 客户端与管理后台展示。
+* 同步修订 `docs/sdd.md`（更新后端统一 TypeScript 技术栈、`PRIVATE` 加密独享缓存生命周期条款、滑动窗口预取与暂停断流约定及统一额度池状态机）与 `docs/prd.md`（明确统一额度池展示与消耗说明）；
+* 按变更审批规程升级 `contracts/` 中的跨端 OpenAPI 与 JSON Schema（纳入统一额度池余量字段、SSE 窗口收束事件与续拉参数、同步样帖鉴权契约），并联动更新 iOS 客户端（低水位线续拉与暂停超时断流）及管理后台展示。
