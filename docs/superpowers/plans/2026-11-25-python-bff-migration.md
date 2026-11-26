@@ -1,4 +1,6 @@
-# BFF Python 迁移计划
+> **[已废弃归档]** 本文档所述“将 `backend-bff` 迁移至 Python”的过渡方案已于 `2026-11-26` 正式废弃，相关实验目录 `backend-bff/python/` 与验收脚本 `eval/verify_python_bff_stream.py` 已从主仓清理。当前唯一权威的后端统一 TypeScript 架构演进与工程改造计划已由 `docs/superpowers/plans/2026-11-26-fullstack-architecture-convergence-plan.md` 取代，本文档仅作历史归档留存，严禁作为后续开发或部署依据。
+
+# BFF Python 迁移计划（已废弃归档）
 
 **目标**　将 `backend-bff` 的区域网关和 PAL 服务迁移到 Python，保留现有客户端和研发调用方的 HTTP、SSE、数据及部署行为。
 

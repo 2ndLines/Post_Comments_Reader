@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * System Module Inventory & Dependency Verification Entry (PRD v2.5 / SDD v2.6).
+ * System Module Inventory & Dependency Verification Entry (SDD v2.9 / Backend SDD v1.2).
  * Scans actual source/test deliverables for Frontend (iOS) & Backend modules,
+ * enforces absence of deprecated transition artifacts and spec convergence invariants,
  * runs fast redline/contract validation, and optionally executes live checks (--run-checks).
  */
 import { spawnSync } from 'node:child_process';
@@ -66,7 +67,7 @@ const MODULES = [
       'ios/App/AudioEngine/EncryptedAudioCacheStore.swift',
       'ios/App/AudioEngine/AudioMixerPipeline.swift',
       'ios/App/AudioEngine/AudioAgcAndLimiter.swift',
-      'ios/App/AudioEngine/OfflineFallbackCoordinator.swift',
+      'ios/App/AudioEngine/LocalReadingCoordinator.swift',
       'ios/App/AudioEngine/PlaybackEngine.swift',
       'ios/App/AudioEngine/RemoteCommandRouter.swift',
       'ios/App/AudioEngine/BookmarkAndPrivacyGuard.swift',
@@ -81,12 +82,13 @@ const MODULES = [
     id: 'F4',
     side: '前端 (iOS)',
     name: '可视化界面表现与顶层装配 (Features / ShareExt UI)',
-    status: '待开发（阶段 C · 当前保留占位入口）',
+    status: '已实现核心视图与 XCUITest 入口（按 iOS 18.0+ 双 Bundle ID 演进）',
     requiredFiles: [
-      'ios/App/Features/DeferredRootPlaceholderView.swift',
+      'ios/App/AppShell/AppRootView.swift',
+      'ios/App/Features/Home/HomeView.swift',
       'ios/App/AppShell/PostCommentsReaderApp.swift'
     ],
-    verifyCmd: '阶段 C 原型确认后接入 XCUITest'
+    verifyCmd: 'make test-ios-ui'
   },
   {
     id: 'B1',
@@ -184,6 +186,143 @@ const MODULES = [
   }
 ];
 
+const DEPRECATED_ARTIFACTS = [
+  'backend-bff/python',
+  'eval/verify_python_bff_stream.py'
+];
+
+const SPEC_CONVERGENCE_CHECKS = [
+  {
+    file: 'docs/superpowers/plans/2026-11-25-python-bff-migration.md',
+    mustContain: ['已废弃', '2026-11-26-fullstack-architecture-convergence-plan.md'],
+    mustNotContain: []
+  },
+  {
+    file: 'docs/sdd.md',
+    mustContain: [
+      'v2.9.0',
+      'iOS 18.0+',
+      'com.pcr.app.cn',
+      'com.pcr.app',
+      'uint32_be',
+      'charge_shared_cache_hit',
+      '物理移除 /v2/ops/* 路由',
+      'server_text_sha256',
+      'audio_codec_profile'
+    ],
+    mustNotContain: [
+      'iOS 16.0+',
+      'FastAPI（内部双向 mTLS gRPC',
+      '实时流式快轨',
+      '后台异步归档慢轨',
+      'OpsExtendedOrchestrationPort',
+      'PCR_ENABLE_OPS_ROUTES === "1"'
+    ]
+  },
+  {
+    file: 'docs/backend_system_design.md',
+    mustContain: [
+      'v1.2.0',
+      '物理移除全部 `/v2/ops/*` 路由',
+      'testbench-runner',
+      'PipelineHooks',
+      'charge_shared_cache_hit',
+      'controller_epoch',
+      'demand_revision',
+      'server_text_sha256',
+      'AAC (.m4a)'
+    ],
+    mustNotContain: [
+      'OpsExtendedOrchestrationPort',
+      'PCR_ENABLE_OPS_ROUTES === "1"',
+      'FastAPI（内部双向 mTLS gRPC',
+      '实时流式快轨',
+      '后台异步归档慢轨'
+    ]
+  },
+  {
+    file: 'admin-console/docs/admin_sdd.md',
+    mustContain: [
+      'v1.2.0',
+      'admin-api',
+      'admin_limited',
+      'packages/ui',
+      'Ed25519',
+      'Passkey',
+      'require_maker_checker',
+      'tts_hedged_extra_cost',
+      'support_code',
+      'cache-denylist'
+    ],
+    mustNotContain: [
+      'OpsExtendedOrchestrationPort',
+      'PCR_ENABLE_OPS_ROUTES === "1"',
+      'FastAPI（内部双向 mTLS gRPC'
+    ]
+  },
+  {
+    file: 'docs/deployment_and_docker_spec.md',
+    mustContain: [
+      'v1.2.0',
+      '物理不包含任何 `/v2/ops/*` 路由注册',
+      'testbench-runner',
+      'admin-api',
+      'admin_limited',
+      'com.pcr.app.cn'
+    ],
+    mustNotContain: [
+      'OpsExtendedOrchestrationPort',
+      'PCR_ENABLE_OPS_ROUTES === "1"',
+      'FastAPI（内部双向 mTLS gRPC',
+      '离线响度归一化慢轨'
+    ]
+  },
+  {
+    file: '.github/workflows/ci.yml',
+    mustContain: [],
+    mustNotContain: ['backend-bff/python']
+  }
+];
+
+function checkDeprecatedArtifacts() {
+  console.log('\n=== 废弃过渡产物清理校验 ===');
+  let ok = true;
+  for (const rel of DEPRECATED_ARTIFACTS) {
+    if (fs.existsSync(path.join(ROOT, rel))) {
+      console.error(`[FAIL] [DEPRECATED_ARTIFACT_PRESENT] ${rel} MUST NOT exist.`);
+      ok = false;
+    } else {
+      console.log(`[PASS] Deprecated artifact absent: ${rel}`);
+    }
+  }
+  return ok;
+}
+
+function checkSpecConvergence() {
+  console.log('\n=== 权威规格收敛基线校验 ===');
+  let ok = true;
+  for (const rule of SPEC_CONVERGENCE_CHECKS) {
+    const full = path.join(ROOT, rule.file);
+    if (!fs.existsSync(full)) {
+      console.error(`[FAIL] [SPEC_MISSING] ${rule.file}`);
+      ok = false;
+      continue;
+    }
+    const content = fs.readFileSync(full, 'utf8');
+    const missingTokens = rule.mustContain.filter((token) => !content.includes(token));
+    const forbiddenTokens = rule.mustNotContain.filter((token) => content.includes(token));
+    if (missingTokens.length > 0 || forbiddenTokens.length > 0) {
+      ok = false;
+      console.error(`[FAIL] [SPEC_DRIFT] ${rule.file}`);
+      for (const t of missingTokens) console.error(`       Missing required baseline marker: ${t}`);
+      for (const t of forbiddenTokens) console.error(`       Contains deprecated baseline marker: ${t}`);
+    } else {
+      console.log(`[PASS] Spec converged: ${rule.file}`);
+    }
+  }
+  return ok;
+}
+
 function runCmd(label, cmd, args, cwd = ROOT) {
   const res = spawnSync(cmd, args, {
     cwd,
@@ -219,6 +358,9 @@ for (const mod of MODULES) {
     for (const m of missing) console.error(`     [MISSING] ${m}`);
   }
 }
+
+allOk = checkDeprecatedArtifacts() && allOk;
+allOk = checkSpecConvergence() && allOk;
 
 console.log('\n=== 契约与红线即时快检 ===');
 allOk = runCmd('Contracts & Architecture Redlines', process.execPath, ['scripts/lint-redlines.mjs']) && allOk;

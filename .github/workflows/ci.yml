@@ -40,13 +40,6 @@ jobs:
           pnpm run lint
           pnpm run typecheck
           pnpm test
-      - name: Install & Verify Python BFF Migration
-        working-directory: backend-bff/python
-        run: |
-          uv sync --locked --python 3.13
-          uv run --locked ruff check .
-          uv run --locked mypy pcr_bff tests
-          uv run --locked pytest -q
       - name: Install & Verify AI Orchestrator
         working-directory: backend-orchestrator
         run: |
