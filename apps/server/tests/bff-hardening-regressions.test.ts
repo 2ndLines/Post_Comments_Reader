@@ -162,7 +162,7 @@ async function createHardeningFixture(opts?: {
   const regionConfig = loadRegionConfigSet(regionCode);
   const db = new InMemoryServerDatabase();
   const storage = new InMemoryObjectStorage();
-  const redis = new InMemoryRedisAdapter();
+  const redis = new InMemoryRedisAdapter(opts?.nowMs !== undefined ? { nowMs: opts.nowMs } : {});
   const singleFlight = new SingleFlightCoordinator({ redis, lockTtlMs: 5_000 });
   const masterKeyWrapper = new LocalAesMasterKeyWrapper({
     activeKmsKeyId: "test-kms-harden",
@@ -347,6 +347,7 @@ async function createHardeningFixture(opts?: {
     app,
     bffOptions,
     db,
+    redis,
     userA,
     sessionA,
     scopeA,
@@ -532,6 +533,108 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
       body: rawBody,
     });
     expect(replayRes.status).toBe(401);
+
+    // Fresh nonce at t0 + 90s succeeds while old nonce remains blocked
+    const freshNonceAt90 = "nonce_fresh_at_90s_01";
+    const freshTsAt90 = String(Math.floor(clockMs / 1000));
+    const freshSigAt90 = computeClientRequestHmac({
+      secret: hmacSecret,
+      method: "POST",
+      path: "/v3/streams/orchestrate",
+      timestampSec: freshTsAt90,
+      nonce: freshNonceAt90,
+      rawBody,
+    });
+    const freshRes = await fixture.app.request("/v3/streams/orchestrate", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${fixture.sessionA}`,
+        "content-type": "application/json",
+        "x-pcr-signature": freshSigAt90,
+        "x-pcr-timestamp": freshTsAt90,
+        "x-pcr-nonce": freshNonceAt90,
+      },
+      body: rawBody,
+    });
+    expect(freshRes.status).toBe(200);
+    await freshRes.text();
+
+    // Advance virtual clock past full nonce TTL (2 * 60 + 60 = 180s -> t0 + 185s) to prove Redis virtual expiry works
+    clockMs += 95_000;
+    expect(await fixture.redis.get(`nonce:bff_client_hmac:${replayNonce}`)).toBeNull();
+
+    // Also verify createConvergedBffApp default internal InMemoryRedisAdapter shares options.nowMs
+    let defaultClockMs = 1_732_690_000_000;
+    const { redis: _omittedRedis, ...optsWithoutRedis } = fixture.bffOptions;
+    const defaultRedisApp = createConvergedBffApp({
+      ...optsWithoutRedis,
+      hmacSecret,
+      hmacClockSkewSec: 60,
+      nowMs: () => defaultClockMs,
+    });
+    const defNonce = "nonce_default_inmem_clock_01";
+    const defTs1 = String(Math.floor(defaultClockMs / 1000) + 45);
+    const defSig1 = computeClientRequestHmac({
+      secret: hmacSecret,
+      method: "POST",
+      path: "/v3/streams/orchestrate",
+      timestampSec: defTs1,
+      nonce: defNonce,
+      rawBody,
+    });
+    const defRes1 = await defaultRedisApp.request("/v3/streams/orchestrate", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${fixture.sessionA}`,
+        "content-type": "application/json",
+        "x-pcr-signature": defSig1,
+        "x-pcr-timestamp": defTs1,
+        "x-pcr-nonce": defNonce,
+      },
+      body: rawBody,
+    });
+    expect(defRes1.status).toBe(200);
+    await defRes1.text();
+
+    // At t0 + 90s: replay with +45s skew still inside timestamp window -> 401
+    defaultClockMs += 90_000;
+    const defReplayRes = await defaultRedisApp.request("/v3/streams/orchestrate", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${fixture.sessionA}`,
+        "content-type": "application/json",
+        "x-pcr-signature": defSig1,
+        "x-pcr-timestamp": defTs1,
+        "x-pcr-nonce": defNonce,
+      },
+      body: rawBody,
+    });
+    expect(defReplayRes.status).toBe(401);
+
+    // At t0 + 185s (> 180s nonce TTL): nonce expired under virtual clock, fresh timestamp reusing nonce succeeds
+    defaultClockMs += 95_000;
+    const defTs2 = String(Math.floor(defaultClockMs / 1000));
+    const defSig2 = computeClientRequestHmac({
+      secret: hmacSecret,
+      method: "POST",
+      path: "/v3/streams/orchestrate",
+      timestampSec: defTs2,
+      nonce: defNonce,
+      rawBody,
+    });
+    const defRes2 = await defaultRedisApp.request("/v3/streams/orchestrate", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${fixture.sessionA}`,
+        "content-type": "application/json",
+        "x-pcr-signature": defSig2,
+        "x-pcr-timestamp": defTs2,
+        "x-pcr-nonce": defNonce,
+      },
+      body: rawBody,
+    });
+    expect(defRes2.status).toBe(200);
+    await defRes2.text();
   });
 
   it("enforces pre-pipeline 402/403/409 and TERMINAL_REPLAY with 0 planForStream calls and disposes AbortSignal on plan throw", async () => {

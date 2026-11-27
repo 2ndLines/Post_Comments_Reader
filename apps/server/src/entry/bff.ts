@@ -1000,9 +1000,9 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
   const productionPort =
     options.productionPort ?? createProductionOrchestrationPort({ callerSource: "prod_client" });
   const samples = options.onboardingSamples ?? defaultOnboardingSamplesForRegion(regionCode);
-  const nonceStore = new ReplayNonceStore(options.redis ?? new InMemoryRedisAdapter());
-  const maxSkewSec = options.hmacClockSkewSec ?? DEFAULT_HMAC_CLOCK_SKEW_SEC;
   const nowMs = options.nowMs ?? (() => Date.now());
+  const nonceStore = new ReplayNonceStore(options.redis ?? new InMemoryRedisAdapter({ nowMs }));
+  const maxSkewSec = options.hmacClockSkewSec ?? DEFAULT_HMAC_CLOCK_SKEW_SEC;
 
   const app = new Hono();
 
