@@ -3,11 +3,40 @@ import crypto from "node:crypto";
 export type BudgetTier = "run" | "suite" | "day";
 export type BudgetBreachKind = BudgetTier | "invalid_cost";
 
+export const MAX_BUDGET_OVERRIDE_TTL_HOURS = 168;
+const HOURS_TO_MS = 3600 * 1000;
+
 export interface BudgetCapConfig {
   readonly runCapMicros: number;
   readonly suiteCapMicros: number;
   readonly dayCapMicros: number;
   readonly nowDateKey?: () => string;
+  readonly nowMs?: () => number;
+}
+
+export interface BudgetOverrideParams {
+  readonly overrideId?: string;
+  readonly runCapMicros: number;
+  readonly suiteCapMicros: number;
+  readonly dayCapMicros: number;
+  readonly ttlHours: number;
+  readonly reason: string;
+  readonly approvedBy: string;
+  readonly requestedBy?: string;
+  readonly nowEpochMs?: number;
+}
+
+export interface ActiveBudgetOverride {
+  readonly overrideId: string;
+  readonly runCapMicros: number;
+  readonly suiteCapMicros: number;
+  readonly dayCapMicros: number;
+  readonly ttlHours: number;
+  readonly reason: string;
+  readonly approvedBy: string;
+  readonly requestedBy: string;
+  readonly createdAtEpochMs: number;
+  readonly expiresAtEpochMs: number;
 }
 
 export interface BudgetScope {
@@ -126,24 +155,62 @@ function makeTierSnapshot(usedMicros: number, capMicros: number): BudgetTierSnap
   };
 }
 
+function validateOverrideParams(params: BudgetOverrideParams, nowEpochMs: number): void {
+  assertValidCapMicros("runCapMicros", params.runCapMicros);
+  assertValidCapMicros("suiteCapMicros", params.suiteCapMicros);
+  assertValidCapMicros("dayCapMicros", params.dayCapMicros);
+  if (params.runCapMicros > params.suiteCapMicros || params.suiteCapMicros > params.dayCapMicros) {
+    throw new RangeError("Budget override caps must satisfy run <= suite <= day");
+  }
+  if (
+    !Number.isSafeInteger(params.ttlHours) ||
+    params.ttlHours < 1 ||
+    params.ttlHours > MAX_BUDGET_OVERRIDE_TTL_HOURS
+  ) {
+    throw new RangeError(
+      `Budget override ttlHours must be an integer between 1 and ${MAX_BUDGET_OVERRIDE_TTL_HOURS}`,
+    );
+  }
+  if (!Number.isSafeInteger(nowEpochMs) || nowEpochMs < 0) {
+    throw new RangeError("nowEpochMs must be a non-negative safe integer");
+  }
+  if (params.reason.trim().length < 4 || params.approvedBy.trim().length === 0) {
+    throw new RangeError("Budget override requires non-empty reason (>=4 chars) and approvedBy");
+  }
+}
+
 export class BudgetGuard {
-  readonly #runCapMicros: number;
-  readonly #suiteCapMicros: number;
-  readonly #dayCapMicros: number;
+  readonly #baseRunCapMicros: number;
+  readonly #baseSuiteCapMicros: number;
+  readonly #baseDayCapMicros: number;
   readonly #nowDateKey: () => string;
+  readonly #nowMs: () => number;
   readonly #runUsage = new Map<string, number>();
   readonly #suiteUsage = new Map<string, number>();
   readonly #dayUsage = new Map<string, number>();
   readonly #reservations = new Map<string, ActiveReservation>();
+  #activeOverride: ActiveBudgetOverride | null = null;
+  #lastRevertedOverride: ActiveBudgetOverride | null = null;
 
   constructor(config: BudgetCapConfig) {
     assertValidCapMicros("runCapMicros", config.runCapMicros);
     assertValidCapMicros("suiteCapMicros", config.suiteCapMicros);
     assertValidCapMicros("dayCapMicros", config.dayCapMicros);
-    this.#runCapMicros = config.runCapMicros;
-    this.#suiteCapMicros = config.suiteCapMicros;
-    this.#dayCapMicros = config.dayCapMicros;
+    this.#baseRunCapMicros = config.runCapMicros;
+    this.#baseSuiteCapMicros = config.suiteCapMicros;
+    this.#baseDayCapMicros = config.dayCapMicros;
     this.#nowDateKey = config.nowDateKey ?? defaultUtcDateKey;
+    this.#nowMs = config.nowMs ?? Date.now;
+  }
+
+  #pruneExpiredOverride(): void {
+    if (this.#activeOverride === null) {
+      return;
+    }
+    if (this.#nowMs() >= this.#activeOverride.expiresAtEpochMs) {
+      this.#lastRevertedOverride = this.#activeOverride;
+      this.#activeOverride = null;
+    }
   }
 
   get caps(): {
@@ -151,10 +218,59 @@ export class BudgetGuard {
     readonly suiteCapMicros: number;
     readonly dayCapMicros: number;
   } {
+    this.#pruneExpiredOverride();
+    if (this.#activeOverride !== null) {
+      return {
+        runCapMicros: this.#activeOverride.runCapMicros,
+        suiteCapMicros: this.#activeOverride.suiteCapMicros,
+        dayCapMicros: this.#activeOverride.dayCapMicros,
+      };
+    }
     return {
-      runCapMicros: this.#runCapMicros,
-      suiteCapMicros: this.#suiteCapMicros,
-      dayCapMicros: this.#dayCapMicros,
+      runCapMicros: this.#baseRunCapMicros,
+      suiteCapMicros: this.#baseSuiteCapMicros,
+      dayCapMicros: this.#baseDayCapMicros,
+    };
+  }
+
+  applyTemporaryOverride(params: BudgetOverrideParams): ActiveBudgetOverride {
+    const nowEpochMs = params.nowEpochMs ?? this.#nowMs();
+    validateOverrideParams(params, nowEpochMs);
+    const created: ActiveBudgetOverride = {
+      overrideId:
+        params.overrideId?.trim() || `bov_${crypto.randomUUID().replaceAll("-", "").slice(0, 14)}`,
+      runCapMicros: params.runCapMicros,
+      suiteCapMicros: params.suiteCapMicros,
+      dayCapMicros: params.dayCapMicros,
+      ttlHours: params.ttlHours,
+      reason: params.reason.trim(),
+      approvedBy: params.approvedBy.trim(),
+      requestedBy: params.requestedBy?.trim() || params.approvedBy.trim(),
+      createdAtEpochMs: nowEpochMs,
+      expiresAtEpochMs: nowEpochMs + params.ttlHours * HOURS_TO_MS,
+    };
+    this.#activeOverride = created;
+    this.#lastRevertedOverride = null;
+    return created;
+  }
+
+  revokeOverride(): boolean {
+    if (this.#activeOverride === null) {
+      return false;
+    }
+    this.#lastRevertedOverride = this.#activeOverride;
+    this.#activeOverride = null;
+    return true;
+  }
+
+  getOverrideStatus(): {
+    readonly activeOverride: ActiveBudgetOverride | null;
+    readonly lastRevertedOverride: ActiveBudgetOverride | null;
+  } {
+    this.#pruneExpiredOverride();
+    return {
+      activeOverride: this.#activeOverride,
+      lastRevertedOverride: this.#lastRevertedOverride,
     };
   }
 
@@ -174,6 +290,7 @@ export class BudgetGuard {
   }
 
   getSnapshot(scope?: BudgetScope): BudgetSnapshot {
+    const effective = this.caps;
     const resolved = this.#resolveScope(scope);
     const runUsed = this.#runUsage.get(this.#runKey(resolved)) ?? 0;
     const suiteUsed = this.#suiteUsage.get(this.#suiteKey(resolved)) ?? 0;
@@ -181,13 +298,14 @@ export class BudgetGuard {
 
     return {
       scope: resolved,
-      run: makeTierSnapshot(runUsed, this.#runCapMicros),
-      suite: makeTierSnapshot(suiteUsed, this.#suiteCapMicros),
-      day: makeTierSnapshot(dayUsed, this.#dayCapMicros),
+      run: makeTierSnapshot(runUsed, effective.runCapMicros),
+      suite: makeTierSnapshot(suiteUsed, effective.suiteCapMicros),
+      day: makeTierSnapshot(dayUsed, effective.dayCapMicros),
     };
   }
 
   reserveOrReject(costMicros: number, scope?: BudgetScope): BudgetReservation {
+    const effective = this.caps;
     const resolved = this.#resolveScope(scope);
     assertValidCostMicros(costMicros, resolved);
 
@@ -202,21 +320,21 @@ export class BudgetGuard {
       tier: "run",
       usedMicros: runUsed,
       costMicros,
-      capMicros: this.#runCapMicros,
+      capMicros: effective.runCapMicros,
       scope: resolved,
     });
     assertTierWithinCap({
       tier: "suite",
       usedMicros: suiteUsed,
       costMicros,
-      capMicros: this.#suiteCapMicros,
+      capMicros: effective.suiteCapMicros,
       scope: resolved,
     });
     assertTierWithinCap({
       tier: "day",
       usedMicros: dayUsed,
       costMicros,
-      capMicros: this.#dayCapMicros,
+      capMicros: effective.dayCapMicros,
       scope: resolved,
     });
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { registerStoreAuthenticator } from "../src/auth/index.ts";
 import { createTestbenchRunnerApp } from "../src/main.ts";
 import { createInMemoryTestbenchStore } from "../src/store/memory.ts";
 
@@ -54,10 +55,27 @@ describe("Testbench store ports, in-memory repository, and v1 API registry", () 
       nowMs: () => fakeNow,
     });
 
-    // Rejects waiver for non-waivable gate G1
-    const badWaiver = await app.request("/api/v1/waivers", {
+    // Default local role is tb-viewer, which gets 403 on write operations
+    const viewerWriteRes = await app.request("/api/v1/waivers", {
       method: "POST",
       headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        gate_id: "G8",
+        subject_version: "2026.11.27-1",
+        region_code: "CN-Region",
+        reason: "Viewer should not be able to request waiver",
+        impact_assessment: "Low",
+        remediation_plan: "None",
+        ttl_hours: 24,
+        requested_by: "viewer_01",
+      }),
+    });
+    expect(viewerWriteRes.status).toBe(403);
+
+    // Rejects waiver for non-waivable gate G1 with WAIVER_FORBIDDEN_GATE
+    const badWaiver = await app.request("/api/v1/waivers", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-tb-role": "tb-dev" },
       body: JSON.stringify({
         gate_id: "G1",
         subject_version: "2026.11.27-1",
@@ -70,11 +88,13 @@ describe("Testbench store ports, in-memory repository, and v1 API registry", () 
       }),
     });
     expect(badWaiver.status).toBe(400);
+    const badWaiverBody = (await badWaiver.json()) as { error_code: string };
+    expect(badWaiverBody.error_code).toBe("WAIVER_FORBIDDEN_GATE");
 
     // Accepts waiver for waivable gate G8 and writes audit
     const okWaiver = await app.request("/api/v1/waivers", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-tb-role": "tb-dev" },
       body: JSON.stringify({
         gate_id: "G8",
         subject_version: "2026.11.27-1",
@@ -100,16 +120,27 @@ describe("Testbench store ports, in-memory repository, and v1 API registry", () 
     expect(gateStatus.release_allowed).toBe(false);
   });
 
-  it("mounts all v1 domain routes cleanly while enforcing staging readonly lock", async () => {
-    const app = createTestbenchRunnerApp({ appEnv: "staging", regionCode: "Global-Region" });
+  it("enforces fail-closed 401 in staging without authenticator and serves 200 once verified", async () => {
+    const store = createInMemoryTestbenchStore();
+    const app = createTestbenchRunnerApp({
+      appEnv: "staging",
+      regionCode: "Global-Region",
+      store,
+    });
 
-    for (const path of [
+    for (const routePath of [
       "/api/v1/runs",
       "/api/v1/suites",
       "/api/v1/fixtures",
       "/api/v1/gates/dashboard",
       "/api/v1/attestations",
       "/api/v1/client-results",
+    ]) {
+      const res = await app.request(routePath);
+      expect(res.status, `Expected 200 on GET ${routePath}`).toBe(200);
+    }
+
+    const opsRoutes = [
       "/api/v1/failures",
       "/api/v1/waivers",
       "/api/v1/baselines",
@@ -123,9 +154,31 @@ describe("Testbench store ports, in-memory repository, and v1 API registry", () 
       "/api/v1/cost/breakdown",
       "/api/v1/reconciliation",
       "/api/v1/thresholds",
-    ]) {
-      const res = await app.request(path);
-      expect(res.status, `Expected 200 on GET ${path}`).toBe(200);
+    ];
+
+    for (const routePath of opsRoutes) {
+      const unauthRes = await app.request(routePath, {
+        headers: { "x-tb-role": "tb-approver" },
+      });
+      expect(unauthRes.status, `Expected 401 Fail-Closed on ${routePath}`).toBe(401);
+    }
+
+    registerStoreAuthenticator(store, (headers) => {
+      if (headers.get("x-tb-verified-user") !== "stg_viewer_01") {
+        return null;
+      }
+      return {
+        actorId: "stg_viewer_01",
+        role: "tb-viewer",
+        authMethod: "staging_authenticator",
+      };
+    });
+
+    for (const routePath of opsRoutes) {
+      const authedRes = await app.request(routePath, {
+        headers: { "x-tb-verified-user": "stg_viewer_01" },
+      });
+      expect(authedRes.status, `Expected 200 with verified identity on ${routePath}`).toBe(200);
     }
   });
 });
