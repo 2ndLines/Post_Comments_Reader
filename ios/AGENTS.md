@@ -14,7 +14,8 @@
 * **长度前缀指纹与双重摘要硬断言**：文本清洗与单元指纹计算严格遵循 `packages/canonical-spec/SPEC.md` 的 `computeUnitHashV2`（`uint32_be` 字节长度前缀 `SHA-256`，与黄金测试向量 `100%` 逐字节对齐）；解码播放前必须校验文本摘要与音频分片 `audio_sha256`，失配立即阻断会话。
 * **滑动窗口续拉、暂停断流与离线混音**：本地待播缓冲跌至低水位阈值时携带 `resumeCursor` 与 `controllerEpoch / demandRevision` 自动续拉下一窗口，暂停超过阈值主动断开流连接；外语离线兜底接入 `iOS 18` 原生 `TranslationSession`，本机 `AVSpeechSynthesizer.write` 输出 PCM 须汇入同一 `AVAudioEngine` 混音器对齐响度。
 * **剪贴板显式授权**：外链读取仅允许响应用户显式点击控件，严禁应用激活时静默读取 `UIPasteboard`。
+* **生成式路由常量与 v3 契约对齐**：所有端云 HTTP/SSE 路径必须严格引用契约生成的 `ConvergedApiRoute`（`ios/SharedKit/Protocols/GeneratedConvergedApiRoutes.swift`），严禁在源码或测试中手写 `/v[0-9]+/` 路径字面量；导播偏好线端键名统一为 `playback_style`，额度判断与展示统一以整数毫点（`remaining_mc` / `granted_mc`）为准；HTTP `404`/`405` 统一映射为 `SignInFailure.endpointMismatch`。
 
 ## 4. 单元测试规范（Swift Testing）
-* `SharedKitTests`、`IngestKitTests`、`AudioEngineTests`、`FeaturesTests` 一律使用 `import Testing`（值类型 `struct` 套件、`@Test`、`#expect`、`try #require`、`#expect(throws:)`、`@Test(arguments:)`），严禁在单元测试中新增 `XCTestCase` 或 `XCTAssert*`。
+* `SharedKitTests`、`IngestKitTests`、`AudioEngineTests`、`FeaturesTests` 一律使用 `import Testing`（值类型 `struct` 套件、`@Test`、`#expect`、`try #require`、`#expect(throws:)`、`@Test(arguments:)`），严禁在单元测试中新增 `XCTestCase` 或 `XCTAssert*`；使用 `MockTransport` 的组件测试套件须诚实命名为 `*ComponentTests`（严禁冒用 `*IntegrationTests`）。
 * 仅 `PostCommentsReaderUITests`（`XCUIApplication`）及 `measure` 性能基准测试保留 `XCTest`。

@@ -1,4 +1,4 @@
-# Post&Comments Reader - 系统设计文档 (SDD v2.9)
+# Post&Comments Reader - 系统设计文档 (SDD v3.0)
 
 ---
 
@@ -14,7 +14,7 @@
 
 ### 1.2 文档元数据与版本履历
 * **文档名称**：Post&Comments Reader 系统设计文档 (System Design Document, SDD)
-* **版本号**：v2.9.0
+* **版本号**：v3.0.0
 * **权威需求基线**：《Post&Comments Reader 产品需求文档 (`docs/prd/prd.md` / `docs/prd.md`)》
 * **目标客户端技术栈与双安装包隔离基线**：
   * **iOS 18.0+**：`Swift 6` / `SwiftUI` / `WebKit`（内存态 `WKWebsiteDataStore.nonPersistent()`）/ `AVAudioEngine` / `TranslationSession`（系统原生离线翻译）/ `GRDB + SQLCipher` / `Keychain Services`
@@ -38,6 +38,7 @@
 | **v2.7.0** | 2026-11-20 | 同步 PRD v2.6 强制登录重构 | 全端前置强制登录门禁与样帖鉴权收敛（`GET /v2/onboarding/samples` 纳入强制 `Bearer` 与 `home_region` 校验，试听零扣减）；Share Extension 未登录态阻断外链抓取与信封入队，待完整登录后由主程序校验入队。 |
 | **v2.8.0** | 2026-11-25 | 全栈错误归类与双区域可观测性定案 | 建立客户端统一故障分类层、定长本机脱敏诊断环形缓存与帮助中心自检页；确立双区域独立部署开源 GlitchTip 及 `beforeSend` 强脱敏上报规范。 |
 | **v2.9.0** | 2026-11-26 | **全栈架构融合收敛基线** | **1. 客户端基线与双包隔离**：最低部署系统升级至 `iOS 18.0+`（接入原生 `TranslationSession` 离线翻译与内存态 `WKWebsiteDataStore.nonPersistent()`），构建目标拆分为中国大陆专版（`com.pcr.app.cn`，编译期零 Firebase）与国际版（`com.pcr.app`）。<br>**2. 后端全 TypeScript 与云原生存储收敛**：收敛至统一 TypeScript（`Node.js + Hono + Zod`）+ `PostgreSQL + Redis + 区域对象存储 + 每用户 DEK` 密码学擦除架构；正式 `bff` 物理剥离 `/v2/ops/*`。<br>**3. 长度前缀完整性指纹**：单元原文哈希升级为 `uint32_be` 字节长度前缀 `SHA-256`，消除拼接边界碰撞。<br>**4. 统一额度池与跨账号公共缓存语音扣点**：用户侧收敛至整数毫点统一额度池（`*_mc`），跨账号命中 `PUBLIC` 公共缓存免扣文本/翻译点数、按档位语音费率扣减语音毫点（底层厂商成本记 `0`，受 `charge_shared_cache_hit` 控制），本人复听与样帖保持零扣点。 |
+| **v3.0.0** | 2026-11-27 | **客户端 v3 契约与统一网关强对齐** | 面向 iOS 正式客户端接口统一升级为 `/v3/*`（由 `packages/contracts/src/routes.ts` 集中生成 `ConvergedApiRoute` 与 OpenAPI）；账号注销升级为签名校验的 `DELETE /v3/account/erasure`；请求防篡改签名收敛至每会话区域绑定 HMAC v3（`UPPER(METHOD)\nPATH\nREGION\nTIMESTAMP_SEC\nNONCE\n` + 原始体 UTF-8 字节）；账号摘要与导播偏好线端字段分别收敛为 `remaining_mc` / `granted_mc` 与 `playback_style`，并将会话 TTL、验证码 TTL/重试阈值及哈希盐参数化外置。 |
 
 ### 1.3 自定义符号与外部依赖参数说明
 本文档引用的跨规范参数、待实验标定超参数及自定义工程符号统一定义如下，正文中严禁将未标定参数早熟固化为硬编码常量：
@@ -82,7 +83,7 @@
 
 ### 2.1 国内与海外双区域物理隔离部署架构
 为消除不同司法辖区在数据跨境、出声前内容审查及日志留存周期上的法规冲突，系统在基础设施层实施**无共享数据库、无跨区内部网络互通**的双区域独立部署（`CN-Region` 中国大陆合规区与 `Global-Region` 海外合规区）。
-* **全端前置强制登录门禁与鉴权样帖直出**：全平台客户端（明确包含 **iOS 端**与 Android 端）实行启动首屏强制认证门禁，严禁未登录状态进入主界面或访问样帖。用户完成注册或登录后方可调用预置样帖清单端点（`GET /v2/onboarding/samples`，BFF 强制校验 `Authorization: Bearer` 登录令牌与 `home_region` 签名），获取只读静态样帖并在端侧核验完整摘要后播放（不经过实时编排且不扣减用户统一额度池毫点）；同时登录首屏显式声明服务依赖账户级云端实时生成配额账本与加密同步，iOS 端强制集成一键 `Sign in with Apple`，并在设置内绑定自助账号注销擦除接口（`DELETE /v2/account/erasure`）。
+* **全端前置强制登录门禁与鉴权样帖直出**：全平台客户端（明确包含 **iOS 端**与 Android 端）实行启动首屏强制认证门禁，严禁未登录状态进入主界面或访问样帖。用户完成注册或登录后方可调用预置样帖清单端点（`GET /v3/onboarding/samples`，BFF 强制校验 `Authorization: Bearer` 登录令牌与 `home_region` 签名），获取只读静态样帖并在端侧核验完整摘要后播放（不经过实时编排且不扣减用户统一额度池毫点）；同时登录首屏显式声明服务依赖账户级云端实时生成配额账本与加密同步，iOS 端强制集成一键 `Sign in with Apple`，并在设置内绑定自助账号注销擦除接口（`DELETE /v3/account/erasure`）。
 * **账户归属区（`home_region`）固定路由契约**：用户在首次注册（或按区域发行包体激活）时生成不可变归属区声明 `home_region`，客户端网络层始终按令牌中的 `home_region` 绑定对应区域接入域名（BFF 网关强校验区域颁发者签名，拒绝跨区令牌），严禁按当次实时出口 IP 动态切换区域网关，防止跨国差旅漫游期间发生账户与订阅状态失联：
 
 | 架构维度 | 中国大陆合规区 (`CN-Region`) | 海外合规区 (`Global-Region`) |
@@ -210,9 +211,9 @@ User Share Sheet ──> Share Extension 启动 (内存硬上限 <= 15 MB, 无�
 
 ## 4. 端云流式通信契约与防篡改协议
 
-端云通信全程强制采用 **TLS 1.3 + 公钥证书固定（SPKI Pinning，预置主备双公钥哈希平滑轮换）**。核心接口均携带请求头 `X-Trace-ID`、`X-Region-Code`、`X-Timestamp`、`X-Nonce`、`X-Device-Attest` 与 `X-Payload-HMAC`；BFF 网关基于 Redis 时间窗与 Nonce 集合校验防重放与防篡改。
+端云通信全程强制采用 **TLS 1.3 + 公钥证书固定（SPKI Pinning，预置主备双公钥哈希平滑轮换）**。核心接口均携带请求头 `X-Trace-ID`、`X-Region-Code`、`X-Timestamp`、`X-Nonce`、`X-Device-Attest` 与 `X-Payload-HMAC`；强制签名路由（`DELETE /v3/account/erasure`、`POST /v3/streams/orchestrate`）以每会话随机下发并经用户 DEK 加密托管的 `hmac_signing_key` 作为 HMAC-SHA256 密钥，对规范串 `UPPER(METHOD)\nPATH\nREGION\nTIMESTAMP_SEC\nNONCE\n` 直接拼接原始请求体 UTF-8 字节流计算签名，BFF 网关基于 Redis 时间窗与 Nonce 集合校验防重放与防篡改。
 
-### 4.1 上行编排请求契约 (`POST /v2/streams/orchestrate`)
+### 4.1 上行编排请求契约 (`POST /v3/streams/orchestrate`)
 
 ```json
 {
@@ -225,7 +226,7 @@ User Share Sheet ──> Share Extension 启动 (内存硬上限 <= 15 MB, 无�
     "per_post_override": "AUTO"
   },
   "director_prefs": {
-    "mode": "ROUNDTABLE",
+    "playback_style": "ROUNDTABLE",
     "density_tier": "STANDARD",
     "op_must_read": true,
     "pitfall_boost": true,
@@ -399,18 +400,20 @@ User Share Sheet ──> Share Extension 启动 (内存硬上限 <= 15 MB, 无�
   }
 }
 
-// Event 4: metering_checkpoint (服务端权威分段核销回执；契约演进后统一以整数毫点 remaining_mc / delta_mc 结算)
+// Event 4: metering_checkpoint (服务端权威分段核销回执；统一以整数毫点 remaining_mc / delta_mc 结算)
 {
   "event": "metering_checkpoint",
-  "billed_standard_duration_ms": 18700,
-  "remaining_quota_ms": 3420000
+  "billed_duration_ms": 18700,
+  "delta_mc": 18700,
+  "remaining_mc": 3420000,
+  "stage": "tts"
 }
 
-// Event 5: quota_exhausted_handover (播报中途配额归零平滑降级接力信令，仅中途耗尽时触发；契约演进后以整数毫点 remaining_mc = 0 对齐统一额度池)
+// Event 5: quota_exhausted_handover (播报中途配额归零平滑降级接力信令，仅中途耗尽时触发)
 {
   "event": "quota_exhausted_handover",
   "completed_utterance_seq": 4,
-  "remaining_quota_ms": 0,
+  "remaining_mc": 0,
   "handover_units": [
     {
       "unit_id": "u_cmt_302",
@@ -637,7 +640,7 @@ export class SessionVoiceAssigner {
 2. **私有账号独享加密缓存域（`PRIVATE`）**：
    * 凡涉及本地登录态抓取或非公开白名单域名的会话，**严禁查询或写入 `PUBLIC` 域索引**。
    * 允许文本产物与音频切片在区域对象存储中以**账号独享、静态加密**形态落盘缓存：强制按单向不可逆账号作用域哈希 $H_{\text{acct}}$ 物理分桶隔离，并使用由区域 KMS 信封托管的**每用户独立数据加密密钥（`DEK`，持久化于 `user_keys` 表）**执行 `AES-256-GCM` 加密；所有读取接口强制核验请求方 $H_{\text{acct}}$，跨账号访问底层物理返回 `403 PRIVATE_CACHE_FORBIDDEN`。
-   * **生存上限与密码学擦除**：私有对象统一受最长存活时长 $T_{\text{priv\_ttl\_hours}}$ 生命周期规则约束；用户触发 `DELETE /v2/account/erasure` 时，服务端立即物理销毁 `user_keys` 中该用户的独立 `DEK` 实现密码学擦除（使任何残留密文永久不可解密），并同步级联清理私有对象前缀与假名化账本关联键。
+   * **生存上限与密码学擦除**：私有对象统一受最长存活时长 $T_{\text{priv\_ttl\_hours}}$ 生命周期规则约束；用户触发 `DELETE /v3/account/erasure` 时，服务端立即物理销毁 `user_keys` 中该用户的独立 `DEK` 实现密码学擦除（使任何残留密文永久不可解密），并同步级联清理私有对象前缀与假名化账本关联键。
 
 ### 6.3 离线音色增益标定与在线单遍限幅编码链路
 为同时满足首包低延迟指标、跨音色响度一致性与双区域合规标识要求，系统采用**“离线音色增益标定 + 在线单遍限幅编码 + 端侧实时混音”**管线：
@@ -725,13 +728,13 @@ public final class SecureStorageGovernor {
 
 1. **前置频控、档位权限与统一额度池预检**：
    * 底层按各模型厂商原始计价口径（输入/输出 Token、万字符、语音 Token、音频毫秒）记录真实用量与微单位成本；用户侧统一以整数毫点（`*_mc`，`1` 点 `= 1000` 毫点）原子核销单一额度池余额 $Q_{\text{pool\_mc}}$（具体档位配置归口 `config/quotas.yaml` 与 `config/credit-rates/`）。
-   * 每次发起 `/v2/streams/orchestrate` 请求时，BFF 校验请求偏好枚举是否符合当前订阅档位权限（如拦截非 `Pro` 请求 `DEEP` 档位），原子递增并校验当日采编/重生成计数是否超出公平使用上限 $R_{\text{daily}}$，同时核验 $Q_{\text{pool\_mc}}$ 剩余余额：若新帖起播时余额 $= 0$，直接返回 `402 QUOTA_EXHAUSTED` 供客户端展示订阅升级或切换纯本机离线朗读入口。
+   * 每次发起 `/v3/streams/orchestrate` 请求时，BFF 校验请求偏好枚举是否符合当前订阅档位权限（如拦截非 `Pro` 请求 `DEEP` 档位），原子递增并校验当日采编/重生成计数是否超出公平使用上限 $R_{\text{daily}}$，同时核验 $Q_{\text{pool\_mc}}$ 剩余余额：若新帖起播时余额 $= 0$，直接返回 `402 QUOTA_EXHAUSTED` 供客户端展示订阅升级或切换纯本机离线朗读入口（`/v3/account/me` 统一以 `remaining_mc` 与 `granted_mc` 返回）。
 2. **滑动窗口分段原子核销、容错不加价与中途耗尽接力**：
    * 单轮推流严格受滑动窗口上限（$W_{\text{ahead\_sec}}$ 与 $N_{\text{ahead\_max}}$）与连接活性约束；主备容错切换至高单价备用厂商时，用户侧按实际消耗与主线等价消耗取较小值核销（容错不加价）。
    * 每完成一次文本编排或单句语音交付，服务端在数据库行锁事务内原子扣减 $Q_{\text{pool\_mc}}$ 并下发 `metering_checkpoint`；若用户暂停超过 $T_{\text{pause\_abort\_sec}}$ 或中途划走断开连接，服务端通过 `AbortSignal` 立即中止未开始的后续语句合成与扣点。
    * **中途归零不断句接力**：若单帖起播时余额 $> 0$ 但在某语句块结算后 $Q_{\text{pool\_mc}}$ 降至 `0`，服务端立即停止后续语句块的云端 TTS 调用，持久化会话终态并向 SSE 流推送 `quota_exhausted_handover` 事件（携带剩余单元列表）后正常关闭流；客户端完整播完当前已接收音频块，播放到期提示音后无缝切换系统内置离线语音读完本篇剩余单元，后续断线重连携带 `resume_cursor` 仅重发接力事件、绝不重入云端合成。
 3. **跨账号公共缓存语音扣点与本人复听/样帖零扣点规则**：
-   * **本人已结算复听与官方静态样帖零扣点**：用户在端侧 `100 MB` 本地加密音频 LRU 缓存未淘汰前直接本地复听，或在云端命中本人有效期内已结算回执 `BillingReceiptKey = H(account_scope_hash || post_id || units_merkle_root || effective_target_lang || director_prefs_hash)` 对应的存活切片（含本人 `PRIVATE` 加密缓存与本人已结算 `PUBLIC` 切片），以及播放官方只读静态样帖（`GET /v2/onboarding/samples`），均保持**零扣点**。
+   * **本人已结算复听与官方静态样帖零扣点**：用户在端侧 `100 MB` 本地加密音频 LRU 缓存未淘汰前直接本地复听，或在云端命中本人有效期内已结算回执 `BillingReceiptKey = H(account_scope_hash || post_id || units_merkle_root || effective_target_lang || director_prefs_hash)` 对应的存活切片（含本人 `PRIVATE` 加密缓存与本人已结算 `PUBLIC` 切片），以及播放官方只读静态样帖（`GET /v3/onboarding/samples`），均保持**零扣点**。
    * **跨账号命中有效 `PUBLIC` 公共缓存计费策略**：当用户 B 命中由其他账号或推荐流预热生成的有效 `PUBLIC` 公共音频缓存切片时，由于未实际执行文本编排与跨语种翻译，**文本与翻译环节免扣点（`0`）**，仅按用户 B 当前账户档位的语音合成费率扣减对应语音毫点（同时底层厂商调用次数与真实算力成本严格记为 `0` 并计入缓存节省收益）；该行为受版本化配置开关 `charge_shared_cache_hit` 控制，当 `charge_shared_cache_hit = false` 时同步豁免用户侧语音扣点。
    * **销毁后重合成计费保护**：一旦云端 `PRIVATE` 切片因超过 $T_{\text{priv\_ttl\_hours}}$ 或主动清理失效，且端侧本地音频缓存亦已淘汰，再次发起收听触发全新云端合成时按新任务正常核销毫点与 $R_{\text{daily}}$；用户修改结构化偏好开关或切换播报语种触发重生成时同理按新任务核销，阻断循环销毁重刷算力的套利路径。
 4. **零扣减范围与防伪造离线兜底**：

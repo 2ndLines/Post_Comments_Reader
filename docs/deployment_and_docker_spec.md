@@ -1,6 +1,6 @@
 # Post&Comments Reader — 容器化开发联调与云端部署规范
 
-* **文档版本**：v1.2.0（`2026-11-26` 对齐全栈架构融合收敛基线；前序版本：`v1.1.0` 补充双区 GlitchTip 与 Crashlytics 隔离，`v1.0.0` 确立容器分层与调试隔离基线）
+* **文档版本**：v1.3.0（`2026-11-27` 对齐客户端 `/v3/*` 统一网关接口、每会话 HMAC v3 与认证参数化约束；前序版本：`v1.2.0` 对齐全栈架构融合收敛基线，`v1.1.0` 补充双区 GlitchTip 与 Crashlytics 隔离，`v1.0.0` 确立容器分层与调试隔离基线）
 * **适用范围**：本机 Docker 联调环境、预发测试环境（`staging`）与云端生产环境（`Global-Region` / `CN-Region`），以及客户端双独立安装包（`com.pcr.app.cn` / `com.pcr.app`）发布构建门禁
 
 ---
@@ -18,7 +18,7 @@
 本文档严禁越界定义或改写以下内容，相关规范统一归口至对应权威文档：
 * 产品需求、商业化档位与用户侧文案：归口于 `docs/prd/prd.md` 与 `docs/prd.md`；
 * 跨端数据结构、流式协议字段与接口错误码：归口于 `contracts/`、`packages/contracts/` 与 `ios/SharedKit/Protocols/`；
-* 业务安全算法、声学参数标定、双区域合规细则：归口于 `docs/sdd.md`（v2.9.0）、`docs/backend_system_design.md`（v1.2.0）与 `config/`；
+* 业务安全算法、声学参数标定、双区域合规细则：归口于 `docs/sdd.md`（v3.0.0）、`docs/backend_system_design.md`（v1.3.0）与 `config/`；
 * 管理后台内部权限矩阵与运维流程：归口于 `docs/admin_sdd.md`（v1.2.0）；
 * 多代理目录白名单与主子 TODO 验收流程：归口于 `AGENTS.md`。
 
@@ -43,6 +43,10 @@
 | `REDIS_URL` / `OBJECT_STORAGE_ENDPOINT` / `KMS_KEY_ID` | 区域 Redis、兼容 S3/OSS/R2 对象存储与区域 KMS 密钥端点 | 双区独立配置外置注入，严禁跨区混用 | `docs/backend_system_design.md` |
 | `CONFIG_BUNDLE_VERIFY_PUBKEYS` / `PASSKEY_RP_ID` / `ADMIN_ALERT_WEBHOOK_URL` | `admin-api` 验签 `Ed25519` 配置包公钥、硬件 `Passkey` 依赖方域名与独立告警通道 | 生产与预发经密钥托管服务注入，严禁入镜像 | `docs/admin_sdd.md` |
 | `PCR_OIDC_JWKS_VERIFY` | Apple / Google OIDC 公钥强制验签开关 | 生产环境强制 `"1"`；本地无网单测可为 `"0"` | `docs/sdd.md` |
+| `PCR_SESSION_TTL_HOURS` | 客户端会话令牌有效期参数 | 正整数小时（`_hours`），未设置时取网关默认值 | `docs/backend_system_design.md` |
+| `PCR_EMAIL_CODE_TTL_SEC` / `PCR_EMAIL_CODE_MAX_ATTEMPTS` | 邮箱验证码有效期及最大重试次数参数 | 正整数秒（`_sec`） / 正整数次 | `docs/backend_system_design.md` |
+| `PCR_EMAIL_HASH_PEPPER` / `PCR_ACCOUNT_SCOPE_PEPPER` | 邮箱索引摘要与账号隔离哈希服务端盐值 | 生产环境启动必填密钥；仅非生产允许本地开发兜底 | `docs/backend_system_design.md` |
+| `PCR_ENABLE_DEBUG_PASSWORD_LOGIN` / `PCR_DEV_SEED_ACCOUNTS` / `PCR_DEV_EXPOSE_EMAIL_CODE` | 本机调试密码登录、开发测试种子账号与验证码回显开关 | 仅限 `local` 联调；列入 `FORBIDDEN_PRODUCTION_FLAGS`，生产开启立即阻断启动 | 本文档 / `docs/backend_system_design.md` |
 | `PCR_DOCKER_BFF_PORT` / `PCR_DOCKER_ORCHESTRATOR_PORT` / `PCR_DOCKER_WORKBENCH_PORT` | 宿主机映射端口覆盖变量 | 默认 `8787` / `8788` / `5179`；并发验证时可覆盖为非冲突端口 | 本文档 |
 | `PCR_WORKBENCH_HOST` / `PCR_BFF_PROXY_TARGET` | 测试台架前端监听地址与反向代理目标 | 宿主机默认 `127.0.0.1` 与 `http://127.0.0.1:8787`；容器内分别设为 `0.0.0.0` 与 `http://backend-bff:8787` | 本文档 |
 | `PCR_SENTRY_DSN_BFF` / `PCR_SENTRY_DSN_ORCHESTRATOR` | 后端对接本区自建 GlitchTip 的 Sentry 协议 DSN | 双区独立配置，严禁跨区混用或硬编码入镜像；未配置时默认静默关闭云端错误上报 | 本文档 / `docs/sdd.md` |
@@ -54,7 +58,7 @@
 ## 三、核心部署与容器联调强制约束
 
 ### 3.1 环境、纯净网关与角色进程隔离红线
-* **生产 `bff` 物理零 `/v2/ops/*` 路由**：收敛后的正式客户端网关角色进程（`bff`）在入口代码中**物理不包含任何 `/v2/ops/*` 路由注册**，仅挂载客户端正式接口（`/healthz`、`/v2/bootstrap/*`、`/v2/auth/*`、`/v2/account/*`、`/v2/onboarding/*`、`/v2/streams/*`、`/v2/billing/*` 等），任意环境下请求 `/v2/ops/*` 恒返回 `404`。过渡期尚未完成切流前，既有 `backend-bff/Dockerfile` 必须维持 `NODE_ENV=production` 与 `PCR_ENABLE_OPS_ROUTES=0` 默认门禁（受 `scripts/lint-redlines.mjs` 静态拦截保护）。
+* **生产 `bff` 物理零 `/v2/ops/*` 路由**：收敛后的正式客户端网关角色进程（`bff`）在入口代码中**物理不包含任何 `/v2/ops/*` 路由注册**，仅挂载客户端正式接口（`/healthz`、`/v3/auth/*`、`/v3/account/*`、`/v3/feed/*`、`/v3/onboarding/*`、`/v3/streams/*`、`/v3/billing/*` 等），任意环境下请求 `/v2/ops/*` 恒返回 `404`。过渡期尚未完成切流前，既有 `backend-bff/Dockerfile` 必须维持 `NODE_ENV=production` 与 `PCR_ENABLE_OPS_ROUTES=0` 默认门禁（受 `scripts/lint-redlines.mjs` 静态拦截保护）。
 * **独立 `testbench-runner` 严格限于 `local` 与 `staging`**：研发测试台架运行器 `testbench-runner` 与前端 `testbench-web`（及过渡期 `tools/workbench/web`）仅允许运行于 `APP_ENV=local`（本机实验态，通过 `docker-compose.yml` 的 `dev` profile 或宿主机开发启动）或与生产数据完全物理隔离的 `APP_ENV=staging`（预发只读门禁态，签发 `JWS` 门禁证明），**严禁部署至生产环境或访问生产数据库/对象存储**；若在 `APP_ENV=production` 下误启动 `testbench-runner`，进程必须在初始化阶段立即拒绝退出。
 * **独立 `admin-api` 前置零信任网关与受限数据库角色**：管理端作为同仓独立角色进程 `admin-api` 单独部署，不与面向公网客户端的 `bff` 共享入口路由或数据库连接池；前端 `admin-web` 托管于受控内部静态入口并强制前置企业零信任身份网关（Zero Trust Access），后端 `admin-api` 独占使用 PostgreSQL 列级受限角色 `admin_limited`（物理禁读加密正文列 `*_enc` 与每用户密钥表 `user_keys`），配合单人多角色显式切换、硬件 `Passkey` 重验与独立告警通道运行。
 
@@ -112,7 +116,7 @@
 本机 Docker 全栈联调通过后，迁移至云端生产环境与提交应用商店发布前须逐项核验以下事项：
 
 * **镜像架构对齐**：Apple Silicon 本机默认构建 `linux/arm64` 镜像；若目标云平台为 x86 架构，须通过 `docker buildx build --platform linux/amd64`（或多架构清单）构建并推送镜像。
-* **纯净 `bff` 零调试路由与 `testbench-runner` 环境阻断验证**：生产部署后对 `bff` 请求 `GET /v2/ops/users` 与 `GET /v2/ops/reports/dashboard` 必须返回 `404`，同时 `GET /healthz` 与 `GET /v2/bootstrap/auth-config` 返回 `200`；确认生产集群未部署 `testbench-runner` 与 `testbench-web`。
+* **纯净 `bff` 零调试路由与 `testbench-runner` 环境阻断验证**：生产部署后对 `bff` 请求 `GET /v2/ops/users` 与 `GET /v2/ops/reports/dashboard` 必须返回 `404`，同时 `GET /healthz` 返回 `200`（已认证请求 `GET /v3/onboarding/samples` 返回 `200`、未认证返回 `401`）；确认生产集群未部署 `testbench-runner` 与 `testbench-web`。
 * **`admin-api` 零信任接入与 `admin_limited` 权限核验**：确认 `admin-api` 仅经零信任网关可达、公网直连被拒；验证 `admin_limited` 数据库账号查询加密列 `*_enc` 与 `user_keys` 被 PostgreSQL 引擎直接拒绝，且已注入有效的 `Ed25519` 配置包验签公钥与独立告警通道。
 * **OIDC 强制验签与云原生密钥就绪**：确认生产环境变量已配置 `PCR_OIDC_JWKS_VERIFY=1`、正式 `appleAudiences` / `googleAudiences` / X `client_id`、区域 KMS 密钥 ID 与独立数据库迁移已完成执行。
 * **真实发信域名认证**：自有域名已在目标邮件/短信服务商完成 SPF、DKIM、DMARC 解析校验，并实测向外部邮箱发送验证码成功。

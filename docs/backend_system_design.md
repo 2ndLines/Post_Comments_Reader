@@ -28,15 +28,16 @@
 ### 1.2 文档元数据与版本履历
 
 * **文档名称**：Post&Comments Reader 后端系统设计文档（Backend SDD）
-* **版本号**：`v1.2.0`
-* **修订日期**：`2026-11-26`
-* **关联上位与同级文档**：`docs/sdd.md`（v2.9.0）、`admin-console/docs/admin_sdd.md`（v1.2.0）、`docs/deployment_and_docker_spec.md`（v1.2.0）、`docs/superpowers/plans/2026-11-26-fullstack-architecture-convergence-plan.md`、`contracts/`
+* **版本号**：`v1.3.0`
+* **修订日期**：`2026-11-27`
+* **关联上位与同级文档**：`docs/sdd.md`（v3.0.0）、`admin-console/docs/admin_sdd.md`（v1.2.0）、`docs/deployment_and_docker_spec.md`（v1.3.0）、`docs/superpowers/plans/2026-11-26-fullstack-architecture-convergence-plan.md`、`contracts/`
 
 | 版本号 | 发布日期 | 变更类型 | 核心架构变更说明 |
 | :--- | :--- | :--- | :--- |
 | **v1.0.0** | 2026-11-25 | 初始基线 | 确立全 TypeScript 分层架构、统一底层管线、对象标签治理、双域缓存与统一额度池模型。 |
 | **v1.1.0** | 2026-11-26 | 防超前合成修订 | 新增 SSE 滑动窗口按需预取（$W_{\text{ahead\_sec}}$ / $N_{\text{ahead\_max}}$）、低水位续拉、暂停超时断流与跳段禁回填前段约束。 |
 | **v1.2.0** | 2026-11-26 | **全栈架构融合收敛定案** | **1. 纯净网关与独立测试运行器**：正式 `bff` 物理移除全部 `/v2/ops/*` 路由；研发调试与门禁收敛至独立 `testbench-runner`（基于库级 `PipelineHooks`、`APP_ENV=local` 实验态 vs `APP_ENV=staging` 只读门禁态及 `JWS` 门禁证明签发）；管理端独立为同仓 `admin-api` 角色进程。<br>**2. 云原生加密存储与密码学擦除**：明确 `PostgreSQL + Drizzle ORM + Redis + 区域对象存储 + 每用户 DEK` 方案，注销时销毁 `user_keys` 中的 `DEK` 实现密码学擦除。<br>**3. 滑动窗口版本锁与公共缓存计费**：引入 `controller_epoch` 与 `demand_revision` 单调 CAS 校验防并发重连冲突；明确整数毫点（`*_mc`）核算及跨账号命中 `PUBLIC` 公共缓存免扣文本/翻译、按档位语音费率扣点规则（受 `charge_shared_cache_hit` 控制，底层厂商成本记 `0`）。<br>**4. 语音入口校验与在线单遍编码**：升级长度前缀 `uint32_be` 指纹、TTS 入口送音文本摘要重算 `server_text_sha256`、离线音色增益标定 $G_{\text{voice\_db}}$ + 在线单遍 `-1 dBTP` 真峰值限幅 + 双区隐式水印 + `AAC (.m4a)` 输出。 |
+| **v1.3.0** | 2026-11-27 | **客户端 v3 网关模块收敛** | 新增 `apps/server/src/modules/client-gateway/` 统一承接 `/v3/*` 客户端鉴权、账号摘要（`remaining_mc` / `granted_mc`）、偏好同步（`playback_style`）、推荐流/个人帖与 `DELETE /v3/account/erasure`；会话密钥 `session_key_enc` 经每用户 DEK 加密落库并支撑每会话区域绑定 HMAC v3 验签；认证 TTL、重试阈值与 Pepper 全部参数化并纳入生产启动 Fail-Closed 拦截。 |
 
 * **已确认架构定案**：
   * **后端统一技术栈与角色分离**：全 TypeScript（`Node.js LTS` + `Hono` + `Zod` + `Drizzle ORM`），底层基础设施为 `PostgreSQL` + `Redis` + 兼容 S3 协议区域对象存储 + 区域 KMS。实验性 `backend-bff/python/` 与 `eval/verify_python_bff_stream.py` 已清理归档，既有 `backend-orchestrator` 分阶段平滑迁入统一工程 `apps/server/`，并按独立入口进程分离 `bff`（纯净客户端网关）、`admin-api`（受限管理端）与外部 `testbench-runner`（测试与门禁运行器）。
@@ -91,7 +92,7 @@
 ```mermaid
 flowchart TD
   subgraph L1["L1 角色进程入口层 (按启动角色物理分离 · 服务端硬编码注入 caller_source)"]
-    C_API["纯净客户端网关进程 (bff)<br/>仅 /v2/streams/* /v2/auth/* /v2/account/* /v2/billing/*<br/>物理零 /v2/ops/* 路由"]
+    C_API["纯净客户端网关进程 (bff)<br/>仅 /v3/streams/* /v3/auth/* /v3/account/* /v3/feed/* /v3/onboarding/* /v3/billing/*<br/>物理零 /v2/ops/* 路由"]
     A_API["管理端角色进程 (admin-api · 零信任网关后)<br/>PostgreSQL admin_limited 角色<br/>配置灰度 / 推荐流预热 / 运维闭环"]
     T_API["独立测试台架运行器 (testbench-runner)<br/>仅限 APP_ENV=local 或 staging<br/>库级 PipelineHooks / 门禁与 JWS 证明"]
   end
@@ -128,8 +129,8 @@ flowchart TD
   CACHE_COORD --> PUB_CACHE
   CACHE_COORD --> PRIV_CACHE
   METER --> CORE_DB
-  C_API -->|"DELETE /v2/account/erasure (销毁 DEK)"| PRIV_CACHE
-  C_API -->|"DELETE /v2/account/erasure"| CORE_DB
+  C_API -->|"DELETE /v3/account/erasure (销毁 DEK)"| PRIV_CACHE
+  C_API -->|"DELETE /v3/account/erasure"| CORE_DB
 ```
 
 ---
@@ -153,8 +154,8 @@ flowchart TD
 
 | 对象标签枚举值 | 所属角色进程与接入面 | 底层触发模型 | 熔断器隔离策略 | 用户额度池策略 |
 | :--- | :--- | :--- | :--- | :--- |
-| `client_stream_plan` | `bff` 正式客户端 `/v2/streams/orchestrate` | 文本模型基座 | 计入生产熔断器 | 核销用户统一毫点池 |
-| `client_stream_tts` | `bff` 正式客户端 `/v2/streams/orchestrate` | 语音模型基座 | 计入生产熔断器 | 核销用户统一毫点池 |
+| `client_stream_plan` | `bff` 正式客户端 `/v3/streams/orchestrate` | 文本模型基座 | 计入生产熔断器 | 核销用户统一毫点池 |
+| `client_stream_tts` | `bff` 正式客户端 `/v3/streams/orchestrate` | 语音模型基座 | 计入生产熔断器 | 核销用户统一毫点池 |
 | `workbench_clean` | `testbench-runner` 清洗核验 | 仅规则预处理 | 不涉及厂商熔断 | 不扣费 |
 | `workbench_translate` | `testbench-runner` 跨语种译制核验 | 文本模型基座 | 独立测试统计，不触发生产熔断 | 记入研发测试账单 |
 | `workbench_script_gen` | `testbench-runner` 多槽位脚本生成 | 文本模型基座 | 独立测试统计，不触发生产熔断 | 记入研发测试账单 |
@@ -171,7 +172,7 @@ flowchart TD
 
 * **双运行模式**：
   * **白盒分步检查模式（`inspect`）**：基于 `PipelineHooks` 逐环节捕获清洗结果、重排得分、翻译回检、合规机审与声学指标，支持 `stopAt` 指定截断点（例如 `stopAt: "moderation"` 命中拦截即终止，下游语音调用次数严格为 `0`）。
-  * **黑盒客户端实流模式（`e2e-client`）**：携带真实测试账号 Bearer 令牌与 HMAC 签名调用真实 `bff` 的 `POST /v2/streams/orchestrate`，端到端验证 SSE 版本化滑动窗口续拉（`controller_epoch` / `demand_revision`）、`start_unit_id` 跳段起播、订阅通知与暖缓存复听。
+  * **黑盒客户端实流模式（`e2e-client`）**：携带真实测试账号 Bearer 令牌与 HMAC 签名调用真实 `bff` 的 `POST /v3/streams/orchestrate`，端到端验证 SSE 版本化滑动窗口续拉（`controller_epoch` / `demand_revision`）、`start_unit_id` 跳段起播、订阅通知与暖缓存复听。
 * **双环境权限硬隔离**：
   * **`APP_ENV=local`（本机实验态）**：开放提示词在线覆盖对比、自动进化实验、草稿厂商密钥试听与音色离线增益标定，并提供本地受控导出接口将调优定稿写回仓库 `config/` 目录提交 Git 评审。
   * **`APP_ENV=staging`（预发只读门禁态）**：强制锁定只读 Git 配置源与黄金/对抗样本库（拒绝任何未入库提示词覆盖或临时草稿密钥）；内置分级预算守卫硬熔断单次运行（$B_{\text{run\_micros}}$）、单次套件（$B_{\text{suite\_micros}}$）与单区单日（$B_{\text{day\_micros}}$）真实厂商花费；串联 `promptfoo` 对抗评测、语音回识别（ASR）字错率校验与必败反例集（篡改摘要、注入漏逸、相邻撞音拦截率必须为 `100%`）；**仅当全部必选门禁通过且必败反例全部拦截时**，签发绑定 `git_sha`、`config_version`、`region` 与 `report_sha256` 的加密 **`JWS` 门禁证明**，作为管理后台发布 `Ed25519` 签名配置包的强制前置凭据。
@@ -203,7 +204,7 @@ sequenceDiagram
   participant TTS as L3 语音模型基座
   participant L4 as L4 双域加密缓存与毫点账本
 
-  Client->>L1: POST /v2/streams/orchestrate (可选 start_unit_id / resume_cursor / controller_epoch / demand_revision)
+  Client->>L1: POST /v3/streams/orchestrate (可选 start_unit_id / resume_cursor / controller_epoch / demand_revision)
   L1->>L1: 鉴权 / HMAC防篡改 / 区域校验 / 硬编码注入 caller_source
   L1->>L2: 进入统一编排管线
   L2->>L4: 校验账户状态、FUP 频控、毫点余额 Q_pool_mc 预检与版本 CAS
@@ -315,7 +316,7 @@ sequenceDiagram
 
 ### 6.2 每用户 `DEK` 密码学擦除与账号注销闭环（GDPR / 隐私合规）
 
-触发 `DELETE /v2/account/erasure` 时，数据层必须以同一用户标识与 $H_{\text{acct}}$ 执行**密码学擦除（Cryptographic Erasure）**原子级联清理：
+触发 `DELETE /v3/account/erasure` 时，数据层必须以同一用户标识与 $H_{\text{acct}}$ 执行**密码学擦除（Cryptographic Erasure）**原子级联清理：
 * 立即吊销该账号全部会话令牌（后续请求即刻返回 `401 AUTH_REVOKED`）；
 * **立即物理销毁 `user_keys` 表中该用户的独立 `DEK`**：即使对象存储或冷备中存在尚未异步回收的私有密文残片，也在密码学意义上即刻永久不可解密；
 * 异步物理清理该账号在 `PRIVATE` 对象存储前缀下的全部加密文本缓存与加密音频切片；
@@ -384,7 +385,7 @@ stateDiagram-v2
   * 当用户 B 命中由其他账号或推荐流预热生成的有效 `PUBLIC` 公共缓存切片时，未实际执行的文本编排与翻译环节**零扣点（`0`）**；
   * 当配置项 `charge_shared_cache_hit = true` 时，仅按用户 B 当前账户档位的语音合成费率扣减对应语音毫点 $\Delta Q_{\text{tts\_mc}}$，同时底层 `vendor_usage` 上游厂商调用次数与真实算力成本严格记为 `0`；
   * 当配置项 `charge_shared_cache_hit = false` 时，用户侧语音扣点同步置 `0`。
-* **本人有效复听与静态样帖零扣点**：本人端侧加密音频缓存复听、本人有效期内已结算回执命中的云端存活切片（含本人 `PRIVATE` 加密缓存与本人已结算 `PUBLIC` 切片）以及官方预置只读静态样帖（`/v2/onboarding/samples`），均保持**零扣点且底层成本为 `0`**；若缓存过期失效或用户修改偏好触发重生成，则按新任务正常核销。
+* **本人有效复听与静态样帖零扣点**：本人端侧加密音频缓存复听、本人有效期内已结算回执命中的云端存活切片（含本人 `PRIVATE` 加密缓存与本人已结算 `PUBLIC` 切片）以及官方预置只读静态样帖（`/v3/onboarding/samples`），均保持**零扣点且底层成本为 `0`**；若缓存过期失效或用户修改偏好触发重生成，则按新任务正常核销。
 * **防超前合成误扣保护**：计费核销严格与滑动窗口预取上限（$W_{\text{ahead\_sec}}$ / $N_{\text{ahead\_max}}$）、双版本锁（`controller_epoch` / `demand_revision`）及连接活性绑定；未达续拉条件、连接已断开或跳段跳过的前段严禁提前合成并扣减 $Q_{\text{pool\_mc}}$。
 * **周期自动刷新与幂等授予**：账本持久化每个账户的当前计费周期标识（自然月或订阅周期），免费档与付费档跨周期时自动幂等重置周期额度；内购回执校验严格基于交易唯一 ID 幂等入账，禁止重放刷额。
 * **非终端来源免扣用户池**：`admin_feed_summarize`、`admin_feed_warmup`、`workbench_tts_audition`、`workbench_prompt_evolve` 与 `ops_llm_probe` 仅记入平台分标签财务账单，绝不扣减终端用户额度池。

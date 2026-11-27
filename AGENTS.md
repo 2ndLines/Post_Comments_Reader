@@ -35,5 +35,7 @@
   * 自测严禁占用常驻端口（`8787`、`8788`、`8791`、`5178`、`5179`），一律使用内存实例（`app.request()`）或动态临时端口（`127.0.0.1:0`，`finally` 销毁）。
   * **编译前置快检（`make precheck`）**：主分支合入多模块改动或跨文件重构后，必须先运行 `make precheck`（`node scripts/precheck-compile.mjs`）一次性清空全部静态红线、TypeScript 与 Swift 编译错误，再执行单次 `git commit` 触发含模拟器单测的完整门禁，严禁将重型提交钩子当作编译试错循环。
   * **增量快检 vs 阶段总检**：子代理开发与审查期间仅执行本模块增量校验与静态红线扫描（`node scripts/harness/run-gate.mjs --suite <模块>`）；跨端全量回归门禁（`--suite all`）收敛在阶段收尾合入节点集中执行。
+* **契约先行与跨端路由强对齐**：所有正式客户端、管理端与测试台架路由须先在 `packages/contracts/src/routes.ts` 声明并运行 `pnpm contracts:gen` 生成双端常量（含 iOS `ConvergedApiRoute`）；严禁在 `ios/` 或 `apps/admin-web/src` 手写路径字面量；所有路由surface改动须通过 `make verify-api-routes`（已接入 `make lint`、`make precheck` 与 Worktree 快检）校验真实进程冒烟与端到端对齐。
+* **测试命名诚实性纪律**：使用 `MockTransport` 或内存替身隔离网络层的测试严禁命名为 `*IntegrationTests`，必须准确命名为 `*ComponentTests` 或 `*MockTransport*Tests`；真实进程起服联调测试统一置于 `tests/e2e/`。
 * **风险分级审查与分层模型路由**：脚手架、文档同步与纯静态配置由确定性脚本门禁直接准出；涉及计费账本、认证授权、密码学擦除与并发流控状态机的任务执行独立对抗审查（单任务返工上限 `1` 轮）。模型指派严格按复杂度分层：`flash_lite`（`/swarm` 对应 `Hydrogen`）仅限零写入只读盘点或单文件纯机械替换，严禁指派新建多文件、跨组件状态接线或编写测试套件任务；独立单模块视图与常规单测增补使用 `flash`；并发流控、安全密码学与跨模块深度耦合集成统一使用 `inherit`。
 * **错题本与自动本地提交**：开工前必读 `.agents/mistakes/MISTAKE_LEDGER.md` 及 `.agents/skills/worker-tdd-loop/SKILL.md` 的前置防御清单；发生返工须归档 `pattern_id`，同一 `pattern_id` 累计超过 `3` 次即晋升写入规则文件。每项任务通过门禁验收后立即执行本地 `git add` 与 `git commit`（严禁 `--no-verify`，未经用户明确指令不执行 `git push`）。

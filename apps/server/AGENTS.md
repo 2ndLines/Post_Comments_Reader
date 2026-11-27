@@ -1,9 +1,10 @@
 # Unified Server 编码与安全规约（`apps/server`）
 
 ## 1. 角色入口物理分离与架构边界
-* **多入口同库隔离**：正式客户端网关（`src/entry/bff.ts`）物理禁止注册或引用任何 `/v2/ops/*` 路由；管理端入口（`src/entry/admin-api.ts`）独立进程运行并强制使用列级受限数据库角色；流水线核心经 `./pipeline` 与 `./ops-ports` 导出供 `apps/testbench/runner` 进程内调用。
+* **多入口同库隔离**：正式客户端网关（`src/entry/bff.ts`）统一挂载 `/v3/*` 客户端契约路由（含 `DELETE /v3/account/erasure`），物理禁止注册或引用任何 `/v2/ops/*` 路由；管理端入口（`src/entry/admin-api.ts`）独立进程运行并强制使用列级受限数据库角色；流水线核心经 `./pipeline` 与 `./ops-ports` 导出供 `apps/testbench/runner` 进程内调用。
+* **每会话请求签名（HMAC v3）**：强制签名路由（`DELETE /v3/account/erasure`、`POST /v3/streams/orchestrate`）使用与 iOS 端一致的每会话区域绑定 HMAC v3 规范串（`UPPER(METHOD)\nPATH\nREGION\nTIMESTAMP_SEC\nNONCE\n` 拼接原始体 UTF-8 字节，密钥为解密后的 `requestSigningKey`）。
 * **服务端硬编码来源标签**：进入编排、模型基座与熔断器的请求必须由入口层硬编码注入封闭枚举 `callerSource`，严禁信任客户端请求头或请求体自报来源；测试台架流量（`workbench_*`）的错误严禁计入生产熔断器。
-* **生产启动默认阻断（Fail-Closed）**：当 `NODE_ENV === "production"` 时，若未开启 `OIDC` / `StoreKit` 验签、缺失区域签名密钥或混入开发默认密钥，服务启动阶段必须立即抛错终止。
+* **生产启动默认阻断（Fail-Closed）**：当 `NODE_ENV === "production"` 时，若未开启 `OIDC` / `StoreKit` 验签、缺失区域签名密钥或 `PCR_EMAIL_HASH_PEPPER` / `PCR_ACCOUNT_SCOPE_PEPPER`、或混入开发默认密钥与调试开关（`PCR_ENABLE_DEBUG_PASSWORD_LOGIN=1`、`PCR_DEV_SEED_ACCOUNTS=1`），服务启动阶段必须立即抛错终止。
 
 ## 2. 身份剥离、双域加密存储与双层毫点账本
 * **编排与模型层零用户身份**：`src/modules/{editorial,llm-substrate,tts-substrate}/` 内严禁出现 `userId` 或 `user_id` 标识符，仅允许传递 `ephemeralTaskId`。
