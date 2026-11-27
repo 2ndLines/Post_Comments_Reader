@@ -1,9 +1,0 @@
-{
-  "extends": "@pcr/tooling/tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["ES2023"],
-    "types": ["node"],
-    "allowImportingTsExtensions": true
-  },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "tests/**/*.ts"]
-}

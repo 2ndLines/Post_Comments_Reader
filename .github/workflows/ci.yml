@@ -19,44 +19,10 @@ jobs:
         run: |
           node scripts/lint-redlines.mjs
           node --test scripts/check-workspace-deps.test.mjs
+          node --test scripts/check-harness-rules.test.mjs
 
-  backend-and-orchestrator:
-    name: Backend BFF & AI Orchestrator
-    runs-on: ubuntu-latest
-    needs: contracts-and-redlines
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: 'pnpm'
-          cache-dependency-path: pnpm-lock.yaml
-      - uses: astral-sh/setup-uv@v5
-      - name: Install Workspace Dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Verify Backend BFF
-        working-directory: backend-bff
-        run: |
-          pnpm run lint
-          pnpm run typecheck
-          pnpm test
-      - name: Install & Verify AI Orchestrator
-        working-directory: backend-orchestrator
-        run: |
-          uv sync --frozen
-          uv run ruff check .
-          uv run mypy --strict src tests
-          uv run pytest -q
-      - name: Enforce Anti-False-Green Coverage Floors & Canaries
-        run: node scripts/harness/verify-anti-false-green.mjs --scope all
-      - name: Run Golden Evaluation Gate
-        run: |
-          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
-          node --experimental-transform-types --no-warnings eval/run_eval.mjs
-
-  admin-and-workbench:
-    name: Admin Console & Workbench Web / Extension Gate
+  converged-monorepo-verify:
+    name: Converged Packages, Server, Admin Web & Testbench Gates
     runs-on: ubuntu-latest
     needs: contracts-and-redlines
     steps:
@@ -69,35 +35,31 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - name: Install Workspace Dependencies
         run: pnpm install --frozen-lockfile
-      - name: Verify Shared Packages (@pcr/tooling, @pcr/canonical-spec, @pcr/contracts, @pcr/config-schema) & Contracts Sync
+      - name: Install FFmpeg for Acoustic Gates
+        run: command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+      - name: Verify Contracts Codegen, Lint, Typecheck & Unit/Integration Suites
         run: |
           pnpm contracts:check
-          pnpm --filter "./packages/*" run lint
-          pnpm --filter "./packages/*" run typecheck
-          pnpm --filter "./packages/*" test
-      - name: Verify Admin Console (Server & Web)
+          pnpm verify
+          pnpm --filter @pcr/admin-web run build
+          pnpm --filter @pcr/testbench-web run build
+      - name: Run Testbench Dual-Region Smoke Gates & Anti-False-Green Coverage/Canaries
         run: |
-          pnpm --dir admin-console/server run lint
-          pnpm --dir admin-console/server run typecheck
-          pnpm --dir admin-console/server test
-          pnpm --dir admin-console/web run lint
-          pnpm --dir admin-console/web run typecheck
-          pnpm --dir admin-console/web test
-          pnpm --dir admin-console/web run build
-      - name: Verify Workbench Web & Extension
-        run: |
-          node scripts/harness/run-gate.mjs --suite workbench-web
-          node scripts/harness/run-gate.mjs --suite workbench-ext
+          APP_ENV=local pnpm testbench gates --region cn --suite smoke
+          APP_ENV=local pnpm testbench gates --region intl --suite smoke
+          node scripts/verify-converged-anti-false-green.mjs --scope all
+      - name: Run Golden Evaluation & FFmpeg Acoustic Gate
+        run: node --experimental-transform-types --no-warnings eval/run_eval.mjs
 
   ios-build-and-test:
-    name: iOS Client & ShareExtension Gate
+    name: iOS Dual-Bundle (CN & Intl) Client & ShareExtension Gate
     runs-on: macos-15
     needs: contracts-and-redlines
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen & SwiftLint
         run: brew install xcodegen swiftlint
-      - name: Lint & Test iOS Targets
+      - name: Lint, Build, Test Dual Schemes & Verify CN Binary Isolation
         run: |
           cd ios && swiftlint lint --strict
           xcodegen generate

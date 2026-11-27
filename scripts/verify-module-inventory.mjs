@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * System Module Inventory & Dependency Verification Entry (SDD v2.9 / Backend SDD v1.2).
- * Scans actual source/test deliverables for Frontend (iOS) & Backend modules,
+ * Scans actual source/test deliverables for Frontend (iOS) & Converged TypeScript Monorepo modules,
  * enforces absence of deprecated transition artifacts and spec convergence invariants,
  * runs fast redline/contract validation, and optionally executes live checks (--run-checks).
  */
@@ -19,22 +19,23 @@ const MODULES = [
     id: 'F1',
     side: '前端 (iOS)',
     name: '跨进程公共底座与安全存储 (SharedKit)',
-    status: '核心已完结（系统 Keychain 含内存测试仓）',
+    status: '已收敛交付（含统一毫点契约与内存钥匙串测试仓）',
     requiredFiles: [
       'ios/SharedKit/Models/DomainModels.swift',
       'ios/SharedKit/Protocols/ServiceProtocols.swift',
+      'ios/SharedKit/Protocols/AccountProtocols.swift',
       'ios/SharedKit/Security/InboxEnvelopeCrypto.swift',
       'ios/SharedKit/Security/KeychainVault.swift',
       'ios/SharedKit/Storage/EncryptedPostStore.swift',
       'ios/Tests/SharedKitTests/SharedKitTests.swift'
     ],
-    verifyCmd: 'IOS_SIM_NAME="iPhone 18 Pro Max" make test-ios'
+    verifyCmd: 'make test-ios'
   },
   {
     id: 'F2',
     side: '前端 (iOS)',
-    name: '安全采集、分享抢抓与预处理 (ShareExtensionCore / IngestKit)',
-    status: '核心已完结（WebKit/ASR 含端侧测试桩）',
+    name: '安全采集、分享抢抓与非持久网页凭证闭环 (ShareExtensionCore / IngestKit)',
+    status: '已收敛交付（nonPersistent WKWebView + Keychain 闭环 + 沙盒扫描）',
     requiredFiles: [
       'ios/ShareExtension/ShareExtensionEntrypoint.swift',
       'ios/ShareExtension/Core/OutboundURLSecurityValidator.swift',
@@ -44,138 +45,131 @@ const MODULES = [
       'ios/ShareExtension/Core/ShareExtensionGrabCoordinator.swift',
       'ios/IngestKit/InboxConsumerCoordinator.swift',
       'ios/IngestKit/OnDemandWebKitExtractor.swift',
+      'ios/IngestKit/OnDemandWebKitExtractor+SandboxAudit.swift',
+      'ios/IngestKit/SystemWebKitContainer.swift',
       'ios/IngestKit/VideoChapterPipeline.swift',
-      'ios/IngestKit/VoiceActivityDetector.swift',
       'ios/Tests/IngestKitTests/SSRFAndBoundedTransportTests.swift',
-      'ios/Tests/IngestKitTests/ShareExtensionGrabCoordinatorTests.swift',
-      'ios/Tests/IngestKitTests/InboxConsumerAndWebKitExtractorTests.swift',
-      'ios/Tests/IngestKitTests/DOMCleaningAndVideoChapterTests.swift'
+      'ios/Tests/IngestKitTests/EphemeralWebKitCookieVaultTests.swift'
     ],
-    verifyCmd: 'make lint-redlines && PCR_AGENT_ROLE=ios-ingest make test-ios'
+    verifyCmd: 'make lint-redlines && make test-ios'
   },
   {
     id: 'F3',
     side: '前端 (iOS)',
-    name: '流式核验、混音与盲操隐私引擎 (AudioEngine)',
-    status: '核心已完结（系统离线语音与网络传输支持注入测试）',
+    name: '流式滑动窗口、离线翻译与统一混音引擎 (AudioEngine)',
+    status: '已收敛交付（iOS 18 离线翻译 + 低水位续拉 + 暂停超时主动断流）',
     requiredFiles: [
       'ios/App/AudioEngine/RegionalSecurityAndAuth.swift',
       'ios/App/AudioEngine/RequestHmacSigner.swift',
-      'ios/App/AudioEngine/OnboardingSampleLoader.swift',
       'ios/App/AudioEngine/SseStreamingOrchestrationClient.swift',
       'ios/App/AudioEngine/IntegrityAssertionGate.swift',
       'ios/App/AudioEngine/EncryptedAudioCacheStore.swift',
       'ios/App/AudioEngine/AudioMixerPipeline.swift',
-      'ios/App/AudioEngine/AudioAgcAndLimiter.swift',
       'ios/App/AudioEngine/LocalReadingCoordinator.swift',
+      'ios/App/AudioEngine/SystemLocalTextTranslator.swift',
       'ios/App/AudioEngine/PlaybackEngine.swift',
-      'ios/App/AudioEngine/RemoteCommandRouter.swift',
-      'ios/App/AudioEngine/BookmarkAndPrivacyGuard.swift',
-      'ios/Tests/AudioEngineTests/RegionalSecurityAndSseTests.swift',
-      'ios/Tests/AudioEngineTests/IntegrityAndAudioMixerTests.swift',
-      'ios/Tests/AudioEngineTests/OfflineFallbackRemoteAndPrivacyTests.swift',
-      'ios/Tests/AudioEngineTests/AudioEngineEdgeCaseTests.swift'
+      'ios/App/AudioEngine/PlaybackEngine+SlidingWindow.swift',
+      'ios/Tests/AudioEngineTests/SlidingWindowAndOfflineTranslationTests.swift'
     ],
-    verifyCmd: 'PCR_AGENT_ROLE=ios-audio make test-ios'
+    verifyCmd: 'make test-ios'
   },
   {
     id: 'F4',
     side: '前端 (iOS)',
-    name: '可视化界面表现与顶层装配 (Features / ShareExt UI)',
-    status: '已实现核心视图与 XCUITest 入口（按 iOS 18.0+ 双 Bundle ID 演进）',
+    name: '双独立安装包隔离、额度说明与备案界面 (AppShell / Features)',
+    status: '已收敛交付（iOS 18.0+ CN/Intl 双 Bundle ID + 国区零 Firebase）',
     requiredFiles: [
-      'ios/App/AppShell/AppRootView.swift',
-      'ios/App/Features/Home/HomeView.swift',
-      'ios/App/AppShell/PostCommentsReaderApp.swift'
+      'ios/Config/Base.xcconfig',
+      'ios/Config/CN.xcconfig',
+      'ios/Config/Intl.xcconfig',
+      'ios/App/AppShell/Diagnostics/RegionBundleProfile.swift',
+      'ios/App/Features/Quota/QuotaUsageGuideView.swift',
+      'ios/App/Features/Settings/ModelFilingDisclosureView.swift',
+      'ios/Tests/FeaturesTests/RegionBundleIsolationTests.swift',
+      'ios/Tests/FeaturesTests/QuotaGuideAndFilingViewTests.swift',
+      'scripts/verify-ios-cn-binary.sh'
     ],
-    verifyCmd: 'make test-ios-ui'
+    verifyCmd: 'bash scripts/verify-ios-cn-binary.sh && make test-ios'
   },
   {
     id: 'B1',
     side: '后端 (TS)',
-    name: '区域 BFF、防套利计量与 PAL 语音网关 (backend-bff)',
-    status: '核心已完结（Redis/R2/TTS 当前接本地适配器）',
+    name: '跨端契约、纯净网关、统一毫点账本与双域存储 (@pcr/contracts & @pcr/server)',
+    status: '已收敛交付（零 /v2/ops 路由 + 按需滑动窗口 + 每用户 DEK 密码学擦除）',
     requiredFiles: [
-      'backend-bff/src/domain/contracts.ts',
-      'backend-bff/src/domain/metering.ts',
-      'backend-bff/src/domain/voice-assigner.ts',
-      'backend-bff/src/ports/index.ts',
-      'backend-bff/src/pipeline/security-gate.ts',
-      'backend-bff/src/pipeline/hedged-tts.ts',
-      'backend-bff/src/pipeline/stream-session.ts',
-      'backend-bff/src/pipeline/gdpr-erasure.ts',
-      'backend-bff/src/adapters/local/auth-hmac.ts',
-      'backend-bff/src/adapters/local/dual-domain-cache.ts',
-      'backend-bff/src/adapters/local/http-orchestrator-bridge.ts',
-      'backend-bff/src/index.ts',
-      'backend-bff/tests/auth-replay-hmac.test.ts',
-      'backend-bff/tests/dual-domain-cache.test.ts',
-      'backend-bff/tests/hedged-tts-and-sse.test.ts',
-      'backend-bff/tests/metering-arbitrage.test.ts',
-      'backend-bff/tests/voice-assigner.test.ts'
+      'packages/canonical-spec/src/index.ts',
+      'packages/contracts/src/index.ts',
+      'packages/config-schema/src/index.ts',
+      'apps/server/src/entry/bff.ts',
+      'apps/server/src/modules/quota/index.ts',
+      'apps/server/src/modules/stream-coordinator/index.ts',
+      'apps/server/src/modules/erasure/index.ts',
+      'apps/server/src/platform/index.ts',
+      'apps/server/tests/bff-zero-ops-routes.test.ts',
+      'apps/server/tests/quota-unified-pool.test.ts',
+      'apps/server/tests/stream-window-backpressure.test.ts',
+      'apps/server/tests/int/storage-and-erasure.int.test.ts'
     ],
-    verifyCmd: 'make lint-bff && make test-bff'
+    verifyCmd: 'pnpm --filter @pcr/server test'
   },
   {
     id: 'B2',
-    side: '后端 (Py)',
-    name: 'AI 安全编排、重排算子与在线门禁 (backend-orchestrator)',
-    status: '核心已完结（模型/译制/合规当前接确定性离线适配器）',
+    side: '后端 (TS)',
+    name: '同进程编排、模型调用基座与在线流式门禁 (@pcr/server/editorial & substrates)',
+    status: '已收敛交付（ZDR 零 userId 越界 + 对冲 TTS + 单遍声学限幅）',
     requiredFiles: [
-      'backend-orchestrator/src/orchestrator/contracts.py',
-      'backend-orchestrator/src/orchestrator/ports.py',
-      'backend-orchestrator/src/orchestrator/language_router.py',
-      'backend-orchestrator/src/orchestrator/security_boundary.py',
-      'backend-orchestrator/src/orchestrator/reranker.py',
-      'backend-orchestrator/src/orchestrator/sanity_guard.py',
-      'backend-orchestrator/src/orchestrator/pipeline.py',
-      'backend-orchestrator/src/orchestrator/offline_adapters.py',
-      'backend-orchestrator/src/orchestrator/app.py',
-      'backend-orchestrator/tests/test_contracts.py',
-      'backend-orchestrator/tests/test_language_and_boundary.py',
-      'backend-orchestrator/tests/test_reranker.py',
-      'backend-orchestrator/tests/test_sanity_guard.py',
-      'backend-orchestrator/tests/test_pipeline_and_api.py'
+      'apps/server/src/pipeline.ts',
+      'apps/server/src/ops-ports.ts',
+      'apps/server/src/modules/editorial/index.ts',
+      'apps/server/src/modules/llm-substrate/index.ts',
+      'apps/server/src/modules/tts-substrate/index.ts',
+      'apps/server/tests/editorial-parity.test.ts',
+      'apps/server/tests/sanity-guard-adversarial.test.ts',
+      'apps/server/tests/audio-postproc-ffmpeg.test.ts',
+      'apps/server/tests/zdr-redline.test.ts'
     ],
-    verifyCmd: 'make lint-ai && make test-ai'
+    verifyCmd: 'pnpm --filter @pcr/server test'
   },
   {
     id: 'B3',
-    side: '后端 (云适配)',
-    name: '多厂商云基础设施路由与分布式适配器',
-    status: '部分完成（LLM/TTS 区域隔离路由与 HTTP 协议适配器已完结，Redis/R2/mTLS 待接入）',
+    side: '管理端 (TS)',
+    name: '受限管理端进程与区域管理前端 (@pcr/server/admin-api & @pcr/admin-web)',
+    status: '已收敛交付（Passkey 重验 + admin_limited 列级禁读 + 验签灰度与运维闭环）',
     requiredFiles: [
-      'backend-bff/src/ports/index.ts',
-      'backend-bff/src/adapters/cloud/multi-vendor-tts.ts',
-      'backend-bff/tests/multi-vendor-router.test.ts',
-      'backend-orchestrator/src/orchestrator/ports.py',
-      'backend-orchestrator/src/orchestrator/cloud_adapters.py',
-      'backend-orchestrator/tests/test_cloud_router.py',
-      'backend-bff/wrangler.jsonc'
+      'packages/ui/src/index.ts',
+      'apps/server/src/entry/admin-api.ts',
+      'apps/server/src/entry/admin-ops-routes.ts',
+      'apps/server/src/modules/admin/index.ts',
+      'apps/server/src/modules/config-release/index.ts',
+      'apps/server/src/modules/runtime-flags/index.ts',
+      'apps/server/src/modules/ops-closure/index.ts',
+      'apps/server/tests/int/admin-rbac-and-passkey.int.test.ts',
+      'apps/server/tests/int/ops-closure-and-release.int.test.ts',
+      'apps/admin-web/src/App.tsx'
     ],
-    verifyCmd: 'make test-bff && make test-ai'
+    verifyCmd: 'pnpm --filter @pcr/admin-web test && pnpm --filter @pcr/admin-web build'
   },
   {
-    id: 'WB',
+    id: 'TB',
     side: '研发台架',
-    name: '本地项目进度监控、云路由配置与 macOS 原生调试台架',
-    status: '已实现并可本地交互调试',
+    name: '分层研发测试台架与门禁证明签发 (@pcr/testbench-runner & @pcr/testbench-web)',
+    status: '已收敛交付（local/staging 严格分级 + JWS 门禁证明 + 预算硬熔断）',
     requiredFiles: [
-      'tools/workbench/server.mjs',
-      'tools/workbench/macos-native-bridge.mjs',
-      'tools/workbench/macos_translate.swift',
-      'tools/workbench/orchestrator_cli_bridge.py',
-      'tools/workbench/public/index.html',
-      'tools/workbench/public/styles.css',
-      'tools/workbench/public/app.js'
+      'apps/testbench/runner/src/main.ts',
+      'apps/testbench/runner/src/cli.ts',
+      'apps/testbench/runner/src/env-policy.ts',
+      'apps/testbench/runner/src/attestation-signer.ts',
+      'apps/testbench/web/src/App.tsx',
+      'evals/gates.yaml',
+      'evals/suites.yaml'
     ],
-    verifyCmd: 'make workbench'
+    verifyCmd: 'make lint-testbench && make testbench-gates'
   },
   {
     id: 'E2E',
     side: '跨端门禁',
     name: '全链路黄金基准评测与 FFmpeg 物理声学检测',
-    status: '已实现并验证通过 (full-e2e)',
+    status: '已收敛验证通过 (full-e2e)',
     requiredFiles: [
       'docs/system_module_inventory.md',
       'eval/fixtures/golden_suite.json',
@@ -188,7 +182,9 @@ const MODULES = [
 
 const DEPRECATED_ARTIFACTS = [
   'backend-bff/python',
-  'eval/verify_python_bff_stream.py'
+  'eval/verify_python_bff_stream.py',
+  'admin-console',
+  'tools/workbench'
 ];
 
 const SPEC_CONVERGENCE_CHECKS = [
@@ -241,7 +237,7 @@ const SPEC_CONVERGENCE_CHECKS = [
     ]
   },
   {
-    file: 'admin-console/docs/admin_sdd.md',
+    file: 'docs/admin_sdd.md',
     mustContain: [
       'v1.2.0',
       'admin-api',
@@ -333,7 +329,7 @@ function runCmd(label, cmd, args, cwd = ROOT) {
   const ok = res.status === 0;
   console.log(`[${ok ? 'PASS' : 'FAIL'}] ${label}`);
   if (!ok) {
-    console.error((res.stdout || '') + '\n' + (res.stderr || ''));
+    console.error(`${res.stdout || ''}\n${res.stderr || ''}`);
   }
   return ok;
 }
@@ -366,9 +362,10 @@ console.log('\n=== 契约与红线即时快检 ===');
 allOk = runCmd('Contracts & Architecture Redlines', process.execPath, ['scripts/lint-redlines.mjs']) && allOk;
 
 if (runChecks) {
-  console.log('\n=== 后端与端云联调实时核验 (--run-checks) ===');
-  allOk = runCmd('BFF Test Suite', 'pnpm', ['test'], path.join(ROOT, 'backend-bff')) && allOk;
-  allOk = runCmd('AI Orchestrator Pytest', 'uv', ['run', 'pytest', '-q'], path.join(ROOT, 'backend-orchestrator')) && allOk;
+  console.log('\n=== 统一服务端、管理端、测试台架与全链路联调核验 (--run-checks) ===');
+  allOk = runCmd('Converged Server Suite', 'pnpm', ['--filter', '@pcr/server', 'test'], ROOT) && allOk;
+  allOk = runCmd('Converged Admin Web Suite', 'pnpm', ['--filter', '@pcr/admin-web', 'test'], ROOT) && allOk;
+  allOk = runCmd('Testbench Runner Suite', 'pnpm', ['--filter', '@pcr/testbench-runner', 'test'], ROOT) && allOk;
   allOk =
     runCmd('Golden Evaluation Full-E2E', process.execPath, [
       '--experimental-transform-types',
@@ -379,7 +376,9 @@ if (runChecks) {
     allOk = runCmd('iOS Simulator Build & Tests', 'node', ['scripts/harness/run-gate.mjs', '--suite', 'ios']) && allOk;
   }
 } else {
-  console.log('\n提示: 运行 `node scripts/verify-module-inventory.mjs --run-checks` 可即时重跑后端与 full-e2e 联调，或运行 `make harness-verify` 执行含 iOS 模拟器的全仓验收。');
+  console.log(
+    '\n提示: 运行 `node scripts/verify-module-inventory.mjs --run-checks` 可即时重跑服务端与 full-e2e 联调，或运行 `make harness-verify` 执行全仓验收。'
+  );
 }
 
 if (!allOk) {

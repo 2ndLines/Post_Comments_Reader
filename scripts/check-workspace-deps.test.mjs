@@ -18,9 +18,6 @@ const REQUIRED_ROOT_AND_TOOLING_FILES = [
 ];
 
 const NESTED_SCAN_ROOTS = [
-  "backend-bff",
-  "admin-console",
-  "tools/workbench/web",
   "packages",
   "apps",
 ];
@@ -190,7 +187,7 @@ test("CI workflow, Dockerfiles, and turbo.json align with root packageManager an
     "CI workflow must run @pcr/tooling lint/typecheck/test (directly or via pnpm verify)",
   );
 
-  for (const dockerfileRel of ["backend-bff/Dockerfile", "tools/workbench/web/Dockerfile"]) {
+  for (const dockerfileRel of ["apps/server/Dockerfile"]) {
     const dockerRaw = fs.readFileSync(path.join(ROOT, dockerfileRel), "utf8");
     assert.ok(
       dockerRaw.includes(`npm install -g ${expectedPnpm}`),
@@ -203,7 +200,8 @@ test("CI workflow, Dockerfiles, and turbo.json align with root packageManager an
     ? turboConfig.globalDependencies
     : [];
   assert.ok(
-    globalDeps.includes("admin-console/biome.json"),
-    'turbo.json globalDependencies must include "admin-console/biome.json"',
+    globalDeps.includes("biome.json") &&
+      globalDeps.includes("packages/tooling/tsconfig.base.json"),
+    'turbo.json globalDependencies must include "biome.json" and "packages/tooling/tsconfig.base.json"',
   );
 });

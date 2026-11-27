@@ -2,10 +2,10 @@
 
 ## 1. 权威事实源优先级
 1. 跨端结构化契约与清洗规范：`packages/contracts/`、`packages/canonical-spec/SPEC.md`、`contracts/` 与 `ios/SharedKit/Protocols/`
-2. 系统与需求规格：`docs/backend_system_design.md`、`docs/sdd.md`、`admin-console/docs/admin_sdd.md` 与 `docs/prd/`（及 `docs/prd.md`）
+2. 系统与需求规格：`docs/backend_system_design.md`、`docs/sdd.md`、`docs/admin_sdd.md` 与 `docs/prd/`（及 `docs/prd.md`）
 3. 工程实施与架构收敛计划：`docs/superpowers/plans/2026-11-26-fullstack-architecture-convergence-plan.md`、`docs/master_development_plan.md`
 4. 容器化与部署约束：`docs/deployment_and_docker_spec.md`（严禁将 `apps/testbench`、`workbench-web` 或 `/v2/ops/*` 暴露至生产环境）
-* 历史归档边界：`prototype/` 仅 `prototype/ios-app/`（`prototype-frozen-2026-11-23`）可作为客户端界面排版参照（冲突时以 PRD 为准）；`.agents/specs/workbench_v3_contracts.md`、`backend-bff/`、`backend-orchestrator/` 与 `admin-console/` 属过渡期遗留实现，新功能统一落入 `packages/*`、`apps/*` 与 `ios/`。
+* 历史归档边界：`prototype/` 仅 `prototype/ios-app/`（`prototype-frozen-2026-11-23`）可作为客户端界面排版参照（冲突时以 PRD 为准）；`.agents/specs/workbench_v3_contracts.md` 属历史归档参考，全部研发统一落入 `packages/*`、`apps/*` 与 `ios/`。
 
 ## 2. 全栈绝对排他禁区（触碰即阻断合入）
 * **禁止截图与光学字符识别（OCR）**：严禁引入任何本地截图上传、`Vision` 文字识别（如 `VNRecognizeTextRequest`）或截图缓存目录。

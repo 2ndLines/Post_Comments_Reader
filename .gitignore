@@ -27,25 +27,16 @@ ios/.build/
 # Node / TypeScript / Wrangler / Turborepo
 .turbo/
 node_modules/
-backend-bff/node_modules/
-backend-bff/dist/
-backend-bff/.wrangler/
-admin-console/node_modules/
-admin-console/server/node_modules/
-admin-console/server/dist/
-admin-console/web/node_modules/
-admin-console/web/dist/
-tools/workbench/web/node_modules/
-tools/workbench/web/dist/
+**/node_modules/
 apps/**/dist/
 packages/**/dist/
 prototype/ios-app/node_modules/
 prototype/ios-app/dist/
 coverage/
 
-# Python / uv
+# Local caches & temporary worktrees
 .venv/
-backend-orchestrator/.venv/
+**/.venv/
 __pycache__/
 *.py[cod]
 .mypy_cache/
@@ -54,17 +45,9 @@ __pycache__/
 .agents/.last_post_check.json
 .worktrees/
 .workbench.secrets.json
-tools/workbench/.cache/
-tools/workbench/.workbench-data/
-backend-bff/.runtime-data/
-backend-orchestrator/.runtime-data/
-
+**/.runtime-data/
 
 # impeccable-ignore-start
-# Ephemeral output, runtime state, and per-dev overrides.
-# The **/ prefix covers .impeccable at the repo root or in a nested workspace.
-# Shared artifacts stay tracked: config.json, live/config.json,
-# design.json, surfaces/*.md, critique/ignore.md.
 **/.impeccable/config.local.json
 **/.impeccable/hook.cache.json
 **/.impeccable/hook.pending.json

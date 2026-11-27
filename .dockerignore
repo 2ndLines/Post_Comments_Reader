@@ -22,8 +22,6 @@ scripts
 *.p12
 *.mobileprovision
 **/.runtime-data
-tools/workbench/.cache
-tools/workbench/.workbench-data
 
 # Dependencies & build caches
 **/node_modules

@@ -1,79 +1,71 @@
 name: post-comments-reader
 
 services:
-  backend-orchestrator:
+  server-bff:
     build:
       context: .
-      dockerfile: backend-orchestrator/Dockerfile
+      dockerfile: apps/server/Dockerfile
     restart: unless-stopped
     env_file:
       - path: .env
         required: false
     environment:
-      PCR_ORCHESTRATOR_HOST: 0.0.0.0
-      PCR_ORCHESTRATOR_PORT: "8788"
-      PCR_ORCHESTRATOR_DATA_DIR: /data/orchestrator
-      PCR_LEGACY_SECRETS_PATH: ""
-    ports:
-      - "127.0.0.1:${PCR_DOCKER_ORCHESTRATOR_PORT:-8788}:8788"
-    volumes:
-      - orchestrator_runtime_data:/data/orchestrator
-    networks:
-      - pcr_internal
-
-  backend-bff:
-    build:
-      context: .
-      dockerfile: backend-bff/Dockerfile
-    restart: unless-stopped
-    depends_on:
-      backend-orchestrator:
-        condition: service_healthy
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      NODE_ENV: ${NODE_ENV:-development}
-      PCR_ENABLE_OPS_ROUTES: ${PCR_ENABLE_OPS_ROUTES:-}
+      NODE_ENV: ${NODE_ENV:-production}
+      APP_ENV: ${APP_ENV:-production}
+      PCR_SERVER_ROLE: bff
       PCR_DEPLOY_REGION: ${PCR_DEPLOY_REGION:-Global-Region}
       PCR_BFF_HOST: 0.0.0.0
       PCR_BFF_PORT: "8787"
-      PCR_BFF_DATA_DIR: /data/bff
-      PCR_ORCHESTRATOR_URL: http://backend-orchestrator:8788
-      PCR_OIDC_JWKS_VERIFY: ${PCR_OIDC_JWKS_VERIFY:-}
+      PCR_OIDC_JWKS_VERIFY: ${PCR_OIDC_JWKS_VERIFY:-1}
       PCR_STOREKIT_JWS_VERIFY: ${PCR_STOREKIT_JWS_VERIFY:-}
-      PCR_DEV_EXPOSE_EMAIL_CODE: ${PCR_DEV_EXPOSE_EMAIL_CODE:-}
-      PCR_AUTH_SECRET_GLOBAL: ${PCR_AUTH_SECRET_GLOBAL:-}
-      PCR_AUTH_SECRET_CN: ${PCR_AUTH_SECRET_CN:-}
-      PCR_HMAC_SECRET_GLOBAL: ${PCR_HMAC_SECRET_GLOBAL:-}
-      PCR_HMAC_SECRET_CN: ${PCR_HMAC_SECRET_CN:-}
-      PCR_PRIVATE_URL_SIGNING_SECRET: ${PCR_PRIVATE_URL_SIGNING_SECRET:-}
     ports:
       - "127.0.0.1:${PCR_DOCKER_BFF_PORT:-8787}:8787"
     volumes:
-      - bff_runtime_data:/data/bff
+      - server_runtime_data:/data/server
     networks:
       - pcr_internal
 
-  # Development-only workbench UI (start with: docker compose --profile dev up)
-  workbench-web:
+  admin-api:
+    profiles: ["admin"]
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    command: ["node", "--experimental-transform-types", "--no-warnings", "src/entry/admin-api.ts"]
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      APP_ENV: ${APP_ENV:-production}
+      PCR_SERVER_ROLE: admin-api
+      PCR_DEPLOY_REGION: ${PCR_DEPLOY_REGION:-Global-Region}
+      PCR_ADMIN_API_HOST: 0.0.0.0
+      PCR_ADMIN_API_PORT: "8791"
+    ports:
+      - "127.0.0.1:${PCR_DOCKER_ADMIN_PORT:-8791}:8791"
+    networks:
+      - pcr_internal
+
+  # Development/staging-only testbench runner (NEVER deployed to production)
+  testbench-runner:
     profiles: ["dev"]
     build:
       context: .
-      dockerfile: tools/workbench/web/Dockerfile
+      dockerfile: apps/server/Dockerfile
+    working_dir: /app/apps/testbench/runner
+    command: ["node", "--experimental-transform-types", "--no-warnings", "src/main.ts"]
     restart: unless-stopped
-    depends_on:
-      backend-bff:
-        condition: service_healthy
     environment:
-      PCR_WORKBENCH_HOST: 0.0.0.0
-      PCR_BFF_PROXY_TARGET: http://backend-bff:8787
+      NODE_ENV: development
+      APP_ENV: local
+      PCR_TESTBENCH_HOST: 0.0.0.0
+      PCR_TESTBENCH_PORT: "8792"
     ports:
-      - "127.0.0.1:${PCR_DOCKER_WORKBENCH_PORT:-5179}:5179"
+      - "127.0.0.1:${PCR_DOCKER_TESTBENCH_PORT:-8792}:8792"
     networks:
       - pcr_internal
 
-  # Optional local cloud-parity backing services (start with: docker compose --profile infra up)
   postgres:
     profiles: ["infra"]
     image: postgres:16-alpine
@@ -127,8 +119,7 @@ services:
       - pcr_internal
 
 volumes:
-  bff_runtime_data:
-  orchestrator_runtime_data:
+  server_runtime_data:
   postgres_data:
   redis_data:
   minio_data:

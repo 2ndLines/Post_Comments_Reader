@@ -19,7 +19,7 @@
 * 产品需求、商业化档位与用户侧文案：归口于 `docs/prd/prd.md` 与 `docs/prd.md`；
 * 跨端数据结构、流式协议字段与接口错误码：归口于 `contracts/`、`packages/contracts/` 与 `ios/SharedKit/Protocols/`；
 * 业务安全算法、声学参数标定、双区域合规细则：归口于 `docs/sdd.md`（v2.9.0）、`docs/backend_system_design.md`（v1.2.0）与 `config/`；
-* 管理后台内部权限矩阵与运维流程：归口于 `admin-console/docs/admin_sdd.md`（v1.2.0）；
+* 管理后台内部权限矩阵与运维流程：归口于 `docs/admin_sdd.md`（v1.2.0）；
 * 多代理目录白名单与主子 TODO 验收流程：归口于 `AGENTS.md`。
 
 ---
@@ -36,12 +36,12 @@
 | `PCR_ENABLE_OPS_ROUTES` | 过渡期旧 `backend-bff` `/v2/ops/*` 兼容开关 | 布尔字符串（`"0"` / `"1"`）；过渡期生产镜像强制默认 `"0"`；收敛至 `apps/server/src/entry/bff.ts` 后该开关随路由一并物理移除 | 本文档 |
 | `PCR_DEPLOY_REGION` | 网关绑定部署区域 | `Global-Region` 或 `CN-Region`（严格物理隔离） | `docs/sdd.md` |
 | `PCR_BFF_HOST` / `PCR_BFF_PORT` | BFF 进程监听地址与端口 | 容器内固定绑定 `0.0.0.0` 与内部端口 `8787` | 本文档 |
-| `PCR_ADMIN_API_HOST` / `PCR_ADMIN_API_PORT` | 独立 `admin-api` 角色进程监听地址与端口 | 仅内网/零信任网关反代可达，严禁直接暴露公网 | 本文档 / `admin-console/docs/admin_sdd.md` |
+| `PCR_ADMIN_API_HOST` / `PCR_ADMIN_API_PORT` | 独立 `admin-api` 角色进程监听地址与端口 | 仅内网/零信任网关反代可达，严禁直接暴露公网 | 本文档 / `docs/admin_sdd.md` |
 | `PCR_ORCHESTRATOR_HOST` / `PCR_ORCHESTRATOR_PORT` | 过渡期独立编排服务监听地址与端口 | 容器内绑定 `0.0.0.0` 与内部端口 `8788`，仅限内网通信（Phase 2 合并至统一 TypeScript 工程后下线） | 本文档 |
 | `PCR_ORCHESTRATOR_URL` | 过渡期 BFF 访问编排服务的内部地址 | 容器内网使用服务名（如 `http://backend-orchestrator:8788`） | 本文档 |
-| `DATABASE_URL` / `ADMIN_DATABASE_URL` | 业务库与管理端受限连接串 | `bff` 使用常规业务数据库账号；`admin-api` 强制独占绑定列级禁读角色 `admin_limited` | `docs/backend_system_design.md` / `admin-console/docs/admin_sdd.md` |
+| `DATABASE_URL` / `ADMIN_DATABASE_URL` | 业务库与管理端受限连接串 | `bff` 使用常规业务数据库账号；`admin-api` 强制独占绑定列级禁读角色 `admin_limited` | `docs/backend_system_design.md` / `docs/admin_sdd.md` |
 | `REDIS_URL` / `OBJECT_STORAGE_ENDPOINT` / `KMS_KEY_ID` | 区域 Redis、兼容 S3/OSS/R2 对象存储与区域 KMS 密钥端点 | 双区独立配置外置注入，严禁跨区混用 | `docs/backend_system_design.md` |
-| `CONFIG_BUNDLE_VERIFY_PUBKEYS` / `PASSKEY_RP_ID` / `ADMIN_ALERT_WEBHOOK_URL` | `admin-api` 验签 `Ed25519` 配置包公钥、硬件 `Passkey` 依赖方域名与独立告警通道 | 生产与预发经密钥托管服务注入，严禁入镜像 | `admin-console/docs/admin_sdd.md` |
+| `CONFIG_BUNDLE_VERIFY_PUBKEYS` / `PASSKEY_RP_ID` / `ADMIN_ALERT_WEBHOOK_URL` | `admin-api` 验签 `Ed25519` 配置包公钥、硬件 `Passkey` 依赖方域名与独立告警通道 | 生产与预发经密钥托管服务注入，严禁入镜像 | `docs/admin_sdd.md` |
 | `PCR_OIDC_JWKS_VERIFY` | Apple / Google OIDC 公钥强制验签开关 | 生产环境强制 `"1"`；本地无网单测可为 `"0"` | `docs/sdd.md` |
 | `PCR_DOCKER_BFF_PORT` / `PCR_DOCKER_ORCHESTRATOR_PORT` / `PCR_DOCKER_WORKBENCH_PORT` | 宿主机映射端口覆盖变量 | 默认 `8787` / `8788` / `5179`；并发验证时可覆盖为非冲突端口 | 本文档 |
 | `PCR_WORKBENCH_HOST` / `PCR_BFF_PROXY_TARGET` | 测试台架前端监听地址与反向代理目标 | 宿主机默认 `127.0.0.1` 与 `http://127.0.0.1:8787`；容器内分别设为 `0.0.0.0` 与 `http://backend-bff:8787` | 本文档 |

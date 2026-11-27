@@ -51,7 +51,6 @@
       "allowed_write_paths": [
         "apps/admin-web/",
         "packages/ui/",
-        "admin-console/web/",
         ".agents/todos/worker_admin-web_TODO.md",
         ".agents/mistakes/mistakes_admin-web.md",
         ".swarm_role"
@@ -59,7 +58,7 @@
       "readonly_inputs": [
         "packages/contracts/src/admin.ts",
         "apps/admin-web/AGENTS.md",
-        "admin-console/docs/admin_sdd.md"
+        "docs/admin_sdd.md"
       ],
       "verify_command": "node scripts/harness/run-gate.mjs --suite redlines && node scripts/harness/run-gate.mjs --suite admin-web-v2"
     },
@@ -174,17 +173,6 @@
         "docs/sdd.md"
       ],
       "verify_command": "node scripts/harness/run-gate.mjs --suite redlines"
-    },
-    "backend-bff": {
-      "workspace_mode": "share",
-      "allowed_write_paths": [
-        "backend-bff/",
-        ".agents/todos/worker_backend-bff_TODO.md",
-        ".agents/mistakes/mistakes_backend-bff.md",
-        ".swarm_role"
-      ],
-      "readonly_inputs": ["contracts/bff_streams_v2.openapi.yaml"],
-      "verify_command": "node scripts/harness/run-gate.mjs --suite redlines && node scripts/harness/run-gate.mjs --suite bff"
     }
   },
   "board_handoff_tags": [

@@ -2,7 +2,6 @@
   "$schema": "https://turbo.build/schema.json",
   "globalDependencies": [
     "biome.json",
-    "admin-console/biome.json",
     "packages/tooling/tsconfig.base.json",
     "packages/canonical-spec/vectors/**",
     "contracts/**"

@@ -18,16 +18,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with:
-          version: 12
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Dry-run Edge Bundle Verification
-        working-directory: backend-bff
+          cache: 'pnpm'
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Build & Verify Release Artifacts
         run: |
           pnpm install --frozen-lockfile
-          pnpm exec wrangler deploy --dry-run --outdir dist
+          pnpm contracts:check
+          pnpm --filter @pcr/admin-web run build
       - name: Create GitHub Release with Frozen Contracts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

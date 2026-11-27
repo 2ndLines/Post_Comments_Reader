@@ -8,7 +8,6 @@
       "**/.wrangler/**",
       "**/.turbo/**",
       "ios/**",
-      "backend-orchestrator/**",
       "prototype/**",
       "coverage/**",
       "**/*.css"
