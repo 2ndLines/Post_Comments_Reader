@@ -9,7 +9,10 @@
     "./editorial": "./src/modules/editorial/index.ts",
     "./llm-substrate": "./src/modules/llm-substrate/index.ts",
     "./platform": "./src/platform/index.ts",
-    "./erasure": "./src/modules/erasure/index.ts"
+    "./erasure": "./src/modules/erasure/index.ts",
+    "./quota": "./src/modules/quota/index.ts",
+    "./tts-substrate": "./src/modules/tts-substrate/index.ts",
+    "./stream-coordinator": "./src/modules/stream-coordinator/index.ts"
   },
   "scripts": {
     "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts drizzle.config.ts",
@@ -27,12 +30,14 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^4.7.10",
     "ioredis": "^6.1.0",
+    "js-yaml": "^5.5.0",
     "pg": "^8.23.1",
     "zod": "^3.24.4"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",
     "@pcr/tooling": "workspace:*",
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.15.0",
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",

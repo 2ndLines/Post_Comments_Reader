@@ -1,0 +1,11 @@
+# Operations security, reauth window, runtime flag duration, and maker-checker policy.
+schema_version: "1"
+region_code: CN-Region
+reauth_sec: 300
+admin_idle_sec: 1800
+flag_max_hours: 24
+flag_apply_sec: 10
+purge_max_sec: 300
+require_maker_checker: false
+log_export_max_records: 500
+log_export_max_bytes: 1048576

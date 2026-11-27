@@ -1,0 +1,78 @@
+# CN-Region offline calibrated voice gain & slot-to-provider priority bindings
+# Array order per (voice_id, target_lang) encodes primary -> backup provider priority.
+schema_version: "1"
+region_code: CN-Region
+target_loudness_lufs: -16
+voices:
+  - voice_id: HOST_PRIMARY
+    provider_id: dashscope
+    resolved_voice_id: longxiaochun_v2
+    target_lang: zh-CN
+    gain_db: -1.5
+    peak_limit_dbtp: -1.0
+  - voice_id: HOST_PRIMARY
+    provider_id: volcengine
+    resolved_voice_id: zh_female_shuangkuaisisi_moon_bigtts
+    target_lang: zh-CN
+    gain_db: -1.0
+    peak_limit_dbtp: -1.0
+  - voice_id: OP_DEDICATED
+    provider_id: dashscope
+    resolved_voice_id: longwan_v2
+    target_lang: zh-CN
+    gain_db: -1.2
+    peak_limit_dbtp: -1.0
+  - voice_id: OP_DEDICATED
+    provider_id: volcengine
+    resolved_voice_id: zh_male_aojiaobazong_moon_bigtts
+    target_lang: zh-CN
+    gain_db: -0.8
+    peak_limit_dbtp: -1.0
+  - voice_id: NETIZEN_SLOT_0
+    provider_id: dashscope
+    resolved_voice_id: longcheng_v2
+    target_lang: zh-CN
+    gain_db: -1.0
+    peak_limit_dbtp: -1.0
+  - voice_id: NETIZEN_SLOT_0
+    provider_id: volcengine
+    resolved_voice_id: zh_male_chunhou_mars_bigtts
+    target_lang: zh-CN
+    gain_db: -1.0
+    peak_limit_dbtp: -1.0
+  - voice_id: NETIZEN_SLOT_1
+    provider_id: dashscope
+    resolved_voice_id: longhua_v2
+    target_lang: zh-CN
+    gain_db: -1.3
+    peak_limit_dbtp: -1.0
+  - voice_id: NETIZEN_SLOT_1
+    provider_id: volcengine
+    resolved_voice_id: zh_female_linjianvhai_moon_bigtts
+    target_lang: zh-CN
+    gain_db: -1.1
+    peak_limit_dbtp: -1.0
+  - voice_id: NETIZEN_SLOT_2
+    provider_id: dashscope
+    resolved_voice_id: longshu_v2
+    target_lang: zh-CN
+    gain_db: -1.1
+    peak_limit_dbtp: -1.0
+  - voice_id: NETIZEN_SLOT_2
+    provider_id: volcengine
+    resolved_voice_id: zh_male_wennuanahu_moon_bigtts
+    target_lang: zh-CN
+    gain_db: -0.9
+    peak_limit_dbtp: -1.0
+  - voice_id: NETIZEN_SLOT_3
+    provider_id: dashscope
+    resolved_voice_id: longjing_v2
+    target_lang: zh-CN
+    gain_db: -1.4
+    peak_limit_dbtp: -1.0
+  - voice_id: NETIZEN_SLOT_3
+    provider_id: volcengine
+    resolved_voice_id: zh_female_wanwanxiaohe_moon_bigtts
+    target_lang: zh-CN
+    gain_db: -1.2
+    peak_limit_dbtp: -1.0

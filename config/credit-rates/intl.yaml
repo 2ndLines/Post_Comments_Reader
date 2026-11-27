@@ -1,0 +1,32 @@
+schema_version: "1"
+region_code: Global-Region
+effective_from_epoch_ms: 1764100000000
+text_rates:
+  - provider_id: openai
+    model_id: gpt-4o-mini
+    input_mc_per_1m_tokens: 1200
+    cached_input_mc_per_1m_tokens: 600
+    output_mc_per_1m_tokens: 4800
+  - provider_id: anthropic
+    model_id: claude-3-5-haiku-latest
+    input_mc_per_1m_tokens: 3200
+    cached_input_mc_per_1m_tokens: 320
+    output_mc_per_1m_tokens: 16000
+  - provider_id: gemini
+    model_id: gemini-2.5-flash
+    input_mc_per_1m_tokens: 1000
+    cached_input_mc_per_1m_tokens: 250
+    output_mc_per_1m_tokens: 4000
+tts_rates:
+  - provider_id: openai
+    model_id: gpt-4o-mini-tts
+    billing_mode: PER_1M_TOKENS
+    rate_mc_per_unit: 12000
+  - provider_id: elevenlabs
+    model_id: eleven_multilingual_v2
+    billing_mode: PER_10K_CHARS
+    rate_mc_per_unit: 25000
+  - provider_id: google-tts
+    model_id: chirp3-hd
+    billing_mode: PER_MINUTE_AUDIO
+    rate_mc_per_unit: 2000

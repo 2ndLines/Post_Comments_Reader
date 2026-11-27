@@ -1,0 +1,45 @@
+export {
+  type AudioLoudnessReport,
+  type AudioPostProcessOptions,
+  AudioPostProcessor,
+  type AudioPostProcessorOptions,
+  type AudioProbeInfo,
+  type ProcessedAudioSegment,
+  measureAudioLoudness,
+  readAudioProbeInfo,
+} from "./audio-postproc.ts";
+export {
+  type AudioSliceCacheKeyInput,
+  HedgedTtsGateway,
+  type HedgedTtsGatewayOptions,
+  type HedgedTtsRequest,
+  type HedgedTtsResult,
+  type ResolvedVoiceBinding,
+  TtsAbortedError,
+  type TtsProviderAdapter,
+  type TtsProviderCandidate,
+  type TtsProviderInvokeRequest,
+  type TtsProviderRawResponse,
+  TtsUnavailableFallbackError,
+  buildAudioSliceCacheKey,
+  resolvePrimaryVoiceBinding,
+  resolveVoiceSlotCandidates,
+} from "./hedged-gateway.ts";
+export {
+  type PreparedTtsSynthesisInput,
+  type TtsSynthesisUnitInput,
+  isWavBytes,
+  normalizeStreamingWavHeader,
+  parseWavDurationMs,
+  prepareTtsSynthesisInput,
+  sanitizeTtsInputText,
+  stripEmojiForTts,
+} from "./sanitizer.ts";
+export {
+  type PostLimiterFilterGraphOptions,
+  type WatermarkSpec,
+  buildPostLimiterFilterGraph,
+  buildRegionWatermarkProfile,
+  buildWatermarkSpec,
+  computePreAacLimiterLinearThreshold,
+} from "./watermark.ts";

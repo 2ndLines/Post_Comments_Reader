@@ -232,6 +232,16 @@ class InMemoryTransaction implements DbTransactionPort {
     return found ? { ...found } : null;
   }
 
+  async listQuotaBalancesByUserId(userId: string): Promise<QuotaBalanceRecord[]> {
+    const matches: QuotaBalanceRecord[] = [];
+    for (const row of this.#state.quotaBalances.values()) {
+      if (row.userId === userId) {
+        matches.push({ ...row });
+      }
+    }
+    return matches.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  }
+
   async updateQuotaBalanceUsage(
     userId: string,
     billingPeriodKey: string,
@@ -268,6 +278,25 @@ class InMemoryTransaction implements DbTransactionPort {
     return { ...copy };
   }
 
+  async findVendorUsageByIdempotencyKey(idempotencyKey: string): Promise<VendorUsageRecord | null> {
+    for (const row of this.#state.vendorUsage.values()) {
+      if (row.idempotencyKey === idempotencyKey) {
+        return { ...row };
+      }
+    }
+    return null;
+  }
+
+  async listVendorUsageByTask(ephemeralTaskId: string): Promise<VendorUsageRecord[]> {
+    const matches: VendorUsageRecord[] = [];
+    for (const row of this.#state.vendorUsage.values()) {
+      if (row.ephemeralTaskId === ephemeralTaskId) {
+        matches.push({ ...row });
+      }
+    }
+    return matches.sort((a, b) => a.seq - b.seq || a.createdAt.getTime() - b.createdAt.getTime());
+  }
+
   async insertQuotaLedgerEntry(record: QuotaLedgerRecord): Promise<QuotaLedgerRecord> {
     if (this.#state.quotaLedger.has(record.entryId)) {
       throw new Error("UNIQUE_CONSTRAINT_VIOLATION:quota_ledger.entry_id");
@@ -280,6 +309,15 @@ class InMemoryTransaction implements DbTransactionPort {
     const copy = { ...record };
     this.#state.quotaLedger.set(record.entryId, copy);
     return { ...copy };
+  }
+
+  async findQuotaLedgerByIdempotencyKey(idempotencyKey: string): Promise<QuotaLedgerRecord | null> {
+    for (const row of this.#state.quotaLedger.values()) {
+      if (row.idempotencyKey === idempotencyKey) {
+        return { ...row };
+      }
+    }
+    return null;
   }
 
   async listQuotaLedgerEntries(
@@ -302,6 +340,11 @@ class InMemoryTransaction implements DbTransactionPort {
   }
 
   async findStreamSession(ephemeralTaskId: string): Promise<StreamSessionRecord | null> {
+    const found = this.#state.streamSessions.get(ephemeralTaskId);
+    return found ? { ...found } : null;
+  }
+
+  async lockStreamSession(ephemeralTaskId: string): Promise<StreamSessionRecord | null> {
     const found = this.#state.streamSessions.get(ephemeralTaskId);
     return found ? { ...found } : null;
   }

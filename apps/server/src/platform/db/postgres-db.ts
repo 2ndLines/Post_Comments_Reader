@@ -325,6 +325,15 @@ class PostgresTransaction implements DbTransactionPort {
     return rows[0] ? mapQuotaBalanceRow(rows[0]) : null;
   }
 
+  async listQuotaBalancesByUserId(userId: string): Promise<QuotaBalanceRecord[]> {
+    const rows = await this.#tx
+      .select()
+      .from(quotaBalances)
+      .where(eq(quotaBalances.userId, userId))
+      .orderBy(desc(quotaBalances.updatedAt));
+    return rows.map(mapQuotaBalanceRow);
+  }
+
   async updateQuotaBalanceUsage(
     userId: string,
     billingPeriodKey: string,
@@ -351,6 +360,24 @@ class PostgresTransaction implements DbTransactionPort {
     return mapVendorUsageRow(row);
   }
 
+  async findVendorUsageByIdempotencyKey(idempotencyKey: string): Promise<VendorUsageRecord | null> {
+    const rows = await this.#tx
+      .select()
+      .from(vendorUsage)
+      .where(eq(vendorUsage.idempotencyKey, idempotencyKey))
+      .limit(1);
+    return rows[0] ? mapVendorUsageRow(rows[0]) : null;
+  }
+
+  async listVendorUsageByTask(ephemeralTaskId: string): Promise<VendorUsageRecord[]> {
+    const rows = await this.#tx
+      .select()
+      .from(vendorUsage)
+      .where(eq(vendorUsage.ephemeralTaskId, ephemeralTaskId))
+      .orderBy(asc(vendorUsage.seq), asc(vendorUsage.createdAt));
+    return rows.map(mapVendorUsageRow);
+  }
+
   async insertQuotaLedgerEntry(record: QuotaLedgerRecord): Promise<QuotaLedgerRecord> {
     const rows = await this.#tx.insert(quotaLedger).values(record).returning();
     const row = rows[0];
@@ -358,6 +385,15 @@ class PostgresTransaction implements DbTransactionPort {
       throw new Error("DB_INSERT_FAILED:quota_ledger");
     }
     return row;
+  }
+
+  async findQuotaLedgerByIdempotencyKey(idempotencyKey: string): Promise<QuotaLedgerRecord | null> {
+    const rows = await this.#tx
+      .select()
+      .from(quotaLedger)
+      .where(eq(quotaLedger.idempotencyKey, idempotencyKey))
+      .limit(1);
+    return rows[0] ?? null;
   }
 
   async listQuotaLedgerEntries(
@@ -402,6 +438,16 @@ class PostgresTransaction implements DbTransactionPort {
       .select()
       .from(streamSessions)
       .where(eq(streamSessions.ephemeralTaskId, ephemeralTaskId))
+      .limit(1);
+    return rows[0] ? mapStreamSessionRow(rows[0]) : null;
+  }
+
+  async lockStreamSession(ephemeralTaskId: string): Promise<StreamSessionRecord | null> {
+    const rows = await this.#tx
+      .select()
+      .from(streamSessions)
+      .where(eq(streamSessions.ephemeralTaskId, ephemeralTaskId))
+      .for("update")
       .limit(1);
     return rows[0] ? mapStreamSessionRow(rows[0]) : null;
   }

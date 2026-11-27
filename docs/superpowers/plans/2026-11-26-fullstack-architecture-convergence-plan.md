@@ -307,17 +307,17 @@ Post_Comments_Reader/
   - `QuotaService.settleCall(tx: DbTx, input: SettleCallInput): Promise<SettleCallOutput>`（同一数据库事务内写入 `vendor_usage` 原始用量与微单位成本、在 `quota_balances` 行锁下折算扣减毫点 `deltaMc`；容错切备时取 `Math.min(actualMc, primaryEquivalentMc)` 保障容错不加价；`stage === "cache_hit"` 时底层成本记 `0`，按 `charge_shared_cache_hit` 策略核销语音毫点）；
   - `AudioPostProcessor.processSegment(inputStream: Readable, opts: { gainDb: number; peakLimitDbtp: number; region: RegionCode }): Promise<ProcessedAudioSegment>`（调用 `ffmpeg` 执行离线标定固定增益 `volume=<gainDb>dB`、真峰值限幅 `<= -1 dBTP`、嵌入双区隐式元数据标识与水印、输出 `AAC .m4a` 字节流与实测 `audioDurationMs`、`audioSha256`；同时返回实际送入 TTS 文本重算的 `serverTextSha256`）。
 
-- [ ] **Step 1：编写双层计量、公共缓存语音扣点、容错不加价、滑动窗口自动停流及并发重连 `epoch` 冲突测试**
+- [x] **Step 1：编写双层计量、公共缓存语音扣点、容错不加价、滑动窗口自动停流及并发重连 `epoch` 冲突测试**
   覆盖 `1.4` 节 Review Focus 中的跨账号命中公共缓存断言、中途余额耗尽切换本机语音终态锁断言、客户端断开连接 `AbortSignal` 立即中止后续句子合成断言，以及 `FFmpeg` 输出音频真峰值 `<= -1 dBTP` 实测断言。
-- [ ] **Step 2：运行测试确认失败**
+- [x] **Step 2：运行测试确认失败**
   Run: `pnpm --filter @pcr/server test tests/quota-unified-pool.test.ts tests/stream-window-backpressure.test.ts tests/audio-postproc-ffmpeg.test.ts`
   Expected: FAIL。
-- [ ] **Step 3：实现双层原子账本、滑动窗口流控协调器、TTS 前置清洗重算摘要与 `FFmpeg` 单遍限幅水印编码器**
+- [x] **Step 3：实现双层原子账本、滑动窗口流控协调器、TTS 前置清洗重算摘要与 `FFmpeg` 单遍限幅水印编码器**
   严格通过参数数组调用 `spawn('ffmpeg', [...])`（禁用 shell 拼接，连接取消时立即终止子进程并清理临时缓冲）。
-- [ ] **Step 4：运行全部服务端单元与声学集成测试**
+- [x] **Step 4：运行全部服务端单元与声学集成测试**
   Run: `pnpm --filter @pcr/server test && make lint-redlines`
   Expected: PASS。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add apps/server/ config/
   git commit -m "feat(billing-audio): add unified millicredit ledger, shared-cache speech debit, sliding window SSE, and aac postproc"

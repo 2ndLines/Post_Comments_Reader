@@ -1,3 +1,13 @@
+export {
+  type AllVersionedConfigs,
+  type AssembleRegionBundleInput,
+  type LoadedRegionConfigSet,
+  assembleRegionConfigBundle,
+  loadAllVersionedConfigs,
+  loadRegionConfigSet,
+  loadYamlConfigFile,
+  resolveDefaultConfigDir,
+} from "./config/config-loader.ts";
 export * from "./db/client.ts";
 export {
   DekNotFoundError,

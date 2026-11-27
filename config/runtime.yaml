@@ -1,0 +1,15 @@
+# Runtime sliding-window backpressure, hedging, timeout, and dual-domain cache TTL policy.
+schema_version: "1"
+region_code: CN-Region
+window_ahead_sec: 60
+ahead_max_utterances: 12
+low_water_sec: 20
+pause_abort_sec: 45
+resume_ttl_sec: 3600
+hedge_ms: 850
+tts_timeout_ms: 5000
+llm_timeout_ms: 15000
+voice_slot_count: 4
+public_text_ttl_hours: 168
+public_audio_ttl_hours: 72
+private_ttl_hours: 24

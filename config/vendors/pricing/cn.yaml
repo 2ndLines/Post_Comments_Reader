@@ -1,0 +1,32 @@
+schema_version: "1"
+region_code: CN-Region
+usd_to_cny_rate: 7.25
+llm_vendors:
+  - provider_id: deepseek
+    model_id: deepseek-chat
+    currency: CNY
+    input_micros_per_1m_tokens: 2000000
+    cached_input_micros_per_1m_tokens: 500000
+    output_micros_per_1m_tokens: 8000000
+  - provider_id: dashscope
+    model_id: qwen-plus
+    currency: CNY
+    input_micros_per_1m_tokens: 4000000
+    cached_input_micros_per_1m_tokens: 1000000
+    output_micros_per_1m_tokens: 12000000
+tts_vendors:
+  - provider_id: dashscope
+    model_id: cosyvoice-v2
+    currency: CNY
+    billing_mode: PER_10K_CHARS
+    unit_price_micros: 2000000
+  - provider_id: volcengine
+    model_id: seed-tts-1.0
+    currency: CNY
+    billing_mode: PER_10K_CHARS
+    unit_price_micros: 3500000
+  - provider_id: minimax
+    model_id: speech-02-hd
+    currency: CNY
+    billing_mode: PER_10K_CHARS
+    unit_price_micros: 4500000

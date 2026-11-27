@@ -192,6 +192,7 @@ export interface DbTransactionPort {
 
   upsertQuotaBalance(record: QuotaBalanceRecord): Promise<QuotaBalanceRecord>;
   lockQuotaBalance(userId: string, billingPeriodKey: string): Promise<QuotaBalanceRecord | null>;
+  listQuotaBalancesByUserId(userId: string): Promise<QuotaBalanceRecord[]>;
   updateQuotaBalanceUsage(
     userId: string,
     billingPeriodKey: string,
@@ -201,11 +202,15 @@ export interface DbTransactionPort {
   ): Promise<QuotaBalanceRecord | null>;
 
   insertVendorUsage(record: VendorUsageRecord): Promise<VendorUsageRecord>;
+  findVendorUsageByIdempotencyKey(idempotencyKey: string): Promise<VendorUsageRecord | null>;
+  listVendorUsageByTask(ephemeralTaskId: string): Promise<VendorUsageRecord[]>;
   insertQuotaLedgerEntry(record: QuotaLedgerRecord): Promise<QuotaLedgerRecord>;
+  findQuotaLedgerByIdempotencyKey(idempotencyKey: string): Promise<QuotaLedgerRecord | null>;
   listQuotaLedgerEntries(userId: string, billingPeriodKey: string): Promise<QuotaLedgerRecord[]>;
 
   upsertStreamSession(record: StreamSessionRecord): Promise<StreamSessionRecord>;
   findStreamSession(ephemeralTaskId: string): Promise<StreamSessionRecord | null>;
+  lockStreamSession(ephemeralTaskId: string): Promise<StreamSessionRecord | null>;
   deleteStreamSessionsByAccountScopeHash(accountScopeHash: string): Promise<number>;
 
   upsertCacheIndex(record: CacheIndexRecord): Promise<CacheIndexRecord>;

@@ -1,0 +1,19 @@
+# Unified millicredit quota pool configuration.
+# Period reset policy:
+# - FREE tier rolls on UTC calendar month (YYYY-MM) starting fresh at period_pool_mc with used_mc = 0 (no negative carryover).
+# - Active paid subscriptions (sub:*) roll strictly on subscription billing cycle and NEVER reset on calendar month boundary.
+schema_version: "1"
+region_code: CN-Region
+charge_shared_cache_hit: true
+comp_max_mc: 20000
+comp_daily_mc: 200000
+tiers:
+  FREE:
+    period_pool_mc: 30000
+    daily_fup_calls: 20
+  PLUS:
+    period_pool_mc: 300000
+    daily_fup_calls: 120
+  PRO:
+    period_pool_mc: 1000000
+    daily_fup_calls: 400

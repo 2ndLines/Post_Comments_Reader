@@ -1,0 +1,38 @@
+schema_version: "1"
+region_code: Global-Region
+usd_to_cny_rate: 7.25
+llm_vendors:
+  - provider_id: openai
+    model_id: gpt-4o-mini
+    currency: USD
+    input_micros_per_1m_tokens: 150000
+    cached_input_micros_per_1m_tokens: 75000
+    output_micros_per_1m_tokens: 600000
+  - provider_id: anthropic
+    model_id: claude-3-5-haiku-latest
+    currency: USD
+    input_micros_per_1m_tokens: 800000
+    cached_input_micros_per_1m_tokens: 80000
+    output_micros_per_1m_tokens: 4000000
+  - provider_id: gemini
+    model_id: gemini-2.5-flash
+    currency: USD
+    input_micros_per_1m_tokens: 150000
+    cached_input_micros_per_1m_tokens: 37500
+    output_micros_per_1m_tokens: 600000
+tts_vendors:
+  - provider_id: openai
+    model_id: gpt-4o-mini-tts
+    currency: USD
+    billing_mode: PER_1M_TOKENS
+    unit_price_micros: 12000000
+  - provider_id: elevenlabs
+    model_id: eleven_multilingual_v2
+    currency: USD
+    billing_mode: PER_10K_CHARS
+    unit_price_micros: 1800000
+  - provider_id: google-tts
+    model_id: chirp3-hd
+    currency: USD
+    billing_mode: PER_MINUTE_AUDIO
+    unit_price_micros: 16000

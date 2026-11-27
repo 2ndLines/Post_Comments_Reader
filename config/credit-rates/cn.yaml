@@ -1,0 +1,27 @@
+schema_version: "1"
+region_code: CN-Region
+effective_from_epoch_ms: 1764100000000
+text_rates:
+  - provider_id: deepseek
+    model_id: deepseek-chat
+    input_mc_per_1m_tokens: 1500
+    cached_input_mc_per_1m_tokens: 400
+    output_mc_per_1m_tokens: 4500
+  - provider_id: dashscope
+    model_id: qwen-plus
+    input_mc_per_1m_tokens: 2000
+    cached_input_mc_per_1m_tokens: 500
+    output_mc_per_1m_tokens: 6000
+tts_rates:
+  - provider_id: dashscope
+    model_id: cosyvoice-v2
+    billing_mode: PER_10K_CHARS
+    rate_mc_per_unit: 8000
+  - provider_id: volcengine
+    model_id: seed-tts-1.0
+    billing_mode: PER_10K_CHARS
+    rate_mc_per_unit: 12000
+  - provider_id: minimax
+    model_id: speech-02-hd
+    billing_mode: PER_10K_CHARS
+    rate_mc_per_unit: 15000
