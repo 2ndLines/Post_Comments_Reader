@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/AppShell.tsx";
+import { setActiveTestbenchRole } from "@/lib/api/run.ts";
 import { useHashRoute } from "@/lib/router.ts";
 import {
   SAMPLE_ASR_REPORT,
@@ -39,30 +40,62 @@ function buildCalibrationSamples(regionCode: RegionCode) {
     return [
       {
         voice_id: "HOST_PRIMARY",
+        provider_id: "dashscope",
         resolved_voice_id: "longxiaochun_v2",
         measured_lufs: -13.8,
         measured_true_peak_dbtp: -1.6,
       },
       {
+        voice_id: "HOST_PRIMARY",
+        provider_id: "volcengine",
+        resolved_voice_id: "zh_female_shuangkuaisisi_moon_bigtts",
+        measured_lufs: -14.7,
+        measured_true_peak_dbtp: -1.9,
+      },
+      {
         voice_id: "OP_DEDICATED",
+        provider_id: "dashscope",
         resolved_voice_id: "longwan_v2",
         measured_lufs: -15.6,
         measured_true_peak_dbtp: -2.1,
+      },
+      {
+        voice_id: "OP_DEDICATED",
+        provider_id: "volcengine",
+        resolved_voice_id: "zh_male_aojiaobazong_moon_bigtts",
+        measured_lufs: -15.2,
+        measured_true_peak_dbtp: -2.0,
       },
     ];
   }
   return [
     {
       voice_id: "HOST_PRIMARY",
+      provider_id: "openai",
       resolved_voice_id: "coral",
       measured_lufs: -14.1,
       measured_true_peak_dbtp: -1.8,
     },
     {
+      voice_id: "HOST_PRIMARY",
+      provider_id: "elevenlabs",
+      resolved_voice_id: "Rachel",
+      measured_lufs: -14.9,
+      measured_true_peak_dbtp: -1.7,
+    },
+    {
       voice_id: "OP_DEDICATED",
+      provider_id: "openai",
       resolved_voice_id: "onyx",
       measured_lufs: -15.4,
       measured_true_peak_dbtp: -2.2,
+    },
+    {
+      voice_id: "OP_DEDICATED",
+      provider_id: "elevenlabs",
+      resolved_voice_id: "Drew",
+      measured_lufs: -15.0,
+      measured_true_peak_dbtp: -2.0,
     },
   ];
 }
@@ -93,6 +126,17 @@ export function App({ initialPageId = "gates" }: AppProps) {
 
   const [gatesReport, setGatesReport] = useState<GatesReportDto>(SAMPLE_GATES_REPORT);
   const [gatesRunning, setGatesRunning] = useState(false);
+
+  useEffect(() => {
+    setActiveTestbenchRole(activeRole);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("pcr-tb-session-change", {
+          detail: { regionCode, activeRole, appEnv, evidenceMode },
+        }),
+      );
+    }
+  }, [regionCode, activeRole, appEnv, evidenceMode]);
 
   useEffect(() => {
     let mounted = true;
@@ -212,7 +256,12 @@ export function App({ initialPageId = "gates" }: AppProps) {
       >
         {renderPage({
           appEnv,
+          regionCode,
+          evidenceMode,
+          activeRole,
           runParamId: route.paramId,
+          onNavigate: navigate,
+          onInspectReportReady: setInspectReport,
           inspectReport,
           inspectRunning,
           onRunInspect: () => void handleRunInspect(),

@@ -26,23 +26,56 @@ interface VoiceCalibrationViewProps {
   readonly onExportLocalYaml: () => void;
 }
 
-function RecommendationRow({ rec }: { readonly rec: VoiceRecommendationDto }) {
+function buildPrimaryLufsBySlot(
+  recommendations: readonly VoiceRecommendationDto[],
+): ReadonlyMap<string, number> {
+  const map = new Map<string, number>();
+  for (const rec of recommendations) {
+    if (!map.has(rec.voice_id)) {
+      map.set(rec.voice_id, rec.measured_lufs);
+    }
+  }
+  return map;
+}
+
+function RecommendationRow({
+  rec,
+  isPrimary,
+  slotDeltaLufs,
+}: {
+  readonly rec: VoiceRecommendationDto;
+  readonly isPrimary: boolean;
+  readonly slotDeltaLufs: number | null;
+}) {
   const t = useT(COMMON_ZH_CN);
+  const deltaText =
+    slotDeltaLufs === null
+      ? "--"
+      : `${slotDeltaLufs > 0 ? "+" : ""}${slotDeltaLufs.toFixed(2)} ${t("term.lufs")}`;
+
   return (
     <tr className="border-b border-rule last:border-b-0">
       <td className="px-3 py-2 font-mono text-xs text-ink">{rec.voice_id}</td>
-      <td className="px-3 py-2 font-mono text-xs text-ink-2">{rec.resolved_voice_id}</td>
-      <td className="num px-3 py-2 text-right font-mono text-xs">
+      <td className="px-3 py-2">
+        <Badge variant={isPrimary ? "cool" : "secondary"}>
+          {isPrimary ? t("calibration.role_primary") : t("calibration.role_backup")}
+        </Badge>
+      </td>
+      <td className="px-3 py-2 font-mono text-xs text-ink-2">
+        {rec.provider_id} / {rec.resolved_voice_id}
+      </td>
+      <td className="measured px-3 py-2 text-right font-mono text-xs">
         {rec.measured_lufs.toFixed(1)} {t("term.lufs")}
       </td>
-      <td className="num px-3 py-2 text-right font-mono text-xs font-medium text-signal">
+      <td className="measured px-3 py-2 text-right font-mono text-xs text-ink-2">{deltaText}</td>
+      <td className="measured px-3 py-2 text-right font-mono text-xs font-medium text-signal">
         {rec.recommended_gain_db > 0
           ? `+${rec.recommended_gain_db.toFixed(2)}`
           : rec.recommended_gain_db.toFixed(2)}{" "}
         {t("term.db")}
       </td>
-      <td className="num px-3 py-2 text-right font-mono text-xs">
-        {rec.peak_limit_dbtp.toFixed(1)} {t("term.dbtp")}
+      <td className="measured px-3 py-2 text-right font-mono text-xs">
+        {rec.measured_true_peak_dbtp.toFixed(1)} / {rec.peak_limit_dbtp.toFixed(1)} {t("term.dbtp")}
       </td>
       <td className="px-3 py-2 text-right">
         <Badge variant={rec.true_peak_overshoot ? "destructive" : "ok"}>
@@ -64,6 +97,8 @@ export function VoiceCalibrationView({
 }: VoiceCalibrationViewProps) {
   const t = useT(COMMON_ZH_CN);
   const canExport = appEnv === "local" && report.can_export_local;
+  const primaryLufsMap = buildPrimaryLufsBySlot(report.recommendations);
+  const seenPrimarySlots = new Set<string>();
 
   return (
     <Card>
@@ -109,14 +144,16 @@ export function VoiceCalibrationView({
           </div>
         ) : null}
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           <div className="min-w-0 overflow-x-auto rounded-lg border border-rule">
-            <table className="w-full min-w-[520px] border-collapse text-left text-xs">
+            <table className="w-full min-w-[740px] border-collapse text-left text-xs">
               <thead className="bg-paper-2 text-[11px] text-ink-muted">
                 <tr>
                   <th className="px-3 py-2 font-medium">{t("calibration.col_slot")}</th>
+                  <th className="px-3 py-2 font-medium">{t("calibration.col_role")}</th>
                   <th className="px-3 py-2 font-medium">{t("calibration.col_resolved")}</th>
                   <th className="px-3 py-2 text-right font-medium">{t("calibration.col_lufs")}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t("calibration.col_delta")}</th>
                   <th className="px-3 py-2 text-right font-medium">{t("calibration.col_gain")}</th>
                   <th className="px-3 py-2 text-right font-medium">{t("calibration.col_peak")}</th>
                   <th className="px-3 py-2 text-right font-medium">
@@ -125,9 +162,23 @@ export function VoiceCalibrationView({
                 </tr>
               </thead>
               <tbody>
-                {report.recommendations.map((rec) => (
-                  <RecommendationRow key={`${rec.voice_id}-${rec.resolved_voice_id}`} rec={rec} />
-                ))}
+                {report.recommendations.map((rec) => {
+                  const isPrimary = !seenPrimarySlots.has(rec.voice_id);
+                  seenPrimarySlots.add(rec.voice_id);
+                  const primaryLufs = primaryLufsMap.get(rec.voice_id);
+                  const delta =
+                    !isPrimary && primaryLufs !== undefined
+                      ? rec.measured_lufs - primaryLufs
+                      : null;
+                  return (
+                    <RecommendationRow
+                      key={`${rec.voice_id}-${rec.provider_id}-${rec.resolved_voice_id}`}
+                      rec={rec}
+                      isPrimary={isPrimary}
+                      slotDeltaLufs={delta}
+                    />
+                  );
+                })}
               </tbody>
             </table>
           </div>

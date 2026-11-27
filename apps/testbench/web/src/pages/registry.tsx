@@ -1,10 +1,13 @@
 import type {
   AsrBackcheckReportDto,
+  EvidenceLevel,
   GateSuiteName,
   GatesReportDto,
   InspectRunReportDto,
+  RegionCode,
   TestbenchAppEnv,
   TestbenchPageId,
+  TestbenchRole,
   VoiceCalibrationReportDto,
 } from "@/lib/testbench-types.ts";
 import { AttestationsPage } from "./AttestationsPage.tsx";
@@ -31,7 +34,12 @@ import { WaiversPage } from "./WaiversPage.tsx";
 
 export interface PageRenderContext {
   readonly appEnv: TestbenchAppEnv;
+  readonly regionCode: RegionCode;
+  readonly evidenceMode: EvidenceLevel;
+  readonly activeRole: TestbenchRole;
   readonly runParamId: string | null;
+  readonly onNavigate: (pageId: TestbenchPageId, paramId?: string | null) => void;
+  readonly onInspectReportReady: (report: InspectRunReportDto) => void;
   readonly inspectReport: InspectRunReportDto;
   readonly inspectRunning: boolean;
   readonly onRunInspect: () => void;
@@ -60,14 +68,19 @@ export const PAGE_RENDERERS: Readonly<
 > = {
   "single-run": (ctx) => (
     <SingleRunPage
-      report={ctx.inspectReport}
-      running={ctx.inspectRunning}
-      onRunInspect={ctx.onRunInspect}
+      appEnv={ctx.appEnv}
+      regionCode={ctx.regionCode}
+      evidenceMode={ctx.evidenceMode}
+      activeRole={ctx.activeRole}
+      onInspectReportReady={ctx.onInspectReportReady}
+      onNavigateRunDetail={(runId) => ctx.onNavigate("run-detail", runId)}
     />
   ),
   "run-detail": (ctx) => (
     <RunDetailPage
       runParamId={ctx.runParamId}
+      regionCode={ctx.regionCode}
+      activeRole={ctx.activeRole}
       inspectReport={ctx.inspectReport}
       inspectRunning={ctx.inspectRunning}
       onRunInspect={ctx.onRunInspect}
@@ -78,12 +91,18 @@ export const PAGE_RENDERERS: Readonly<
       onExpectedChange={ctx.onExpectedChange}
       onActualChange={ctx.onActualChange}
       onRunAsr={ctx.onRunAsr}
+      onNavigateRunDetail={(runId) => ctx.onNavigate("run-detail", runId)}
     />
   ),
-  "run-history": () => <RunHistoryPage />,
+  "run-history": (ctx) => (
+    <RunHistoryPage
+      regionCode={ctx.regionCode}
+      onOpenRun={(runId) => ctx.onNavigate("run-detail", runId)}
+    />
+  ),
   suites: () => <SuitesPage />,
-  compare: () => <ComparePage />,
-  fixtures: () => <FixturesPage />,
+  compare: (ctx) => <ComparePage regionCode={ctx.regionCode} />,
+  fixtures: (ctx) => <FixturesPage regionCode={ctx.regionCode} />,
   calibration: (ctx) => (
     <CalibrationPage
       appEnv={ctx.appEnv}

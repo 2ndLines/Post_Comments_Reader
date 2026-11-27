@@ -108,7 +108,14 @@ export function AppShell({
   const t = useT(COMMON_ZH_CN);
 
   return (
-    <div className="min-h-screen bg-paper text-ink">
+    <div
+      id="pcr-tb-shell"
+      data-tb-region={regionCode}
+      data-tb-role={activeRole}
+      data-tb-env={appEnv}
+      data-tb-evidence={evidenceMode}
+      className="min-h-screen bg-paper text-ink"
+    >
       <header className="tb-toolbar sticky top-0 z-20">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 lg:px-6">
           <div className="flex flex-wrap items-center gap-2.5">

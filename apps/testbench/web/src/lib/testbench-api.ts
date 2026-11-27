@@ -1,3 +1,4 @@
+import { buildTestbenchHeaders } from "./api/run.ts";
 import type {
   AsrBackcheckReportDto,
   GateSuiteName,
@@ -19,7 +20,7 @@ async function parseApiResponse<T>(response: Response): Promise<T> {
 }
 
 export async function fetchRunnerHealth(): Promise<RunnerHealthInfo> {
-  const res = await fetch("/healthz");
+  const res = await fetch("/healthz", { headers: buildTestbenchHeaders() });
   return parseApiResponse<RunnerHealthInfo>(res);
 }
 
@@ -30,7 +31,7 @@ export async function postAsrBackcheck(input: {
 }): Promise<AsrBackcheckReportDto> {
   const res = await fetch("/api/asr/backcheck", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: buildTestbenchHeaders({ "content-type": "application/json" }),
     body: JSON.stringify(input),
   });
   return parseApiResponse<AsrBackcheckReportDto>(res);
@@ -41,13 +42,14 @@ export async function postVoiceCalibration(input: {
   readonly samples: readonly {
     readonly voice_id: string;
     readonly resolved_voice_id: string;
+    readonly provider_id?: string;
     readonly measured_lufs: number;
     readonly measured_true_peak_dbtp: number;
   }[];
 }): Promise<VoiceCalibrationReportDto> {
   const res = await fetch("/api/calibrator/voices", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: buildTestbenchHeaders({ "content-type": "application/json" }),
     body: JSON.stringify(input),
   });
   return parseApiResponse<VoiceCalibrationReportDto>(res);
@@ -63,7 +65,7 @@ export async function postLocalExportVoicesYaml(input: {
 }> {
   const res = await fetch("/local/export-to-config", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: buildTestbenchHeaders({ "content-type": "application/json" }),
     body: JSON.stringify({
       domain: "voices",
       relative_path: input.relative_path,
@@ -140,7 +142,7 @@ export async function postInspectSampleRun(regionCode: RegionCode): Promise<Insp
 
   const res = await fetch("/api/inspect/run", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: buildTestbenchHeaders({ "content-type": "application/json" }),
     body: JSON.stringify({
       post_id: isCn ? "post_tb_inspect_cn" : "post_tb_inspect_intl",
       region_code: regionCode,
@@ -169,7 +171,7 @@ export async function postGatesRun(input: {
 }): Promise<GatesReportDto> {
   const res = await fetch("/api/gates/run", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: buildTestbenchHeaders({ "content-type": "application/json" }),
     body: JSON.stringify(input),
   });
   return parseApiResponse<GatesReportDto>(res);

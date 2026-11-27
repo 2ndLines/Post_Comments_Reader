@@ -8,6 +8,7 @@ import {
   CardTitle,
 } from "@/components/ui/card.tsx";
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import type { AudioSegmentItemDto } from "@/lib/api/run.ts";
 import { formatCerPercent, summarizeAsrDiffHunks } from "@/lib/testbench-helpers.ts";
 import type { AsrBackcheckReportDto, AsrDiffHunkDto } from "@/lib/testbench-types.ts";
 import { useT } from "@pcr/ui";
@@ -18,6 +19,7 @@ interface AsrDiffViewProps {
   readonly actualText: string;
   readonly maxCer: number;
   readonly running: boolean;
+  readonly segments?: readonly AudioSegmentItemDto[];
   readonly onExpectedChange: (value: string) => void;
   readonly onActualChange: (value: string) => void;
   readonly onRunBackcheck: () => void;
@@ -61,6 +63,7 @@ export function AsrDiffView({
   actualText,
   maxCer,
   running,
+  segments = [],
   onExpectedChange,
   onActualChange,
   onRunBackcheck,
@@ -93,6 +96,47 @@ export function AsrDiffView({
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {segments.length > 0 ? (
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-ink-2">{t("asr.slice_list_title")}</div>
+            <div className="grid grid-cols-1 gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              {segments.map((seg) => {
+                const exceeded = seg.cer > maxCer;
+                return (
+                  <div
+                    key={seg.segment_id}
+                    data-cer-exceeded={exceeded ? "true" : "false"}
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+                      exceeded ? "border-bad/40 bg-bad-soft/40" : "border-rule bg-paper"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <span className="measured font-medium text-ink">#{seg.seq}</span>{" "}
+                      <span className="text-ink-2">{seg.tts_text.slice(0, 28)}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={exceeded ? "destructive" : "ok"} className="measured">
+                        {formatCerPercent(seg.cer)} ·{" "}
+                        {exceeded ? t("asr.slice_exceeded") : t("asr.slice_ok")}
+                      </Badge>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          onExpectedChange(seg.tts_text);
+                          onActualChange(seg.asr_text);
+                        }}
+                      >
+                        {t("asr.slice_load_action")}
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-ink-2">
             {t("asr.expected_label")}
