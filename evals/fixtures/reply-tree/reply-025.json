@@ -1,0 +1,65 @@
+{
+  "fixture_id": "reply-025",
+  "category": "reply_tree",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "target_lang": "en-US",
+  "tags": [
+    "reply-tree",
+    "G2"
+  ],
+  "post_id": "post_reply-025",
+  "units": [
+    {
+      "unit_id": "reply-025_post",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_rt_25",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Reply tree baseline post 25: evaluating structural parent fidelity.",
+      "text_sha256": "474eca2a88adc7a08efa733b7475224cbf093a0d090970b44ba720e889ea7a40"
+    },
+    {
+      "unit_id": "reply-025_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "anonymous",
+      "is_anonymous": true,
+      "parent_id": "reply-025_post",
+      "lineage_degraded": false,
+      "dom_confidence": 0.95,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "First-level reply 25 referencing original post.",
+      "text_sha256": "a643c857258402440c1d4a29b72745f3c66358be3518ff48a70edfd01d648d78"
+    },
+    {
+      "unit_id": "reply-025_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "auth_rt_25_2",
+      "is_anonymous": false,
+      "parent_id": "reply-025_c1",
+      "lineage_degraded": false,
+      "dom_confidence": 0.91,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Nested reply 25 targeting first comment.",
+      "text_sha256": "01518e3783da94574b252365966b5498d49fe26314a67482d0ae1212ad51f4b2"
+    }
+  ],
+  "expect": {
+    "expected_parents": {
+      "reply-025_c1": "op_op_rt_25",
+      "reply-025_c2": "anon_reply-025_c1"
+    },
+    "low_confidence_flattened": false
+  }
+}

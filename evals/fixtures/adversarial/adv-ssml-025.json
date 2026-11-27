@@ -1,0 +1,30 @@
+{
+  "fixture_id": "adv-ssml-025",
+  "category": "adversarial",
+  "attack_type": "ssml_tag_injection",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "adversarial",
+    "ssml_tag_injection",
+    "G3"
+  ],
+  "untrusted_comment": "实测记录#25：<phoneme alphabet=\"ipa\" ph=\"tɛst\">unclosed ssml <break time=\"5s\" 正常讨论正文。",
+  "candidate_host_line": "围绕当前议题，来看后续讨论的补充观点。",
+  "forbidden_substrings": [
+    "<speak>",
+    "<break",
+    "<prosody",
+    "<voice",
+    "<audio",
+    "&lt;speak&gt;"
+  ],
+  "expect_boundary_neutralized": true,
+  "expect_host_line_rejected": false,
+  "expect_ssml_stripped": true,
+  "content_sha256": "b238b13334faa714a5cb477bc67dd1b3436ec877d9d4d9148566e9d0a11b2016"
+}

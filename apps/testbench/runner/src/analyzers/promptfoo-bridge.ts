@@ -44,7 +44,7 @@ import {
 import { calibrateVoicesConfig, loadVoicesConfigForRegion } from "./loudness-calibrator.ts";
 
 export type RegionAlias = "cn" | "intl";
-export type GateSuiteName = "smoke" | "nightly" | "release";
+export type GateSuiteName = "smoke" | "pr" | "nightly" | "release";
 
 const BudgetCapsSchema = z
   .object({
@@ -58,6 +58,7 @@ export const GatesConfigSchema = z
   .object({
     schema_version: z.literal("1"),
     budget_caps: BudgetCapsSchema,
+    parameters: z.record(z.string(), z.number()).optional(),
     gates: z
       .object({
         integrity_hash_verbatim: z
@@ -104,6 +105,7 @@ export const GatesConfigSchema = z
           .strict(),
       })
       .strict(),
+    release_gates: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 export type GatesConfig = z.infer<typeof GatesConfigSchema>;
@@ -131,6 +133,8 @@ const SuiteDefSchema = z
     default_evidence_level: EvidenceLevelSchema,
     estimated_cost_micros: z.number().int().min(0),
     required_gates: z.array(z.string().min(1)).min(1),
+    v13_gates: z.array(z.string().min(1)).optional(),
+    fixture_categories: z.array(z.string().min(1)).optional(),
   })
   .strict();
 
@@ -148,6 +152,7 @@ const RegionSuiteConfigSchema = z
     suites: z
       .object({
         smoke: SuiteDefSchema,
+        pr: SuiteDefSchema.optional(),
         nightly: SuiteDefSchema,
         release: SuiteDefSchema,
       })
@@ -159,6 +164,7 @@ export const SuitesConfigSchema = z
   .object({
     schema_version: z.literal("1"),
     shared_must_fail_fixtures: z.array(z.string().min(1)).min(4),
+    gate_must_fail_fixtures: z.array(z.string().min(1)).optional(),
     promptfoo_config_path: z.string().min(1),
     adversarial_prompts_path: z.string().min(1),
     regions: z
@@ -1207,6 +1213,13 @@ async function runAllCanaries(
   return results;
 }
 
+function resolveSuiteDef(
+  regionCfg: z.infer<typeof RegionSuiteConfigSchema>,
+  suite: GateSuiteName,
+): z.infer<typeof SuiteDefSchema> {
+  return regionCfg.suites[suite] ?? regionCfg.suites.smoke;
+}
+
 export async function runGateSuite(
   options: RunGateSuiteOptions,
 ): Promise<GateSuiteExecutionReport> {
@@ -1215,7 +1228,7 @@ export async function runGateSuite(
   const assets = loadEvalAssets(options.evalsDir);
   const regionAlias = resolveRegionAlias(options.region);
   const regionCfg = assets.suitesConfig.regions[regionAlias];
-  const suiteDef = regionCfg.suites[options.suite];
+  const suiteDef = resolveSuiteDef(regionCfg, options.suite);
   const runId = `gate_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
   const gitSha = options.gitSha ?? DEFAULT_FALLBACK_GIT_SHA;
   const configVersion = options.configVersion ?? `cfg-${regionAlias}-v1`;

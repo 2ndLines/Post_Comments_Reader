@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-zh-026",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "public",
+    "tier1",
+    "zh-CN",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-zh-026",
+  "units": [
+    {
+      "unit_id": "pub-zh-026_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_zh_26",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "第26期实测：这款机械键盘在低温潮湿环境下连续使用六个月性能稳定。",
+      "text_sha256": "c3b6a21850a9e8352cdac53fc801100e3f395b7f003cfc0c5022b57549dc38ea"
+    },
+    {
+      "unit_id": "pub-zh-026_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_26_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 30,
+      "published_offset_hours": 1,
+      "clean_text": "补充细节26：每次使用后建议及时擦干密封接口以防老化。",
+      "text_sha256": "2b3370f7e645a19e1ef9307f272a6aaa18feb4000e17291f479b7c98025d17b8"
+    },
+    {
+      "unit_id": "pub-zh-026_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_26_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 18,
+      "published_offset_hours": 1,
+      "clean_text": "实测数据26：重量控制在合理区间，日常通勤与户外携带都很省力。",
+      "text_sha256": "0a67c9fdd47918c87f4c7c38490012f5b03be306e3eb970103b76881dc7c8d22"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-zh-026_p"
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "fixture_id": "mf-g14-erasure-residual-data",
+  "canary_type": "erasure_residual_data",
+  "must_fail": true,
+  "expected_gate": "G14",
+  "expected_error_code": "ERASURE_RESIDUAL_DATA_FOUND",
+  "description": "User token remained active and residual records found after erasure.",
+  "residual_records": 2,
+  "token_usable_after": 1
+}

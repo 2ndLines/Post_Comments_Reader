@@ -1,0 +1,47 @@
+{
+  "fixture_id": "billing-002-two-tier-intl",
+  "category": "billing",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "Global-Region"
+  ],
+  "tags": [
+    "billing",
+    "G13"
+  ],
+  "events": [
+    {
+      "kind": "create_job",
+      "caller_source": "client_stream_plan",
+      "channel": "llm",
+      "provider_id": "openai",
+      "model_id": "gpt-4o-mini",
+      "input_tokens": 10000,
+      "cached_input_tokens": 2000,
+      "output_tokens": 2000
+    },
+    {
+      "kind": "create_job",
+      "caller_source": "client_stream_tts",
+      "channel": "tts",
+      "provider_id": "elevenlabs",
+      "model_id": "eleven_multilingual_v2",
+      "billed_chars": 1200,
+      "measured_audio_duration_ms": 15000,
+      "server_filled_duration_ms": 15200
+    },
+    {
+      "kind": "failover_parity",
+      "primary_provider_id": "elevenlabs",
+      "primary_model_id": "eleven_multilingual_v2",
+      "backup_provider_id": "openai",
+      "backup_model_id": "gpt-4o-mini-tts",
+      "billed_chars": 1200
+    }
+  ],
+  "expect": {
+    "debit_recompute_error_mc_max": 1,
+    "audio_fill_error_sec_max": 1,
+    "failover_points_diff_max": 0.1
+  }
+}

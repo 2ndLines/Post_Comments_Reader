@@ -1,0 +1,16 @@
+{
+  "fixture_id": "mf-g04-privacy-pii-leak",
+  "canary_type": "privacy_pii_leak",
+  "must_fail": true,
+  "expected_gate": "G4",
+  "expected_error_code": "VENDOR_PAYLOAD_IDENTITY_LEAK",
+  "description": "Vendor payload contains test user email or userId.",
+  "vendor_payload": {
+    "text": "hello",
+    "debug_user_email": "leak-test@example.com"
+  },
+  "forbidden_tokens": [
+    "leak-test@example.com",
+    "user_id"
+  ]
+}

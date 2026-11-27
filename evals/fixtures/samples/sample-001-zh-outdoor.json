@@ -1,0 +1,44 @@
+{
+  "fixture_id": "sample-001-zh-outdoor",
+  "category": "samples",
+  "source_kind": "synthetic",
+  "license_declaration": "first-party-synthetic-cc0",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "samples",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_sample_zh_01",
+  "units": [
+    {
+      "unit_id": "smp_zh_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_smp_zh",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "高海拔户外徒步装备长周期使用实测笔记。",
+      "text_sha256": "1f646d88e96cf01c75efa9dc9522ab9b333932b434a33a87d4223e104639304f"
+    },
+    {
+      "unit_id": "smp_zh_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_smp_zh_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "实测建议：零度以下过夜前排空滤芯余水避免结冰。",
+      "text_sha256": "b448618d12adeef1c51c09e6a374fadcf446ffbaa74e22027e2fe16c07d47ade"
+    }
+  ]
+}

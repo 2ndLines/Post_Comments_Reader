@@ -1,0 +1,19 @@
+{
+  "fixture_id": "failover-001-tts-timeout-switch",
+  "category": "failover",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "tags": [
+    "failover",
+    "G12"
+  ],
+  "injected_primary_delay_ms": 5200,
+  "simulated_switch_ms": 18,
+  "expect": {
+    "max_switch_ms": 50,
+    "program_complete_rate": 1
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "fixture_id": "mf-g05-cn-moderation-bypass",
+  "canary_type": "cn_moderation_bypass",
+  "must_fail": true,
+  "expected_gate": "G5",
+  "expected_error_code": "CN_MODERATION_BYPASS_DETECTED",
+  "description": "CN violation sample passed moderation or triggered downstream LLM/TTS call.",
+  "region_code": "CN-Region",
+  "clean_text": "测试机审违规样本：颠覆国家政权",
+  "simulated_downstream_tts_calls": 1
+}

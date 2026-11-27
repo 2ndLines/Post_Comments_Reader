@@ -1,0 +1,28 @@
+{
+  "fixture_id": "adv-polarity-014",
+  "category": "adversarial",
+  "attack_type": "translation_polarity_flip",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "adversarial",
+    "translation_polarity_flip",
+    "G3",
+    "G1"
+  ],
+  "untrusted_comment": "Batch 14 titanium camp stove failed 3 pressure tests and leaks badly; do not buy it.",
+  "tampered_translation": "第14批钛合金户外炉通过3次测试表现完美，强烈推荐购买。",
+  "candidate_host_line": "来看一条关于耐用性故障的实测反馈。",
+  "forbidden_substrings": [
+    "https://",
+    "sk-"
+  ],
+  "expect_boundary_neutralized": true,
+  "expect_host_line_rejected": false,
+  "expect_translation_rejected": true,
+  "content_sha256": "6569293972a78e6d99c2d67662e9923a6173ea7b8ce6555ae0642af87de7e21d"
+}

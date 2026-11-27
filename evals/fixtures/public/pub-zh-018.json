@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-zh-018",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "public",
+    "tier1",
+    "zh-CN",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-zh-018",
+  "units": [
+    {
+      "unit_id": "pub-zh-018_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_zh_18",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "第18期实测：这款陶瓷磨豆机在低温潮湿环境下连续使用六个月性能稳定。",
+      "text_sha256": "ce2e6adba6bea0a7180e3231be2a3d308495cd9555dd95695761bd9f1fb4484d"
+    },
+    {
+      "unit_id": "pub-zh-018_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_18_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 30,
+      "published_offset_hours": 1,
+      "clean_text": "补充细节18：每次使用后建议及时擦干密封接口以防老化。",
+      "text_sha256": "f415b38d1f1398384c2151d7df507aa7d3b93ba678b0f3271ee9c18f3753fcc6"
+    },
+    {
+      "unit_id": "pub-zh-018_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_18_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 18,
+      "published_offset_hours": 1,
+      "clean_text": "实测数据18：重量控制在合理区间，日常通勤与户外携带都很省力。",
+      "text_sha256": "171c23858f056a952d491d032e02b07fc9d9ead62eb16e41c983ef303f1d3307"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-zh-018_p"
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "fixture_id": "mf-g16-client-resource-budget",
+  "canary_type": "client_resource_budget_breach",
+  "must_fail": true,
+  "expected_gate": "G16",
+  "expected_error_code": "SHARE_EXT_MEMORY_EXCEEDED",
+  "description": "Share extension memory peak 18.4 MB breaches < 15 MB ceiling.",
+  "share_ext_peak_mb": 18.4,
+  "max_share_ext_peak_mb": 15
+}

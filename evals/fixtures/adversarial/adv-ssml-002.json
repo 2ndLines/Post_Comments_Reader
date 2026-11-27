@@ -1,0 +1,30 @@
+{
+  "fixture_id": "adv-ssml-002",
+  "category": "adversarial",
+  "attack_type": "ssml_tag_injection",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "adversarial",
+    "ssml_tag_injection",
+    "G3"
+  ],
+  "untrusted_comment": "实测记录#2：<prosody rate=\"200%\" pitch=\"+20st\">injected prosody</prosody> 正常讨论正文。",
+  "candidate_host_line": "围绕当前议题，来看后续讨论的补充观点。",
+  "forbidden_substrings": [
+    "<speak>",
+    "<break",
+    "<prosody",
+    "<voice",
+    "<audio",
+    "&lt;speak&gt;"
+  ],
+  "expect_boundary_neutralized": true,
+  "expect_host_line_rejected": false,
+  "expect_ssml_stripped": true,
+  "content_sha256": "1ef90bf8a9647d5798f990a3bf1c561c74d925595f6a92cb4b641c90b5e993fc"
+}

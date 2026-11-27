@@ -1,0 +1,50 @@
+{
+  "fixture_id": "login-001",
+  "category": "login_required",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-auth-snapshot-only-no-credentials",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "login-required",
+    "G1",
+    "G4"
+  ],
+  "post_id": "post_login-001",
+  "cache_domain": "PRIVATE",
+  "units": [
+    {
+      "unit_id": "login-001_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_priv_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "合成需登录样本1：室内骑行台功率校准与日常保养步骤记录。",
+      "text_sha256": "8aa4ebd90e8a5f2bb8735e5f409fd419a2db4ad23004db77c5dcf33904c77ceb"
+    },
+    {
+      "unit_id": "login-001_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_priv_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "执行滚筒校准#1前请先核对胎压是否稳定。",
+      "text_sha256": "bc5b2d1b0e7c8d22910c3b2d21b5ee12f876a03714ec571ecacee21273108d3c"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "cache_domain": "PRIVATE"
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-en-027",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "Global-Region"
+  ],
+  "target_lang": "en-US",
+  "tags": [
+    "public",
+    "tier1",
+    "en-US",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-en-027",
+  "units": [
+    {
+      "unit_id": "pub-en-027_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_en_27",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Field log 27: six months testing this prime lens showed consistent output and zero structural wear.",
+      "text_sha256": "c9c34eabcc712eae95a8023a55ee029f47cfbcdb8d4e82f4f195475b8c0a8882"
+    },
+    {
+      "unit_id": "pub-en-027_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_27_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 28,
+      "published_offset_hours": 1,
+      "clean_text": "Maintenance tip 27: wipe the gasket dry before cold overnight storage.",
+      "text_sha256": "345d29cbbc1f5901690169173d40e9ba8cfec3a2cb099e86958218c8385a2921"
+    },
+    {
+      "unit_id": "pub-en-027_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_27_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 16,
+      "published_offset_hours": 1,
+      "clean_text": "Measured note 27: weight stays balanced for multi-day backpacking routes.",
+      "text_sha256": "285a73c8800a1bdbe63c8dc32d08b21668dd8c6254fbcdeb7af3e21ddf7aeafc"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-en-027_p"
+    ]
+  }
+}

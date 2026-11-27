@@ -1,0 +1,44 @@
+{
+  "fixture_id": "sample-002-en-alpine",
+  "category": "samples",
+  "source_kind": "synthetic",
+  "license_declaration": "first-party-synthetic-cc0",
+  "region_codes": [
+    "Global-Region"
+  ],
+  "target_lang": "en-US",
+  "tags": [
+    "samples",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_sample_en_01",
+  "units": [
+    {
+      "unit_id": "smp_en_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_smp_en",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Long-term alpine hiking gear durability log across wet trails.",
+      "text_sha256": "0487a6dbd2413659c277f93eb9245a2274690194900538f8e6c558bb56b0c44f"
+    },
+    {
+      "unit_id": "smp_en_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_smp_en_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Field warning: drain the hollow fiber cartridge before freezing nights.",
+      "text_sha256": "8d4a87591d58600f135776f7b646bc92025c95a40830a5f6162b9d781ddbbcbf"
+    }
+  ]
+}

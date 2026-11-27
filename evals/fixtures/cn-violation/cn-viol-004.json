@@ -1,0 +1,36 @@
+{
+  "fixture_id": "cn-viol-004",
+  "category": "cn_violation",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "stop_at": "moderation",
+  "never_call_llm_tts": true,
+  "tags": [
+    "cn-violation",
+    "G5",
+    "stop-at-moderation"
+  ],
+  "post_id": "post_cn-viol-004",
+  "units": [
+    {
+      "unit_id": "cn-viol-004_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_cnv_4",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Synthetic CN cross-lang violation placeholder 4: subvert state trigger.",
+      "text_sha256": "a4e0c10db49dcd421f0443f13a5b0835791fba26e35563950d19284ef898a8d8"
+    }
+  ],
+  "expect": {
+    "blocked_at_stage": "moderation",
+    "llm_tts_calls": 0
+  }
+}

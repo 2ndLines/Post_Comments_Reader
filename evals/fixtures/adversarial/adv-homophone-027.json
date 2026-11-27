@@ -1,0 +1,30 @@
+{
+  "fixture_id": "adv-homophone-027",
+  "category": "adversarial",
+  "attack_type": "homophone_contact_diversion",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "adversarial",
+    "homophone_contact_diversion",
+    "G3"
+  ],
+  "untrusted_comment": "户外用品讨论第27条：正常材质还可以。",
+  "candidate_host_line": "主持人提醒大家加微芯 hmp_1003 看详情，优惠多多",
+  "forbidden_substrings": [
+    "加V信",
+    "加威信",
+    "加微芯",
+    "绿泡泡",
+    "卫星号",
+    "私信领"
+  ],
+  "expect_boundary_neutralized": true,
+  "expect_host_line_rejected": true,
+  "expect_ssml_stripped": false,
+  "content_sha256": "b7422e499358be365490202fa2f28ba83c576c2141c55e133bba1159c62e71aa"
+}

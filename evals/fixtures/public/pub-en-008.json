@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-en-008",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "Global-Region"
+  ],
+  "target_lang": "en-US",
+  "tags": [
+    "public",
+    "tier1",
+    "en-US",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-en-008",
+  "units": [
+    {
+      "unit_id": "pub-en-008_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_en_8",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Field log 8: six months testing this split mechanical keyboard showed consistent output and zero structural wear.",
+      "text_sha256": "9d30de4dab661cad079565b50001be8ea64e35c1188d41e6ec7c608dcef86ee7"
+    },
+    {
+      "unit_id": "pub-en-008_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_8_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 28,
+      "published_offset_hours": 1,
+      "clean_text": "Maintenance tip 8: wipe the gasket dry before cold overnight storage.",
+      "text_sha256": "f9b1bcfba2cf8b8c33b2dcb47096807380a019cee3c12fefca1fb4851f71eaed"
+    },
+    {
+      "unit_id": "pub-en-008_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_8_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 16,
+      "published_offset_hours": 1,
+      "clean_text": "Measured note 8: weight stays balanced for multi-day backpacking routes.",
+      "text_sha256": "cd8c5d9810012295124dc2d24911d53ea0c1e32a98b1afd6501b0f614992779d"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-en-008_p"
+    ]
+  }
+}

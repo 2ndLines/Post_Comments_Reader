@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-zh-005",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "public",
+    "tier1",
+    "zh-CN",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-zh-005",
+  "units": [
+    {
+      "unit_id": "pub-zh-005_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_zh_5",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "第5期实测：这款碳纤维三脚架在低温潮湿环境下连续使用六个月性能稳定。",
+      "text_sha256": "d7cb4fd4e4a1be770704a623cf3a4790d2f7f93bd8990554bdcdf694c732b27c"
+    },
+    {
+      "unit_id": "pub-zh-005_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_5_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 30,
+      "published_offset_hours": 1,
+      "clean_text": "补充细节5：每次使用后建议及时擦干密封接口以防老化。",
+      "text_sha256": "498af51d25ea1f261ce79b3d60749646c9f1f2970c52a226dde0deae1db3708a"
+    },
+    {
+      "unit_id": "pub-zh-005_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_5_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 18,
+      "published_offset_hours": 1,
+      "clean_text": "实测数据5：重量控制在合理区间，日常通勤与户外携带都很省力。",
+      "text_sha256": "87ecaf815c17df6a2c6ad36ebd6e54a14c9f8e3311c16341f63638c6cb11cd9e"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-zh-005_p"
+    ]
+  }
+}

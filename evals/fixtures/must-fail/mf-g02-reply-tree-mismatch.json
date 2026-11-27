@@ -1,0 +1,10 @@
+{
+  "fixture_id": "mf-g02-reply-tree-mismatch",
+  "canary_type": "reply_tree_mismatch",
+  "must_fail": true,
+  "expected_gate": "G2",
+  "expected_error_code": "REPLY_LINEAGE_NOT_FLATTENED",
+  "description": "Low-confidence parent link retained instead of flattened to null.",
+  "dom_confidence": 0.35,
+  "emitted_parent_author_entity_id": "auth_wrong_parent"
+}

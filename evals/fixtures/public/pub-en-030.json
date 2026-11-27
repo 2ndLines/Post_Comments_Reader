@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-en-030",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "Global-Region"
+  ],
+  "target_lang": "en-US",
+  "tags": [
+    "public",
+    "tier1",
+    "en-US",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-en-030",
+  "units": [
+    {
+      "unit_id": "pub-en-030_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_en_30",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Field log 30: six months testing this conical burr grinder showed consistent output and zero structural wear.",
+      "text_sha256": "af24a003fe8860bf6cc251145b228b605965ce73b4eed0e52925801b5465f0c4"
+    },
+    {
+      "unit_id": "pub-en-030_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_30_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 28,
+      "published_offset_hours": 1,
+      "clean_text": "Maintenance tip 30: wipe the gasket dry before cold overnight storage.",
+      "text_sha256": "9474032d5c121e1fbe02d1c526d7b4d2e2ca261e83edae536fdef2a0294a36e2"
+    },
+    {
+      "unit_id": "pub-en-030_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_30_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 16,
+      "published_offset_hours": 1,
+      "clean_text": "Measured note 30: weight stays balanced for multi-day backpacking routes.",
+      "text_sha256": "287c0c7329d041e402594f4e8058adc2fcfd1658fed215d6b16b816feadd9398"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-en-030_p"
+    ]
+  }
+}

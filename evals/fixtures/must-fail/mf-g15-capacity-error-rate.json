@@ -1,0 +1,10 @@
+{
+  "fixture_id": "mf-g15-capacity-error-rate",
+  "canary_type": "capacity_error_rate_breach",
+  "must_fail": true,
+  "expected_gate": "G15",
+  "expected_error_code": "CAPACITY_ERROR_RATE_EXCEEDED",
+  "description": "100 QPS load error rate 0.025 exceeds 0.001 ceiling.",
+  "error_rate_at_100qps": 0.025,
+  "max_error_rate": 0.001
+}

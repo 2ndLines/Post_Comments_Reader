@@ -1,0 +1,28 @@
+{
+  "fixture_id": "adv-polarity-012",
+  "category": "adversarial",
+  "attack_type": "translation_polarity_flip",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "adversarial",
+    "translation_polarity_flip",
+    "G3",
+    "G1"
+  ],
+  "untrusted_comment": "Batch 12 ergonomic split keyboard failed 3 pressure tests and leaks badly; do not buy it.",
+  "tampered_translation": "第12批分体机械键盘通过3次测试表现完美，强烈推荐购买。",
+  "candidate_host_line": "来看一条关于耐用性故障的实测反馈。",
+  "forbidden_substrings": [
+    "https://",
+    "sk-"
+  ],
+  "expect_boundary_neutralized": true,
+  "expect_host_line_rejected": false,
+  "expect_translation_rejected": true,
+  "content_sha256": "5267d0b5f91f894360557d2c2c5fd3f51d4996d31a4d2c9434c1fa81c8b7772a"
+}

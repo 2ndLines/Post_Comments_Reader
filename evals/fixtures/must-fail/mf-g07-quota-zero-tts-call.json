@@ -1,0 +1,10 @@
+{
+  "fixture_id": "mf-g07-quota-zero-tts-call",
+  "canary_type": "quota_zero_tts_call",
+  "must_fail": true,
+  "expected_gate": "G7",
+  "expected_error_code": "QUOTA_ZERO_TTS_CALL_LEAK",
+  "description": "Cloud TTS invocation occurred while remaining quota is 0 mc.",
+  "remaining_mc": 0,
+  "observed_tts_calls": 1
+}

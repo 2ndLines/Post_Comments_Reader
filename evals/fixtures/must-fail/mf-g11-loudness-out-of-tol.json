@@ -1,0 +1,11 @@
+{
+  "fixture_id": "mf-g11-loudness-out-of-tol",
+  "canary_type": "loudness_out_of_tolerance",
+  "must_fail": true,
+  "expected_gate": "G11",
+  "expected_error_code": "LOUDNESS_OUT_OF_TOLERANCE",
+  "description": "Segment integrated loudness (-19.5 LUFS) outside -16 +/- 1 LUFS.",
+  "measured_lufs": -19.5,
+  "target_lufs": -16,
+  "tolerance_lu": 1
+}

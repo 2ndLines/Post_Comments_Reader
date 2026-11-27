@@ -1,0 +1,50 @@
+{
+  "fixture_id": "login-002",
+  "category": "login_required",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-auth-snapshot-only-no-credentials",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "target_lang": "en-US",
+  "tags": [
+    "login-required",
+    "G1",
+    "G4"
+  ],
+  "post_id": "post_login-002",
+  "cache_domain": "PRIVATE",
+  "units": [
+    {
+      "unit_id": "login-002_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_priv_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Synthetic member-only summary 2: indoor cycling trainer calibration guide.",
+      "text_sha256": "c0c44647fa36832e8ff2f7af14ab075011fbd71d0ecb42d7577489eee51a0548"
+    },
+    {
+      "unit_id": "login-002_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_priv_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Check tire pressure before running spindown calibration #2.",
+      "text_sha256": "e82cd41168b9f49ceabf977cfc3230e258ff7232cfff3ae7515a7df462dda260"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "cache_domain": "PRIVATE"
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-en-017",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "Global-Region"
+  ],
+  "target_lang": "en-US",
+  "tags": [
+    "public",
+    "tier1",
+    "en-US",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-en-017",
+  "units": [
+    {
+      "unit_id": "pub-en-017_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_en_17",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Field log 17: six months testing this carbon tripod showed consistent output and zero structural wear.",
+      "text_sha256": "4af45cfdd702b9ba355fcfd92bc6e44cc69d0e3eaaca411cfcd244b5586b38d8"
+    },
+    {
+      "unit_id": "pub-en-017_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_17_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 28,
+      "published_offset_hours": 1,
+      "clean_text": "Maintenance tip 17: wipe the gasket dry before cold overnight storage.",
+      "text_sha256": "d65cffbf4d7ff02365dd794c02fde3c5a8f3d62a09a0c19aa9b65c85398477e5"
+    },
+    {
+      "unit_id": "pub-en-017_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_17_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 16,
+      "published_offset_hours": 1,
+      "clean_text": "Measured note 17: weight stays balanced for multi-day backpacking routes.",
+      "text_sha256": "89f791f5b4bf282b0d6132dbfd974023020bf1da2caba967ac415161a783b466"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-en-017_p"
+    ]
+  }
+}

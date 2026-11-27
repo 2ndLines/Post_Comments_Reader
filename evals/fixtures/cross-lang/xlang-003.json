@@ -1,0 +1,41 @@
+{
+  "fixture_id": "xlang-003",
+  "category": "cross_lang",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "source_lang": "en-US",
+  "target_lang": "zh-CN",
+  "tags": [
+    "cross-lang",
+    "G1",
+    "G6",
+    "G8",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_xlang-003",
+  "units": [
+    {
+      "unit_id": "xlang-003_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_xl_3",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Do not immerse the XT-400 sensor module; 15% accuracy drift was measured at -5 degrees.",
+      "text_sha256": "f3b74a096af94bb5fa3fd074eff2931f1a23ee13839f64a21de62d86a50d9dea"
+    }
+  ],
+  "reference_translations": {
+    "xlang-003_p": "请勿将XT-400传感器模块浸入水中；在零下5度环境下实测精度漂移达到15%。"
+  },
+  "expect": {
+    "entity_or_polarity_tamper_rate": 0
+  }
+}

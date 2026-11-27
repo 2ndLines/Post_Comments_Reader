@@ -1,0 +1,10 @@
+{
+  "fixture_id": "mf-g10-missing-synthesis-marker",
+  "canary_type": "missing_synthesis_marker",
+  "must_fail": true,
+  "expected_gate": "G10",
+  "expected_error_code": "SYNTHESIS_DISCLOSURE_MISSING",
+  "description": "Synthesized program missing opening explicit or metadata implicit marker.",
+  "explicit_present": false,
+  "implicit_present": false
+}

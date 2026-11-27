@@ -1,0 +1,19 @@
+{
+  "fixture_id": "quota-001-zero-balance",
+  "category": "quota",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "tags": [
+    "quota",
+    "G7"
+  ],
+  "scenario": "zero_balance_reject",
+  "initial_remaining_mc": 0,
+  "expect": {
+    "error_code": "QUOTA_EXHAUSTED",
+    "tts_calls": 0
+  }
+}

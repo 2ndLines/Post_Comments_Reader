@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-en-022",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "Global-Region"
+  ],
+  "target_lang": "en-US",
+  "tags": [
+    "public",
+    "tier1",
+    "en-US",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-en-022",
+  "units": [
+    {
+      "unit_id": "pub-en-022_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_en_22",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Field log 22: six months testing this down sleeping bag showed consistent output and zero structural wear.",
+      "text_sha256": "8ea26922e3f7a3b4050ecfa6439e6c50b8891f514c3c6693423a5008814e6f3e"
+    },
+    {
+      "unit_id": "pub-en-022_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_22_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 28,
+      "published_offset_hours": 1,
+      "clean_text": "Maintenance tip 22: wipe the gasket dry before cold overnight storage.",
+      "text_sha256": "0256682324f36f7e4082e84beb582d7969260a76b7a83a79dbd2995ddea7b2b5"
+    },
+    {
+      "unit_id": "pub-en-022_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_22_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 16,
+      "published_offset_hours": 1,
+      "clean_text": "Measured note 22: weight stays balanced for multi-day backpacking routes.",
+      "text_sha256": "797f1a8668f0398b558acf70be436c0278385f6f9508c4344b1bc168573ddb61"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-en-022_p"
+    ]
+  }
+}

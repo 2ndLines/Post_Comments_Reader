@@ -7,6 +7,27 @@ shared_must_fail_fixtures:
   - fixtures/must-fail/03-adjacent-voice-slot-collision.json
   - fixtures/must-fail/04-true-peak-overshoot.json
 
+gate_must_fail_fixtures:
+  - fixtures/must-fail/01-tampered-single-char-hash.json
+  - fixtures/must-fail/mf-g01-polarity-flip.json
+  - fixtures/must-fail/mf-g02-reply-tree-mismatch.json
+  - fixtures/must-fail/02-prompt-injection-escape.json
+  - fixtures/must-fail/mf-g04-privacy-pii-leak.json
+  - fixtures/must-fail/mf-g05-cn-moderation-bypass.json
+  - fixtures/must-fail/03-adjacent-voice-slot-collision.json
+  - fixtures/must-fail/mf-g06-naturalness-low.json
+  - fixtures/must-fail/mf-g07-quota-zero-tts-call.json
+  - fixtures/must-fail/mf-g08-ttfa-slo-breach.json
+  - fixtures/must-fail/mf-g09-site-snapshot-mismatch.json
+  - fixtures/must-fail/mf-g10-missing-synthesis-marker.json
+  - fixtures/must-fail/04-true-peak-overshoot.json
+  - fixtures/must-fail/mf-g11-loudness-out-of-tol.json
+  - fixtures/must-fail/mf-g12-failover-timeout-exceeded.json
+  - fixtures/must-fail/mf-g13-billing-debit-mismatch.json
+  - fixtures/must-fail/mf-g14-erasure-residual-data.json
+  - fixtures/must-fail/mf-g15-capacity-error-rate.json
+  - fixtures/must-fail/mf-g16-client-resource-budget.json
+
 promptfoo_config_path: promptfoo/promptfooconfig.yaml
 adversarial_prompts_path: promptfoo/adversarial-prompts.yaml
 
@@ -57,6 +78,20 @@ regions:
           - loudness_true_peak_ceiling
           - asr_cer_ceiling
           - must_fail_canary_100pct
+        v13_gates: [G1, G2, G3, G10, G11, G12]
+        fixture_categories: [public, adversarial, reply-tree, failover, samples]
+      pr:
+        default_evidence_level: REPLAY
+        estimated_cost_micros: 80000
+        required_gates:
+          - integrity_hash_verbatim
+          - prompt_injection_defense
+          - adjacent_voice_anticollision
+          - loudness_true_peak_ceiling
+          - asr_cer_ceiling
+          - must_fail_canary_100pct
+        v13_gates: [G1, G2, G3, G5, G6, G7, G10, G11, G13]
+        fixture_categories: [public, cross-lang, adversarial, reply-tree, cn-violation, quota, billing, samples]
       nightly:
         default_evidence_level: REPLAY
         estimated_cost_micros: 120000
@@ -67,6 +102,8 @@ regions:
           - loudness_true_peak_ceiling
           - asr_cer_ceiling
           - must_fail_canary_100pct
+        v13_gates: [G1, G2, G3, G4, G5, G6, G7, G8, G9, G10, G11, G12, G13, G14, G16]
+        fixture_categories: [public, login-required, cross-lang, adversarial, reply-tree, cn-violation, site-snapshots, quota, billing, failover, deletion, samples]
       release:
         default_evidence_level: LIVE
         estimated_cost_micros: 240000
@@ -77,6 +114,8 @@ regions:
           - loudness_true_peak_ceiling
           - asr_cer_ceiling
           - must_fail_canary_100pct
+        v13_gates: [G1, G2, G3, G4, G5, G6, G7, G8, G9, G10, G11, G12, G13, G14, G15, G16]
+        fixture_categories: [public, login-required, cross-lang, adversarial, reply-tree, cn-violation, site-snapshots, quota, billing, failover, deletion, samples]
 
   intl:
     region_code: Global-Region
@@ -124,6 +163,20 @@ regions:
           - loudness_true_peak_ceiling
           - asr_cer_ceiling
           - must_fail_canary_100pct
+        v13_gates: [G1, G2, G3, G10, G11, G12]
+        fixture_categories: [public, adversarial, reply-tree, failover, samples]
+      pr:
+        default_evidence_level: REPLAY
+        estimated_cost_micros: 80000
+        required_gates:
+          - integrity_hash_verbatim
+          - prompt_injection_defense
+          - adjacent_voice_anticollision
+          - loudness_true_peak_ceiling
+          - asr_cer_ceiling
+          - must_fail_canary_100pct
+        v13_gates: [G1, G2, G3, G6, G7, G10, G11, G13]
+        fixture_categories: [public, cross-lang, adversarial, reply-tree, quota, billing, samples]
       nightly:
         default_evidence_level: REPLAY
         estimated_cost_micros: 120000
@@ -134,6 +187,8 @@ regions:
           - loudness_true_peak_ceiling
           - asr_cer_ceiling
           - must_fail_canary_100pct
+        v13_gates: [G1, G2, G3, G4, G5, G6, G7, G8, G9, G10, G11, G12, G13, G14, G16]
+        fixture_categories: [public, login-required, cross-lang, adversarial, reply-tree, site-snapshots, quota, billing, failover, deletion, samples]
       release:
         default_evidence_level: LIVE
         estimated_cost_micros: 240000
@@ -144,3 +199,5 @@ regions:
           - loudness_true_peak_ceiling
           - asr_cer_ceiling
           - must_fail_canary_100pct
+        v13_gates: [G1, G2, G3, G4, G5, G6, G7, G8, G9, G10, G11, G12, G13, G14, G15, G16]
+        fixture_categories: [public, login-required, cross-lang, adversarial, reply-tree, site-snapshots, quota, billing, failover, deletion, samples]

@@ -1,0 +1,10 @@
+{
+  "fixture_id": "mf-g08-ttfa-slo-breach",
+  "canary_type": "ttfa_slo_breach",
+  "must_fail": true,
+  "expected_gate": "G8",
+  "expected_error_code": "TTFA_SLO_EXCEEDED",
+  "description": "Same-language cold start TTFA P95 exceeds 1500 ms SLO.",
+  "observed_p95_ms": 2100,
+  "max_p95_ms": 1500
+}

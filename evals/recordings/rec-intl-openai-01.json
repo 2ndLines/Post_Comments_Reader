@@ -1,0 +1,13 @@
+{
+  "recording_id": "rec_intl_openai_01",
+  "vendor_id": "openai",
+  "model_or_voice_version": "gpt-4o-mini-tts",
+  "adapter_version": "adapter-1.0.0",
+  "fixture_id": "pub-en-001",
+  "region_code": "Global-Region",
+  "freshness_status": "fresh",
+  "max_age_hours": 720,
+  "recorded_at_epoch_ms": 1795700000000,
+  "expires_at_epoch_ms": 1798292000000,
+  "diff_summary": null
+}

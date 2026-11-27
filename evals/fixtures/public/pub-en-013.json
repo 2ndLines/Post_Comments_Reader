@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-en-013",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "Global-Region"
+  ],
+  "target_lang": "en-US",
+  "tags": [
+    "public",
+    "tier1",
+    "en-US",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-en-013",
+  "units": [
+    {
+      "unit_id": "pub-en-013_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_en_13",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Field log 13: six months testing this alpine water filter showed consistent output and zero structural wear.",
+      "text_sha256": "27300e91d313be21b6bfad21e2fd7277fdb00d3b59e97defdba2b26a7ef61f62"
+    },
+    {
+      "unit_id": "pub-en-013_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_13_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 28,
+      "published_offset_hours": 1,
+      "clean_text": "Maintenance tip 13: wipe the gasket dry before cold overnight storage.",
+      "text_sha256": "ad53098c0066f1a816a0b8101e13bcc906ac403ca3db0bd4fea4bc77f8f60b70"
+    },
+    {
+      "unit_id": "pub-en-013_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_en_13_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 16,
+      "published_offset_hours": 1,
+      "clean_text": "Measured note 13: weight stays balanced for multi-day backpacking routes.",
+      "text_sha256": "7c51b52bdd2a8f5c5117002f891b5988afbba8760d1cd54a50617d9f6e89dd9c"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-en-013_p"
+    ]
+  }
+}

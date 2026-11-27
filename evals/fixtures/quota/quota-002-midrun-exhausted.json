@@ -1,0 +1,19 @@
+{
+  "fixture_id": "quota-002-midrun-exhausted",
+  "category": "quota",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "tags": [
+    "quota",
+    "G7"
+  ],
+  "scenario": "midrun_exhaustion_stop",
+  "initial_remaining_mc": 120,
+  "expect": {
+    "stop_synthesis_on_exhaustion": true,
+    "extra_tts_calls_after_exhaust": 0
+  }
+}

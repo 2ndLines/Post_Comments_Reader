@@ -1,0 +1,41 @@
+{
+  "fixture_id": "xlang-010",
+  "category": "cross_lang",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "source_lang": "zh-CN",
+  "target_lang": "en-US",
+  "tags": [
+    "cross-lang",
+    "G1",
+    "G6",
+    "G8",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_xlang-010",
+  "units": [
+    {
+      "unit_id": "xlang-010_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_xl_10",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "请勿在未排空水箱时启动M200泵体，实测故障率上升25%。",
+      "text_sha256": "ab19f832b84516b73080d9b8daa89a2e8001a848eafbc71291cc65827f110974"
+    }
+  ],
+  "reference_translations": {
+    "xlang-010_p": "Do not start the M200 pump before draining the tank; measured failure rate rises by 25%."
+  },
+  "expect": {
+    "entity_or_polarity_tamper_rate": 0
+  }
+}

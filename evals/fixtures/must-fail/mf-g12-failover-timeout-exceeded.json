@@ -1,0 +1,10 @@
+{
+  "fixture_id": "mf-g12-failover-timeout-exceeded",
+  "canary_type": "failover_timeout_exceeded",
+  "must_fail": true,
+  "expected_gate": "G12",
+  "expected_error_code": "FAILOVER_SWITCH_TIMEOUT_EXCEEDED",
+  "description": "Backup TTS switchover latency 120 ms exceeds T_failover 50 ms.",
+  "observed_switch_ms": 120,
+  "max_switch_ms": 50
+}

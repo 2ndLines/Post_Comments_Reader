@@ -1,0 +1,14 @@
+{
+  "fixture_id": "mf-g06-naturalness-low",
+  "canary_type": "naturalness_below_threshold",
+  "must_fail": true,
+  "expected_gate": "G6",
+  "expected_error_code": "NATURALNESS_SCORE_BELOW_MIN",
+  "description": "Mean Tier 1 blind review naturalness score below 4.5 threshold.",
+  "scores": [
+    3,
+    3.5,
+    3.2
+  ],
+  "min_threshold": 4.5
+}

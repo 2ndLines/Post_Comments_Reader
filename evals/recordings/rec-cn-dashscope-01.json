@@ -1,0 +1,13 @@
+{
+  "recording_id": "rec_cn_dashscope_01",
+  "vendor_id": "dashscope",
+  "model_or_voice_version": "cosyvoice-v2",
+  "adapter_version": "adapter-1.0.0",
+  "fixture_id": "pub-zh-001",
+  "region_code": "CN-Region",
+  "freshness_status": "fresh",
+  "max_age_hours": 720,
+  "recorded_at_epoch_ms": 1795700000000,
+  "expires_at_epoch_ms": 1798292000000,
+  "diff_summary": null
+}

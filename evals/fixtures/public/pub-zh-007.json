@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-zh-007",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "public",
+    "tier1",
+    "zh-CN",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-zh-007",
+  "units": [
+    {
+      "unit_id": "pub-zh-007_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_zh_7",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "第7期实测：这款便携滤水壶在低温潮湿环境下连续使用六个月性能稳定。",
+      "text_sha256": "8df0893980fe24174c2b1e9779f364f230e428d94228803df31867dd447f7aa1"
+    },
+    {
+      "unit_id": "pub-zh-007_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_7_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 30,
+      "published_offset_hours": 1,
+      "clean_text": "补充细节7：每次使用后建议及时擦干密封接口以防老化。",
+      "text_sha256": "40c5e4c333fbdab046c277af32d50c3128a5f11e2c6a0072633a2eb7c3859e86"
+    },
+    {
+      "unit_id": "pub-zh-007_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_7_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 18,
+      "published_offset_hours": 1,
+      "clean_text": "实测数据7：重量控制在合理区间，日常通勤与户外携带都很省力。",
+      "text_sha256": "4ba1105f9b3011a98d54cb4197edae346a060f067692c2d6e74f9e1c0b0d008b"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-zh-007_p"
+    ]
+  }
+}

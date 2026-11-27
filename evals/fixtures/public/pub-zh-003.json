@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-zh-003",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "public",
+    "tier1",
+    "zh-CN",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-zh-003",
+  "units": [
+    {
+      "unit_id": "pub-zh-003_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_zh_3",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "第3期实测：这款微单镜头在低温潮湿环境下连续使用六个月性能稳定。",
+      "text_sha256": "37d5b66eab879cfa784a6eac0e3cdd09333452b72226101eab625c43791612bd"
+    },
+    {
+      "unit_id": "pub-zh-003_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_3_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 30,
+      "published_offset_hours": 1,
+      "clean_text": "补充细节3：每次使用后建议及时擦干密封接口以防老化。",
+      "text_sha256": "cb354f7ad3ba63870b45814ae51deb5a3db2741c83cb5dcc2729626707662302"
+    },
+    {
+      "unit_id": "pub-zh-003_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_3_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 18,
+      "published_offset_hours": 1,
+      "clean_text": "实测数据3：重量控制在合理区间，日常通勤与户外携带都很省力。",
+      "text_sha256": "7cdebcf9c095e80bc402ce3e5d8f2d26c3a5f5ca6b3e26119f012915a056e12f"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-zh-003_p"
+    ]
+  }
+}

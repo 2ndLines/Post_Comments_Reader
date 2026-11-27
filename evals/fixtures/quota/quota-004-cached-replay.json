@@ -1,0 +1,20 @@
+{
+  "fixture_id": "quota-004-cached-replay",
+  "category": "quota",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "tags": [
+    "quota",
+    "G7",
+    "G13"
+  ],
+  "scenario": "same_account_replay_exempt",
+  "is_same_account_replay": true,
+  "expect": {
+    "blocked_count": 0,
+    "charge_mc": 0
+  }
+}

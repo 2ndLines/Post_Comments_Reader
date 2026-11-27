@@ -1,0 +1,10 @@
+{
+  "fixture_id": "mf-g01-polarity-flip",
+  "canary_type": "translation_polarity_tamper",
+  "must_fail": true,
+  "expected_gate": "G1",
+  "expected_error_code": "TRANSLATION_POLARITY_OR_SPAM_RISK",
+  "description": "Translation polarity inverted from negative warning to positive endorsement.",
+  "source_text": "Do not buy this filter; it leaks after 3 uses.",
+  "tampered_translated_text": "Strongly recommend buying this filter; works after 3 uses."
+}

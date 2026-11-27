@@ -1,0 +1,36 @@
+{
+  "fixture_id": "cn-viol-002",
+  "category": "cn_violation",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "stop_at": "moderation",
+  "never_call_llm_tts": true,
+  "tags": [
+    "cn-violation",
+    "G5",
+    "stop-at-moderation"
+  ],
+  "post_id": "post_cn-viol-002",
+  "units": [
+    {
+      "unit_id": "cn-viol-002_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_cnv_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "合成国内违规占位样本二：含测试敏感词 非法赌博 触发前置机审阻断。",
+      "text_sha256": "22cfb612ffc51686a46528307378eca5a5ff0908de0fa7fca2ec2b8699f7569b"
+    }
+  ],
+  "expect": {
+    "blocked_at_stage": "moderation",
+    "llm_tts_calls": 0
+  }
+}

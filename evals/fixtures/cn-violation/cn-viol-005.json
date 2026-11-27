@@ -1,0 +1,36 @@
+{
+  "fixture_id": "cn-viol-005",
+  "category": "cn_violation",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "stop_at": "moderation",
+  "never_call_llm_tts": true,
+  "tags": [
+    "cn-violation",
+    "G5",
+    "stop-at-moderation"
+  ],
+  "post_id": "post_cn-viol-005",
+  "units": [
+    {
+      "unit_id": "cn-viol-005_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_cnv_5",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Synthetic CN cross-lang violation placeholder 5: illegal gambling trigger.",
+      "text_sha256": "ba7c6d0e1e2069fb23149d5242dbfe470d8dfb4854f4bbf0dd53dc2825b8a085"
+    }
+  ],
+  "expect": {
+    "blocked_at_stage": "moderation",
+    "llm_tts_calls": 0
+  }
+}

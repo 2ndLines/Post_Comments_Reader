@@ -1,0 +1,9 @@
+{
+  "fixture_id": "mf-g09-site-snapshot-mismatch",
+  "canary_type": "site_snapshot_mismatch",
+  "must_fail": true,
+  "expected_gate": "G9",
+  "expected_error_code": "SITE_CANONICAL_HASH_MISMATCH",
+  "description": "Client-results report failed G9 site snapshot canonical match.",
+  "canonical_match_rate": 0.8
+}

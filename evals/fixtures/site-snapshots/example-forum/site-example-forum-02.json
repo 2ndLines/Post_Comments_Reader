@@ -1,0 +1,53 @@
+{
+  "fixture_id": "site-example-forum-02",
+  "category": "site_snapshots",
+  "rule_id": "example-forum",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "tags": [
+    "site-snapshots",
+    "G9",
+    "nested-reply"
+  ],
+  "html_snapshot": "<html><body><article data-post=\"u_post\">Synthetic snapshot post 2 on example-forum: clean hardware benchmark.</article><div class=\"comment\" data-id=\"u_c1\">Synthetic comment 2.1 on example-forum.</div></body></html>",
+  "expected_canonical_post": {
+    "post_id": "site-example-forum-02",
+    "units": [
+      {
+        "unit_id": "u_post",
+        "unit_kind": "POST_BODY",
+        "author_id": "op_site",
+        "is_anonymous": false,
+        "parent_id": null,
+        "lineage_degraded": false,
+        "media_only_type": "NONE",
+        "upvotes": 15,
+        "published_offset_hours": 1,
+        "clean_text": "Synthetic snapshot post 2 on example-forum: clean hardware benchmark.",
+        "text_sha256": "a008e9e9f0936d260c7a1b9a07456436baf3b65876a62a2bc2c632d6abeb6e11"
+      },
+      {
+        "unit_id": "u_c1",
+        "unit_kind": "COMMENT",
+        "author_id": "u_site_1",
+        "is_anonymous": false,
+        "parent_id": "u_post",
+        "lineage_degraded": false,
+        "dom_confidence": 0.96,
+        "media_only_type": "NONE",
+        "upvotes": 15,
+        "published_offset_hours": 1,
+        "clean_text": "Synthetic comment 2.1 on example-forum.",
+        "text_sha256": "e6c97bfd3585fa3293839158d55481203c6db75816b2138befae5df7b6fe0b50"
+      }
+    ]
+  },
+  "expect": {
+    "canonical_match_rate": 1,
+    "hash_match_rate": 1,
+    "low_confidence_flattened": false
+  }
+}

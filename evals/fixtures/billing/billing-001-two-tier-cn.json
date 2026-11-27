@@ -1,0 +1,70 @@
+{
+  "fixture_id": "billing-001-two-tier-cn",
+  "category": "billing",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "tags": [
+    "billing",
+    "G13"
+  ],
+  "events": [
+    {
+      "kind": "create_job",
+      "caller_source": "client_stream_plan",
+      "channel": "llm",
+      "provider_id": "deepseek",
+      "model_id": "deepseek-chat",
+      "input_tokens": 10000,
+      "cached_input_tokens": 2000,
+      "output_tokens": 2000
+    },
+    {
+      "kind": "create_job",
+      "caller_source": "client_stream_tts",
+      "channel": "tts",
+      "provider_id": "dashscope",
+      "model_id": "cosyvoice-v2",
+      "billed_chars": 1500,
+      "measured_audio_duration_ms": 18000,
+      "server_filled_duration_ms": 18400
+    },
+    {
+      "kind": "replay_listen",
+      "caller_source": "client_stream_tts",
+      "channel": "tts",
+      "provider_id": "dashscope",
+      "model_id": "cosyvoice-v2",
+      "billed_chars": 1500,
+      "is_same_account_replay": true
+    },
+    {
+      "kind": "moderation",
+      "caller_source": "client_stream_plan",
+      "channel": "llm",
+      "provider_id": "deepseek",
+      "model_id": "deepseek-chat",
+      "input_tokens": 4000,
+      "output_tokens": 200,
+      "is_moderation": true
+    },
+    {
+      "kind": "duplicate_delivery",
+      "notification_uuid": "notif_dup_cn_01",
+      "granted_mc": 300000
+    },
+    {
+      "kind": "integrity_failure_report",
+      "refund_mc": 25
+    }
+  ],
+  "expect": {
+    "debit_recompute_error_mc_max": 1,
+    "audio_fill_error_sec_max": 1,
+    "zero_charge_events": [
+      "replay_listen",
+      "moderation"
+    ]
+  }
+}

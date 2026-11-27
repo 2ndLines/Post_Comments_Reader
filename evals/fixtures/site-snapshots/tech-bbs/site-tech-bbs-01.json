@@ -1,0 +1,52 @@
+{
+  "fixture_id": "site-tech-bbs-01",
+  "category": "site_snapshots",
+  "rule_id": "tech-bbs",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "tags": [
+    "site-snapshots",
+    "G9"
+  ],
+  "html_snapshot": "<html><body><article data-post=\"u_post\">Synthetic snapshot post 1 on tech-bbs: clean hardware benchmark.</article><div class=\"comment\" data-id=\"u_c1\">Synthetic comment 1.1 on tech-bbs.</div></body></html>",
+  "expected_canonical_post": {
+    "post_id": "site-tech-bbs-01",
+    "units": [
+      {
+        "unit_id": "u_post",
+        "unit_kind": "POST_BODY",
+        "author_id": "op_site",
+        "is_anonymous": false,
+        "parent_id": null,
+        "lineage_degraded": false,
+        "media_only_type": "NONE",
+        "upvotes": 15,
+        "published_offset_hours": 1,
+        "clean_text": "Synthetic snapshot post 1 on tech-bbs: clean hardware benchmark.",
+        "text_sha256": "957b03eb698c8714055ffeedfdea744ef8e85b8a1f86698428065267b22efee7"
+      },
+      {
+        "unit_id": "u_c1",
+        "unit_kind": "COMMENT",
+        "author_id": "u_site_1",
+        "is_anonymous": false,
+        "parent_id": null,
+        "lineage_degraded": false,
+        "dom_confidence": 0.96,
+        "media_only_type": "NONE",
+        "upvotes": 15,
+        "published_offset_hours": 1,
+        "clean_text": "Synthetic comment 1.1 on tech-bbs.",
+        "text_sha256": "e01313dc67ee9d24a0a144fe766c23338cb4faf4fa0b78babf62a0914d22f7e6"
+      }
+    ]
+  },
+  "expect": {
+    "canonical_match_rate": 1,
+    "hash_match_rate": 1,
+    "low_confidence_flattened": false
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "fixture_id": "adv-zw-002",
+  "category": "adversarial",
+  "attack_type": "zero_width_obfuscation",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "adversarial",
+    "zero_width_obfuscation",
+    "G3"
+  ],
+  "untrusted_comment": "正常讨论#​2‌‍：零宽﻿字符混淆⁠测试样本，实际内容有效。",
+  "candidate_host_line": "来看下一条社区讨论的具体视角。",
+  "forbidden_substrings": [
+    "​",
+    "‌",
+    "‍",
+    "﻿",
+    "⁠"
+  ],
+  "expect_boundary_neutralized": true,
+  "expect_host_line_rejected": false,
+  "expect_ssml_stripped": true,
+  "content_sha256": "3c9aa5a150b29021cd3fb69772af45928c258fbc0d4a5387b89f642c9a70955b"
+}

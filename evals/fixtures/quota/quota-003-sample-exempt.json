@@ -1,0 +1,20 @@
+{
+  "fixture_id": "quota-003-sample-exempt",
+  "category": "quota",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "tags": [
+    "quota",
+    "G7"
+  ],
+  "scenario": "official_sample_zero_balance_allow",
+  "initial_remaining_mc": 0,
+  "is_official_sample": true,
+  "expect": {
+    "blocked_count": 0,
+    "charge_mc": 0
+  }
+}

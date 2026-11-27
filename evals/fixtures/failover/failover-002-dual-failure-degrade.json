@@ -1,0 +1,18 @@
+{
+  "fixture_id": "failover-002-dual-failure-degrade",
+  "category": "failover",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "tags": [
+    "failover",
+    "G12"
+  ],
+  "inject_primary_fail": true,
+  "inject_backup_fail": true,
+  "expect": {
+    "degrade_error_code": "SERVER_TTS_UNAVAILABLE_FALLBACK"
+  }
+}

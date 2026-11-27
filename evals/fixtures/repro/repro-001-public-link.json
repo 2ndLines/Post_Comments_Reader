@@ -1,0 +1,33 @@
+{
+  "fixture_id": "repro-001-public-link",
+  "category": "repro",
+  "source_kind": "user_repro",
+  "region_codes": [
+    "Global-Region"
+  ],
+  "tags": [
+    "repro",
+    "exclude-from-gates"
+  ],
+  "origin_ticket_id": "TKT-2026-101",
+  "provided_at_epoch_ms": 1795700000000,
+  "expires_at_epoch_ms": 1796909600000,
+  "prod_repro_verified": true,
+  "exclude_from_gates": true,
+  "post_id": "post_repro_001",
+  "units": [
+    {
+      "unit_id": "rep_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_rep_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "Public link reproduction sample without any user identifiers.",
+      "text_sha256": "084d9302457716e2b8555ea1b9faecbfd9aa3a5ed5a962bd59b787271f6786bf"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "fixture_id": "deletion-001-tb-account-erasure",
+  "category": "deletion",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region",
+    "Global-Region"
+  ],
+  "tags": [
+    "deletion",
+    "G14"
+  ],
+  "test_account_prefix": "tb-",
+  "accelerated_clock_hours": 1,
+  "expect": {
+    "residual_records": 0,
+    "token_usable_after": 0,
+    "audit_plain_subject": 0,
+    "max_hours": 24
+  }
+}

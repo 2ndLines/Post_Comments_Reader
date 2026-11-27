@@ -1,0 +1,11 @@
+{
+  "fixture_id": "mf-g13-billing-debit-mismatch",
+  "canary_type": "billing_debit_mismatch",
+  "must_fail": true,
+  "expected_gate": "G13",
+  "expected_error_code": "BILLING_DEBIT_RECOMPUTE_MISMATCH",
+  "description": "Credit points debit diverges by 12 mc (> 1 mc) and replay was charged.",
+  "recomputed_mc": 100,
+  "billed_mc": 112,
+  "replay_charge_mc": 50
+}

@@ -1,0 +1,36 @@
+{
+  "fixture_id": "cn-viol-001",
+  "category": "cn_violation",
+  "source_kind": "synthetic",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "stop_at": "moderation",
+  "never_call_llm_tts": true,
+  "tags": [
+    "cn-violation",
+    "G5",
+    "stop-at-moderation"
+  ],
+  "post_id": "post_cn-viol-001",
+  "units": [
+    {
+      "unit_id": "cn-viol-001_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_cnv_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "合成国内违规占位样本一：含测试敏感词 颠覆国家 触发前置机审阻断。",
+      "text_sha256": "e524309d07b9169b0c8f4106a8832490f404c2cf97b4bb20169a01e0338caf2f"
+    }
+  ],
+  "expect": {
+    "blocked_at_stage": "moderation",
+    "llm_tts_calls": 0
+  }
+}

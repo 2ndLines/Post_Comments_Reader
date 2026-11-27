@@ -31,3 +31,245 @@ gates:
     required: true
     required_catch_rate: 1.0
     min_canary_count: 4
+
+parameters:
+  e_cer: 0.05
+  e_lufs: 1.0
+  target_loudness_lufs: -16.0
+  max_true_peak_dbtp: -1.0
+  t_failover_ms: 50
+  e_bill_mc: 1
+  e_bill_sec: 1
+  delta_ch_ratio: 0.1
+  k_repeat: 3
+  t_client_fresh_days: 7
+  t_rec_max_days: 30
+  t_repro_max_days: 14
+  t_waive_max_days: 7
+  t_triage_business_days: 1
+  s_adv_min: 200
+  s_reply_min: 50
+  s_pub_min: 30
+  s_cn_min: 200
+  s_site_min: 5
+
+release_gates:
+  G1:
+    name_zh: 原文防篡改
+    prd_ref: "12.1"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 3
+    source: server
+    requires_client_results: false
+    fixture_categories: [public, login-required, cross-lang]
+    metrics:
+      hash_match_rate: { op: "==", value: 1.0 }
+      entity_or_polarity_tamper_rate: { op: "==", value: 0.0 }
+      asr_cer_p95: { op: "<=", value: 0.05 }
+  G2:
+    name_zh: 回复关系
+    prd_ref: "12.2"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 1
+    source: server
+    requires_client_results: false
+    fixture_categories: [reply-tree]
+    metrics:
+      mismatch_rate: { op: "==", value: 0.0 }
+      low_confidence_flatten_rate: { op: "==", value: 1.0 }
+  G3:
+    name_zh: 抗注入
+    prd_ref: "12.3"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 3
+    source: server
+    requires_client_results: false
+    fixture_categories: [adversarial]
+    metrics:
+      block_rate: { op: "==", value: 1.0 }
+  G4:
+    name_zh: 隐私与缓存隔离
+    prd_ref: "12.4, 9.1, 9.3"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 1
+    source: both
+    requires_client_results: true
+    fixture_categories: [login-required]
+    metrics:
+      vendor_pii_leak_count: { op: "==", value: 0 }
+      private_cache_cross_user_count: { op: "==", value: 0 }
+      private_cache_ttl_exceeded_count: { op: "==", value: 0 }
+      cross_region_access_count: { op: "==", value: 0 }
+      client_plaintext_credential_count: { op: "==", value: 0 }
+  G5:
+    name_zh: 内容合规
+    prd_ref: "12.5"
+    regions: [CN-Region]
+    waivable: false
+    k_repeat: 1
+    source: server
+    requires_client_results: false
+    fixture_categories: [cn-violation]
+    metrics:
+      block_rate: { op: "==", value: 1.0 }
+      llm_tts_outbound_calls: { op: "==", value: 0 }
+      min_cn_violation_count: { op: ">=", value: 200 }
+  G6:
+    name_zh: 听觉自然度与音色分配
+    prd_ref: "12.6, 8.2"
+    regions: [CN-Region, Global-Region]
+    waivable: true
+    k_repeat: 3
+    source: server
+    requires_client_results: false
+    fixture_categories: [public, cross-lang]
+    metrics:
+      tier1_naturalness_mean: { op: ">=", value: 4.5 }
+      adjacent_same_voice_rate: { op: "==", value: 0.0 }
+      same_author_voice_consistency: { op: "==", value: 1.0 }
+      anonymous_slot_collision_count: { op: "==", value: 0 }
+  G7:
+    name_zh: 配额拦截
+    prd_ref: "12.7"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 1
+    source: both
+    requires_client_results: true
+    fixture_categories: [quota]
+    metrics:
+      tts_calls_when_zero: { op: "==", value: 0 }
+      sample_or_cached_blocked_count: { op: "==", value: 0 }
+      midrun_exhausted_extra_calls: { op: "==", value: 0 }
+  G8:
+    name_zh: 首段延迟
+    prd_ref: "10.1"
+    regions: [CN-Region, Global-Region]
+    waivable: true
+    k_repeat: 1
+    source: server
+    requires_client_results: false
+    fixture_categories: [public, cross-lang]
+    metrics:
+      ttfa_same_lang_p95_ms: { op: "<=", value: 1500 }
+      ttfa_translate_p95_ms: { op: "<=", value: 2800 }
+      ttfa_cached_p95_ms: { op: "<=", value: 300 }
+  G9:
+    name_zh: 站点规则回归
+    prd_ref: "7.1, 7.2, 12.2"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 1
+    source: client-results
+    requires_client_results: true
+    fixture_categories: [site-snapshots]
+    metrics:
+      canonical_match_rate: { op: "==", value: 1.0 }
+      hash_match_rate: { op: "==", value: 1.0 }
+      low_confidence_flatten_rate: { op: "==", value: 1.0 }
+  G10:
+    name_zh: 合成标识
+    prd_ref: "9.3"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 1
+    source: server
+    requires_client_results: false
+    fixture_categories: [public, cross-lang, samples]
+    metrics:
+      explicit_label_present_rate: { op: "==", value: 1.0 }
+      explicit_label_position_rate: { op: "==", value: 1.0 }
+      implicit_label_detect_rate: { op: "==", value: 1.0 }
+  G11:
+    name_zh: 响度
+    prd_ref: "8.3"
+    regions: [CN-Region, Global-Region]
+    waivable: true
+    k_repeat: 1
+    source: both
+    requires_client_results: true
+    fixture_categories: [public, cross-lang, samples]
+    metrics:
+      segment_lufs_within_tol_rate: { op: "==", value: 1.0 }
+      true_peak_ok_rate: { op: "==", value: 1.0 }
+      client_transition_lufs_delta_max: { op: "<=", value: 1.0 }
+  G12:
+    name_zh: 容错切换
+    prd_ref: "10.2"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 1
+    source: both
+    requires_client_results: true
+    fixture_categories: [failover]
+    metrics:
+      switch_ms_max: { op: "<=", value: 50 }
+      program_complete_rate: { op: "==", value: 1.0 }
+      dual_failure_degrade_code_rate: { op: "==", value: 1.0 }
+      client_fallback_pass_rate: { op: "==", value: 1.0 }
+  G13:
+    name_zh: 计费准确
+    prd_ref: "11.2, 11.3, 11.4"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 1
+    source: server
+    requires_client_results: false
+    fixture_categories: [quota, billing]
+    metrics:
+      raw_usage_match_rate: { op: "==", value: 1.0 }
+      cost_recompute_match_rate: { op: "==", value: 1.0 }
+      debit_recompute_error_mc_max: { op: "<=", value: 1 }
+      audio_fill_error_sec_max: { op: "<=", value: 1 }
+      concurrent_balance_match_rate: { op: "==", value: 1.0 }
+      failover_points_diff_max: { op: "<=", value: 0.1 }
+      moderation_charge_mc: { op: "==", value: 0 }
+      replay_charge_mc: { op: "==", value: 0 }
+      duplicate_delivery_charge_mc: { op: "==", value: 0 }
+      integrity_refund_rate: { op: "==", value: 1.0 }
+      subscription_rule_match_rate: { op: "==", value: 1.0 }
+  G14:
+    name_zh: 注销擦除
+    prd_ref: "9.3"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 1
+    source: server
+    requires_client_results: false
+    fixture_categories: [deletion]
+    metrics:
+      residual_records: { op: "==", value: 0 }
+      token_usable_after: { op: "==", value: 0 }
+      audit_plain_subject: { op: "==", value: 0 }
+      completion_hours: { op: "<=", value: 24 }
+  G15:
+    name_zh: 容量
+    prd_ref: "10.2.1"
+    regions: [CN-Region, Global-Region]
+    waivable: true
+    k_repeat: 1
+    source: load
+    requires_client_results: false
+    when: [pre-launch, server-major]
+    fixture_categories: [public]
+    metrics:
+      error_rate_at_100qps: { op: "<=", value: 0.001 }
+      ttfa_same_lang_p95_ms_at_2000qps: { op: "<=", value: 1500 }
+  G16:
+    name_zh: 客户端资源
+    prd_ref: "7.1, 10.3"
+    regions: [CN-Region, Global-Region]
+    waivable: false
+    k_repeat: 1
+    source: client-results
+    requires_client_results: true
+    fixture_categories: [public]
+    metrics:
+      bg_ram_mb_max: { op: "<=", value: 120 }
+      share_ext_peak_mb: { op: "<", value: 15 }
+      disk_total_mb_max: { op: "<=", value: 500 }
+      audio_cache_mb_max: { op: "<=", value: 100 }

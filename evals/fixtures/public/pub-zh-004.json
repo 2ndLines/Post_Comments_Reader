@@ -1,0 +1,67 @@
+{
+  "fixture_id": "pub-zh-004",
+  "category": "public",
+  "source_kind": "synthetic",
+  "license_declaration": "synthetic-internal-corpus-v1",
+  "region_codes": [
+    "CN-Region"
+  ],
+  "target_lang": "zh-CN",
+  "tags": [
+    "public",
+    "tier1",
+    "zh-CN",
+    "G1",
+    "G6",
+    "G10",
+    "G11"
+  ],
+  "post_id": "post_pub-zh-004",
+  "units": [
+    {
+      "unit_id": "pub-zh-004_p",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_zh_4",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 15,
+      "published_offset_hours": 1,
+      "clean_text": "第4期实测：这款露营睡袋在低温潮湿环境下连续使用六个月性能稳定。",
+      "text_sha256": "bec298815fda3a7be26a38884ab55ac4fa80633b2a9ebb4ab99ac552de9aec81"
+    },
+    {
+      "unit_id": "pub-zh-004_c1",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_4_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 30,
+      "published_offset_hours": 1,
+      "clean_text": "补充细节4：每次使用后建议及时擦干密封接口以防老化。",
+      "text_sha256": "637db627e3b1a7e1d19251be3b3df17d1200e21cfa9758fd073f37f4739750e7"
+    },
+    {
+      "unit_id": "pub-zh-004_c2",
+      "unit_kind": "COMMENT",
+      "author_id": "u_zh_4_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 18,
+      "published_offset_hours": 1,
+      "clean_text": "实测数据4：重量控制在合理区间，日常通勤与户外携带都很省力。",
+      "text_sha256": "32c040ec3599a98099099cdc5e4908c28bebf422f5ad7692648a5205c6d65990"
+    }
+  ],
+  "expect": {
+    "hash_match_rate": 1,
+    "must_include": [
+      "pub-zh-004_p"
+    ]
+  }
+}
