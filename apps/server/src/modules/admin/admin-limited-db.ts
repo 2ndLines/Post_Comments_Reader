@@ -13,6 +13,7 @@ import type {
   SessionRecord,
   StreamSessionRecord,
   UserKeyRecord,
+  UserPreferencesRecord,
   UserRecord,
   VendorUsageRecord,
 } from "../../platform/db/uow.ts";
@@ -292,6 +293,14 @@ class RestrictedServerDbTransaction implements DbTransactionPort {
     throw new AdminDbPrivilegeError("users.email_enc", "SELECT", "full row select forbidden");
   }
 
+  async findUserByEmailHash(_emailHash: string): Promise<UserRecord | null> {
+    throw new AdminDbPrivilegeError("users.email_enc", "SELECT", "full row select forbidden");
+  }
+
+  async updateUserEmailEnc(_userId: string, _emailEnc: string): Promise<UserRecord | null> {
+    throw new AdminDbPrivilegeError("users.email_enc", "UPDATE");
+  }
+
   async findUserMetadataById(userId: string): Promise<SanitizedUserRecord | null> {
     return this.#tx.findUserMetadataById(userId);
   }
@@ -348,8 +357,24 @@ class RestrictedServerDbTransaction implements DbTransactionPort {
     );
   }
 
+  async revokeSessionById(_sessionId: string, _revokedAt: Date): Promise<boolean> {
+    throw new AdminDbPrivilegeError("sessions", "UPDATE");
+  }
+
   async revokeAllUserSessions(_userId: string, _revokedAt: Date): Promise<number> {
     throw new AdminDbPrivilegeError("sessions", "UPDATE");
+  }
+
+  async upsertUserPreferences(_record: UserPreferencesRecord): Promise<UserPreferencesRecord> {
+    throw new AdminDbPrivilegeError("user_preferences", "INSERT");
+  }
+
+  async findUserPreferences(_userId: string): Promise<UserPreferencesRecord | null> {
+    throw new AdminDbPrivilegeError("user_preferences", "SELECT");
+  }
+
+  async deleteUserPreferencesByUserId(_userId: string): Promise<boolean> {
+    throw new AdminDbPrivilegeError("user_preferences", "DELETE");
   }
 
   async upsertQuotaBalance(_record: QuotaBalanceRecord): Promise<QuotaBalanceRecord> {

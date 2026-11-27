@@ -172,6 +172,13 @@ export interface AdminAuditLogRecord {
   readonly createdAt: Date;
 }
 
+export interface UserPreferencesRecord {
+  readonly userId: string;
+  readonly languagePrefsJson: string | null;
+  readonly directorPrefsJson: string | null;
+  readonly updatedAt: Date;
+}
+
 export class SessionAuthError extends Error {
   readonly statusCode = 401;
   readonly errorCode: "AUTH_REVOKED" | "AUTH_UNAUTHENTICATED";
@@ -196,6 +203,8 @@ export class PrivateCacheForbiddenError extends Error {
 export interface DbTransactionPort {
   createUser(record: UserRecord): Promise<UserRecord>;
   findUserById(userId: string): Promise<UserRecord | null>;
+  findUserByEmailHash(emailHash: string): Promise<UserRecord | null>;
+  updateUserEmailEnc(userId: string, emailEnc: string): Promise<UserRecord | null>;
   findUserMetadataById(userId: string): Promise<SanitizedUserRecord | null>;
   findUserMetadataBySupportCode(supportCode: string): Promise<SanitizedUserRecord | null>;
   markUserErased(userId: string, erasedAt: Date): Promise<UserRecord | null>;
@@ -210,7 +219,12 @@ export interface DbTransactionPort {
   findSessionById(sessionId: string): Promise<SessionRecord | null>;
   findSessionMetadataById(sessionId: string): Promise<SanitizedSessionRecord | null>;
   findSessionByRefreshTokenHash(refreshTokenHash: string): Promise<SessionRecord | null>;
+  revokeSessionById(sessionId: string, revokedAt: Date): Promise<boolean>;
   revokeAllUserSessions(userId: string, revokedAt: Date): Promise<number>;
+
+  upsertUserPreferences(record: UserPreferencesRecord): Promise<UserPreferencesRecord>;
+  findUserPreferences(userId: string): Promise<UserPreferencesRecord | null>;
+  deleteUserPreferencesByUserId(userId: string): Promise<boolean>;
 
   upsertQuotaBalance(record: QuotaBalanceRecord): Promise<QuotaBalanceRecord>;
   lockQuotaBalance(userId: string, billingPeriodKey: string): Promise<QuotaBalanceRecord | null>;

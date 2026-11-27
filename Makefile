@@ -44,7 +44,7 @@ verify-workspace:
 	@node --test scripts/check-workspace-deps.test.mjs && pnpm verify
 
 dev-bff:
-	@pnpm --filter @pcr/server dev
+	@pnpm --filter @pcr/server dev:local
 
 dev-admin-api:
 	@cd apps/server && node --experimental-transform-types --no-warnings src/entry/admin-api.ts
@@ -61,7 +61,7 @@ testbench-db-migrate:
 testbench-stack:
 	@set -e; \
 	trap 'kill 0 2>/dev/null || true' INT TERM EXIT; \
-	pnpm --filter @pcr/server dev & \
+	pnpm --filter @pcr/server dev:local & \
 	PCR_TESTBENCH_DATABASE_URL=postgres://pcr:pcr_local_dev_only@127.0.0.1:55432/pcr_global APP_ENV=local pnpm --filter @pcr/testbench-runner dev & \
 	pnpm --filter @pcr/testbench-web dev & \
 	wait

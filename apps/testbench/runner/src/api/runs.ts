@@ -96,7 +96,7 @@ function sanitizePayloadForStorage(raw: unknown): unknown {
   Reflect.deleteProperty(rec, "temp_api_key");
   Reflect.deleteProperty(rec, "tempApiKey");
   Reflect.deleteProperty(rec, "bearer_token");
-  Reflect.deleteProperty(rec, "hmac_secret");
+  Reflect.deleteProperty(rec, "hmac_signing_key");
   Reflect.deleteProperty(rec, "apple_iap_secret");
   return rec;
 }
@@ -209,7 +209,7 @@ function buildE2eRunInput(req: z.infer<typeof E2eApiRequestSchema>, deps: Testbe
       ? { targetFetch: deps.options.e2eTargetFetch }
       : {}),
     bearerToken,
-    ...(req.hmac_secret !== undefined ? { hmacSecret: req.hmac_secret } : {}),
+    ...(req.hmac_signing_key !== undefined ? { hmacSigningKey: req.hmac_signing_key } : {}),
     ...(req.apple_iap_secret !== undefined ? { appleIapSecret: req.apple_iap_secret } : {}),
     regionCode: req.region_code ?? deps.regionCode,
     ...(req.full_lifecycle !== undefined ? { fullLifecycle: req.full_lifecycle } : {}),
@@ -225,7 +225,7 @@ async function handleE2eRunPayload(
 ): Promise<Response> {
   const knownSecrets = collectPayloadStringSecrets(rawData, [
     "bearer_token",
-    "hmac_secret",
+    "hmac_signing_key",
     "apple_iap_secret",
   ]);
   try {

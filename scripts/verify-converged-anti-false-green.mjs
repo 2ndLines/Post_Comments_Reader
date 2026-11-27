@@ -291,7 +291,7 @@ function runConvergedFaultCanaries() {
     import assert from 'node:assert/strict';
     import { computeUnitHashV2 } from '@pcr/canonical-spec';
     import { StreamEventSchema } from '@pcr/contracts';
-    import { computeClientRequestHmac, createConvergedBffApp } from '@pcr/server';
+    import { computeClientRequestHmacV3, createConvergedBffApp } from '@pcr/server';
     import { DeterministicSemanticEquivalenceVerifier } from '@pcr/server/editorial';
     import { InMemoryRedisAdapter, computeAccountScopeHash } from '@pcr/server/platform';
     import { resolveTestbenchEnvPolicy } from './src/env-policy.ts';
@@ -342,11 +342,10 @@ function runConvergedFaultCanaries() {
       'Canary 4 FAILED: SAME_LANG_VERBATIM text leak bypassed StreamEventSchema'
     );
 
-    const hmacSecret = 'canary-hmac-secret-2026-converged';
+    const signingKey = 'canary-hmac-signing-key-2026-converged';
     const redis = new InMemoryRedisAdapter();
     const app = createConvergedBffApp({
       regionCode: 'CN-Region',
-      hmacSecret,
       redis,
       authVerifier: {
         async verifyBearerToken(token) {
@@ -358,7 +357,8 @@ function runConvergedFaultCanaries() {
               supportCode: 'SUP-GL-001',
               accountScopeHash: computeAccountScopeHash('canary_usr_global', 'pepper'),
               billingPeriodKey: '2026-11',
-              tier: 'PRO'
+              tier: 'PRO',
+              requestSigningKey: signingKey
             };
           }
           return {
@@ -368,7 +368,8 @@ function runConvergedFaultCanaries() {
             supportCode: 'SUP-CN-001',
             accountScopeHash: computeAccountScopeHash('canary_usr_cn', 'pepper'),
             billingPeriodKey: '2026-11',
-            tier: 'PRO'
+            tier: 'PRO',
+            requestSigningKey: signingKey
           };
         }
       }
@@ -408,12 +409,14 @@ function runConvergedFaultCanaries() {
     });
 
     const ts = String(Math.floor(Date.now() / 1000));
-    const validSig = computeClientRequestHmac({
-      secret: hmacSecret,
+    const nonce1 = 'canary_nonce_v3_0001';
+    const validSig = computeClientRequestHmacV3({
+      signingKey,
       method: 'POST',
       path: '/v3/streams/orchestrate',
+      regionCode: 'CN-Region',
       timestampSec: ts,
-      nonce: 'canary_nonce_1',
+      nonce: nonce1,
       rawBody
     });
     const badSig = (validSig[0] === 'a' ? 'b' : 'a') + validSig.slice(1);
@@ -423,20 +426,23 @@ function runConvergedFaultCanaries() {
       headers: {
         authorization: 'Bearer ses_cn',
         'content-type': 'application/json',
-        'x-pcr-signature': badSig,
-        'x-pcr-timestamp': ts,
-        'x-pcr-nonce': 'canary_nonce_1'
+        'x-region-code': 'CN-Region',
+        'x-payload-hmac': badSig,
+        'x-timestamp': ts,
+        'x-nonce': nonce1
       },
       body: rawBody
     });
     assert.equal(hmacResp.status, 401, 'Canary 5 FAILED: Corrupted HMAC returned ' + hmacResp.status);
 
-    const crossSig = computeClientRequestHmac({
-      secret: hmacSecret,
+    const nonce2 = 'canary_nonce_v3_0002';
+    const crossSig = computeClientRequestHmacV3({
+      signingKey,
       method: 'POST',
       path: '/v3/streams/orchestrate',
+      regionCode: 'CN-Region',
       timestampSec: ts,
-      nonce: 'canary_nonce_2',
+      nonce: nonce2,
       rawBody
     });
     const regionResp = await app.request('/v3/streams/orchestrate', {
@@ -444,9 +450,10 @@ function runConvergedFaultCanaries() {
       headers: {
         authorization: 'Bearer cross_region_token',
         'content-type': 'application/json',
-        'x-pcr-signature': crossSig,
-        'x-pcr-timestamp': ts,
-        'x-pcr-nonce': 'canary_nonce_2'
+        'x-region-code': 'CN-Region',
+        'x-payload-hmac': crossSig,
+        'x-timestamp': ts,
+        'x-nonce': nonce2
       },
       body: rawBody
     });

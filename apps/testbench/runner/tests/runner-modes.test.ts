@@ -202,11 +202,10 @@ async function createIsolatedBffForE2e(regionCode: RegionCode = "Global-Region")
   });
 
   let grantCount = 0;
-  const hmacSecret = "e2e-hmac-secret-key-2026";
+  const hmacSigningKey = "e2e-hmac-signing-key-2026-v3";
   const appleIapSecret = "e2e-apple-iap-secret-2026";
   const bffOptions = {
     regionCode,
-    hmacSecret,
     redis,
     productionPort,
     streamSession,
@@ -230,6 +229,7 @@ async function createIsolatedBffForE2e(regionCode: RegionCode = "Global-Region")
           accountScopeHash,
           billingPeriodKey,
           tier: "PRO",
+          requestSigningKey: hmacSigningKey,
         };
       },
     },
@@ -240,7 +240,7 @@ async function createIsolatedBffForE2e(regionCode: RegionCode = "Global-Region")
     bffApp,
     bffOptions,
     sessionToken,
-    hmacSecret,
+    hmacSigningKey,
     appleIapSecret,
     getGrantCount: () => grantCount,
   };
@@ -760,7 +760,7 @@ describe("Testbench runner APP_ENV policy, white-box inspect mode, and black-box
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         bearer_token: bffFixture.sessionToken,
-        hmac_secret: bffFixture.hmacSecret,
+        hmac_signing_key: bffFixture.hmacSigningKey,
         apple_iap_secret: bffFixture.appleIapSecret,
         region_code: "Global-Region",
       }),
@@ -816,7 +816,7 @@ describe("Testbench runner APP_ENV policy, white-box inspect mode, and black-box
       const liveReport = await runE2eClientScenario({
         baseUrl: `http://127.0.0.1:${addr.port}`,
         bearerToken: bffFixture2.sessionToken,
-        hmacSecret: bffFixture2.hmacSecret,
+        hmacSigningKey: bffFixture2.hmacSigningKey,
         appleIapSecret: bffFixture2.appleIapSecret,
         regionCode: "Global-Region",
       });

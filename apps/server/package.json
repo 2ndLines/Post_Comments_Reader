@@ -24,7 +24,8 @@
     "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts drizzle.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "dev": "node --experimental-transform-types --no-warnings src/entry/bff.ts"
+    "dev": "node --experimental-transform-types --no-warnings src/entry/bff.ts",
+    "dev:local": "APP_ENV=local PCR_DEV_EXPOSE_EMAIL_CODE=1 PCR_ENABLE_DEBUG_PASSWORD_LOGIN=1 PCR_DEV_SEED_ACCOUNTS=1 node --experimental-transform-types --no-warnings src/entry/bff.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1178.0",

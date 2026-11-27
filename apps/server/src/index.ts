@@ -12,19 +12,21 @@ export {
   type AppleIapWebhookHandler,
   type AuthVerifier,
   type AuthenticatedClient,
-  type ClientRequestHmacInput,
+  type ClientRequestHmacV3Input,
   type ConvergedBffOptions,
   type HmacAppleIapHandlerOptions,
   ProductionStartupConfigError,
   type StartServerOptions,
   type VerifiedAppleIapTransaction,
-  computeClientRequestHmac,
+  computeClientRequestHmacV3,
   createConvergedBffApp,
   createHmacAppleIapWebhookHandler,
+  createLocalDevBffOptions,
   startConvergedBffServer,
   validateProductionStartupConfig,
 } from "./entry/bff.ts";
 export * from "./modules/admin/index.ts";
+export * from "./modules/client-gateway/index.ts";
 export * from "./modules/config-release/index.ts";
 export * from "./modules/editorial/index.ts";
 export * from "./modules/erasure/index.ts";

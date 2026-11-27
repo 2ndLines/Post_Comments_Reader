@@ -3,21 +3,35 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import {
+  CLIENT_ROUTE_BY_ID,
   type ErrorCode,
   type OnboardingSampleItem,
   OnboardingSamplesResponseSchema,
   type OrchestrateStreamRequest,
   OrchestrateStreamRequestSchema,
+  PROBE_ROUTE_BY_ID,
   type RegionCode,
   RegionCodeSchema,
   type StreamEvent,
-  type TierCode,
+  WEBHOOK_ROUTE_BY_ID,
 } from "@pcr/contracts";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
+import {
+  type AuthVerifier,
+  type AuthenticatedClient,
+  type ClientGatewayRouteDeps,
+  DEFAULT_DEV_ACCOUNT_SCOPE_PEPPER,
+  DEFAULT_DEV_EMAIL_HASH_PEPPER,
+  type LocalDevAssemblyOverrides,
+  authenticateSameRegion,
+  createLocalDevGatewayAssembly,
+  isProductionEnv,
+  jsonGatewayError,
+  registerClientGatewayRoutes,
+} from "../modules/client-gateway/index.ts";
 import { fromContractCanonicalUnit } from "../modules/editorial/index.ts";
 import type { AccountErasureService, ErasureReceipt } from "../modules/erasure/index.ts";
-import { scrubSecrets } from "../modules/llm-substrate/index.ts";
 import {
   QuotaExhaustedPrecheckError,
   RevisionConflictError,
@@ -33,12 +47,13 @@ import {
   PrivateCacheForbiddenError,
   type RedisClientPort,
   ReplayNonceStore,
-  SessionAuthError,
 } from "../platform/index.ts";
+
+export type { AuthVerifier, AuthenticatedClient };
 
 const DEFAULT_HMAC_CLOCK_SKEW_SEC = 300;
 const MIN_REPLAY_NONCE_TTL_PADDING_SEC = 60;
-const MAX_API_ERROR_MESSAGE_CHARS = 500;
+const MIN_HMAC_NONCE_LENGTH = 16;
 const SSE_ENCODER = new TextEncoder();
 
 export class ProductionStartupConfigError extends Error {
@@ -51,12 +66,13 @@ export class ProductionStartupConfigError extends Error {
 }
 
 function isProductionRuntimeEnv(env: NodeJS.ProcessEnv = process.env): boolean {
-  const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
-  const appEnv = env.APP_ENV?.trim().toLowerCase();
-  return nodeEnv === "production" || appEnv === "production";
+  return isProductionEnv(env);
 }
 
-function collectMissingProductionDeps(options: ConvergedBffOptions): string[] {
+function collectMissingProductionDeps(
+  options: ConvergedBffOptions,
+  env: NodeJS.ProcessEnv,
+): string[] {
   const missing: string[] = [];
   if (options.authVerifier === undefined) {
     missing.push("missing:authVerifier");
@@ -70,11 +86,16 @@ function collectMissingProductionDeps(options: ConvergedBffOptions): string[] {
   if (options.erasureService === undefined) {
     missing.push("missing:erasureService");
   }
-  if (!options.hmacSecret?.trim()) {
-    missing.push("missing:hmacSecret");
-  }
   if (options.redis === undefined) {
     missing.push("missing:redis");
+  }
+  const emailPepper = env.PCR_EMAIL_HASH_PEPPER?.trim() ?? "";
+  if (!emailPepper || emailPepper === DEFAULT_DEV_EMAIL_HASH_PEPPER) {
+    missing.push("missing_or_weak:PCR_EMAIL_HASH_PEPPER");
+  }
+  const scopePepper = env.PCR_ACCOUNT_SCOPE_PEPPER?.trim() ?? "";
+  if (!scopePepper || scopePepper === DEFAULT_DEV_ACCOUNT_SCOPE_PEPPER) {
+    missing.push("missing_or_weak:PCR_ACCOUNT_SCOPE_PEPPER");
   }
   return missing;
 }
@@ -84,6 +105,8 @@ const FORBIDDEN_PRODUCTION_FLAGS: readonly (readonly [string, string])[] = [
   ["PCR_STOREKIT_JWS_VERIFY", "0"],
   ["PCR_DEV_EXPOSE_EMAIL_CODE", "1"],
   ["PCR_ENABLE_OPS_ROUTES", "1"],
+  ["PCR_ENABLE_DEBUG_PASSWORD_LOGIN", "1"],
+  ["PCR_DEV_SEED_ACCOUNTS", "1"],
 ];
 
 function collectForbiddenProductionFlags(env: NodeJS.ProcessEnv): string[] {
@@ -100,7 +123,7 @@ function collectProductionConfigViolations(
   options: ConvergedBffOptions,
   env: NodeJS.ProcessEnv,
 ): string[] {
-  return [...collectMissingProductionDeps(options), ...collectForbiddenProductionFlags(env)];
+  return [...collectMissingProductionDeps(options, env), ...collectForbiddenProductionFlags(env)];
 }
 
 export function validateProductionStartupConfig(
@@ -118,30 +141,14 @@ export function validateProductionStartupConfig(
   }
 }
 
-export interface AuthenticatedClient {
-  readonly userId: string;
-  readonly sessionId: string;
-  readonly regionCode: RegionCode;
-  readonly supportCode: string;
-  readonly accountScopeHash: string;
-  readonly billingPeriodKey: string;
-  readonly tier: TierCode;
-}
-
-export interface AuthVerifier {
-  verifyBearerToken(
-    token: string,
-    reqMeta: { readonly method: string; readonly path: string; readonly headers: Headers },
-  ): Promise<AuthenticatedClient>;
-}
-
-export interface ClientRequestHmacInput {
-  readonly secret: string;
+export interface ClientRequestHmacV3Input {
+  readonly signingKey: string;
   readonly method: string;
   readonly path: string;
+  readonly regionCode: RegionCode;
   readonly timestampSec: string;
   readonly nonce: string;
-  readonly rawBody: string;
+  readonly rawBody: string | Uint8Array;
 }
 
 export interface VerifiedAppleIapTransaction {
@@ -180,7 +187,8 @@ export interface ConvergedBffOptions {
   readonly erasureService?: AccountErasureService;
   readonly appleIapWebhook?: AppleIapWebhookHandler;
   readonly onboardingSamples?: readonly OnboardingSampleItem[];
-  readonly hmacSecret?: string;
+  readonly clientGateway?: ClientGatewayRouteDeps;
+  readonly readyPromise?: Promise<void>;
   readonly hmacClockSkewSec?: number;
   readonly redis?: RedisClientPort;
   readonly nowMs?: () => number;
@@ -203,16 +211,17 @@ const AppleIapPayloadSchema = z
   })
   .strict();
 
-export function computeClientRequestHmac(input: ClientRequestHmacInput): string {
-  const bodySha256 = crypto.createHash("sha256").update(input.rawBody, "utf8").digest("hex");
-  const canonical = [
-    input.method.toUpperCase(),
-    input.path,
-    input.timestampSec,
-    input.nonce,
-    bodySha256,
-  ].join("\n");
-  return crypto.createHmac("sha256", input.secret).update(canonical, "utf8").digest("hex");
+export function computeClientRequestHmacV3(input: ClientRequestHmacV3Input): string {
+  const prefix = `${input.method.toUpperCase()}\n${input.path}\n${input.regionCode}\n${input.timestampSec}\n${input.nonce}\n`;
+  const bodyBuf =
+    typeof input.rawBody === "string"
+      ? Buffer.from(input.rawBody, "utf8")
+      : Buffer.from(input.rawBody);
+  const canonical = Buffer.concat([Buffer.from(prefix, "utf8"), bodyBuf]);
+  return crypto
+    .createHmac("sha256", Buffer.from(input.signingKey, "utf8"))
+    .update(canonical)
+    .digest("hex");
 }
 
 function timingSafeHexEqual(expectedHex: string, actualHex: string): boolean {
@@ -345,25 +354,13 @@ function defaultOnboardingSamplesForRegion(regionCode: RegionCode): OnboardingSa
   ];
 }
 
-function makeTraceId(): string {
-  return `trc_${crypto.randomUUID().replaceAll("-", "").slice(0, 20)}`;
-}
-
 function jsonError(
   c: Context,
   status: 400 | 401 | 402 | 403 | 409 | 429 | 503,
   errorCode: ErrorCode,
   message: string,
 ): Response {
-  const safeMessage = scrubSecrets(message).slice(0, MAX_API_ERROR_MESSAGE_CHARS);
-  return c.json(
-    {
-      error_code: errorCode,
-      message: safeMessage.length > 0 ? safeMessage : "Request rejected",
-      trace_id: makeTraceId(),
-    },
-    status,
-  );
+  return jsonGatewayError(c, status, errorCode, message);
 }
 
 function parseJsonSafely(raw: string): unknown | null {
@@ -374,57 +371,12 @@ function parseJsonSafely(raw: string): unknown | null {
   }
 }
 
-function extractBearerToken(headers: Headers): string | null {
-  const raw = headers.get("authorization");
-  if (!raw) {
-    return null;
-  }
-  const match = /^Bearer\s+(\S+)$/i.exec(raw.trim());
-  return match?.[1] ?? null;
-}
-
 function createFailClosedAuthVerifier(): AuthVerifier {
   return {
     async verifyBearerToken(): Promise<AuthenticatedClient> {
-      throw new SessionAuthError("AUTH_UNAUTHENTICATED", "Authentication verifier not configured");
+      throw new Error("Authentication verifier not configured");
     },
   };
-}
-
-async function authenticateSameRegion(
-  c: Context,
-  authVerifier: AuthVerifier,
-  deployedRegion: RegionCode,
-): Promise<{ readonly client: AuthenticatedClient } | { readonly errorResponse: Response }> {
-  const token = extractBearerToken(c.req.raw.headers);
-  if (token === null) {
-    return {
-      errorResponse: jsonError(c, 401, "AUTH_UNAUTHENTICATED", "Missing Bearer authorization"),
-    };
-  }
-  try {
-    const client = await authVerifier.verifyBearerToken(token, {
-      method: c.req.method,
-      path: new URL(c.req.url).pathname,
-      headers: c.req.raw.headers,
-    });
-    if (client.regionCode !== deployedRegion) {
-      return {
-        errorResponse: jsonError(
-          c,
-          403,
-          "REGION_MISMATCH",
-          `Account region ${client.regionCode} does not match deployed region ${deployedRegion}`,
-        ),
-      };
-    }
-    return { client };
-  } catch (err) {
-    if (err instanceof SessionAuthError) {
-      return { errorResponse: jsonError(c, 401, err.errorCode, err.message) };
-    }
-    return { errorResponse: jsonError(c, 401, "AUTH_UNAUTHENTICATED", "Bearer token rejected") };
-  }
 }
 
 function isValidHmacTimestamp(tsSec: string, maxSkewSec: number, nowMs: number): boolean {
@@ -438,49 +390,76 @@ function isValidHmacTimestamp(tsSec: string, maxSkewSec: number, nowMs: number):
   return Math.abs(nowMs - parsedTsSec * 1000) <= maxSkewSec * 1000;
 }
 
-async function verifyOptionalHmac(params: {
+function readHmacV3Headers(headers: Headers): {
+  readonly region: string;
+  readonly tsSec: string;
+  readonly nonce: string;
+  readonly sig: string;
+} | null {
+  const region = headers.get("x-region-code")?.trim() ?? "";
+  const tsSec = headers.get("x-timestamp")?.trim() ?? "";
+  const nonce = headers.get("x-nonce")?.trim() ?? "";
+  const sig = headers.get("x-payload-hmac")?.trim() ?? "";
+  if (!region || !tsSec || !nonce || !sig) {
+    return null;
+  }
+  return { region, tsSec, nonce, sig };
+}
+
+async function verifyRequestHmacV3(params: {
   readonly c: Context;
+  readonly deployedRegion: RegionCode;
+  readonly client: AuthenticatedClient;
   readonly rawBody: string;
-  readonly hmacSecret: string | undefined;
   readonly nonceStore: ReplayNonceStore;
   readonly maxSkewSec: number;
   readonly nowMs: () => number;
 }): Promise<Response | null> {
-  if (!params.hmacSecret) {
+  const signingKey = params.client.requestSigningKey?.trim();
+  if (!signingKey) {
     if (isProductionRuntimeEnv()) {
       return jsonError(
         params.c,
-        503,
+        401,
         "AUTH_UNAUTHENTICATED",
-        "Request HMAC verification is not configured",
+        "Session request signing key is unavailable",
       );
     }
     return null;
   }
-  const headers = params.c.req.raw.headers;
-  const sig = headers.get("x-pcr-signature");
-  const tsSec = headers.get("x-pcr-timestamp");
-  const nonce = headers.get("x-pcr-nonce");
-  if (!sig || !tsSec || !nonce) {
-    return jsonError(params.c, 401, "AUTH_UNAUTHENTICATED", "Missing HMAC request headers");
+  const hdr = readHmacV3Headers(params.c.req.raw.headers);
+  if (hdr === null) {
+    return jsonError(params.c, 401, "AUTH_UNAUTHENTICATED", "Missing HMAC v3 request headers");
   }
-  if (!isValidHmacTimestamp(tsSec, params.maxSkewSec, params.nowMs())) {
+  if (hdr.region !== params.deployedRegion) {
+    return jsonError(
+      params.c,
+      403,
+      "REGION_MISMATCH",
+      `Header X-Region-Code ${hdr.region} does not match deployed region ${params.deployedRegion}`,
+    );
+  }
+  if (hdr.nonce.length < MIN_HMAC_NONCE_LENGTH) {
+    return jsonError(params.c, 401, "AUTH_UNAUTHENTICATED", "Request HMAC nonce is too short");
+  }
+  if (!isValidHmacTimestamp(hdr.tsSec, params.maxSkewSec, params.nowMs())) {
     return jsonError(params.c, 401, "AUTH_UNAUTHENTICATED", "Request HMAC timestamp out of window");
   }
   const pathname = new URL(params.c.req.url).pathname;
-  const expected = computeClientRequestHmac({
-    secret: params.hmacSecret,
+  const expected = computeClientRequestHmacV3({
+    signingKey,
     method: params.c.req.method,
     path: pathname,
-    timestampSec: tsSec,
-    nonce,
+    regionCode: params.deployedRegion,
+    timestampSec: hdr.tsSec,
+    nonce: hdr.nonce,
     rawBody: params.rawBody,
   });
-  if (!timingSafeHexEqual(expected, sig)) {
+  if (!timingSafeHexEqual(expected, hdr.sig)) {
     return jsonError(params.c, 401, "AUTH_UNAUTHENTICATED", "Invalid request HMAC signature");
   }
   const nonceTtlMs = (2 * params.maxSkewSec + MIN_REPLAY_NONCE_TTL_PADDING_SEC) * 1000;
-  const fresh = await params.nonceStore.consumeOnce("bff_client_hmac", nonce, nonceTtlMs);
+  const fresh = await params.nonceStore.consumeOnce("bff_client_hmac", hdr.nonce, nonceTtlMs);
   if (!fresh) {
     return jsonError(params.c, 401, "AUTH_UNAUTHENTICATED", "Replay nonce already consumed");
   }
@@ -836,7 +815,6 @@ async function handleStreamOrchestrate(params: {
   readonly authVerifier: AuthVerifier;
   readonly productionPort: ProductionOrchestrationPort;
   readonly streamSession: SlidingWindowStreamSession | undefined;
-  readonly hmacSecret: string | undefined;
   readonly nonceStore: ReplayNonceStore;
   readonly maxSkewSec: number;
   readonly nowMs: () => number;
@@ -851,10 +829,11 @@ async function handleStreamOrchestrate(params: {
   }
 
   const rawBody = await params.c.req.text();
-  const hmacError = await verifyOptionalHmac({
+  const hmacError = await verifyRequestHmacV3({
     c: params.c,
+    deployedRegion: params.regionCode,
+    client: authOutcome.client,
     rawBody,
-    hmacSecret: params.hmacSecret,
     nonceStore: params.nonceStore,
     maxSkewSec: params.maxSkewSec,
     nowMs: params.nowMs,
@@ -989,6 +968,24 @@ async function handleAppleIapWebhook(
   });
 }
 
+export function createLocalDevBffOptions(
+  overrides: LocalDevAssemblyOverrides = {},
+): ConvergedBffOptions {
+  const assembly = createLocalDevGatewayAssembly(overrides);
+  return {
+    regionCode: assembly.regionCode,
+    authVerifier: assembly.clientGatewayDeps.authVerifier,
+    erasureService: assembly.erasureService,
+    appleIapWebhook: createHmacAppleIapWebhookHandler({
+      sharedSecret: assembly.appleIapSecret,
+    }),
+    clientGateway: assembly.clientGatewayDeps,
+    readyPromise: assembly.seedPromise,
+    redis: assembly.redis,
+    ...(overrides.nowMs !== undefined ? { nowMs: overrides.nowMs } : {}),
+  };
+}
+
 /**
  * Pure production BFF Hono application factory.
  * Physically registers ZERO /v2/ops/* debug routes regardless of NODE_ENV or env flags.
@@ -1010,7 +1007,15 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
     jsonError(c, 503, "SERVER_TTS_UNAVAILABLE_FALLBACK", "Service temporarily unavailable"),
   );
 
-  app.get("/healthz", (c) =>
+  if (options.readyPromise !== undefined) {
+    const readyPromise = options.readyPromise;
+    app.use("*", async (_c, next) => {
+      await readyPromise;
+      await next();
+    });
+  }
+
+  app.get(PROBE_ROUTE_BY_ID.healthz.path, (c) =>
     c.json({
       status: "ok",
       service: "pcr-server-bff",
@@ -1019,7 +1024,7 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
     }),
   );
 
-  app.get("/readyz", (c) => {
+  app.get(PROBE_ROUTE_BY_ID.readyz.path, (c) => {
     if (
       isProductionRuntimeEnv(process.env) &&
       collectProductionConfigViolations(options, process.env).length > 0
@@ -1043,7 +1048,11 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
     });
   });
 
-  app.get("/v3/onboarding/samples", async (c) => {
+  if (options.clientGateway !== undefined) {
+    registerClientGatewayRoutes(app, options.clientGateway);
+  }
+
+  app.get(CLIENT_ROUTE_BY_ID.onboarding_samples.path, async (c) => {
     const authOutcome = await authenticateSameRegion(c, authVerifier, regionCode);
     if ("errorResponse" in authOutcome) {
       return authOutcome.errorResponse;
@@ -1052,16 +1061,17 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
     return c.json(payload);
   });
 
-  app.post("/v3/account/erasure", async (c) => {
+  app.delete(CLIENT_ROUTE_BY_ID.account_erasure.path, async (c) => {
     const authOutcome = await authenticateSameRegion(c, authVerifier, regionCode);
     if ("errorResponse" in authOutcome) {
       return authOutcome.errorResponse;
     }
     const rawBody = await c.req.text();
-    const hmacError = await verifyOptionalHmac({
+    const hmacError = await verifyRequestHmacV3({
       c,
+      deployedRegion: regionCode,
+      client: authOutcome.client,
       rawBody,
-      hmacSecret: options.hmacSecret,
       nonceStore,
       maxSkewSec,
       nowMs,
@@ -1080,21 +1090,22 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
     return c.json(serializeErasureReceipt(receipt));
   });
 
-  app.post("/v3/streams/orchestrate", (c) =>
+  app.post(CLIENT_ROUTE_BY_ID.streams_orchestrate.path, (c) =>
     handleStreamOrchestrate({
       c,
       regionCode,
       authVerifier,
       productionPort,
       streamSession: options.streamSession,
-      hmacSecret: options.hmacSecret,
       nonceStore,
       maxSkewSec,
       nowMs,
     }),
   );
 
-  app.post("/v3/webhooks/apple-iap", (c) => handleAppleIapWebhook(c, options.appleIapWebhook));
+  app.post(WEBHOOK_ROUTE_BY_ID.apple_iap_webhook.path, (c) =>
+    handleAppleIapWebhook(c, options.appleIapWebhook),
+  );
 
   return app;
 }
@@ -1118,5 +1129,14 @@ function isDirectEntrypoint(): boolean {
 }
 
 if (isDirectEntrypoint()) {
-  startConvergedBffServer();
+  const appEnv = process.env.APP_ENV?.trim().toLowerCase();
+  if (!isProductionRuntimeEnv(process.env) && appEnv === "local") {
+    const localOptions = createLocalDevBffOptions();
+    if (localOptions.readyPromise !== undefined) {
+      await localOptions.readyPromise;
+    }
+    startConvergedBffServer(localOptions);
+  } else {
+    startConvergedBffServer();
+  }
 }

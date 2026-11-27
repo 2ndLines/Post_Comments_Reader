@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { computeUnitHashV2 } from "@pcr/canonical-spec";
 import { type RegionCode, RegionCodeSchema } from "@pcr/contracts";
-import { computeClientRequestHmac } from "@pcr/server";
+import { computeClientRequestHmacV3 } from "@pcr/server";
 import { z } from "zod";
 
 export type TargetFetchLike = (req: Request) => Promise<Response>;
@@ -23,7 +23,7 @@ export interface E2eClientRunInput {
   readonly baseUrl?: string;
   readonly targetFetch?: TargetFetchLike;
   readonly bearerToken: string;
-  readonly hmacSecret?: string;
+  readonly hmacSigningKey?: string;
   readonly appleIapSecret?: string;
   readonly regionCode?: RegionCode;
   readonly fullLifecycle?: boolean;
@@ -80,7 +80,7 @@ export const E2eApiRequestSchema = z
   .object({
     base_url: HttpBaseUrlSchema.optional(),
     bearer_token: z.string().min(1).max(256).optional(),
-    hmac_secret: z.string().min(1).max(256).optional(),
+    hmac_signing_key: z.string().min(1).max(256).optional(),
     apple_iap_secret: z.string().min(1).max(256).optional(),
     region_code: RegionCodeSchema.optional(),
     full_lifecycle: z.boolean().optional(),
@@ -152,7 +152,8 @@ function createTransport(input: E2eClientRunInput): {
 
 function buildSignedHeaders(params: {
   readonly bearerToken: string;
-  readonly hmacSecret: string | undefined;
+  readonly hmacSigningKey: string | undefined;
+  readonly regionCode: RegionCode;
   readonly method: string;
   readonly path: string;
   readonly rawBody: string;
@@ -161,16 +162,18 @@ function buildSignedHeaders(params: {
   const headers: Record<string, string> = {
     authorization: `Bearer ${params.bearerToken}`,
     "content-type": "application/json",
+    "x-region-code": params.regionCode,
   };
-  if (params.hmacSecret) {
+  if (params.hmacSigningKey) {
     const timestampSec = String(Math.floor(params.nowMs() / 1000));
     const nonce = `e2e_${crypto.randomUUID().replaceAll("-", "")}`;
-    headers["x-pcr-timestamp"] = timestampSec;
-    headers["x-pcr-nonce"] = nonce;
-    headers["x-pcr-signature"] = computeClientRequestHmac({
-      secret: params.hmacSecret,
+    headers["x-timestamp"] = timestampSec;
+    headers["x-nonce"] = nonce;
+    headers["x-payload-hmac"] = computeClientRequestHmacV3({
+      signingKey: params.hmacSigningKey,
       method: params.method,
       path: params.path,
+      regionCode: params.regionCode,
       timestampSec,
       nonce,
       rawBody: params.rawBody,
@@ -330,14 +333,16 @@ async function runZeroOpsAndOnboardingChecks(params: {
 async function postOrchestrateRequest(params: {
   readonly transport: { readonly baseOrigin: string; readonly send: TargetFetchLike };
   readonly bearerToken: string;
-  readonly hmacSecret: string | undefined;
+  readonly hmacSigningKey: string | undefined;
+  readonly regionCode: RegionCode;
   readonly payload: Record<string, unknown>;
   readonly nowMs: () => number;
 }): Promise<Response> {
   const rawBody = JSON.stringify(params.payload);
   const headers = buildSignedHeaders({
     bearerToken: params.bearerToken,
-    hmacSecret: params.hmacSecret,
+    hmacSigningKey: params.hmacSigningKey,
+    regionCode: params.regionCode,
     method: "POST",
     path: "/v3/streams/orchestrate",
     rawBody,
@@ -355,7 +360,7 @@ async function postOrchestrateRequest(params: {
 async function runSlidingWindowSseChecks(params: {
   readonly transport: { readonly baseOrigin: string; readonly send: TargetFetchLike };
   readonly bearerToken: string;
-  readonly hmacSecret: string | undefined;
+  readonly hmacSigningKey: string | undefined;
   readonly regionCode: RegionCode;
   readonly nowMs: () => number;
   readonly steps: E2eScenarioStepResult[];
@@ -555,7 +560,8 @@ async function runAppleIapIdempotencyChecks(params: {
 async function runExtendedVirtualClientChecks(params: {
   readonly transport: { readonly baseOrigin: string; readonly send: TargetFetchLike };
   readonly bearerToken: string;
-  readonly hmacSecret: string | undefined;
+  readonly hmacSigningKey: string | undefined;
+  readonly regionCode: RegionCode;
   readonly utteranceFrames: readonly ParsedSseFrame[];
   readonly includeErasure: boolean;
   readonly nowMs: () => number;
@@ -589,20 +595,20 @@ async function runExtendedVirtualClientChecks(params: {
   let erasureStatus: string | null = null;
   if (params.includeErasure) {
     const tErr = params.nowMs();
-    const rawBody = JSON.stringify({ confirm_erasure: true });
+    const rawBody = "";
     const headers = buildSignedHeaders({
       bearerToken: params.bearerToken,
-      hmacSecret: params.hmacSecret,
-      method: "POST",
+      hmacSigningKey: params.hmacSigningKey,
+      regionCode: params.regionCode,
+      method: "DELETE",
       path: "/v3/account/erasure",
       rawBody,
       nowMs: params.nowMs,
     });
     const eraseRes = await params.transport.send(
       new Request(`${params.transport.baseOrigin}/v3/account/erasure`, {
-        method: "POST",
+        method: "DELETE",
         headers,
-        body: rawBody,
       }),
     );
     if (eraseRes.status === 200) {
@@ -642,7 +648,7 @@ export async function runE2eClientScenario(input: E2eClientRunInput): Promise<E2
   const sseResult = await runSlidingWindowSseChecks({
     transport,
     bearerToken: input.bearerToken,
-    hmacSecret: input.hmacSecret,
+    hmacSigningKey: input.hmacSigningKey,
     regionCode,
     nowMs,
     steps,
@@ -658,7 +664,8 @@ export async function runE2eClientScenario(input: E2eClientRunInput): Promise<E2
     ? await runExtendedVirtualClientChecks({
         transport,
         bearerToken: input.bearerToken,
-        hmacSecret: input.hmacSecret,
+        hmacSigningKey: input.hmacSigningKey,
+        regionCode,
         utteranceFrames: sseResult.utteranceFrames,
         includeErasure: input.includeErasure ?? false,
         nowMs,

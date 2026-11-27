@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   type AuthenticatedClient,
   type ConvergedBffOptions,
-  computeClientRequestHmac,
+  computeClientRequestHmacV3,
   createConvergedBffApp,
   createHmacAppleIapWebhookHandler,
   startConvergedBffServer,
@@ -151,7 +151,7 @@ async function createHardeningFixture(opts?: {
   readonly regionCode?: RegionCode;
   readonly grantedMc?: number;
   readonly usedMc?: number;
-  readonly hmacSecret?: string | undefined;
+  readonly requestSigningKey?: string | undefined;
   readonly hmacClockSkewSec?: number;
   readonly nowMs?: () => number;
   readonly synthImpl?: UtteranceSynthesizerPort["synthesize"];
@@ -319,6 +319,9 @@ async function createHardeningFixture(opts?: {
         accountScopeHash: session.userId === userA ? scopeA : scopeB,
         billingPeriodKey,
         tier: "PRO",
+        ...(opts?.requestSigningKey !== undefined
+          ? { requestSigningKey: opts.requestSigningKey }
+          : {}),
       };
     },
   };
@@ -337,7 +340,6 @@ async function createHardeningFixture(opts?: {
     erasureService,
     appleIapWebhook,
     redis,
-    ...(opts?.hmacSecret !== undefined ? { hmacSecret: opts.hmacSecret } : {}),
     ...(opts?.hmacClockSkewSec !== undefined ? { hmacClockSkewSec: opts.hmacClockSkewSec } : {}),
     ...(opts?.nowMs !== undefined ? { nowMs: opts.nowMs } : {}),
   };
@@ -362,33 +364,50 @@ async function createHardeningFixture(opts?: {
 
 describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
   it("enforces Fail-Closed production startup config validation, /readyz checks, and production HMAC guard", async () => {
-    const fixture = await createHardeningFixture({ hmacSecret: "prod-hmac-secret-2026" });
+    const fixture = await createHardeningFixture({
+      requestSigningKey: "prod-hmac-signing-key-2026",
+    });
 
-    const { hmacSecret: _hmac, ...withoutHmac } = fixture.bffOptions;
+    const { authVerifier: _auth, ...withoutAuth } = fixture.bffOptions;
     const { streamSession: _stream, ...withoutStream } = fixture.bffOptions;
     const { erasureService: _erasure, ...withoutErasure } = fixture.bffOptions;
     const { redis: _redis, ...withoutRedis } = fixture.bffOptions;
 
-    // Missing any required production dependency throws before port bind
-    expect(() => validateProductionStartupConfig(withoutHmac, { NODE_ENV: "production" })).toThrow(
-      /PRODUCTION_STARTUP_CONFIG_INVALID/,
-    );
-    expect(() => validateProductionStartupConfig(withoutStream, { APP_ENV: "production" })).toThrow(
+    const validProdEnv = {
+      NODE_ENV: "production",
+      PCR_EMAIL_HASH_PEPPER: "prod-email-hash-pepper-2026-strong",
+      PCR_ACCOUNT_SCOPE_PEPPER: "prod-account-scope-pepper-2026-strong",
+    };
+
+    // Missing any required production dependency or pepper throws before port bind
+    expect(() => validateProductionStartupConfig(withoutAuth, validProdEnv)).toThrow(
       /PRODUCTION_STARTUP_CONFIG_INVALID/,
     );
     expect(() =>
-      validateProductionStartupConfig(withoutErasure, { NODE_ENV: "production" }),
+      validateProductionStartupConfig(withoutStream, {
+        ...validProdEnv,
+        NODE_ENV: undefined,
+        APP_ENV: "production",
+      }),
     ).toThrow(/PRODUCTION_STARTUP_CONFIG_INVALID/);
-    expect(() => validateProductionStartupConfig(withoutRedis, { NODE_ENV: "production" })).toThrow(
+    expect(() => validateProductionStartupConfig(withoutErasure, validProdEnv)).toThrow(
+      /PRODUCTION_STARTUP_CONFIG_INVALID/,
+    );
+    expect(() => validateProductionStartupConfig(withoutRedis, validProdEnv)).toThrow(
       /PRODUCTION_STARTUP_CONFIG_INVALID.*missing:redis/,
     );
+    expect(() =>
+      validateProductionStartupConfig(fixture.bffOptions, { NODE_ENV: "production" }),
+    ).toThrow(/PRODUCTION_STARTUP_CONFIG_INVALID.*PCR_EMAIL_HASH_PEPPER/);
 
     // Forbidden production flags throw even when all deps exist
     for (const badEnv of [
-      { NODE_ENV: "production", PCR_OIDC_JWKS_VERIFY: "0" },
-      { NODE_ENV: "production", PCR_STOREKIT_JWS_VERIFY: "0" },
-      { NODE_ENV: "production", PCR_DEV_EXPOSE_EMAIL_CODE: "1" },
-      { NODE_ENV: "production", PCR_ENABLE_OPS_ROUTES: "1" },
+      { ...validProdEnv, PCR_OIDC_JWKS_VERIFY: "0" },
+      { ...validProdEnv, PCR_STOREKIT_JWS_VERIFY: "0" },
+      { ...validProdEnv, PCR_DEV_EXPOSE_EMAIL_CODE: "1" },
+      { ...validProdEnv, PCR_ENABLE_OPS_ROUTES: "1" },
+      { ...validProdEnv, PCR_ENABLE_DEBUG_PASSWORD_LOGIN: "1" },
+      { ...validProdEnv, PCR_DEV_SEED_ACCOUNTS: "1" },
     ]) {
       expect(() => validateProductionStartupConfig(fixture.bffOptions, badEnv)).toThrow(
         /PRODUCTION_STARTUP_CONFIG_INVALID/,
@@ -396,23 +415,21 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
     }
 
     // Valid production config passes
-    expect(() =>
-      validateProductionStartupConfig(fixture.bffOptions, { NODE_ENV: "production" }),
-    ).not.toThrow();
+    expect(() => validateProductionStartupConfig(fixture.bffOptions, validProdEnv)).not.toThrow();
 
     // startConvergedBffServer fails closed before binding port when production config is incomplete
     const prevNodeEnv = process.env.NODE_ENV;
     const prevOpsFlag = process.env.PCR_ENABLE_OPS_ROUTES;
+    const prevEmailPepper = process.env.PCR_EMAIL_HASH_PEPPER;
+    const prevScopePepper = process.env.PCR_ACCOUNT_SCOPE_PEPPER;
     try {
       process.env.NODE_ENV = "production";
-      expect(() => startConvergedBffServer({ ...withoutHmac, port: 0 })).toThrow(
+      process.env.PCR_EMAIL_HASH_PEPPER = validProdEnv.PCR_EMAIL_HASH_PEPPER;
+      process.env.PCR_ACCOUNT_SCOPE_PEPPER = validProdEnv.PCR_ACCOUNT_SCOPE_PEPPER;
+
+      expect(() => startConvergedBffServer({ ...withoutAuth, port: 0 })).toThrow(
         /PRODUCTION_STARTUP_CONFIG_INVALID/,
       );
-
-      // /readyz returns 503 when hmacSecret, redis, or streamSession is missing in production
-      const noHmacFixture = await createHardeningFixture();
-      const readyMissingRes = await noHmacFixture.app.request("/readyz");
-      expect(readyMissingRes.status).toBe(503);
 
       const noRedisApp = createConvergedBffApp(withoutRedis);
       const readyNoRedisRes = await noRedisApp.request("/readyz");
@@ -428,7 +445,8 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
       const readyOkRes = await fixture.app.request("/readyz");
       expect(readyOkRes.status).toBe(200);
 
-      // HMAC check fails closed in production when hmacSecret is missing
+      // HMAC check fails closed in production when session requestSigningKey is missing
+      const noHmacFixture = await createHardeningFixture();
       const orchestrateNoHmac = await noHmacFixture.app.request("/v3/streams/orchestrate", {
         method: "POST",
         headers: {
@@ -441,7 +459,7 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
       expect(noHmacFixture.getPlanForStreamCalls()).toBe(0);
 
       const eraseNoHmac = await noHmacFixture.app.request("/v3/account/erasure", {
-        method: "POST",
+        method: "DELETE",
         headers: { authorization: `Bearer ${noHmacFixture.sessionA}` },
       });
       expect([401, 503]).toContain(eraseNoHmac.status);
@@ -456,14 +474,24 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
       } else {
         process.env.PCR_ENABLE_OPS_ROUTES = prevOpsFlag;
       }
+      if (prevEmailPepper === undefined) {
+        Reflect.deleteProperty(process.env, "PCR_EMAIL_HASH_PEPPER");
+      } else {
+        process.env.PCR_EMAIL_HASH_PEPPER = prevEmailPepper;
+      }
+      if (prevScopePepper === undefined) {
+        Reflect.deleteProperty(process.env, "PCR_ACCOUNT_SCOPE_PEPPER");
+      } else {
+        process.env.PCR_ACCOUNT_SCOPE_PEPPER = prevScopePepper;
+      }
     }
   });
 
   it("rejects non-digit HMAC timestamps and blocks replay across full 2*maxSkewSec window", async () => {
     let clockMs = 1_732_680_000_000;
-    const hmacSecret = "strict-hmac-ttl-secret";
+    const signingKey = "strict-hmac-ttl-signing-key-v3";
     const fixture = await createHardeningFixture({
-      hmacSecret,
+      requestSigningKey: signingKey,
       hmacClockSkewSec: 60,
       nowMs: () => clockMs,
     });
@@ -471,11 +499,12 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
 
     // Non-digit trailing characters in timestamp must be rejected with 401
     for (const badTs of ["1732680000abc", "+1732680000", "1732680000.5", " 1732680000"]) {
-      const badNonce = `nonce_bad_${crypto.randomUUID().slice(0, 8)}`;
-      const badSig = computeClientRequestHmac({
-        secret: hmacSecret,
+      const badNonce = `nonce_bad_${crypto.randomUUID().slice(0, 12)}`;
+      const badSig = computeClientRequestHmacV3({
+        signingKey,
         method: "POST",
         path: "/v3/streams/orchestrate",
+        regionCode: "Global-Region",
         timestampSec: badTs,
         nonce: badNonce,
         rawBody,
@@ -485,9 +514,10 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
         headers: {
           authorization: `Bearer ${fixture.sessionA}`,
           "content-type": "application/json",
-          "x-pcr-signature": badSig,
-          "x-pcr-timestamp": badTs,
-          "x-pcr-nonce": badNonce,
+          "x-region-code": "Global-Region",
+          "x-payload-hmac": badSig,
+          "x-timestamp": badTs,
+          "x-nonce": badNonce,
         },
         body: rawBody,
       });
@@ -497,10 +527,11 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
     // Request signed at t0 + 50s (within +60s future skew) succeeds at t0
     const signedTsSec = String(Math.floor(clockMs / 1000) + 50);
     const replayNonce = "nonce_cross_window_replay_01";
-    const sig = computeClientRequestHmac({
-      secret: hmacSecret,
+    const sig = computeClientRequestHmacV3({
+      signingKey,
       method: "POST",
       path: "/v3/streams/orchestrate",
+      regionCode: "Global-Region",
       timestampSec: signedTsSec,
       nonce: replayNonce,
       rawBody,
@@ -510,9 +541,10 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
       headers: {
         authorization: `Bearer ${fixture.sessionA}`,
         "content-type": "application/json",
-        "x-pcr-signature": sig,
-        "x-pcr-timestamp": signedTsSec,
-        "x-pcr-nonce": replayNonce,
+        "x-region-code": "Global-Region",
+        "x-payload-hmac": sig,
+        "x-timestamp": signedTsSec,
+        "x-nonce": replayNonce,
       },
       body: rawBody,
     });
@@ -526,9 +558,10 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
       headers: {
         authorization: `Bearer ${fixture.sessionA}`,
         "content-type": "application/json",
-        "x-pcr-signature": sig,
-        "x-pcr-timestamp": signedTsSec,
-        "x-pcr-nonce": replayNonce,
+        "x-region-code": "Global-Region",
+        "x-payload-hmac": sig,
+        "x-timestamp": signedTsSec,
+        "x-nonce": replayNonce,
       },
       body: rawBody,
     });
@@ -537,10 +570,11 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
     // Fresh nonce at t0 + 90s succeeds while old nonce remains blocked
     const freshNonceAt90 = "nonce_fresh_at_90s_01";
     const freshTsAt90 = String(Math.floor(clockMs / 1000));
-    const freshSigAt90 = computeClientRequestHmac({
-      secret: hmacSecret,
+    const freshSigAt90 = computeClientRequestHmacV3({
+      signingKey,
       method: "POST",
       path: "/v3/streams/orchestrate",
+      regionCode: "Global-Region",
       timestampSec: freshTsAt90,
       nonce: freshNonceAt90,
       rawBody,
@@ -550,9 +584,10 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
       headers: {
         authorization: `Bearer ${fixture.sessionA}`,
         "content-type": "application/json",
-        "x-pcr-signature": freshSigAt90,
-        "x-pcr-timestamp": freshTsAt90,
-        "x-pcr-nonce": freshNonceAt90,
+        "x-region-code": "Global-Region",
+        "x-payload-hmac": freshSigAt90,
+        "x-timestamp": freshTsAt90,
+        "x-nonce": freshNonceAt90,
       },
       body: rawBody,
     });
@@ -565,19 +600,24 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
 
     // Also verify createConvergedBffApp default internal InMemoryRedisAdapter shares options.nowMs
     let defaultClockMs = 1_732_690_000_000;
-    const { redis: _omittedRedis, ...optsWithoutRedis } = fixture.bffOptions;
+    const defaultFixture = await createHardeningFixture({
+      requestSigningKey: signingKey,
+      hmacClockSkewSec: 60,
+      nowMs: () => defaultClockMs,
+    });
+    const { redis: _omittedRedis, ...optsWithoutRedis } = defaultFixture.bffOptions;
     const defaultRedisApp = createConvergedBffApp({
       ...optsWithoutRedis,
-      hmacSecret,
       hmacClockSkewSec: 60,
       nowMs: () => defaultClockMs,
     });
     const defNonce = "nonce_default_inmem_clock_01";
     const defTs1 = String(Math.floor(defaultClockMs / 1000) + 45);
-    const defSig1 = computeClientRequestHmac({
-      secret: hmacSecret,
+    const defSig1 = computeClientRequestHmacV3({
+      signingKey,
       method: "POST",
       path: "/v3/streams/orchestrate",
+      regionCode: "Global-Region",
       timestampSec: defTs1,
       nonce: defNonce,
       rawBody,
@@ -585,11 +625,12 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
     const defRes1 = await defaultRedisApp.request("/v3/streams/orchestrate", {
       method: "POST",
       headers: {
-        authorization: `Bearer ${fixture.sessionA}`,
+        authorization: `Bearer ${defaultFixture.sessionA}`,
         "content-type": "application/json",
-        "x-pcr-signature": defSig1,
-        "x-pcr-timestamp": defTs1,
-        "x-pcr-nonce": defNonce,
+        "x-region-code": "Global-Region",
+        "x-payload-hmac": defSig1,
+        "x-timestamp": defTs1,
+        "x-nonce": defNonce,
       },
       body: rawBody,
     });
@@ -601,11 +642,12 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
     const defReplayRes = await defaultRedisApp.request("/v3/streams/orchestrate", {
       method: "POST",
       headers: {
-        authorization: `Bearer ${fixture.sessionA}`,
+        authorization: `Bearer ${defaultFixture.sessionA}`,
         "content-type": "application/json",
-        "x-pcr-signature": defSig1,
-        "x-pcr-timestamp": defTs1,
-        "x-pcr-nonce": defNonce,
+        "x-region-code": "Global-Region",
+        "x-payload-hmac": defSig1,
+        "x-timestamp": defTs1,
+        "x-nonce": defNonce,
       },
       body: rawBody,
     });
@@ -614,10 +656,11 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
     // At t0 + 185s (> 180s nonce TTL): nonce expired under virtual clock, fresh timestamp reusing nonce succeeds
     defaultClockMs += 95_000;
     const defTs2 = String(Math.floor(defaultClockMs / 1000));
-    const defSig2 = computeClientRequestHmac({
-      secret: hmacSecret,
+    const defSig2 = computeClientRequestHmacV3({
+      signingKey,
       method: "POST",
       path: "/v3/streams/orchestrate",
+      regionCode: "Global-Region",
       timestampSec: defTs2,
       nonce: defNonce,
       rawBody,
@@ -625,11 +668,12 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
     const defRes2 = await defaultRedisApp.request("/v3/streams/orchestrate", {
       method: "POST",
       headers: {
-        authorization: `Bearer ${fixture.sessionA}`,
+        authorization: `Bearer ${defaultFixture.sessionA}`,
         "content-type": "application/json",
-        "x-pcr-signature": defSig2,
-        "x-pcr-timestamp": defTs2,
-        "x-pcr-nonce": defNonce,
+        "x-region-code": "Global-Region",
+        "x-payload-hmac": defSig2,
+        "x-timestamp": defTs2,
+        "x-nonce": defNonce,
       },
       body: rawBody,
     });

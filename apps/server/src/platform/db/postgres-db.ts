@@ -20,6 +20,7 @@ import {
   sessions,
   streamSessions,
   userKeys,
+  userPreferences,
   users,
   vendorUsage,
 } from "./schema.ts";
@@ -40,6 +41,7 @@ import {
   type SessionRecord,
   type StreamSessionRecord,
   type UserKeyRecord,
+  type UserPreferencesRecord,
   type UserRecord,
   type UserStatus,
   type VendorUsageRecord,
@@ -184,6 +186,20 @@ class PostgresTransaction implements DbTransactionPort {
 
   async findUserById(userId: string): Promise<UserRecord | null> {
     const rows = await this.#tx.select().from(users).where(eq(users.userId, userId)).limit(1);
+    return rows[0] ? mapUserRow(rows[0]) : null;
+  }
+
+  async findUserByEmailHash(emailHash: string): Promise<UserRecord | null> {
+    const rows = await this.#tx.select().from(users).where(eq(users.emailHash, emailHash)).limit(1);
+    return rows[0] ? mapUserRow(rows[0]) : null;
+  }
+
+  async updateUserEmailEnc(userId: string, emailEnc: string): Promise<UserRecord | null> {
+    const rows = await this.#tx
+      .update(users)
+      .set({ emailEnc })
+      .where(eq(users.userId, userId))
+      .returning();
     return rows[0] ? mapUserRow(rows[0]) : null;
   }
 
@@ -354,6 +370,15 @@ class PostgresTransaction implements DbTransactionPort {
     return rows[0] ?? null;
   }
 
+  async revokeSessionById(sessionId: string, revokedAt: Date): Promise<boolean> {
+    const rows = await this.#tx
+      .update(sessions)
+      .set({ revokedAt })
+      .where(and(eq(sessions.sessionId, sessionId), isNull(sessions.revokedAt)))
+      .returning({ sessionId: sessions.sessionId });
+    return rows.length > 0;
+  }
+
   async revokeAllUserSessions(userId: string, revokedAt: Date): Promise<number> {
     const rows = await this.#tx
       .update(sessions)
@@ -361,6 +386,43 @@ class PostgresTransaction implements DbTransactionPort {
       .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)))
       .returning({ sessionId: sessions.sessionId });
     return rows.length;
+  }
+
+  async upsertUserPreferences(record: UserPreferencesRecord): Promise<UserPreferencesRecord> {
+    const rows = await this.#tx
+      .insert(userPreferences)
+      .values(record)
+      .onConflictDoUpdate({
+        target: userPreferences.userId,
+        set: {
+          languagePrefsJson: record.languagePrefsJson,
+          directorPrefsJson: record.directorPrefsJson,
+          updatedAt: record.updatedAt,
+        },
+      })
+      .returning();
+    const row = rows[0];
+    if (!row) {
+      throw new Error("DB_UPSERT_FAILED:user_preferences");
+    }
+    return row;
+  }
+
+  async findUserPreferences(userId: string): Promise<UserPreferencesRecord | null> {
+    const rows = await this.#tx
+      .select()
+      .from(userPreferences)
+      .where(eq(userPreferences.userId, userId))
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  async deleteUserPreferencesByUserId(userId: string): Promise<boolean> {
+    const rows = await this.#tx
+      .delete(userPreferences)
+      .where(eq(userPreferences.userId, userId))
+      .returning({ userId: userPreferences.userId });
+    return rows.length > 0;
   }
 
   async upsertQuotaBalance(record: QuotaBalanceRecord): Promise<QuotaBalanceRecord> {

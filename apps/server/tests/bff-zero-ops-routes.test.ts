@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   type AuthenticatedClient,
   type ConvergedBffOptions,
-  computeClientRequestHmac,
+  computeClientRequestHmacV3,
   createConvergedBffApp,
   createHmacAppleIapWebhookHandler,
 } from "../src/entry/bff.ts";
@@ -165,7 +165,7 @@ async function createBffTestFixture(options?: {
   readonly maxAheadUtterances?: number;
   readonly windowAheadSec?: number;
   readonly synthDelayMs?: number;
-  readonly hmacSecret?: string;
+  readonly requestSigningKey?: string;
   readonly appleIapSecret?: string;
 }) {
   const regionCode: RegionCode = options?.regionCode ?? "Global-Region";
@@ -344,6 +344,9 @@ async function createBffTestFixture(options?: {
         accountScopeHash,
         billingPeriodKey,
         tier: "PRO",
+        ...(options?.requestSigningKey !== undefined
+          ? { requestSigningKey: options.requestSigningKey }
+          : {}),
       };
     },
   };
@@ -365,7 +368,7 @@ async function createBffTestFixture(options?: {
     streamSession,
     erasureService,
     appleIapWebhook,
-    ...(options?.hmacSecret !== undefined ? { hmacSecret: options.hmacSecret, redis } : {}),
+    redis,
   });
 
   return {
@@ -485,19 +488,21 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
   });
 
   it("streams SSE sliding-window events with controller_epoch, demand_revision, resume_cursor, support_code and resumes cleanly", async () => {
+    const signingKey = "shared-client-hmac-signing-key-v3";
     const fixture = await createBffTestFixture({
       maxAheadUtterances: 1,
       windowAheadSec: 15,
-      hmacSecret: "shared-client-hmac-secret",
+      requestSigningKey: signingKey,
     });
 
     const round1Body = JSON.stringify(buildStreamRequestPayload());
     const ts1 = String(Math.floor(Date.now() / 1000));
     const nonce1 = "nonce_round_1_unique";
-    const sig1 = computeClientRequestHmac({
-      secret: "shared-client-hmac-secret",
+    const sig1 = computeClientRequestHmacV3({
+      signingKey,
       method: "POST",
       path: "/v3/streams/orchestrate",
+      regionCode: "Global-Region",
       timestampSec: ts1,
       nonce: nonce1,
       rawBody: round1Body,
@@ -508,9 +513,10 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
       headers: {
         authorization: `Bearer ${fixture.sessionId}`,
         "content-type": "application/json",
-        "x-pcr-signature": sig1,
-        "x-pcr-timestamp": ts1,
-        "x-pcr-nonce": nonce1,
+        "x-region-code": "Global-Region",
+        "x-payload-hmac": sig1,
+        "x-timestamp": ts1,
+        "x-nonce": nonce1,
       },
       body: round1Body,
     });
@@ -541,10 +547,11 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
     );
     const ts2 = String(Math.floor(Date.now() / 1000));
     const nonce2 = "nonce_round_2_unique";
-    const sig2 = computeClientRequestHmac({
-      secret: "shared-client-hmac-secret",
+    const sig2 = computeClientRequestHmacV3({
+      signingKey,
       method: "POST",
       path: "/v3/streams/orchestrate",
+      regionCode: "Global-Region",
       timestampSec: ts2,
       nonce: nonce2,
       rawBody: round2Body,
@@ -554,9 +561,10 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
       headers: {
         authorization: `Bearer ${fixture.sessionId}`,
         "content-type": "application/json",
-        "x-pcr-signature": sig2,
-        "x-pcr-timestamp": ts2,
-        "x-pcr-nonce": nonce2,
+        "x-region-code": "Global-Region",
+        "x-payload-hmac": sig2,
+        "x-timestamp": ts2,
+        "x-nonce": nonce2,
       },
       body: round2Body,
     });
@@ -577,10 +585,11 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
     );
     const ts3 = String(Math.floor(Date.now() / 1000));
     const nonce3 = "nonce_round_3_stale";
-    const sig3 = computeClientRequestHmac({
-      secret: "shared-client-hmac-secret",
+    const sig3 = computeClientRequestHmacV3({
+      signingKey,
       method: "POST",
       path: "/v3/streams/orchestrate",
+      regionCode: "Global-Region",
       timestampSec: ts3,
       nonce: nonce3,
       rawBody: staleBody,
@@ -590,9 +599,10 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
       headers: {
         authorization: `Bearer ${fixture.sessionId}`,
         "content-type": "application/json",
-        "x-pcr-signature": sig3,
-        "x-pcr-timestamp": ts3,
-        "x-pcr-nonce": nonce3,
+        "x-region-code": "Global-Region",
+        "x-payload-hmac": sig3,
+        "x-timestamp": ts3,
+        "x-nonce": nonce3,
       },
       body: staleBody,
     });
@@ -655,14 +665,14 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
     expect(balanceAfter?.usedMc).toBe(0);
   });
 
-  it("executes account erasure via POST /v3/account/erasure and revokes subsequent bearer auth", async () => {
+  it("executes account erasure via DELETE /v3/account/erasure and revokes subsequent bearer auth", async () => {
     const fixture = await createBffTestFixture();
 
-    const unauth = await fixture.app.request("/v3/account/erasure", { method: "POST" });
+    const unauth = await fixture.app.request("/v3/account/erasure", { method: "DELETE" });
     expect(unauth.status).toBe(401);
 
     const eraseRes = await fixture.app.request("/v3/account/erasure", {
-      method: "POST",
+      method: "DELETE",
       headers: { authorization: `Bearer ${fixture.sessionId}` },
     });
     expect(eraseRes.status).toBe(200);
@@ -899,9 +909,10 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
   });
 
   it("enforces HMAC anti-replay on POST /v3/streams/orchestrate and emits stream_error on moderation block", async () => {
+    const signingKey = "hmac-strict-signing-key-2026-v3";
     const fixture = await createBffTestFixture({
       regionCode: "CN-Region",
-      hmacSecret: "hmac-strict-secret-2026",
+      requestSigningKey: signingKey,
     });
 
     const payloadBody = JSON.stringify(
@@ -930,10 +941,11 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
 
     const ts = String(Math.floor(Date.now() / 1000));
     const nonce = "nonce_replay_check_01";
-    const sig = computeClientRequestHmac({
-      secret: "hmac-strict-secret-2026",
+    const sig = computeClientRequestHmacV3({
+      signingKey,
       method: "POST",
       path: "/v3/streams/orchestrate",
+      regionCode: "CN-Region",
       timestampSec: ts,
       nonce,
       rawBody: payloadBody,
@@ -944,9 +956,10 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
       headers: {
         authorization: `Bearer ${fixture.sessionId}`,
         "content-type": "application/json",
-        "x-pcr-signature": sig,
-        "x-pcr-timestamp": ts,
-        "x-pcr-nonce": nonce,
+        "x-region-code": "CN-Region",
+        "x-payload-hmac": sig,
+        "x-timestamp": ts,
+        "x-nonce": nonce,
       },
       body: payloadBody,
     });
@@ -960,9 +973,10 @@ describe("Pure production BFF zero /v2/ops/* routes and converged v3 endpoints",
       headers: {
         authorization: `Bearer ${fixture.sessionId}`,
         "content-type": "application/json",
-        "x-pcr-signature": sig,
-        "x-pcr-timestamp": ts,
-        "x-pcr-nonce": nonce,
+        "x-region-code": "CN-Region",
+        "x-payload-hmac": sig,
+        "x-timestamp": ts,
+        "x-nonce": nonce,
       },
       body: payloadBody,
     });

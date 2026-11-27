@@ -14,6 +14,7 @@ import {
   type SessionRecord,
   type StreamSessionRecord,
   type UserKeyRecord,
+  type UserPreferencesRecord,
   type UserRecord,
   type VendorUsageRecord,
 } from "./uow.ts";
@@ -22,6 +23,7 @@ interface InMemoryState {
   users: Map<string, UserRecord>;
   userKeys: Map<string, UserKeyRecord>;
   sessions: Map<string, SessionRecord>;
+  userPreferences: Map<string, UserPreferencesRecord>;
   quotaBalances: Map<string, QuotaBalanceRecord>;
   vendorUsage: Map<string, VendorUsageRecord>;
   quotaLedger: Map<string, QuotaLedgerRecord>;
@@ -37,6 +39,7 @@ function createEmptyState(): InMemoryState {
     users: new Map(),
     userKeys: new Map(),
     sessions: new Map(),
+    userPreferences: new Map(),
     quotaBalances: new Map(),
     vendorUsage: new Map(),
     quotaLedger: new Map(),
@@ -61,6 +64,7 @@ function cloneState(state: InMemoryState): InMemoryState {
     users: cloneMap(state.users),
     userKeys: cloneMap(state.userKeys),
     sessions: cloneMap(state.sessions),
+    userPreferences: cloneMap(state.userPreferences),
     quotaBalances: cloneMap(state.quotaBalances),
     vendorUsage: cloneMap(state.vendorUsage),
     quotaLedger: cloneMap(state.quotaLedger),
@@ -119,6 +123,25 @@ class InMemoryTransaction implements DbTransactionPort {
   async findUserById(userId: string): Promise<UserRecord | null> {
     const found = this.#state.users.get(userId);
     return found ? { ...found } : null;
+  }
+
+  async findUserByEmailHash(emailHash: string): Promise<UserRecord | null> {
+    for (const found of this.#state.users.values()) {
+      if (found.emailHash === emailHash) {
+        return { ...found };
+      }
+    }
+    return null;
+  }
+
+  async updateUserEmailEnc(userId: string, emailEnc: string): Promise<UserRecord | null> {
+    const existing = this.#state.users.get(userId);
+    if (!existing) {
+      return null;
+    }
+    const updated: UserRecord = { ...existing, emailEnc };
+    this.#state.users.set(userId, updated);
+    return { ...updated };
   }
 
   async findUserMetadataById(userId: string): Promise<SanitizedUserRecord | null> {
@@ -257,6 +280,15 @@ class InMemoryTransaction implements DbTransactionPort {
     return null;
   }
 
+  async revokeSessionById(sessionId: string, revokedAt: Date): Promise<boolean> {
+    const row = this.#state.sessions.get(sessionId);
+    if (!row || row.revokedAt !== null) {
+      return false;
+    }
+    this.#state.sessions.set(sessionId, { ...row, revokedAt });
+    return true;
+  }
+
   async revokeAllUserSessions(userId: string, revokedAt: Date): Promise<number> {
     let count = 0;
     for (const [sessionId, row] of this.#state.sessions.entries()) {
@@ -266,6 +298,21 @@ class InMemoryTransaction implements DbTransactionPort {
       }
     }
     return count;
+  }
+
+  async upsertUserPreferences(record: UserPreferencesRecord): Promise<UserPreferencesRecord> {
+    const copy = { ...record };
+    this.#state.userPreferences.set(record.userId, copy);
+    return { ...copy };
+  }
+
+  async findUserPreferences(userId: string): Promise<UserPreferencesRecord | null> {
+    const found = this.#state.userPreferences.get(userId);
+    return found ? { ...found } : null;
+  }
+
+  async deleteUserPreferencesByUserId(userId: string): Promise<boolean> {
+    return this.#state.userPreferences.delete(userId);
   }
 
   async upsertQuotaBalance(record: QuotaBalanceRecord): Promise<QuotaBalanceRecord> {

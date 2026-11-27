@@ -136,6 +136,7 @@ export class AccountErasureService {
       const pendingReceipt = existingReceipts.find((row) => row.status === "PARTIAL_RETRY_PENDING");
       const revokedNow = await tx.revokeAllUserSessions(input.userId, nowDate);
       const destroyedNow = await tx.deleteUserKeyByUserId(input.userId);
+      await tx.deleteUserPreferencesByUserId(input.userId);
       await tx.deleteStreamSessionsByAccountScopeHash(accountScopeHash);
       await tx.deleteAuditSubjectByUserId(input.userId);
       await tx.markUserErased(input.userId, nowDate);

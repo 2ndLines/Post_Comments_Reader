@@ -284,6 +284,15 @@ export const adminAuditLog = pgTable(
   ],
 );
 
+export const userPreferences = pgTable("user_preferences", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.userId, { onDelete: "cascade" }),
+  languagePrefsJson: text("language_prefs_json"),
+  directorPrefsJson: text("director_prefs_json"),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
 export const schema = {
   users,
   userKeys,
@@ -296,4 +305,5 @@ export const schema = {
   erasureReceipts,
   auditSubjects,
   adminAuditLog,
+  userPreferences,
 } as const;
