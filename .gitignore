@@ -37,6 +37,8 @@ admin-console/web/node_modules/
 admin-console/web/dist/
 tools/workbench/web/node_modules/
 tools/workbench/web/dist/
+apps/**/dist/
+packages/**/dist/
 prototype/ios-app/node_modules/
 prototype/ios-app/dist/
 coverage/
