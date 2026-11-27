@@ -1,4 +1,6 @@
-# Post&Comments Reader 生产同构后端与测试台架客户端跨端契约规范 (v3.0)
+# Post&Comments Reader 生产同构后端与测试台架客户端跨端契约规范 (v3.0 — 历史过渡归档参考)
+
+> **[归档提示]**：本文档记录单仓收敛前的历史双栈（`backend-bff` + Python `backend-orchestrator` + `tools/workbench`）内部联调契约，仅供维护遗留回归脚本查阅。**严禁作为新功能开发依据**（尤其禁止沿用下文的旧 `||` 无长度前缀哈希公式与本地 JSON 存储约定）；现行权威契约统一以 `packages/contracts/`、`packages/canonical-spec/SPEC.md`、`apps/server/AGENTS.md` 与 `apps/testbench/AGENTS.md` 为准。
 
 > **管辖边界声明（In-Scope & Out-of-Scope）**
 > * **In-Scope**：定义测试台架纯客户端（`tools/workbench/web`）↔ 区域网关服务（`backend-bff`）↔ AI 编排服务（`backend-orchestrator`）之间的常驻运行拓扑、服务端持久化目录、HTTP/SSE 接口路径、JSON 字段契约与工程门禁硬约束。

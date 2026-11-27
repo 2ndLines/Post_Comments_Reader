@@ -1,4 +1,6 @@
-# Admin Console 管理后台全栈编码与安全规约（TypeScript / React）
+# Admin Console 管理后台全栈编码与安全规约（遗留过渡目录参考）
+
+> **[过渡提示]**：管理后台已重构迁移至 `apps/server/src/entry/admin-api.ts` 与 `apps/admin-web/`（采用“单人多角色 + Passkey 重验”与签名配置包灰度发布机制，替代下文旧强制异人审批条款），现行权威规约见 `apps/server/AGENTS.md` 与 `apps/admin-web/AGENTS.md`。
 
 ## 1. 架构分层与契约驱动铁律
 * **后端分层（`admin-console/server/`）**：严格采用端口与适配器模式（`src/domain/` + `src/ports/` + `src/pipeline/` + `src/adapters/local/`）；核心层严禁直接耦合外部数据库驱动或宿主机文件系统；所有路由入参第一行必须经 `Zod` `.strict()` 严格校验（精确对齐 `contracts/admin/admin_api_v1.openapi.yaml`，拒绝任何未声明扩展字段）。

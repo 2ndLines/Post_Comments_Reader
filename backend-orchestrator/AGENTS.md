@@ -1,4 +1,6 @@
-# AI 安全编排与在线门禁引擎编码规约（Python）
+# AI 安全编排与在线门禁引擎编码规约（遗留 Python 过渡目录参考）
+
+> **[过渡提示]**：编排管线与模型基座已收敛迁移至 TypeScript `apps/server/src/modules/{editorial,llm-substrate}/`，权威规约见 `apps/server/AGENTS.md`。本文件仅在维护遗留目录期间生效。
 
 ## 1. 工程规范与类型门禁
 * 使用 `uv` 管理虚拟环境，全量源码与测试必须通过 `ruff check` 与 `mypy --strict` 零警告校验；所有输入输出模型采用 `Pydantic v2` 并显式配置 `model_config = ConfigDict(extra="forbid", frozen=True)`。

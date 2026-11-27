@@ -1,33 +1,30 @@
 ---
 name: worker-tdd-loop
 description: >-
-  Standard Test-Driven Development, worker_<role>_TODO.md tracking, mistake-ledger
-  check, and self-verification loop for Swarm feature workers before posting
-  [ready-for-review] to the board.
+  Standard Test-Driven Development, batch tool execution, pre-review defense checklist,
+  and incremental gate verification loop for feature workers and subagents.
 ---
 
-# Worker TDD, Sub-TODO & Pre-Review Runbook
+# Worker TDD, Batch Execution & Pre-Review Runbook
 
-1. **Startup Pre-Checks & Role Lock**:
-   * If running in an isolated workspace, write your role name (e.g., `backend-ai`, `backend-bff`, `workbench-web`) to `.swarm_role`.
-   * Read `AGENTS.md`, `.agents/mistakes/MISTAKE_LEDGER.md` (to avoid known pitfalls), `.agents/specs/task_manifest.json`, and the shared contract spec `.agents/specs/workbench_v3_contracts.md`.
-2. **Initialize Sub-TODO File (`.agents/todos/worker_<role>_TODO.md`)**:
-   * Before editing production files, create `.agents/todos/worker_<role>_TODO.md`.
-   * Keep a concise environment/progress snapshot header at the top, followed by granular `- [ ]` sub-tasks mapped explicitly to your assigned `MASTER_TODO.md` IDs.
-   * Never edit `.agents/todos/MASTER_TODO.md` (Coordinator-only).
-3. **Port & Process Discipline**:
-   * During unit/integration self-tests, use in-memory test clients (`TestClient`, `app.request()`) or ephemeral OS ports (`127.0.0.1:0`) closed in `finally`.
-   * **NEVER** bind or leave daemons running on standard ports (`8787`, `8788`, `5179`).
-4. **TDD & Clean Implementation**:
-   * Write deterministic tests covering normal, boundary, persistence, and error cases.
-   * Respect complexity limits (BFF `<= 12`, Web `<= 15`), physical unit suffixes (`Ms`/`_ms`, `Sec`/`_sec`, `Bytes`/`_bytes`, `Lufs`/`_lufs`, `Dbtp`/`_dbtp`), zero banned platform vanity terms, zero inline lint suppressions, and zero `user_id` inside `backend-orchestrator/src/`.
-   * **[Promoted Rule — `BIOME_COGNITIVE_COMPLEXITY`]**: Biome counts every `??` (nullish coalescing) and `?.` (optional chaining) branch toward cognitive complexity; extract field-default normalizers and sub-route handlers into small top-level pure functions (`<= 10` complexity) and never use `!` non-null assertions or `any`.
-   * **iOS Swift Testing Standard**: All new or modified iOS unit tests (`SharedKitTests`, `IngestKitTests`, `AudioEngineTests`, `FeaturesTests`) MUST use modern Swift Testing (`import Testing`, `struct` suites, `@Test`, `#expect`, `try #require`, `#expect(throws:)`, `@Test(arguments:)`) per `ios/AGENTS.md` Section 4; `XCTest` is restricted to `PostCommentsReaderUITests` (`XCUIApplication`) and `measure` benchmarks.
-5. **Evidence-Gated Sub-TODO Checkoff**:
-   * As you complete and verify each sub-task, check it off `- [x]` **with inline evidence** (`file path` + `passing test name / exit code`). Never check off an unverified item.
-6. **Mistake Logging**:
-   * Whenever you hit a non-trivial bug, gate failure, or `[changes-requested]` rework, append an entry (`pattern_id`, root cause, fix) to `.agents/mistakes/mistakes_<role>.md` and mention `[mistake-logged: <pattern_id>]` on the board.
-7. **Deterministic Gate & Handoff**:
-   * Run your role's `verify_command` from `.agents/specs/task_manifest.json` until exit code is `0`.
-   * Verify `git status --short` shows zero edits outside your `allowed_write_paths`.
-   * Post `@verifier @coordinator [ready-for-review] <master_todo_ids> | sub-todo: .agents/todos/worker_<role>_TODO.md | gate exit=0 summary`.
+1. **Batch Context Read & Worktree Bootstrap**:
+   * In your **first turn**, issue parallel `read_file` calls to load `AGENTS.md`, the target module's `AGENTS.md` (e.g., `apps/server/AGENTS.md`, `ios/AGENTS.md`), `.agents/mistakes/MISTAKE_LEDGER.md`, and all target source/test files you plan to touch. **Never** read files one per turn.
+   * If running inside an isolated worktree (`Workspace: "share"`) where `node_modules` is absent, link dependencies once via `pnpm install --frozen-lockfile --prefer-offline` before running TypeScript checks or Vitest.
+   * When operating in `/swarm` mode, write your role name to `.swarm_role` and track sub-tasks in `.agents/todos/worker_<role>_TODO.md` (never edit `.agents/todos/MASTER_TODO.md`).
+
+2. **Port & Process Discipline**:
+   * Use in-memory test clients (`app.request()`) or ephemeral OS ports (`127.0.0.1:0`) closed inside `finally`.
+   * **NEVER** bind or leave background processes on standard ports (`8787`, `8788`, `8791`, `5178`, `5179`).
+
+3. **Mandatory Pre-Review Defense Checklist (Prevent First-Pass Rejections)**:
+   Every implementation and test suite MUST satisfy all promoted rules below before reporting completion:
+   * **Cognitive Complexity & Strict Types (`BIOME_COGNITIVE_COMPLEXITY`)**: Keep every function `<= 10` cognitive complexity (Biome counts every `??` and `?.`); extract normalizers and validators into pure helper functions. Zero `any`, zero `!` non-null assertions / force-unwraps, and zero inline lint/type suppressions.
+   * **Finite Number & BigInt Guards (`NON_FINITE_NUMBER_AND_BIGINT_GUARD`)**: Guard all numeric inputs, timestamps, millicredits (`*_mc`), micro-currencies (`*_micros`), and pagination bounds with `Number.isFinite` / `Number.isSafeInteger` (explicitly test `NaN`, `Infinity`, `-Infinity`, negative numbers); convert `bigint` safely before JSON serialization.
+   * **Comprehensive Secret & Ciphertext Scrubbing (`SENSITIVE_KEY_AND_SECRET_VALUE_SCRUB`)**: Scrub both sensitive keys (`*_enc`, `*-enc`, `*Enc`, `*dek*`, tokens, keys) AND raw secret patterns inside string values (PEM blocks, `Bearer <token>`, `sk-*`), and sanitize upstream error messages before returning HTTP responses.
+   * **Injectable Clock (`VIRTUAL_CLOCK_INJECTION_MISSING`)**: Any TTL, replay window, Passkey reauth window, or expiry check must accept an injectable clock (`nowMs?: () => number` / Swift `Clock` or `() -> Date`), and UI submit handlers must re-evaluate current time at submission rather than trusting stale render closures.
+   * **Physical Unit Suffixes & Domain Redlines**: Enforce explicit unit suffixes (`Ms`/`_ms`, `Sec`/`_sec`, `Hours`/`_hours`, `Bytes`/`_bytes`, `Lufs`/`_lufs`, `Dbtp`/`_dbtp`, `Mc`/`_mc`, `Micros`/`_micros`), zero banned platform vanity terms, zero `userId` in editorial/LLM/TTS substrates, and modern Swift Testing (`import Testing`, `#expect`, `try #require`) for all iOS unit tests.
+
+4. **Strict Red-Green TDD & Incremental Gate Execution**:
+   * Batch write failing tests covering normal paths, adversarial boundary inputs (from Step 3), and concurrency/persistence invariants; run the target package test once to confirm **RED**.
+   * Batch write/edit the minimal clean implementation; run **only the affected module's incremental gate** (`node scripts/harness/run-gate.mjs --suite <suite>` or `pnpm --filter <pkg> run lint && pnpm --filter <pkg> run typecheck && pnpm --filter <pkg> run test` + `node scripts/lint-redlines.mjs`) until exit code is `0` (**GREEN**). Do NOT repeatedly run unrelated full-stack or Simulator suites unless your task touches `ios/` or golden vectors.
+   * Verify `git status --short` shows zero unintended files or build artifacts, then commit on your worktree branch (if instructed) or report concise evidence (`files changed` + `exact test counts & exit codes`).

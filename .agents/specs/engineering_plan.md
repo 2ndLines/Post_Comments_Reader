@@ -1,19 +1,37 @@
 # 工程架构映射与模块单向依赖规约
 
-## 1. 模块依赖有向无环图（严禁反向或横向越级引用）
-* **客户端 iOS 依赖链**：
-  * `ios/ShareExtension` ──▶ `ios/SharedKit`（仅限信封密封模型与基础类型，禁止链接 SQLite3 或 WebKit）
-  * `ios/IngestKit` ──▶ `ios/SharedKit`
-  * `ios/App/AudioEngine` ──▶ `ios/SharedKit`
-  * `ios/App/Features`（后置阶段） ──▶ `ios/SharedKit/Protocols`
-  * `ios/App/AppShell`（装配入口） ──▶ `SharedKit` + `IngestKit` + `AudioEngine` + `Features`
-* **服务端依赖链**：
-  * `backend-bff/src/pipeline` ──▶ `backend-bff/src/domain` + `backend-bff/src/ports`（严禁直接引用 `adapters`）
-  * `backend-orchestrator/src/orchestrator/pipeline` ──▶ `contracts.py` + `ports.py`（严禁直接引用具体外部厂商客户端）
+* **主管收录范围（In-Scope）**：定义全栈单仓（Monorepo）与客户端模块间的单向依赖有向无环图（DAG）及各模块标准增量验证命令。
+* **绝对排他范围（Out-of-Scope）**：具体接口字段定义归口 `packages/contracts/`，业务算法与安全协议归口 `docs/backend_system_design.md` 与 `docs/sdd.md`。
 
-## 2. 统一验证命令映射
-* 契约与红线校验：`make lint-redlines`
-* iOS 编译与单测：`make lint-ios && make test-ios`
-* BFF 网关检查与单测：`make lint-bff && make test-bff`
-* AI 编排检查与单测：`make lint-ai && make test-ai`
-* 全仓集成验收：`make harness-verify`
+---
+
+## 1. 模块单向依赖拓扑（严禁反向或跨层循环引用）
+
+* **共享底座包（`packages/`）**：
+  * `packages/tooling`（零业务依赖：共享 `tsconfig`、`vitest` 配置）
+  * `packages/canonical-spec`（零业务依赖：确定性清洗与 `uint32_be` 长度前缀指纹及黄金向量）
+  * `packages/contracts` ──▶ `packages/canonical-spec`（`Zod` 权威契约源，单向生成 `contracts/` OpenAPI 与 Swift 协议模型）
+  * `packages/config-schema` ──▶ `packages/contracts`（`config/` Schema 校验与 `Ed25519` 配置包签名验签）
+  * `packages/ui` ──▶ `packages/contracts`（管理后台与测试台架共用的 `React 19 + shadcn/ui + TanStack Table` 基础组件）
+* **服务端与 Web 应用（`apps/`）**：
+  * `apps/server` ──▶ `packages/{canonical-spec,contracts,config-schema}`（按入口物理分离 `entry/bff.ts` 与 `entry/admin-api.ts`；内部 `modules/{editorial,llm-substrate,tts-substrate}` 严禁引用用户身份层）
+  * `apps/admin-web` ──▶ `packages/{contracts,ui}`（严禁直接引用 `apps/server` 内部实现）
+  * `apps/testbench/runner` ──▶ `apps/server`（仅经导出子路径 `./pipeline`、`./ops-ports` 引用）+ `packages/{contracts,config-schema}`
+  * `apps/testbench/web` ──▶ `packages/{contracts,ui}`
+* **原生 iOS 客户端（`ios/`）**：
+  * `ios/ShareExtension` ──▶ `ios/SharedKit`（严禁链接 `WebKit`、`Vision`、`SQLite3`、`SQLCipher`）
+  * `ios/IngestKit`、`ios/App/AudioEngine`、`ios/App/Features` ──▶ `ios/SharedKit`（兄弟模块严禁横向互引）
+  * `ios/App/AppShell` ──▶ `SharedKit` + `IngestKit` + `AudioEngine` + `Features`（按 `CN` / `Intl` 双 Target 条件编译隔离第三方遥测 SDK）
+
+---
+
+## 2. 模块级增量验证命令映射（日常开发与子代理自检优先使用）
+
+* 静态契约、红线与收敛基线快检：`node scripts/harness/run-gate.mjs --suite redlines`
+* 单仓依赖与契约生成零漂移检查：`node scripts/harness/run-gate.mjs --suite monorepo-deps`
+* 共享底座包增量验证：`node scripts/harness/run-gate.mjs --suite packages`
+* 统一服务端增量验证：`node scripts/harness/run-gate.mjs --suite server`
+* 区域管理后台前端增量验证：`node scripts/harness/run-gate.mjs --suite admin-web-v2`
+* 研发测试台架增量验证：`node scripts/harness/run-gate.mjs --suite testbench`
+* iOS 客户端构建与单元测试（自动适配单/双 Scheme）：`node scripts/harness/run-gate.mjs --suite ios`
+* 阶段合入全栈验收总检：`node scripts/harness/run-gate.mjs --suite all`

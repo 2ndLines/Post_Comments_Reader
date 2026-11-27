@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Unified Deterministic Gate Runner & Build Log Denoiser (Master Plan v1.3).
- * Compresses multi-thousand-line xcodebuild / test logs into concise, agent-readable
- * failure diagnostics so AI context windows never overflow with compiler noise.
- * Supports role-aware & git-staged on-demand `--suite auto` routing, plus full `--suite all`.
+ * Unified Deterministic Gate Runner & Build Log Denoiser (Converged Monorepo v2.9+).
+ * Supports fast incremental `--suite auto` routing across `packages/*`, `apps/*`, `ios/`,
+ * and legacy transition directories, plus full phase-end `--suite all` acceptance.
+ * Automatically adapts to single-scheme (`PostCommentsReader`) or dual-bundle (`PostCommentsReaderCN` + `PostCommentsReaderIntl`) iOS configurations.
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -17,7 +17,21 @@ const filesArgIdx = process.argv.indexOf('--files');
 const explicitFilesArg = filesArgIdx >= 0 ? process.argv[filesArgIdx + 1] : null;
 const dryRun = process.argv.includes('--dry-run');
 
-const ALL_SUITES = ['redlines', 'bff', 'ai', 'workbench-web', 'workbench-ext', 'admin', 'ios', 'eval'];
+const ALL_SUITES = [
+  'redlines',
+  'monorepo-deps',
+  'packages',
+  'server',
+  'admin-web-v2',
+  'testbench',
+  'bff',
+  'ai',
+  'workbench-web',
+  'workbench-ext',
+  'admin',
+  'ios',
+  'eval'
+];
 const VALID_SUITES = new Set(['auto', 'all', ...ALL_SUITES, 'admin-server', 'admin-web']);
 
 if (suiteArgIdx >= 0 && (!requestedSuite || requestedSuite.startsWith('--'))) {
@@ -28,13 +42,6 @@ if (!VALID_SUITES.has(requestedSuite)) {
   console.error(`[FAIL] Unknown --suite "${requestedSuite}". Valid suites: ${[...VALID_SUITES].join(', ')}`);
   process.exit(1);
 }
-const FULL_ESCALATION_PATTERNS = [
-  /^contracts\//,
-  /^scripts\//,
-  /^\.githooks\//,
-  /^\.github\//,
-  /^Makefile$/
-];
 
 function resolveActiveRole() {
   if (process.env.PCR_AGENT_ROLE) {
@@ -53,7 +60,7 @@ function getStagedFiles() {
   if (explicitFilesArg !== null) {
     return explicitFilesArg
       .split(',')
-      .map((s) => s.trim())
+      .map((s) => s.trim().replace(/\\/g, '/'))
       .filter(Boolean);
   }
   const res = spawnSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACMRD'], {
@@ -65,7 +72,7 @@ function getStagedFiles() {
   }
   return (res.stdout || '')
     .split('\n')
-    .map((line) => line.trim())
+    .map((line) => line.trim().replace(/\\/g, '/'))
     .filter(Boolean);
 }
 
@@ -86,6 +93,123 @@ function resolveAntiFalseGreenConfig(suites, { canariesOnly }) {
     return { scope: 'ai', canariesOnly };
   }
   return { scope: 'all', canariesOnly };
+}
+
+function mapStagedFileToSuites(filePath, suites) {
+  if (
+    filePath === 'package.json' ||
+    filePath === 'pnpm-workspace.yaml' ||
+    filePath === 'pnpm-lock.yaml' ||
+    filePath === 'turbo.json' ||
+    filePath === 'biome.json' ||
+    filePath.startsWith('packages/tooling/')
+  ) {
+    suites.add('monorepo-deps');
+    suites.add('packages');
+    suites.add('server');
+    suites.add('admin-web-v2');
+    suites.add('testbench');
+    return;
+  }
+
+  if (
+    filePath.startsWith('scripts/') ||
+    filePath.startsWith('.githooks/') ||
+    filePath.startsWith('.github/') ||
+    filePath === 'Makefile' ||
+    filePath.startsWith('.agents/')
+  ) {
+    suites.add('monorepo-deps');
+    return;
+  }
+
+  if (filePath.startsWith('packages/canonical-spec/vectors/')) {
+    suites.add('monorepo-deps');
+    suites.add('packages');
+    suites.add('server');
+    suites.add('ios');
+    return;
+  }
+
+  if (filePath.startsWith('packages/canonical-spec/')) {
+    suites.add('monorepo-deps');
+    suites.add('packages');
+    suites.add('server');
+    return;
+  }
+
+  if (filePath.startsWith('contracts/') || filePath.startsWith('packages/contracts/')) {
+    suites.add('monorepo-deps');
+    suites.add('packages');
+    suites.add('server');
+    suites.add('admin-web-v2');
+    suites.add('testbench');
+    if (filePath.startsWith('contracts/')) {
+      suites.add('bff');
+    }
+    return;
+  }
+
+  if (filePath.startsWith('packages/config-schema/') || filePath.startsWith('config/')) {
+    suites.add('packages');
+    suites.add('server');
+    suites.add('testbench');
+    return;
+  }
+
+  if (filePath.startsWith('packages/ui/')) {
+    suites.add('packages');
+    suites.add('admin-web-v2');
+    suites.add('testbench');
+    return;
+  }
+
+  if (filePath.startsWith('apps/server/')) {
+    suites.add('server');
+    return;
+  }
+
+  if (filePath.startsWith('apps/admin-web/')) {
+    suites.add('admin-web-v2');
+    return;
+  }
+
+  if (filePath.startsWith('apps/testbench/') || filePath.startsWith('evals/')) {
+    suites.add('testbench');
+    return;
+  }
+
+  if (filePath.startsWith('ios/') || filePath.startsWith('apps/ios/')) {
+    suites.add('ios');
+    return;
+  }
+
+  if (filePath.startsWith('backend-bff/')) {
+    suites.add('bff');
+    suites.add('eval');
+  } else if (filePath.startsWith('backend-orchestrator/')) {
+    suites.add('ai');
+    suites.add('eval');
+  } else if (filePath.startsWith('tools/workbench/web/')) {
+    suites.add('workbench-web');
+  } else if (
+    filePath.startsWith('tools/workbench/extension/') ||
+    /^tools\/workbench\/[^/]+\.(?:js|mjs)$/.test(filePath)
+  ) {
+    suites.add('workbench-ext');
+  } else if (/^tools\/workbench\/[^/]+\.py$/.test(filePath)) {
+    suites.add('ai');
+  } else if (filePath.startsWith('admin-console/server/')) {
+    suites.add('admin-server');
+  } else if (filePath.startsWith('admin-console/web/')) {
+    suites.add('admin-web');
+  } else if (filePath.startsWith('admin-console/')) {
+    suites.add('admin');
+  } else if (filePath.startsWith('eval/')) {
+    suites.add('eval');
+    suites.add('bff');
+    suites.add('ai');
+  }
 }
 
 function resolvePlan(suiteArg, role) {
@@ -109,29 +233,32 @@ function resolvePlan(suiteArg, role) {
     };
   }
 
-  // Swarm worker role-scoped routing
   const roleSuitesMap = {
+    packages: ['redlines', 'monorepo-deps', 'packages'],
+    server: ['redlines', 'server'],
+    'admin-web': ['redlines', 'admin-web-v2'],
+    testbench: ['redlines', 'testbench'],
+    'ios-build': ['redlines', 'ios'],
     'ios-ingest': ['redlines', 'ios'],
     'ios-audio': ['redlines', 'ios'],
     'ios-ui': ['redlines', 'ios'],
     'backend-bff': ['redlines', 'bff'],
     'backend-ai': ['redlines', 'ai'],
     'admin-server': ['redlines', 'admin-server'],
-    'admin-web': ['redlines', 'admin-web'],
     'workbench-web': ['redlines', 'workbench-web'],
-    verifier: ['redlines', 'eval']
+    verifier: ['redlines', 'testbench', 'eval']
   };
+
   if (role && roleSuitesMap[role]) {
     const suites = new Set(roleSuitesMap[role]);
     return {
       mode: `role:${role}`,
       reason: `active role=${role}`,
       suites,
-      antiFalseGreen: resolveAntiFalseGreenConfig(suites, { canariesOnly: false })
+      antiFalseGreen: resolveAntiFalseGreenConfig(suites, { canariesOnly: true })
     };
   }
 
-  // Staged-file on-demand routing for normal pre-commit runs
   const stagedFiles = getStagedFiles();
   if (stagedFiles.length === 0) {
     return {
@@ -142,52 +269,13 @@ function resolvePlan(suiteArg, role) {
     };
   }
 
-  const escalatedBy = stagedFiles.find((filePath) =>
-    FULL_ESCALATION_PATTERNS.some((pattern) => pattern.test(filePath))
-  );
-  if (escalatedBy) {
-    return {
-      mode: 'full-escalated',
-      reason: `shared contract/harness file changed (${escalatedBy})`,
-      suites: new Set(ALL_SUITES),
-      antiFalseGreen: { scope: 'all', canariesOnly: false }
-    };
-  }
-
   const suites = new Set(['redlines']);
   for (const filePath of stagedFiles) {
-    if (filePath.startsWith('backend-bff/')) {
-      suites.add('bff');
-      suites.add('eval');
-    } else if (filePath.startsWith('backend-orchestrator/')) {
-      suites.add('ai');
-      suites.add('eval');
-    } else if (filePath.startsWith('tools/workbench/web/')) {
-      suites.add('workbench-web');
-    } else if (
-      filePath.startsWith('tools/workbench/extension/') ||
-      /^tools\/workbench\/[^/]+\.(?:js|mjs)$/.test(filePath)
-    ) {
-      suites.add('workbench-ext');
-    } else if (/^tools\/workbench\/[^/]+\.py$/.test(filePath)) {
-      suites.add('ai');
-    } else if (filePath.startsWith('admin-console/server/')) {
-      suites.add('admin-server');
-    } else if (filePath.startsWith('admin-console/web/')) {
-      suites.add('admin-web');
-    } else if (filePath.startsWith('admin-console/')) {
-      suites.add('admin');
-    } else if (filePath.startsWith('ios/')) {
-      suites.add('ios');
-    } else if (filePath.startsWith('eval/')) {
-      suites.add('eval');
-      suites.add('bff');
-      suites.add('ai');
-    }
+    mapStagedFileToSuites(filePath, suites);
   }
 
   return {
-    mode: 'staged',
+    mode: 'staged-incremental',
     reason: `${stagedFiles.length} staged file(s)`,
     suites,
     antiFalseGreen: resolveAntiFalseGreenConfig(suites, { canariesOnly: true })
@@ -264,7 +352,9 @@ function denoiseXcodeLog(raw) {
   const keyLines = raw
     .split('\n')
     .filter((line) =>
-      /(\berror:|\bfatal error:|Test Case .* failed|XCTAssert|Executed \d+ tests|BUILD FAILED|TEST FAILED)/i.test(line)
+      /(\berror:|\bfatal error:|Test Case .* failed|✘ Test .* failed|XCTAssert|Executed \d+ tests|BUILD FAILED|TEST FAILED)/i.test(
+        line
+      )
     );
   if (keyLines.length > 0) {
     return keyLines.slice(0, 40).join('\n');
@@ -305,6 +395,16 @@ function resolveAvailableSimulatorName(role) {
   return 'iPhone 18 Pro';
 }
 
+function resolveIosUnitSchemes(projectYmlPath) {
+  const raw = fs.readFileSync(projectYmlPath, 'utf8');
+  const hasCn = /^\s{2}PostCommentsReaderCN\s*:/m.test(raw);
+  const hasIntl = /^\s{2}PostCommentsReaderIntl\s*:/m.test(raw);
+  if (hasCn && hasIntl) {
+    return ['PostCommentsReaderCN', 'PostCommentsReaderIntl'];
+  }
+  return ['PostCommentsReader'];
+}
+
 const plan = resolvePlan(requestedSuite, activeRole);
 const suites = plan.suites;
 const afgLabel = plan.antiFalseGreen
@@ -322,13 +422,75 @@ let allPassed = true;
 
 if (suites.has('redlines')) {
   allPassed = runStep('Contracts & Redline Gate', process.execPath, ['scripts/lint-redlines.mjs']) && allPassed;
+  if (fs.existsSync(path.join(ROOT, 'scripts/verify-module-inventory.mjs'))) {
+    allPassed =
+      runStep('Module Inventory & Spec Convergence Gate', process.execPath, ['scripts/verify-module-inventory.mjs']) &&
+      allPassed;
+  }
+}
+
+if (suites.has('monorepo-deps') && fs.existsSync(path.join(ROOT, 'scripts/check-workspace-deps.test.mjs'))) {
+  allPassed =
+    runStep('Monorepo Dependency Alignment', process.execPath, ['--test', 'scripts/check-workspace-deps.test.mjs']) &&
+    allPassed;
+  if (fs.existsSync(path.join(ROOT, 'scripts/check-harness-rules.test.mjs'))) {
+    allPassed =
+      runStep('Harness Rules & Guard Self-Tests', process.execPath, ['--test', 'scripts/check-harness-rules.test.mjs']) &&
+      allPassed;
+  }
+  if (fs.existsSync(path.join(ROOT, 'packages/contracts/package.json'))) {
+    allPassed = runStep('Contracts Codegen Drift Check', 'pnpm', ['contracts:check'], ROOT) && allPassed;
+  }
+}
+
+if (suites.has('packages') && fs.existsSync(path.join(ROOT, 'packages/contracts/package.json'))) {
+  allPassed = runStep('Shared Packages Lint', 'pnpm', ['--filter', './packages/*', 'run', 'lint'], ROOT) && allPassed;
+  allPassed =
+    runStep('Shared Packages Typecheck', 'pnpm', ['--filter', './packages/*', 'run', 'typecheck'], ROOT) && allPassed;
+  allPassed = runStep('Shared Packages Unit Tests', 'pnpm', ['--filter', './packages/*', 'run', 'test'], ROOT) && allPassed;
+}
+
+if (suites.has('server') && fs.existsSync(path.join(ROOT, 'apps/server/package.json'))) {
+  allPassed = runStep('Converged Server Biome Lint', 'pnpm', ['--filter', '@pcr/server', 'run', 'lint'], ROOT) && allPassed;
+  allPassed =
+    runStep('Converged Server TypeScript Check', 'pnpm', ['--filter', '@pcr/server', 'run', 'typecheck'], ROOT) &&
+    allPassed;
+  allPassed = runStep('Converged Server Vitest Suite', 'pnpm', ['--filter', '@pcr/server', 'run', 'test'], ROOT) && allPassed;
+}
+
+if (suites.has('admin-web-v2') && fs.existsSync(path.join(ROOT, 'apps/admin-web/package.json'))) {
+  allPassed =
+    runStep('Converged Admin Web Biome Lint', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'lint'], ROOT) && allPassed;
+  allPassed =
+    runStep('Converged Admin Web TypeScript Check', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'typecheck'], ROOT) &&
+    allPassed;
+  allPassed =
+    runStep('Converged Admin Web Vitest Suite', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'test'], ROOT) && allPassed;
+  allPassed =
+    runStep('Converged Admin Web Build', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'build'], ROOT) && allPassed;
+}
+
+if (suites.has('testbench') && fs.existsSync(path.join(ROOT, 'apps/testbench/runner/package.json'))) {
+  allPassed =
+    runStep('Testbench Runner Lint & Typecheck', 'pnpm', ['--filter', '@pcr/testbench-runner', 'run', 'lint'], ROOT) &&
+    runStep('Testbench Runner TypeScript Check', 'pnpm', ['--filter', '@pcr/testbench-runner', 'run', 'typecheck'], ROOT) &&
+    runStep('Testbench Runner Vitest Suite', 'pnpm', ['--filter', '@pcr/testbench-runner', 'run', 'test'], ROOT) &&
+    allPassed;
+  if (fs.existsSync(path.join(ROOT, 'apps/testbench/web/package.json'))) {
+    allPassed =
+      runStep('Testbench Web Lint', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'lint'], ROOT) &&
+      runStep('Testbench Web TypeScript Check', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'typecheck'], ROOT) &&
+      runStep('Testbench Web Vitest Suite', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'test'], ROOT) &&
+      runStep('Testbench Web Build', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'build'], ROOT) &&
+      allPassed;
+  }
 }
 
 if (suites.has('bff') && fs.existsSync(path.join(ROOT, 'backend-bff/package.json'))) {
   const bffDir = path.join(ROOT, 'backend-bff');
-  allPassed = runStep('BFF Biome Lint', 'pnpm', ['run', 'lint'], bffDir) && allPassed;
-  allPassed = runStep('BFF TypeScript Strict Check', 'pnpm', ['run', 'typecheck'], bffDir) && allPassed;
-  allPassed = runStep('BFF Vitest Suite', 'pnpm', ['test'], bffDir) && allPassed;
+  allPassed = runStep('Legacy BFF Biome Lint', 'pnpm', ['run', 'lint'], bffDir) && allPassed;
+  allPassed = runStep('Legacy BFF TypeScript Strict Check', 'pnpm', ['run', 'typecheck'], bffDir) && allPassed;
+  allPassed = runStep('Legacy BFF Vitest Suite', 'pnpm', ['test'], bffDir) && allPassed;
 }
 
 if (suites.has('ai') && fs.existsSync(path.join(ROOT, 'backend-orchestrator/pyproject.toml'))) {
@@ -350,53 +512,83 @@ if (suites.has('workbench-ext')) {
   allPassed = runWorkbenchExtensionSyntaxCheck() && allPassed;
 }
 
-if ((suites.has('admin') || suites.has('admin-server')) && fs.existsSync(path.join(ROOT, 'admin-console/server/package.json'))) {
+if (
+  (suites.has('admin') || suites.has('admin-server')) &&
+  fs.existsSync(path.join(ROOT, 'admin-console/server/package.json'))
+) {
   const srvDir = path.join(ROOT, 'admin-console/server');
-  allPassed = runStep('Admin Server Biome Lint', 'pnpm', ['run', 'lint'], srvDir) && allPassed;
-  allPassed = runStep('Admin Server TypeScript Strict Check', 'pnpm', ['run', 'typecheck'], srvDir) && allPassed;
-  allPassed = runStep('Admin Server Vitest Suite', 'pnpm', ['test'], srvDir) && allPassed;
+  allPassed = runStep('Legacy Admin Server Biome Lint', 'pnpm', ['run', 'lint'], srvDir) && allPassed;
+  allPassed = runStep('Legacy Admin Server TypeScript Check', 'pnpm', ['run', 'typecheck'], srvDir) && allPassed;
+  allPassed = runStep('Legacy Admin Server Vitest Suite', 'pnpm', ['test'], srvDir) && allPassed;
 }
 
-if ((suites.has('admin') || suites.has('admin-web')) && fs.existsSync(path.join(ROOT, 'admin-console/web/package.json'))) {
+if (
+  (suites.has('admin') || suites.has('admin-web')) &&
+  fs.existsSync(path.join(ROOT, 'admin-console/web/package.json'))
+) {
   const webDir = path.join(ROOT, 'admin-console/web');
-  allPassed = runStep('Admin Web Biome Lint', 'pnpm', ['run', 'lint'], webDir) && allPassed;
-  allPassed = runStep('Admin Web TypeScript Strict Check', 'pnpm', ['run', 'typecheck'], webDir) && allPassed;
-  allPassed = runStep('Admin Web Vitest Suite', 'pnpm', ['test'], webDir) && allPassed;
-  allPassed = runStep('Admin Web Production Build', 'pnpm', ['run', 'build'], webDir) && allPassed;
+  allPassed = runStep('Legacy Admin Web Biome Lint', 'pnpm', ['run', 'lint'], webDir) && allPassed;
+  allPassed = runStep('Legacy Admin Web TypeScript Check', 'pnpm', ['run', 'typecheck'], webDir) && allPassed;
+  allPassed = runStep('Legacy Admin Web Vitest Suite', 'pnpm', ['test'], webDir) && allPassed;
+  allPassed = runStep('Legacy Admin Web Production Build', 'pnpm', ['run', 'build'], webDir) && allPassed;
 }
 
-if (suites.has('ios') && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
-  const iosDir = path.join(ROOT, 'ios');
+const iosProjectYml = fs.existsSync(path.join(ROOT, 'apps/ios/project.yml'))
+  ? path.join(ROOT, 'apps/ios/project.yml')
+  : path.join(ROOT, 'ios/project.yml');
+
+if (suites.has('ios') && fs.existsSync(iosProjectYml)) {
+  const iosDir = path.dirname(iosProjectYml);
+  const iosRelPrefix = path.relative(ROOT, iosDir).replace(/\\/g, '/');
   allPassed = runStep('iOS SwiftLint Strict', 'swiftlint', ['lint', '--strict', '--quiet'], iosDir) && allPassed;
   allPassed =
     runStep(
       'iOS Swift-Format Strict',
       'xcrun',
-      ['swift-format', 'lint', '--strict', '--recursive', 'ios/SharedKit', 'ios/IngestKit', 'ios/ShareExtension', 'ios/App', 'ios/Tests'],
+      [
+        'swift-format',
+        'lint',
+        '--strict',
+        '--recursive',
+        `${iosRelPrefix}/SharedKit`,
+        `${iosRelPrefix}/IngestKit`,
+        `${iosRelPrefix}/ShareExtension`,
+        `${iosRelPrefix}/App`,
+        `${iosRelPrefix}/Tests`
+      ],
       ROOT
     ) && allPassed;
   allPassed = runStep('iOS XcodeGen Project Sync', 'xcodegen', ['generate', '--quiet'], iosDir) && allPassed;
+
   const simName = resolveAvailableSimulatorName(activeRole);
-  allPassed =
-    runStep(
-      `iOS Simulator Build & XCTest (${simName})`,
-      'xcodebuild',
-      [
-        'test',
-        '-project',
-        'PostCommentsReader.xcodeproj',
-        '-scheme',
-        'PostCommentsReader',
-        '-destination',
-        `platform=iOS Simulator,name=${simName}`,
-        '-derivedDataPath',
-        'DerivedData',
-        'CODE_SIGNING_ALLOWED=NO',
-        '-quiet'
-      ],
-      iosDir,
-      denoiseXcodeLog
-    ) && allPassed;
+  const schemesToRun = resolveIosUnitSchemes(iosProjectYml);
+  for (const scheme of schemesToRun) {
+    allPassed =
+      runStep(
+        `iOS Simulator Build & Test [${scheme}] (${simName})`,
+        'xcodebuild',
+        [
+          'test',
+          '-project',
+          'PostCommentsReader.xcodeproj',
+          '-scheme',
+          scheme,
+          '-destination',
+          `platform=iOS Simulator,name=${simName}`,
+          '-derivedDataPath',
+          'DerivedData',
+          'CODE_SIGNING_ALLOWED=NO',
+          '-quiet'
+        ],
+        iosDir,
+        denoiseXcodeLog
+      ) && allPassed;
+  }
+
+  if (fs.existsSync(path.join(ROOT, 'scripts/verify-ios-cn-binary.sh')) && schemesToRun.includes('PostCommentsReaderCN')) {
+    allPassed =
+      runStep('iOS CN Binary Isolation Gate', 'bash', ['scripts/verify-ios-cn-binary.sh'], ROOT) && allPassed;
+  }
 }
 
 if (suites.has('eval') && fs.existsSync(path.join(ROOT, 'eval/run_eval.mjs'))) {

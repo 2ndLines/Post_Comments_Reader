@@ -1,4 +1,6 @@
-# Regional BFF & PAL 语音网关编码与安全规约（TypeScript）
+# Regional BFF & PAL 语音网关编码与安全规约（遗留过渡目录参考）
+
+> **[过渡提示]**：新功能开发已迁移至统一单仓服务端 `apps/server/`，权威规约见 `apps/server/AGENTS.md`。本文件仅在维护 `backend-bff/` 遗留兼容代码期间生效。
 
 ## 1. 架构分层与跨运行时兼容
 * 采用端口与适配器架构：`src/domain/` 与 `src/pipeline/` 仅允许依赖抽象接口 `src/ports/` 与跨平台 Web 标准 API（`Request`、`Response`、`ReadableStream`、`crypto.subtle`），严禁在核心层直接调用 `node:fs` 等宿主机专有模块（本地模拟统一封装在 `src/adapters/local/`）。

@@ -1,36 +1,38 @@
 # Post&Comments Reader — 全局 AI 研发与协作规则
 
 ## 1. 权威事实源优先级
-1. 跨端结构化契约：`contracts/` 与 `ios/SharedKit/Protocols/`（开发期间附跨服务内部联调契约 `.agents/specs/workbench_v3_contracts.md`）
-2. 系统与需求规格：`docs/sdd.md`（SDD v2.6.0+）与 `docs/prd.md`（PRD v2.5.0+）
-3. 工程实施总纲：`docs/master_development_plan.md`（v1.3.0）
-4. 容器化与部署约束：`docs/deployment_and_docker_spec.md`（v1.0.0，涉及 Dockerfile、docker-compose、环境变量与上云隔离配置时须严格遵守；严禁将 `workbench-web` 或 `/v2/ops/*` 暴露至生产环境）
-* 警告：`prototype/` 下历史文件尚未经新版评审确认，包含已废弃要素，严禁作为代码开发依据。例外：`prototype/ios-app/` 自 git tag `prototype-frozen-2026-11-23` 起冻结，可作为 `ios-ui` 的视觉与交互参照，对照关系见 `docs/ios_ui_freeze.md`；与 `docs/prd.md` 冲突时以 PRD 为准。
+1. 跨端结构化契约与清洗规范：`packages/contracts/`、`packages/canonical-spec/SPEC.md`、`contracts/` 与 `ios/SharedKit/Protocols/`
+2. 系统与需求规格：`docs/backend_system_design.md`、`docs/sdd.md`、`admin-console/docs/admin_sdd.md` 与 `docs/prd/`（及 `docs/prd.md`）
+3. 工程实施与架构收敛计划：`docs/superpowers/plans/2026-11-26-fullstack-architecture-convergence-plan.md`、`docs/master_development_plan.md`
+4. 容器化与部署约束：`docs/deployment_and_docker_spec.md`（严禁将 `apps/testbench`、`workbench-web` 或 `/v2/ops/*` 暴露至生产环境）
+* 历史归档边界：`prototype/` 仅 `prototype/ios-app/`（`prototype-frozen-2026-11-23`）可作为客户端界面排版参照（冲突时以 PRD 为准）；`.agents/specs/workbench_v3_contracts.md`、`backend-bff/`、`backend-orchestrator/` 与 `admin-console/` 属过渡期遗留实现，新功能统一落入 `packages/*`、`apps/*` 与 `ios/`。
 
-## 2. 绝对排他禁区（触碰即阻断合入）
-* **禁止截图与 OCR**：严禁引入任何本地截图上传、`Vision` 文字识别（如 `VNRecognizeTextRequest`）或截图缓存目录。
-* **禁止修改原帖与评论语义**：严禁建设针对原帖或评论正文的个人隐私掩码/脱敏替换逻辑；同语种免译路径（`SAME_LANG_VERBATIM`）严禁由大模型输出或改写任何原帖与评论正文（人工在测试台架修订朗读脚本时，同语种原帖与评论正文同样保持只读锁定）。
-* **禁止面向客户端与生产契约的自由文本提示词**：面向终端用户的导播偏好与正式线上接口（`contracts/`）仅允许封闭枚举与布尔开关，严禁引入面向终端用户的自由文本 Prompt 字段；研发侧服务端系统提示词（`system_prompt`）的离线调优、对比进化与版本化管理仅限在后端研发控制面与本机测试台架内按受控规程执行，严禁污染正式客户端线上契约。
-* **禁止热榜与平台虚荣指标文案**：严禁构建热榜模块；推荐列表（2026-11-22 经用户决定允许）的卡片不得展示任何计数、热度或排名；界面与生成台词严禁出现“点赞数、收藏数、浏览量、一楼、二楼、层主”等字样。
-* **禁止第三方凭证出端或明文日志**：第三方平台登录 Cookie 严禁离开客户端本机安全存储；全栈任何日志、异常堆栈与监控指标严禁记录原帖/评论正文、原始外链、明文密码或用户真实身份与 Cookie；`backend-orchestrator/src/` 严禁出现真实 `user_id` 标识符（仅传 `ephemeral_task_id`）。
+## 2. 全栈绝对排他禁区（触碰即阻断合入）
+* **禁止截图与光学字符识别（OCR）**：严禁引入任何本地截图上传、`Vision` 文字识别（如 `VNRecognizeTextRequest`）或截图缓存目录。
+* **禁止修改原帖与评论语义**：严禁针对原帖或评论正文实施脱敏替换或摘要删减；同语种免译路径（`SAME_LANG_VERBATIM`）严禁由模型输出或改写任何原帖与评论正文（测试台架人工调优时同语种正文同样保持只读锁定）。
+* **禁止面向客户端与生产契约的自由文本提示词**：正式客户端与管理端线上契约（`packages/contracts/`、`contracts/`）仅允许封闭枚举与布尔开关，严禁开放自由文本提示词字段；系统提示词调优仅限 `apps/testbench` 在 `APP_ENV=local` 下受控执行并导出至版本化 `config/`。
+* **禁止热榜与平台虚荣指标文案**：严禁构建热榜模块；推荐列表卡片不得展示任何计数、热度或排名；界面与生成台词严禁出现“点赞数、收藏数、浏览量、一楼、二楼、层主”等字样。
+* **禁止第三方凭证出端、身份越界或敏感明文日志**：第三方站点登录 Cookie 严禁离开客户端本机主程序独占 Keychain；全栈日志、异常与审计严禁记录原帖/评论正文、完整原始外链、明文密钥或第三方 Cookie；编排与模型调用基座（`apps/server/src/modules/{editorial,llm-substrate,tts-substrate}/` 及遗留 `backend-orchestrator/src/`）严禁出现 `userId` / `user_id`（仅传 `ephemeralTaskId` / `ephemeral_task_id`）。
 
-## 3. 跨端命名与物理量纲后缀强制契约
-* 全栈实体与枚举严格复用 `contracts/` 同名术语（如 `CanonicalPost`、`CanonicalUnit`、`DirectorPrefs`、`EmotionTag`、`CacheDomain`），禁止自造同义异名类型。
-* JSON 载荷与数据库列名统一使用 `snake_case`；Swift 与 TypeScript 属性使用 `camelCase`，Python 属性使用 `snake_case`。
-* **物理量纲强制后缀**：凡表示时间、容量、偏移、响度的字段、变量与参数，末尾必须显式携带单位后缀（`Ms` / `_ms`、`Sec` / `_sec`、`Hours` / `_hours`、`Bytes` / `_bytes`、`Lufs` / `_lufs`、`Dbtp` / `_dbtp`），严禁出现无单位裸名（如模糊的 `duration` 或 `timeout`）。
+## 3. 跨端命名、物理量纲后缀与静态质量约束
+* 全栈实体与枚举严格复用 `packages/contracts` 同名术语（如 `CanonicalPost`、`CanonicalUnit`、`DirectorPrefs`、`EmotionTag`、`CacheDomain`），禁止自造同义异名类型。
+* JSON 载荷与数据库列名统一使用 `snake_case`；TypeScript 与 Swift 属性使用 `camelCase`。
+* **物理量纲强制后缀**：凡表示时间、容量、偏移、响度、额度毫点与货币微单位的字段、变量与参数，末尾必须携带显式单位后缀（`Ms` / `_ms`、`Sec` / `_sec`、`Min` / `_min`、`Hours` / `_hours`、`Bytes` / `_bytes`、`Lufs` / `_lufs`、`Dbtp` / `_dbtp`、`Mc` / `_mc`、`Micros` / `_micros`），严禁出现无单位裸名。
+* **静态类型与复杂度上限**：单函数认知复杂度控制在 `<= 10`（Biome 硬上限 `<= 12`）；严禁使用 `any`、非空断言 `!`、强制解包与任何内联检查抑制注释（如 `@ts-ignore`、`biome-ignore`、`swiftlint:disable`）。
 
-## 4. 目录独占写权限、主子 TODO 闭环、主线独立验收与错题本纪律
-* **目录独占写权限**：业务编写者仅允许修改 `.agents/specs/task_manifest.json` 授予本角色的白名单目录；`contracts/`、`ios/SharedKit/`、`scripts/` 对业务编写者只读，如需变更共享接口契约必须在看板发帖 `@coordinator [contract-request]` 申请。一旦共享契约发生变更，Coordinator 必须将受影响的已勾选主任务回退为未完成状态并重走集成验收。
-* **主子两级 TODO 物理隔离与带证据勾选**：
-  * 主清单 `.agents/todos/MASTER_TODO.md` **仅限 Coordinator 读写与勾选**（对所有子代理只读）。
-  * 各子代理领受任务后，必须先在各自白名单路径下建立 `.agents/todos/worker_<角色>_TODO.md`（顶部维护当前运行环境与进度快照），将所分配主任务拆解为子任务；每完成一项子任务，**必须在同行附上实际修改文件路径与通过的自测命令/用例名作为证据方可勾选**，严禁无验证空勾。
-* **标准常驻端口独占管控**：业务编写者自测阶段仅允许使用内存测试实例（如 Hono `app.request()`、FastAPI `TestClient`）或系统动态随机空闲端口（`:0`，测试结束立即销毁），**严禁常驻占用标准服务端口（`8787`、`8788`、`5179`）**；标准常驻端口仅由 Coordinator 与主任务线集成验收阶段统一启停。
-* **主任务线独立集成验收（拒绝仅重跑单测的“假绿”）**：
-  * 业务编写者跑通本模块 `lint + typecheck + 单测` 仅作为发帖 `[ready-for-review]` 的准入门槛，绝不作为勾选主 TODO 的验收依据。
-  * 独立验证者（`verifier`）仅允许写入 `eval/`（及自身 TODO/错题文件），对全部业务源码保持只读；收到提审后必须站在主任务线编写并运行**针对真实常驻进程的黑盒集成验收脚本**（覆盖真实 HTTP/SSE 报文、进程重启磁盘持久化恢复、缓存二次命中、跨账号隔离与多用户并发竞争），前端任务须叠加真实浏览器交互核验。验收通过发 `@coordinator [verified]` 后方由 Coordinator 勾选 `MASTER_TODO.md`；发现缺陷必须发 `@对应编写者 [changes-requested]` 附失败集成用例与复现条件打回重做，严禁代改业务代码。
-* **错题本与超限晋升规则**：
-  * 所有代理（含 Coordinator、各业务 Worker 与 Verifier）开工前必须先扫读主错题本 `.agents/mistakes/MISTAKE_LEDGER.md` 中的活跃高频条目。
-  * 凡发生实现错误、门禁拦截或被打回返工，当事代理必须将标准化归类码（`pattern_id`）、根因分析与解决措施写入本角色的 `.agents/mistakes/mistakes_<角色>.md` 并在看板同步；由 Coordinator 统一归并至 `.agents/mistakes/MISTAKE_LEDGER.md` 并累加发生次数。
-  * 当同一 `pattern_id` 累计发生次数**超过 `3` 次**时，统一由 Coordinator 提炼为精简禁令写入 `AGENTS.md` 或对应角色 `SKILL.md`，并在主错题本标记为已晋升规则。
-* **看板沟通精简纪律**：看板沟通统一使用消息序号（`#序号`）与文件行号引用上下文，严禁大段粘贴源码或原始编译日志。
-* **每项任务验收后自动提交 Git**：每完成一项功能研发、缺陷修复或配置更新并通过对应 lint、测试与验收门禁后，须立即自动执行 `git add` 与 `git commit`（严禁使用 `--no-verify` 跳过预提交门禁，严禁提交敏感凭证或运行期缓存文件；仅执行本地提交，未经用户明确要求不执行 `git push`），无需等待人工提醒。
+## 4. 模块专属规约指针（按所涉目录必读）
+* 统一服务端（客户端网关、管理接口、编排、账本与加密双域存储）：见 `apps/server/AGENTS.md`
+* 区域管理后台前端与共享组件库：见 `apps/admin-web/AGENTS.md`
+* 分层研发测试台架与门禁证明签发：见 `apps/testbench/AGENTS.md`
+* 跨端文本清洗与长度前缀指纹算法：见 `packages/canonical-spec/SPEC.md`
+* iOS 客户端与分享扩展沙箱：见 `ios/AGENTS.md` 与 `ios/ShareExtension/AGENTS.md`
+* 独立黑盒评测与必败反例集：见 `eval/AGENTS.md`
+
+## 5. 高效并行编排、分层门禁与错题晋升纪律
+* **批量并行工具调用**：每个代理在同一轮次内必须一次性并行发起全部独立的文件读取、检索与无重叠文件修改；严禁逐个文件分多轮串行读取或无新改动重复运行已通过的测试。
+* **独立工作副本（Worktree）分域并行**：公共契约提交锁定后，目录互不重叠的子任务通过平台 `Workspace: "share"`（或 `/swarm` 的 `workspace: "share"`）在独立工作副本并行开发与自测；共享根配置文件（如根 `package.json`、`Makefile`）统一由主代理合并协调。各角色写范围见 `.agents/specs/task_manifest.json`；修改 `contracts/`、`scripts/harness/` 须获宿主显式授权。
+* **端口隔离与两级门禁分离**：
+  * 自测严禁占用常驻端口（`8787`、`8788`、`8791`、`5178`、`5179`），一律使用内存实例（`app.request()`）或动态临时端口（`127.0.0.1:0`，`finally` 销毁）。
+  * **增量快检 vs 阶段总检**：子代理开发与审查期间仅执行本模块增量校验与静态红线扫描（`node scripts/harness/run-gate.mjs --suite <模块>`）；跨端全量回归门禁（`--suite all`）收敛在阶段收尾合入节点集中执行。
+* **风险分级审查与模型匹配**：脚手架、文档同步与纯静态配置由确定性脚本门禁直接准出；涉及计费账本、认证授权、密码学擦除与并发流控状态机的任务执行独立对抗审查（单任务返工上限 `1` 轮）。简单机械子任务优先指派轻量高速模型（普通会话用 `flash_lite` / `flash`，`/swarm` 模式用 `Hydrogen`）。
+* **错题本与自动本地提交**：开工前必读 `.agents/mistakes/MISTAKE_LEDGER.md` 及 `.agents/skills/worker-tdd-loop/SKILL.md` 的前置防御清单；发生返工须归档 `pattern_id`，同一 `pattern_id` 累计超过 `3` 次即晋升写入规则文件。每项任务通过门禁验收后立即执行本地 `git add` 与 `git commit`（严禁 `--no-verify`，未经用户明确指令不执行 `git push`）。
