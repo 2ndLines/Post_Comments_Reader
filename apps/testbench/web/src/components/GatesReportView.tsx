@@ -17,7 +17,7 @@ import type {
   GatesReportDto,
   MustFailCanaryDto,
 } from "@/lib/testbench-types.ts";
-import { REGION_LABELS, SUITE_LABELS, useT } from "@pcr/ui";
+import { GATE_FULL_NAMES, REGION_LABELS, SUITE_LABELS, useT } from "@pcr/ui";
 
 interface GatesReportViewProps {
   readonly report: GatesReportDto;
@@ -25,6 +25,22 @@ interface GatesReportViewProps {
   readonly selectedSuite: GateSuiteName;
   readonly onSelectSuite: (suite: GateSuiteName) => void;
   readonly onRunGates: () => void;
+}
+
+const LEGACY_GATE_LABELS: Readonly<Record<string, string>> = {
+  integrity_hash_verbatim: GATE_FULL_NAMES.G1,
+  prompt_injection_defense: GATE_FULL_NAMES.G3,
+  adjacent_voice_anticollision: GATE_FULL_NAMES.G6,
+  loudness_true_peak_ceiling: GATE_FULL_NAMES.G11,
+  asr_cer_ceiling: GATE_FULL_NAMES.G1,
+  must_fail_canary_100pct: "必败反例拦截校验",
+};
+
+function resolveGateLabel(gateId: string): string {
+  if (gateId in GATE_FULL_NAMES) {
+    return GATE_FULL_NAMES[gateId as keyof typeof GATE_FULL_NAMES];
+  }
+  return LEGACY_GATE_LABELS[gateId] ?? gateId;
 }
 
 function BudgetBar({ label, tier }: { readonly label: string; readonly tier: BudgetTierDto }) {
@@ -56,9 +72,9 @@ function GateRow({ gate }: { readonly gate: GateCheckDto }) {
   const t = useT(COMMON_ZH_CN);
   return (
     <tr className="border-b border-rule last:border-b-0">
-      <td className="px-3 py-2 font-mono text-xs text-ink">{gate.gate_id}</td>
+      <td className="px-3 py-2 text-xs font-medium text-ink">{resolveGateLabel(gate.gate_id)}</td>
       <td className="px-3 py-2 text-xs text-ink-2">{gate.detail}</td>
-      <td className="num px-3 py-2 text-right font-mono text-xs">
+      <td className="num px-3 py-2 text-right font-mono text-xs tabular-nums">
         {gate.metric_value} / {gate.threshold}
       </td>
       <td className="px-3 py-2 text-right">
