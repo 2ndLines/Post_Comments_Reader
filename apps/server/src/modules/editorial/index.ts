@@ -1,6 +1,7 @@
 export {
   DeterministicOfflineClusterSelector,
   DeterministicOfflineTranslator,
+  DirectorEngine,
   type EditorialDependencies,
   runEditorialPipeline,
   streamEditorialPipeline,
@@ -79,7 +80,9 @@ export {
   type GuardAuditMetrics,
   type LanguageRoutingDecision,
   type LanguageTier,
+  type LocalPromptOverride,
   type ModerationVerdict,
+  PipelineCallerSourceSchema,
   type PostAbortedEvent,
   type PlanCompletedEvent,
   type RegionalModerationPort,

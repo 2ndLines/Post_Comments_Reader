@@ -1,7 +1,11 @@
 import crypto from "node:crypto";
 import type { VoicesConfig } from "@pcr/config-schema";
-import type { CallerSource, EmotionTag, TargetLanguageCode } from "@pcr/contracts";
-import { type CircuitBreakerOptions, LlmCircuitBreaker } from "../llm-substrate/circuit-breaker.ts";
+import type { EmotionTag, TargetLanguageCode } from "@pcr/contracts";
+import {
+  type CircuitBreakerOptions,
+  LlmCircuitBreaker,
+  type PipelineCallerSource,
+} from "../llm-substrate/circuit-breaker.ts";
 import { isWavBytes, normalizeStreamingWavHeader } from "./sanitizer.ts";
 
 export interface ResolvedVoiceBinding {
@@ -53,7 +57,7 @@ export interface TtsProviderCandidate {
 
 export interface HedgedTtsRequest {
   readonly ephemeralTaskId: string;
-  readonly callerSource: CallerSource;
+  readonly callerSource: PipelineCallerSource;
   readonly sanitizedText: string;
   readonly billedChars: number;
   readonly targetLang: TargetLanguageCode;
@@ -462,7 +466,7 @@ export class HedgedTtsGateway {
   }
 
   #recordNonAbortFailure(
-    callerSource: CallerSource,
+    callerSource: PipelineCallerSource,
     providerId: string,
     callerSignal?: AbortSignal,
   ): void {

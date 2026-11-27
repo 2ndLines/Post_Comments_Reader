@@ -1,0 +1,36 @@
+{
+  "name": "@pcr/testbench-runner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/main.ts",
+    "./env-policy": "./src/env-policy.ts",
+    "./modes/inspect": "./src/modes/inspect.ts",
+    "./modes/e2e-client": "./src/modes/e2e-client.ts"
+  },
+  "scripts": {
+    "lint": "biome check --config-path ../../../biome.json src tests vitest.config.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev": "node --experimental-transform-types --no-warnings src/main.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.14.1",
+    "@pcr/canonical-spec": "workspace:*",
+    "@pcr/config-schema": "workspace:*",
+    "@pcr/contracts": "workspace:*",
+    "@pcr/server": "workspace:*",
+    "hono": "^4.7.10",
+    "js-yaml": "^5.5.0",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.4",
+    "@pcr/tooling": "workspace:*",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}

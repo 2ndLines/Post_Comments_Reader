@@ -1,5 +1,13 @@
 import type { CallerSource } from "@pcr/contracts";
 
+export type PipelineCallerSource =
+  | CallerSource
+  | "prod_client"
+  | "prod_warmup"
+  | "workbench_inspect"
+  | "workbench_e2e"
+  | "workbench_prompt_compare";
+
 export type CircuitState = "CLOSED" | "OPEN" | "HALF_OPEN";
 
 export interface CircuitBreakerOptions {
@@ -23,11 +31,20 @@ interface MutableCircuitEntry {
 export const DEFAULT_CB_FAIL_THRESHOLD = 3;
 export const DEFAULT_CB_COOL_MS = 30_000;
 
-export function isProductionCallerSource(callerSource: CallerSource): boolean {
-  return callerSource === "client_stream_plan" || callerSource === "client_stream_tts";
+export function isProductionCallerSource(callerSource: PipelineCallerSource): boolean {
+  return (
+    callerSource === "client_stream_plan" ||
+    callerSource === "client_stream_tts" ||
+    callerSource === "prod_client" ||
+    callerSource === "prod_warmup"
+  );
 }
 
-function makeBreakerKey(callerSource: CallerSource, providerId: string): string {
+export function isWorkbenchCallerSource(callerSource: PipelineCallerSource): boolean {
+  return callerSource.startsWith("workbench_");
+}
+
+function makeBreakerKey(callerSource: PipelineCallerSource, providerId: string): string {
   return `${callerSource}::${providerId}`;
 }
 
@@ -43,7 +60,7 @@ export class LlmCircuitBreaker {
     this.nowMs = options.nowMs ?? (() => Date.now());
   }
 
-  private getOrCreate(callerSource: CallerSource, providerId: string): MutableCircuitEntry {
+  private getOrCreate(callerSource: PipelineCallerSource, providerId: string): MutableCircuitEntry {
     const key = makeBreakerKey(callerSource, providerId);
     const existing = this.entries.get(key);
     if (existing !== undefined) {
@@ -67,20 +84,20 @@ export class LlmCircuitBreaker {
     }
   }
 
-  canExecute(callerSource: CallerSource, providerId: string): boolean {
+  canExecute(callerSource: PipelineCallerSource, providerId: string): boolean {
     const entry = this.getOrCreate(callerSource, providerId);
     this.refreshOpenEntry(entry);
     return entry.state !== "OPEN";
   }
 
-  recordSuccess(callerSource: CallerSource, providerId: string): void {
+  recordSuccess(callerSource: PipelineCallerSource, providerId: string): void {
     const entry = this.getOrCreate(callerSource, providerId);
     entry.state = "CLOSED";
     entry.failureCount = 0;
     entry.openedAtMs = null;
   }
 
-  recordFailure(callerSource: CallerSource, providerId: string): void {
+  recordFailure(callerSource: PipelineCallerSource, providerId: string): void {
     const entry = this.getOrCreate(callerSource, providerId);
     if (entry.state === "HALF_OPEN") {
       entry.state = "OPEN";
@@ -94,7 +111,7 @@ export class LlmCircuitBreaker {
     }
   }
 
-  getState(callerSource: CallerSource, providerId: string): CircuitSnapshot {
+  getState(callerSource: PipelineCallerSource, providerId: string): CircuitSnapshot {
     const entry = this.getOrCreate(callerSource, providerId);
     this.refreshOpenEntry(entry);
     return {

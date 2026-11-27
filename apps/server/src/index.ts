@@ -1,8 +1,19 @@
 export {
+  type AppleIapGrantResult,
+  type AppleIapWebhookHandler,
+  type AuthVerifier,
+  type AuthenticatedClient,
+  type ClientRequestHmacInput,
   type ConvergedBffOptions,
+  type HmacAppleIapHandlerOptions,
+  ProductionStartupConfigError,
   type StartServerOptions,
+  type VerifiedAppleIapTransaction,
+  computeClientRequestHmac,
   createConvergedBffApp,
+  createHmacAppleIapWebhookHandler,
   startConvergedBffServer,
+  validateProductionStartupConfig,
 } from "./entry/bff.ts";
 export * from "./modules/editorial/index.ts";
 export * from "./modules/erasure/index.ts";
@@ -10,4 +21,25 @@ export * from "./modules/llm-substrate/index.ts";
 export * from "./modules/quota/index.ts";
 export * from "./modules/stream-coordinator/index.ts";
 export * from "./modules/tts-substrate/index.ts";
+export * from "./ops-ports.ts";
+export {
+  type AudioPostProcessAdapter,
+  type ConvergedPipelineDeps,
+  ConvergedPipelineEngine,
+  type ConvergedPipelineInput,
+  type ConvergedPipelineResult,
+  type ConvergedPipelineStatus,
+  type ModerationPort,
+  PIPELINE_STAGES,
+  type PipelineHooks,
+  PipelinePolicyError,
+  type PipelineStage,
+  type PreparedPipelineUtterance,
+  type ProcessedPipelineUtterance,
+  type StageStartMeta,
+  type StageTraceRecord,
+  type StageTraceStatus,
+  type SynthesizedPipelineUtterance,
+  runConvergedPipeline,
+} from "./pipeline.ts";
 export * from "./platform/index.ts";

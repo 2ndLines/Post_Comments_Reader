@@ -121,6 +121,27 @@ export interface SlidingWindowStreamCoordinatorDeps {
   readonly nowMs?: () => number;
 }
 
+export interface StreamPreflightRequest {
+  readonly ephemeralTaskId: string;
+  readonly userId: string;
+  readonly accountScopeHash: string;
+  readonly billingPeriodKey: string;
+  readonly controllerEpoch: number;
+  readonly demandRevision: number;
+  readonly resumeCursor?: ResumeCursor | undefined;
+  readonly isSameAccountReplay?: boolean | undefined;
+  readonly isOfficialSample?: boolean | undefined;
+}
+
+export interface StreamPreflightResult {
+  readonly mode: "NEW" | "RESUME" | "TERMINAL_REPLAY";
+}
+
+type SessionCasInput = Pick<
+  StreamPreflightRequest,
+  "ephemeralTaskId" | "accountScopeHash" | "controllerEpoch" | "demandRevision" | "resumeCursor"
+>;
+
 export interface StreamWindowRequest {
   readonly ephemeralTaskId: string;
   readonly userId: string;
@@ -202,7 +223,7 @@ function validateCursorTaskId(cursor: ResumeCursor | undefined, ephemeralTaskId:
 function validateCursorAgainstExisting(
   cursor: ResumeCursor | undefined,
   existing: StreamSessionRecord,
-  req: StreamWindowRequest,
+  req: SessionCasInput,
 ): void {
   if (cursor === undefined) {
     return;
@@ -225,7 +246,7 @@ function validateCursorAgainstExisting(
 
 function validateSessionCas(
   existing: StreamSessionRecord | null,
-  req: StreamWindowRequest,
+  req: SessionCasInput,
 ): "NEW" | "RESUME" | "TERMINAL_REPLAY" {
   validateCursorTaskId(req.resumeCursor, req.ephemeralTaskId);
   if (existing === null) {
@@ -506,6 +527,24 @@ export class SlidingWindowStreamCoordinator {
     this.#defaultAudioCodecProfile = deps.defaultAudioCodecProfile ?? DEFAULT_AUDIO_CODEC_PROFILE;
     this.#providerModelMap = { ...DEFAULT_PROVIDER_MODELS, ...(deps.providerModelMap ?? {}) };
     this.#nowMs = deps.nowMs ?? (() => Date.now());
+  }
+
+  async preflightStreamWindow(req: StreamPreflightRequest): Promise<StreamPreflightResult> {
+    const mode = await this.#db.withTransaction(async (tx) => {
+      const existing = await tx.findStreamSession(req.ephemeralTaskId);
+      return validateSessionCas(existing, req);
+    });
+    if (mode === "TERMINAL_REPLAY") {
+      return { mode };
+    }
+    const isFreeReplay = req.isSameAccountReplay === true || req.isOfficialSample === true;
+    if (!isFreeReplay) {
+      const precheck = await this.#quotaService.precheck(req.userId, req.billingPeriodKey);
+      if (!precheck.allowed) {
+        throw new QuotaExhaustedPrecheckError();
+      }
+    }
+    return { mode };
   }
 
   async *streamWindow(req: StreamWindowRequest): AsyncGenerator<StreamEvent, void, void> {

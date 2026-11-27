@@ -80,12 +80,29 @@ export const EditorialDirectorPrefsSchema = z
   .strict();
 export type EditorialDirectorPrefs = z.infer<typeof EditorialDirectorPrefsSchema>;
 
+export const PipelineCallerSourceSchema = z.union([
+  CallerSourceSchema,
+  z.enum([
+    "prod_client",
+    "prod_warmup",
+    "workbench_inspect",
+    "workbench_e2e",
+    "workbench_prompt_compare",
+  ]),
+]);
+
+export interface LocalPromptOverride {
+  readonly selectorSystemPrompt?: string;
+  readonly translatorSystemPrompt?: string;
+  readonly promptVersionTag?: string;
+}
+
 export const EditorialContextSchema = z
   .object({
     ephemeralTaskId: z.string().min(8).max(64),
     regionCode: RegionCodeSchema,
     postId: z.string().min(1).max(128),
-    callerSource: CallerSourceSchema.default("client_stream_plan"),
+    callerSource: PipelineCallerSourceSchema.default("client_stream_plan"),
     languagePrefs: EditorialLanguagePrefsSchema,
     directorPrefs: EditorialDirectorPrefsSchema,
     units: z.array(EditorialUnitSchema).min(1).max(200),

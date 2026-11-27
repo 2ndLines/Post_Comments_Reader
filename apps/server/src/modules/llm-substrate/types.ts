@@ -1,5 +1,6 @@
-import type { CallerSource, RegionCode } from "@pcr/contracts";
+import type { RegionCode } from "@pcr/contracts";
 import type { z } from "zod";
+import type { PipelineCallerSource } from "./circuit-breaker.ts";
 
 export type LlmProtocolKind = "openai_compatible" | "anthropic_native" | "gemini_native";
 export type VendorRegionScope = "CN-Region" | "Global-Region" | "ALL-Regions";
@@ -64,7 +65,7 @@ export interface LlmAttemptRecord {
 
 export interface LlmTextCallRequest {
   readonly ephemeralTaskId: string;
-  readonly callerSource: CallerSource;
+  readonly callerSource: PipelineCallerSource;
   readonly regionCode: RegionCode;
   readonly roleSlot: LlmRoleSlot;
   readonly messages: readonly LlmMessage[];

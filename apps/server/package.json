@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./pipeline": "./src/pipeline.ts",
+    "./ops-ports": "./src/ops-ports.ts",
     "./editorial": "./src/modules/editorial/index.ts",
     "./llm-substrate": "./src/modules/llm-substrate/index.ts",
     "./platform": "./src/platform/index.ts",

@@ -341,17 +341,17 @@ Post_Comments_Reader/
   - 正式 `bff` 无论环境变量如何配置，访问任意 `/v2/ops/*` 均返回 `404`；
   - `testbench-runner` 独立监听开发/预发测试端口，通过服务端硬编码 `callerSource`（`workbench_*`）驱动同一核心流水线，错误绝不计入生产熔断器。
 
-- [ ] **Step 1：编写正式 `bff` 零调试路由断言测试与 `runner` 白盒 `stopAt` / 黑盒 `e2e` 测试**
+- [x] **Step 1：编写正式 `bff` 零调试路由断言测试与 `runner` 白盒 `stopAt` / 黑盒 `e2e` 测试**
   断言即使在 `NODE_ENV=development` 下请求 `bff` 的 `/v2/ops/users` 也返回 `404`；断言 `runner` 在 `stopAt: "moderation"` 时对违规样本执行完机审即停，下游 TTS 调用次数为 `0`。
-- [ ] **Step 2：运行测试确认失败**
+- [x] **Step 2：运行测试确认失败**
   Run: `pnpm --filter @pcr/server test tests/bff-zero-ops-routes.test.ts`
   Expected: FAIL。
-- [ ] **Step 3：净空 `bff` 入口并实现 `apps/testbench/runner` 双运行模式与环境策略守卫**
+- [x] **Step 3：净空 `bff` 入口并实现 `apps/testbench/runner` 双运行模式与环境策略守卫**
   当 `APP_ENV === "local"` 时开放提示词在线覆盖、对比进化与草稿厂商探测（并提供 `POST /local/export-to-config` 将调优定稿写回本地 `config/`）；当 `APP_ENV === "staging"` 时拒绝任何未入库提示词或临时密钥覆盖。
-- [ ] **Step 4：运行 `server` 与 `testbench-runner` 测试**
+- [x] **Step 4：运行 `server` 与 `testbench-runner` 测试**
   Run: `pnpm --filter @pcr/server test && pnpm --filter @pcr/testbench-runner test`
   Expected: PASS。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add apps/server/ apps/testbench/runner/
   git commit -m "refactor(testbench): strip ops routes from bff and extract standalone testbench-runner with local/staging guard"

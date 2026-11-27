@@ -24,6 +24,7 @@ import {
   type EmotionTag,
   type GuardAuditMetrics,
   type LanguageRoutingDecision,
+  type LocalPromptOverride,
   type ModerationVerdict,
   type PostAbortedEvent,
   type RegionCode,
@@ -59,6 +60,7 @@ export interface EditorialDependencies {
   readonly regionalModerator?: RegionalModerationPort;
   readonly llmSubstrate?: LlmSubstrate;
   readonly runtimeParams?: EditorialRuntimeParams;
+  readonly promptOverride?: LocalPromptOverride;
 }
 
 interface MutableGuardCounters {
@@ -168,17 +170,45 @@ export class DeterministicOfflineTranslator implements VerbatimTranslatorPort {
   }
 }
 
-function buildSelectorSystemPrompt(ctx: EditorialContext, envelopeInstruction: string): string {
+function buildSelectorSystemPrompt(
+  ctx: EditorialContext,
+  envelopeInstruction: string,
+  promptOverride?: LocalPromptOverride,
+): string {
   const table = ctx.languagePrefs.targetLang.toLowerCase().startsWith("zh")
     ? HOST_SAFE_TEMPLATES.zh
     : HOST_SAFE_TEMPLATES.en;
   const safeBridges = Object.values(table).slice(0, 4);
+  const overrideBlock =
+    ctx.callerSource.startsWith("workbench_") && promptOverride?.selectorSystemPrompt
+      ? [promptOverride.selectorSystemPrompt.trim()]
+      : [];
   return [
     `${envelopeInstruction}`,
+    ...overrideBlock,
     'Output strictly valid JSON: {"selections":[{"unitId":"...","emotion":"NEUTRAL","chapterTitle":"...","hostTransitionBefore":null}]}.',
     "Never rewrite or emit comment body text.",
     `Optional hostTransitionBefore may only come from: ${JSON.stringify(safeBridges)} or null.`,
   ].join("\n");
+}
+
+function buildTranslatorSystemPrompt(
+  sourceLang: string,
+  targetLang: string,
+  callerSource: string,
+  promptOverride?: LocalPromptOverride,
+): string {
+  const overrideText =
+    callerSource.startsWith("workbench_") && promptOverride?.translatorSystemPrompt
+      ? ` ${promptOverride.translatorSystemPrompt.trim()}`
+      : "";
+  return [
+    `Translate verbatim from ${sourceLang} to ${targetLang}.`,
+    "Preserve polarity, negations, numbers, entities, and factual tone strictly. Output ONLY translated text.",
+    overrideText,
+  ]
+    .join(" ")
+    .trim();
 }
 
 interface ResolvedPorts {
@@ -199,6 +229,7 @@ function createSubstrateBackedPorts(
   ctx: EditorialContext,
   substrate: LlmSubstrate,
   markFallback: () => void,
+  promptOverride?: LocalPromptOverride,
 ): {
   readonly selector: ClusterSelectorPort;
   readonly translator: VerbatimTranslatorPort;
@@ -242,7 +273,11 @@ function createSubstrateBackedPorts(
           messages: [
             {
               role: "system",
-              content: buildSelectorSystemPrompt(requestCtx, envelope.systemInstruction),
+              content: buildSelectorSystemPrompt(
+                requestCtx,
+                envelope.systemInstruction,
+                promptOverride,
+              ),
             },
             { role: "user", content: envelope.wrappedCorpus },
           ],
@@ -279,10 +314,12 @@ function createSubstrateBackedPorts(
           messages: [
             {
               role: "system",
-              content: [
-                `Translate verbatim from ${sourceLang} to ${targetLang}.`,
-                "Preserve polarity, negations, numbers, entities, and factual tone strictly. Output ONLY translated text.",
-              ].join(" "),
+              content: buildTranslatorSystemPrompt(
+                sourceLang,
+                targetLang,
+                ctx.callerSource,
+                promptOverride,
+              ),
             },
             { role: "user", content: sourceText },
           ],
@@ -377,14 +414,26 @@ function createSubstrateBackedPorts(
   return { selector, translator, verifier, moderator };
 }
 
+function assertPromptOverridePolicy(
+  callerSource: string,
+  promptOverride: LocalPromptOverride | undefined,
+): void {
+  if (promptOverride !== undefined && !callerSource.startsWith("workbench_")) {
+    throw new Error(
+      "PROMPT_OVERRIDE_FORBIDDEN: promptOverride is restricted to workbench_* callers",
+    );
+  }
+}
+
 function resolveEditorialPorts(ctx: EditorialContext, deps: EditorialDependencies): ResolvedPorts {
+  assertPromptOverridePolicy(ctx.callerSource, deps.promptOverride);
   let fallbackUsed = false;
   const markFallbackUsed = (): void => {
     fallbackUsed = true;
   };
   const substratePorts =
     deps.llmSubstrate !== undefined
-      ? createSubstrateBackedPorts(ctx, deps.llmSubstrate, markFallbackUsed)
+      ? createSubstrateBackedPorts(ctx, deps.llmSubstrate, markFallbackUsed, deps.promptOverride)
       : undefined;
 
   return {
@@ -1004,4 +1053,26 @@ export async function runEditorialPipeline(
     guardMetrics,
     fallbackUsed: ports.isFallbackUsed(),
   };
+}
+
+export class DirectorEngine {
+  readonly #deps: EditorialDependencies;
+
+  constructor(deps: EditorialDependencies = {}) {
+    this.#deps = deps;
+  }
+
+  run(
+    ctx: EditorialContext,
+    overrides?: Partial<EditorialDependencies>,
+  ): Promise<VerifiedScriptPlan> {
+    return runEditorialPipeline(ctx, { ...this.#deps, ...overrides });
+  }
+
+  stream(
+    ctx: EditorialContext,
+    overrides?: Partial<EditorialDependencies>,
+  ): AsyncGenerator<EditorialStreamEvent> {
+    return streamEditorialPipeline(ctx, { ...this.#deps, ...overrides });
+  }
 }
