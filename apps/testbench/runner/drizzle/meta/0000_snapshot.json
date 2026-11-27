@@ -1,0 +1,2749 @@
+{
+  "id": "0fb2fd2c-a93e-49cf-b6d3-1f5e2a5a8bf0",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "testbench.attestations": {
+      "name": "attestations",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attestation_id": {
+          "name": "attestation_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "jws_compact": {
+          "name": "jws_compact",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_commit": {
+          "name": "subject_commit",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_build_number": {
+          "name": "subject_build_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "subject_version": {
+          "name": "subject_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retention_expires_at_epoch_ms": {
+          "name": "retention_expires_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_attestations_query": {
+          "name": "idx_tb_attestations_query",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject_commit",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "subject_version",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_attestations_retention": {
+          "name": "idx_tb_attestations_retention",
+          "columns": [
+            {
+              "expression": "retention_expires_at_epoch_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_attestations_region": {
+          "name": "chk_tb_attestations_region",
+          "value": "\"testbench\".\"attestations\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.tb_audit": {
+      "name": "tb_audit",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "audit_id": {
+          "name": "audit_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_role": {
+          "name": "actor_role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_id": {
+          "name": "target_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "detail_redacted": {
+          "name": "detail_redacted",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retention_hours": {
+          "name": "retention_hours",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at_epoch_ms": {
+          "name": "created_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retention_expires_at_epoch_ms": {
+          "name": "retention_expires_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_audit_region_seq": {
+          "name": "idx_tb_audit_region_seq",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_audit_retention": {
+          "name": "idx_tb_audit_retention",
+          "columns": [
+            {
+              "expression": "retention_expires_at_epoch_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_audit_region": {
+          "name": "chk_tb_audit_region",
+          "value": "\"testbench\".\"tb_audit\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.baselines": {
+      "name": "baselines",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "baseline_id": {
+          "name": "baseline_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "git_sha": {
+          "name": "git_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "config_version": {
+          "name": "config_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ttfa_p95_ms": {
+          "name": "ttfa_p95_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_per_min_micros": {
+          "name": "cost_per_min_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "activated_at_epoch_ms": {
+          "name": "activated_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_baselines_region_active": {
+          "name": "idx_tb_baselines_region_active",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "active",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_baselines_region": {
+          "name": "chk_tb_baselines_region",
+          "value": "\"testbench\".\"baselines\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        },
+        "chk_tb_baselines_ttfa_p95_ms": {
+          "name": "chk_tb_baselines_ttfa_p95_ms",
+          "value": "\"testbench\".\"baselines\".\"ttfa_p95_ms\" >= 0"
+        },
+        "chk_tb_baselines_cost_micros": {
+          "name": "chk_tb_baselines_cost_micros",
+          "value": "\"testbench\".\"baselines\".\"cost_per_min_micros\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.budget_ledger": {
+      "name": "budget_ledger",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ledger_id": {
+          "name": "ledger_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suite_run_id": {
+          "name": "suite_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vendor_id": {
+          "name": "vendor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_category": {
+          "name": "model_category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_micros": {
+          "name": "cost_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "debit_mc": {
+          "name": "debit_mc",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at_epoch_ms": {
+          "name": "recorded_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_budget_ledger_region": {
+          "name": "idx_tb_budget_ledger_region",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_budget_ledger_recorded": {
+          "name": "idx_tb_budget_ledger_recorded",
+          "columns": [
+            {
+              "expression": "recorded_at_epoch_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_budget_ledger_region": {
+          "name": "chk_tb_budget_ledger_region",
+          "value": "\"testbench\".\"budget_ledger\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        },
+        "chk_tb_budget_ledger_cost_micros": {
+          "name": "chk_tb_budget_ledger_cost_micros",
+          "value": "\"testbench\".\"budget_ledger\".\"cost_micros\" >= 0"
+        },
+        "chk_tb_budget_ledger_debit_mc": {
+          "name": "chk_tb_budget_ledger_debit_mc",
+          "value": "\"testbench\".\"budget_ledger\".\"debit_mc\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.budget_overrides": {
+      "name": "budget_overrides",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "override_id": {
+          "name": "override_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_max_micros": {
+          "name": "run_max_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suite_max_micros": {
+          "name": "suite_max_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day_max_micros": {
+          "name": "day_max_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at_epoch_ms": {
+          "name": "created_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at_epoch_ms": {
+          "name": "expires_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_budget_overrides_region": {
+          "name": "idx_tb_budget_overrides_region",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_budget_overrides_region": {
+          "name": "chk_tb_budget_overrides_region",
+          "value": "\"testbench\".\"budget_overrides\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        },
+        "chk_tb_budget_overrides_run_max_micros": {
+          "name": "chk_tb_budget_overrides_run_max_micros",
+          "value": "\"testbench\".\"budget_overrides\".\"run_max_micros\" >= 1"
+        },
+        "chk_tb_budget_overrides_suite_max_micros": {
+          "name": "chk_tb_budget_overrides_suite_max_micros",
+          "value": "\"testbench\".\"budget_overrides\".\"suite_max_micros\" >= 1"
+        },
+        "chk_tb_budget_overrides_day_max_micros": {
+          "name": "chk_tb_budget_overrides_day_max_micros",
+          "value": "\"testbench\".\"budget_overrides\".\"day_max_micros\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.client_results": {
+      "name": "client_results",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "import_id": {
+          "name": "import_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "app_build_number": {
+          "name": "app_build_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "client_bundle_version": {
+          "name": "client_bundle_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "git_sha": {
+          "name": "git_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "executed_at_epoch_ms": {
+          "name": "executed_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "freshness_ttl_hours": {
+          "name": "freshness_ttl_hours",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at_epoch_ms": {
+          "name": "expires_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "imported_at_epoch_ms": {
+          "name": "imported_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gate_results": {
+          "name": "gate_results",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_client_results_region_seq": {
+          "name": "idx_tb_client_results_region_seq",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_client_results_expires": {
+          "name": "idx_tb_client_results_expires",
+          "columns": [
+            {
+              "expression": "expires_at_epoch_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_client_results_region": {
+          "name": "chk_tb_client_results_region",
+          "value": "\"testbench\".\"client_results\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.failures": {
+      "name": "failures",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "failure_id": {
+          "name": "failure_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gate_id": {
+          "name": "gate_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suite_run_id": {
+          "name": "suite_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suite_name": {
+          "name": "suite_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "assignee_actor_id": {
+          "name": "assignee_actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fix_commit_sha": {
+          "name": "fix_commit_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retest_run_id": {
+          "name": "retest_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consecutive_vendor_failures": {
+          "name": "consecutive_vendor_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suggest_runtime_flag_check": {
+          "name": "suggest_runtime_flag_check",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at_epoch_ms": {
+          "name": "created_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "triage_due_epoch_ms": {
+          "name": "triage_due_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "triaged_at_epoch_ms": {
+          "name": "triaged_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closed_at_epoch_ms": {
+          "name": "closed_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_tb_failures_region_gate": {
+          "name": "idx_tb_failures_region_gate",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "gate_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_failures_region": {
+          "name": "chk_tb_failures_region",
+          "value": "\"testbench\".\"failures\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.gate_results": {
+      "name": "gate_results",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gate_result_id": {
+          "name": "gate_result_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "suite_run_id": {
+          "name": "suite_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gate_id": {
+          "name": "gate_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_name": {
+          "name": "metric_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_value": {
+          "name": "metric_value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "threshold_value": {
+          "name": "threshold_value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "conclusion": {
+          "name": "conclusion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "passed": {
+          "name": "passed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_mode": {
+          "name": "evidence_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "detail": {
+          "name": "detail",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "failed_fixture_ids": {
+          "name": "failed_fixture_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evaluated_at_epoch_ms": {
+          "name": "evaluated_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retention_expires_at_epoch_ms": {
+          "name": "retention_expires_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_gate_results_suite": {
+          "name": "idx_tb_gate_results_suite",
+          "columns": [
+            {
+              "expression": "suite_run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_gate_results_region": {
+          "name": "idx_tb_gate_results_region",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_gate_results_retention": {
+          "name": "idx_tb_gate_results_retention",
+          "columns": [
+            {
+              "expression": "retention_expires_at_epoch_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_gate_results_region": {
+          "name": "chk_tb_gate_results_region",
+          "value": "\"testbench\".\"gate_results\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.qual_efficiency": {
+      "name": "qual_efficiency",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "eval_id": {
+          "name": "eval_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "fixture_id": {
+          "name": "fixture_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_points_total": {
+          "name": "key_points_total",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_points_covered": {
+          "name": "key_points_covered",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "program_duration_sec": {
+          "name": "program_duration_sec",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "baseline_linear_duration_sec": {
+          "name": "baseline_linear_duration_sec",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "info_gain_ratio": {
+          "name": "info_gain_ratio",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "non_gating": {
+          "name": "non_gating",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evaluated_at_epoch_ms": {
+          "name": "evaluated_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_qual_efficiency_region": {
+          "name": "idx_tb_qual_efficiency_region",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_qual_efficiency_region": {
+          "name": "chk_tb_qual_efficiency_region",
+          "value": "\"testbench\".\"qual_efficiency\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.reconciliations": {
+      "name": "reconciliations",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recon_id": {
+          "name": "recon_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_month": {
+          "name": "period_month",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "modeled_cost_micros": {
+          "name": "modeled_cost_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actual_vendor_bill_micros": {
+          "name": "actual_vendor_bill_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_delta_ratio": {
+          "name": "cost_delta_ratio",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "testbench_ttfa_p95_ms": {
+          "name": "testbench_ttfa_p95_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "prod_ttfa_p95_ms": {
+          "name": "prod_ttfa_p95_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "latency_delta_ratio": {
+          "name": "latency_delta_ratio",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "drift_alert_triggered": {
+          "name": "drift_alert_triggered",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recompute_suggested": {
+          "name": "recompute_suggested",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at_epoch_ms": {
+          "name": "created_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_reconciliations_region": {
+          "name": "idx_tb_reconciliations_region",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_reconciliations_region": {
+          "name": "chk_tb_reconciliations_region",
+          "value": "\"testbench\".\"reconciliations\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.recordings": {
+      "name": "recordings",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recording_id": {
+          "name": "recording_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "vendor_id": {
+          "name": "vendor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_or_voice_version": {
+          "name": "model_or_voice_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "adapter_version": {
+          "name": "adapter_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fixture_id": {
+          "name": "fixture_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "freshness_status": {
+          "name": "freshness_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "max_age_hours": {
+          "name": "max_age_hours",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at_epoch_ms": {
+          "name": "recorded_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at_epoch_ms": {
+          "name": "expires_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "diff_summary": {
+          "name": "diff_summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_tb_recordings_region": {
+          "name": "idx_tb_recordings_region",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_recordings_expires": {
+          "name": "idx_tb_recordings_expires",
+          "columns": [
+            {
+              "expression": "expires_at_epoch_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_recordings_region": {
+          "name": "chk_tb_recordings_region",
+          "value": "\"testbench\".\"recordings\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.review_scores": {
+      "name": "review_scores",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "score_id": {
+          "name": "score_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fixture_id": {
+          "name": "fixture_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reviewer_id": {
+          "name": "reviewer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "blind_slot": {
+          "name": "blind_slot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "score": {
+          "name": "score",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rubric_version": {
+          "name": "rubric_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "submitted_at_epoch_ms": {
+          "name": "submitted_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_review_scores_task": {
+          "name": "idx_tb_review_scores_task",
+          "columns": [
+            {
+              "expression": "task_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_review_scores_score": {
+          "name": "chk_tb_review_scores_score",
+          "value": "\"testbench\".\"review_scores\".\"score\" >= 1 AND \"testbench\".\"review_scores\".\"score\" <= 5"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.review_tasks": {
+      "name": "review_tasks",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fixture_ids": {
+          "name": "fixture_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "required_reviewers_count": {
+          "name": "required_reviewers_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "assigned_reviewers": {
+          "name": "assigned_reviewers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "blind_pair_seed": {
+          "name": "blind_pair_seed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at_epoch_ms": {
+          "name": "created_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deadline_epoch_ms": {
+          "name": "deadline_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_review_tasks_region": {
+          "name": "idx_tb_review_tasks_region",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_review_tasks_region": {
+          "name": "chk_tb_review_tasks_region",
+          "value": "\"testbench\".\"review_tasks\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.run_artifacts": {
+      "name": "run_artifacts",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "artifact_id": {
+          "name": "artifact_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "artifact_key": {
+          "name": "artifact_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_key": {
+          "name": "object_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "signed_url_ttl_sec": {
+          "name": "signed_url_ttl_sec",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "meta": {
+          "name": "meta",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at_epoch_ms": {
+          "name": "created_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at_epoch_ms": {
+          "name": "expires_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "uq_tb_run_artifacts_run_key": {
+          "name": "uq_tb_run_artifacts_run_key",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "artifact_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_run_artifacts_expires": {
+          "name": "idx_tb_run_artifacts_expires",
+          "columns": [
+            {
+              "expression": "expires_at_epoch_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_run_artifacts_size_bytes": {
+          "name": "chk_tb_run_artifacts_size_bytes",
+          "value": "\"testbench\".\"run_artifacts\".\"size_bytes\" >= 0"
+        },
+        "chk_tb_run_artifacts_ttl_sec": {
+          "name": "chk_tb_run_artifacts_ttl_sec",
+          "value": "\"testbench\".\"run_artifacts\".\"signed_url_ttl_sec\" >= 1 AND \"testbench\".\"run_artifacts\".\"signed_url_ttl_sec\" <= 3600"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.run_steps": {
+      "name": "run_steps",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "step_id": {
+          "name": "step_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "step_name": {
+          "name": "step_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seq": {
+          "name": "seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_id": {
+          "name": "provider_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model_id": {
+          "name": "model_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_micros": {
+          "name": "cost_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "input_summary": {
+          "name": "input_summary",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "output_summary": {
+          "name": "output_summary",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_message": {
+          "name": "error_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_tb_run_steps_run_seq": {
+          "name": "idx_tb_run_steps_run_seq",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_run_steps_run_name": {
+          "name": "idx_tb_run_steps_run_name",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "step_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_run_steps_seq": {
+          "name": "chk_tb_run_steps_seq",
+          "value": "\"testbench\".\"run_steps\".\"seq\" >= 0"
+        },
+        "chk_tb_run_steps_duration_ms": {
+          "name": "chk_tb_run_steps_duration_ms",
+          "value": "\"testbench\".\"run_steps\".\"duration_ms\" >= 0"
+        },
+        "chk_tb_run_steps_cost_micros": {
+          "name": "chk_tb_run_steps_cost_micros",
+          "value": "\"testbench\".\"run_steps\".\"cost_micros\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.runs": {
+      "name": "runs",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "run_kind": {
+          "name": "run_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "env_mode": {
+          "name": "env_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_mode": {
+          "name": "evidence_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suite_run_id": {
+          "name": "suite_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fixture_id": {
+          "name": "fixture_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stop_at_step": {
+          "name": "stop_at_step",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "git_sha": {
+          "name": "git_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "config_version": {
+          "name": "config_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ephemeral_task_id": {
+          "name": "ephemeral_task_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at_epoch_ms": {
+          "name": "started_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finished_at_epoch_ms": {
+          "name": "finished_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_micros": {
+          "name": "cost_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "retention_expires_at_epoch_ms": {
+          "name": "retention_expires_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_runs_region_seq": {
+          "name": "idx_tb_runs_region_seq",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_runs_retention": {
+          "name": "idx_tb_runs_retention",
+          "columns": [
+            {
+              "expression": "retention_expires_at_epoch_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_runs_region": {
+          "name": "chk_tb_runs_region",
+          "value": "\"testbench\".\"runs\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        },
+        "chk_tb_runs_duration_ms": {
+          "name": "chk_tb_runs_duration_ms",
+          "value": "\"testbench\".\"runs\".\"duration_ms\" >= 0"
+        },
+        "chk_tb_runs_cost_micros": {
+          "name": "chk_tb_runs_cost_micros",
+          "value": "\"testbench\".\"runs\".\"cost_micros\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.sample_packs": {
+      "name": "sample_packs",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pack_id": {
+          "name": "pack_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "fixture_id": {
+          "name": "fixture_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_lang": {
+          "name": "target_lang",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "moderation_passed": {
+          "name": "moderation_passed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "g10_label_passed": {
+          "name": "g10_label_passed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "g11_loudness_passed": {
+          "name": "g11_loudness_passed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "integrated_lufs": {
+          "name": "integrated_lufs",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "true_peak_dbtp": {
+          "name": "true_peak_dbtp",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "signature_jws": {
+          "name": "signature_jws",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pack_sha256": {
+          "name": "pack_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "git_sha": {
+          "name": "git_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "config_version": {
+          "name": "config_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at_epoch_ms": {
+          "name": "created_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_sample_packs_region": {
+          "name": "idx_tb_sample_packs_region",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_sample_packs_region": {
+          "name": "chk_tb_sample_packs_region",
+          "value": "\"testbench\".\"sample_packs\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        },
+        "chk_tb_sample_packs_size_bytes": {
+          "name": "chk_tb_sample_packs_size_bytes",
+          "value": "\"testbench\".\"sample_packs\".\"size_bytes\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.suite_runs": {
+      "name": "suite_runs",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "suite_run_id": {
+          "name": "suite_run_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "suite_name": {
+          "name": "suite_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "env_mode": {
+          "name": "env_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence_mode": {
+          "name": "evidence_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "git_sha": {
+          "name": "git_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "config_version": {
+          "name": "config_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "passed_count": {
+          "name": "passed_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "failed_count": {
+          "name": "failed_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "incomplete_count": {
+          "name": "incomplete_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_micros": {
+          "name": "cost_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "report_sha256": {
+          "name": "report_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "started_at_epoch_ms": {
+          "name": "started_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finished_at_epoch_ms": {
+          "name": "finished_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retention_expires_at_epoch_ms": {
+          "name": "retention_expires_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_suite_runs_region_seq": {
+          "name": "idx_tb_suite_runs_region_seq",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_suite_runs_retention": {
+          "name": "idx_tb_suite_runs_retention",
+          "columns": [
+            {
+              "expression": "retention_expires_at_epoch_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_suite_runs_region": {
+          "name": "chk_tb_suite_runs_region",
+          "value": "\"testbench\".\"suite_runs\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        },
+        "chk_tb_suite_runs_duration_ms": {
+          "name": "chk_tb_suite_runs_duration_ms",
+          "value": "\"testbench\".\"suite_runs\".\"duration_ms\" >= 0"
+        },
+        "chk_tb_suite_runs_cost_micros": {
+          "name": "chk_tb_suite_runs_cost_micros",
+          "value": "\"testbench\".\"suite_runs\".\"cost_micros\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.thresholds": {
+      "name": "thresholds",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "threshold_id": {
+          "name": "threshold_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gate_id": {
+          "name": "gate_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metric_name": {
+          "name": "metric_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit_label": {
+          "name": "unit_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "calibration_report_ref": {
+          "name": "calibration_report_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "effective_at_epoch_ms": {
+          "name": "effective_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_value": {
+          "name": "previous_value",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_tb_thresholds_region": {
+          "name": "idx_tb_thresholds_region",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_thresholds_region": {
+          "name": "chk_tb_thresholds_region",
+          "value": "\"testbench\".\"thresholds\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.vendor_calls": {
+      "name": "vendor_calls",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "call_id": {
+          "name": "call_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vendor_id": {
+          "name": "vendor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model_id": {
+          "name": "model_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "task_kind": {
+          "name": "task_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "duration_ms": {
+          "name": "duration_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_micros": {
+          "name": "cost_micros",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at_epoch_ms": {
+          "name": "recorded_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_vendor_calls_run": {
+          "name": "idx_tb_vendor_calls_run",
+          "columns": [
+            {
+              "expression": "run_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_tb_vendor_calls_recorded": {
+          "name": "idx_tb_vendor_calls_recorded",
+          "columns": [
+            {
+              "expression": "recorded_at_epoch_ms",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_vendor_calls_duration_ms": {
+          "name": "chk_tb_vendor_calls_duration_ms",
+          "value": "\"testbench\".\"vendor_calls\".\"duration_ms\" >= 0"
+        },
+        "chk_tb_vendor_calls_cost_micros": {
+          "name": "chk_tb_vendor_calls_cost_micros",
+          "value": "\"testbench\".\"vendor_calls\".\"cost_micros\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "testbench.waivers": {
+      "name": "waivers",
+      "schema": "testbench",
+      "columns": {
+        "row_seq": {
+          "name": "row_seq",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "waiver_id": {
+          "name": "waiver_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gate_id": {
+          "name": "gate_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_version": {
+          "name": "subject_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "region_code": {
+          "name": "region_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "impact_assessment": {
+          "name": "impact_assessment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "remediation_plan": {
+          "name": "remediation_plan",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approved_by": {
+          "name": "approved_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retest_run_id": {
+          "name": "retest_run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retest_passed": {
+          "name": "retest_passed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at_epoch_ms": {
+          "name": "created_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at_epoch_ms": {
+          "name": "expires_at_epoch_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_tb_waivers_region": {
+          "name": "idx_tb_waivers_region",
+          "columns": [
+            {
+              "expression": "region_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "row_seq",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chk_tb_waivers_region": {
+          "name": "chk_tb_waivers_region",
+          "value": "\"testbench\".\"waivers\".\"region_code\" IN ('CN-Region', 'Global-Region')"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "testbench": "testbench"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui test dev-bff dev-admin-api dev-admin-web verify-anti-false-green harness-verify clean
+.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui test dev-bff dev-admin-api dev-admin-web verify-anti-false-green harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
@@ -52,11 +52,17 @@ dev-admin-api:
 dev-admin-web:
 	@pnpm --filter @pcr/admin-web dev
 
+testbench-db:
+	@PCR_DOCKER_POSTGRES_PORT=55432 docker compose --profile infra up -d postgres
+
+testbench-db-migrate:
+	@PCR_TESTBENCH_DATABASE_URL=postgres://pcr:pcr_local_dev_only@127.0.0.1:55432/pcr_global pnpm --filter @pcr/testbench-runner run db:migrate
+
 testbench-stack:
 	@set -e; \
 	trap 'kill 0 2>/dev/null || true' INT TERM EXIT; \
 	pnpm --filter @pcr/server dev & \
-	APP_ENV=local pnpm --filter @pcr/testbench-runner dev & \
+	PCR_TESTBENCH_DATABASE_URL=postgres://pcr:pcr_local_dev_only@127.0.0.1:55432/pcr_global APP_ENV=local pnpm --filter @pcr/testbench-runner dev & \
 	pnpm --filter @pcr/testbench-web dev & \
 	wait
 

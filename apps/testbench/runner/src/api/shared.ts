@@ -15,11 +15,14 @@ import {
 } from "../env-policy.ts";
 import type { TargetFetchLike } from "../modes/e2e-client.ts";
 import { InspectValidationError } from "../modes/inspect.ts";
+import { ArtifactStorageError, type LocalArtifactStore } from "../store/artifacts.ts";
+import type { TestbenchStoreMode } from "../store/index.ts";
 import type { TestbenchStorePorts } from "../store/ports.ts";
 
 export interface TestbenchRunnerRuntimeOptions {
   readonly appEnv?: string;
   readonly regionCode?: RegionCode;
+  readonly enabledRegions?: readonly RegionCode[];
   readonly configDir?: string;
   readonly evalsDir?: string;
   readonly inspectPort?: TestbenchPipelinePort;
@@ -32,18 +35,24 @@ export interface TestbenchRunnerRuntimeOptions {
   readonly gateAttestationSigningKeyPem?: string;
   readonly gateAttestationKeyId?: string;
   readonly store?: TestbenchStorePorts;
+  readonly storeMode?: TestbenchStoreMode;
+  readonly failClosedOnMissingDatabase?: boolean;
+  readonly artifactStore?: LocalArtifactStore;
   readonly nowMs?: () => number;
 }
 
 export interface TestbenchRouteDeps {
   readonly policy: TestbenchEnvPolicy;
   readonly regionCode: RegionCode;
+  readonly enabledRegions: readonly RegionCode[];
   readonly configDir: string;
   readonly evalsDir?: string;
   readonly inspectPort: TestbenchPipelinePort;
   readonly promptComparePort: TestbenchPipelinePort;
   readonly options: TestbenchRunnerRuntimeOptions;
   readonly store: TestbenchStorePorts;
+  readonly storeMode: TestbenchStoreMode;
+  readonly artifactStore: LocalArtifactStore;
   readonly nowMs: () => number;
 }
 
@@ -82,6 +91,9 @@ export function mapRunnerError(
 ): Response {
   if (err instanceof BudgetExceededError) {
     return sendErrorJson(c, 429, err.errorCode, err.message, knownSecrets);
+  }
+  if (err instanceof ArtifactStorageError) {
+    return sendErrorJson(c, err.statusCode, err.errorCode, err.message, knownSecrets);
   }
   if (err instanceof StagingReadonlyPolicyError || err instanceof GateAttestationDeniedError) {
     return sendErrorJson(c, 403, err.errorCode, err.message, knownSecrets);

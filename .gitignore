@@ -45,6 +45,7 @@ __pycache__/
 .agents/.last_post_check.json
 .agents/.referee_unlock_token.json
 .worktrees/
+.testbench-artifacts/
 .workbench.secrets.json
 **/.runtime-data/
 

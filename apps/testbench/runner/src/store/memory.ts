@@ -28,15 +28,44 @@ export interface InMemoryStoreOptions {
   readonly nowMs?: () => number;
 }
 
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+
+function assertValidEpochMs(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`Expected non-negative safe integer epoch ms (received ${String(value)})`);
+  }
+  return value;
+}
+
+function purgeMapCollectingKeys<T>(
+  map: Map<string, T>,
+  getExpiryMs: (item: T) => number,
+  nowEpochMs: number,
+): string[] {
+  const purgedKeys: string[] = [];
+  for (const [key, value] of map.entries()) {
+    if (getExpiryMs(value) <= nowEpochMs) {
+      map.delete(key);
+      purgedKeys.push(key);
+    }
+  }
+  return purgedKeys;
+}
+
 function purgeMapByExpiry<T>(
   map: Map<string, T>,
   getExpiryMs: (item: T) => number,
   nowEpochMs: number,
 ): number {
+  return purgeMapCollectingKeys(map, getExpiryMs, nowEpochMs).length;
+}
+
+function purgeArrayByPredicate<T>(list: T[], shouldPurge: (item: T) => boolean): number {
   let purged = 0;
-  for (const [key, value] of map.entries()) {
-    if (getExpiryMs(value) <= nowEpochMs) {
-      map.delete(key);
+  for (let idx = list.length - 1; idx >= 0; idx -= 1) {
+    const item = list[idx];
+    if (item !== undefined && shouldPurge(item)) {
+      list.splice(idx, 1);
       purged += 1;
     }
   }
@@ -48,15 +77,7 @@ function purgeArrayByExpiry<T>(
   getExpiryMs: (item: T) => number,
   nowEpochMs: number,
 ): number {
-  let purged = 0;
-  for (let idx = list.length - 1; idx >= 0; idx -= 1) {
-    const item = list[idx];
-    if (item !== undefined && getExpiryMs(item) <= nowEpochMs) {
-      list.splice(idx, 1);
-      purged += 1;
-    }
-  }
-  return purged;
+  return purgeArrayByPredicate(list, (item) => getExpiryMs(item) <= nowEpochMs);
 }
 
 function applyLimit<T>(items: readonly T[], limit: number | undefined): readonly T[] {
@@ -159,6 +180,17 @@ export function createInMemoryTestbenchStore(
       },
       async listByRunId(runId) {
         return [...artifactsMap.values()].filter((a) => a.run_id === runId);
+      },
+      async listExpiredObjectKeys(nowEpochMs = nowFn()) {
+        const safeNow = assertValidEpochMs(nowEpochMs);
+        const expiredRunIds = new Set(
+          [...runsMap.values()]
+            .filter((r) => r.retention_expires_at_epoch_ms <= safeNow)
+            .map((r) => r.run_id),
+        );
+        return [...artifactsMap.values()]
+          .filter((a) => a.expires_at_epoch_ms <= safeNow || expiredRunIds.has(a.run_id))
+          .map((a) => a.object_key);
       },
     },
 
@@ -459,45 +491,57 @@ export function createInMemoryTestbenchStore(
     },
 
     async purgeExpired(nowEpochMs = nowFn()): Promise<RetentionCleanupReport> {
-      const purgedRunsCount = purgeMapByExpiry(
-        runsMap,
-        (r) => r.retention_expires_at_epoch_ms,
-        nowEpochMs,
+      const safeNow = assertValidEpochMs(nowEpochMs);
+      const purgedRunIds = new Set(
+        purgeMapCollectingKeys(runsMap, (r) => r.retention_expires_at_epoch_ms, safeNow),
       );
+      const purgedRunsCount = purgedRunIds.size;
       const purgedArtifactsCount = purgeMapByExpiry(
         artifactsMap,
-        (a) => a.expires_at_epoch_ms,
-        nowEpochMs,
+        (a) => (purgedRunIds.has(a.run_id) ? safeNow : a.expires_at_epoch_ms),
+        safeNow,
       );
-      const purgedSuiteRunsCount = purgeMapByExpiry(
-        suiteRunsMap,
-        (s) => s.retention_expires_at_epoch_ms,
-        nowEpochMs,
+      const purgedSuiteRunIds = new Set(
+        purgeMapCollectingKeys(suiteRunsMap, (s) => s.retention_expires_at_epoch_ms, safeNow),
+      );
+      const purgedSuiteRunsCount = purgedSuiteRunIds.size;
+      const cutoffThirtyDays = safeNow - THIRTY_DAYS_MS;
+      purgeArrayByPredicate(runStepsList, (s) => purgedRunIds.has(s.run_id));
+      purgeArrayByPredicate(
+        vendorCallsList,
+        (v) => purgedRunIds.has(v.run_id) || v.recorded_at_epoch_ms <= cutoffThirtyDays,
+      );
+      purgeArrayByPredicate(
+        budgetLedgerList,
+        (b) =>
+          purgedRunIds.has(b.run_id) ||
+          (b.suite_run_id !== null && purgedSuiteRunIds.has(b.suite_run_id)) ||
+          b.recorded_at_epoch_ms <= cutoffThirtyDays,
       );
       const purgedGateResultsCount = purgeArrayByExpiry(
         gateResultsList,
         (g) => g.retention_expires_at_epoch_ms,
-        nowEpochMs,
+        safeNow,
       );
       const purgedAttestationsCount = purgeMapByExpiry(
         attestationsMap,
         (a) => a.retention_expires_at_epoch_ms,
-        nowEpochMs,
+        safeNow,
       );
       const purgedAuditEntriesCount = purgeArrayByExpiry(
         auditList,
         (a) => a.retention_expires_at_epoch_ms,
-        nowEpochMs,
+        safeNow,
       );
       const purgedRecordingsCount = purgeMapByExpiry(
         recordingsMap,
         (r) => r.expires_at_epoch_ms,
-        nowEpochMs,
+        safeNow,
       );
       const purgedClientResultsCount = purgeArrayByExpiry(
         clientResultsList,
         (c) => c.expires_at_epoch_ms,
-        nowEpochMs,
+        safeNow,
       );
 
       return {
@@ -509,8 +553,9 @@ export function createInMemoryTestbenchStore(
         purgedAuditEntriesCount,
         purgedRecordingsCount,
         purgedClientResultsCount,
-        executedAtEpochMs: nowEpochMs,
+        executedAtEpochMs: safeNow,
       };
     },
+    async close() {},
   };
 }

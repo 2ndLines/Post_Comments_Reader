@@ -8,8 +8,13 @@
     "./env-policy": "./src/env-policy.ts",
     "./budget-guard": "./src/budget-guard.ts",
     "./attestation-signer": "./src/attestation-signer.ts",
+    "./store": "./src/store/index.ts",
     "./store/ports": "./src/store/ports.ts",
     "./store/memory": "./src/store/memory.ts",
+    "./store/pg": "./src/store/pg.ts",
+    "./store/schema": "./src/store/schema.ts",
+    "./store/artifacts": "./src/store/artifacts.ts",
+    "./store/retention": "./src/store/retention.ts",
     "./api/registry": "./src/api/registry.ts",
     "./analyzers/loudness-calibrator": "./src/analyzers/loudness-calibrator.ts",
     "./analyzers/asr-backcheck": "./src/analyzers/asr-backcheck.ts",
@@ -18,9 +23,11 @@
     "./modes/e2e-client": "./src/modes/e2e-client.ts"
   },
   "scripts": {
-    "lint": "biome check --config-path ../../../biome.json src tests vitest.config.ts",
+    "lint": "biome check --config-path ../../../biome.json src tests vitest.config.ts drizzle.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
     "gates": "node --experimental-transform-types --no-warnings src/cli.ts gates",
     "dev": "node --experimental-transform-types --no-warnings src/main.ts"
   },
@@ -30,8 +37,10 @@
     "@pcr/config-schema": "workspace:*",
     "@pcr/contracts": "workspace:*",
     "@pcr/server": "workspace:*",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.7.10",
     "js-yaml": "^5.5.0",
+    "pg": "^8.23.1",
     "zod": "^3.24.4"
   },
   "devDependencies": {
@@ -39,6 +48,8 @@
     "@pcr/tooling": "workspace:*",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.15.0",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
     "typescript": "^5.8.3",
     "vitest": "^3.1.3"
   }

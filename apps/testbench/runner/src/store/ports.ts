@@ -54,6 +54,7 @@ export interface RunArtifactRepository {
   put(artifact: TestbenchRunArtifactRecord): Promise<TestbenchRunArtifactRecord>;
   getByRunAndKey(runId: string, artifactKey: string): Promise<TestbenchRunArtifactRecord | null>;
   listByRunId(runId: string): Promise<readonly TestbenchRunArtifactRecord[]>;
+  listExpiredObjectKeys?(nowEpochMs?: number): Promise<readonly string[]>;
 }
 
 export interface SuiteRunRepository {
@@ -199,4 +200,5 @@ export interface TestbenchStorePorts {
   readonly reconciliations: ReconciliationRepository;
   readonly qual_efficiency: QualEfficiencyRepository;
   purgeExpired(nowEpochMs?: number): Promise<RetentionCleanupReport>;
+  close?(): Promise<void>;
 }
