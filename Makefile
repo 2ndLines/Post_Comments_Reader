@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace workbench workbench-docker workbench-stop workbench-docker-stop dev-orchestrator dev-bff workbench-web lint-workbench-web test-workbench verify-mainline dev-admin verify-anti-false-green generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin lint test-ios test-ios-ui test-bff test-ai test-admin test harness-verify clean
+.PHONY: help status-inventory verify-workspace workbench workbench-docker workbench-stop workbench-docker-stop testbench-stack lint-testbench dev-orchestrator dev-bff workbench-web lint-workbench-web test-workbench verify-mainline dev-admin verify-anti-false-green generate-ios check-contracts lint-redlines lint-ios lint-bff lint-ai lint-admin lint test-ios test-ios-ui test-bff test-ai test-admin test harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
@@ -8,6 +8,8 @@ help:
 	@echo "  make status-inventory        - Print frontend/backend module inventory, file presence, and redline check"
 	@echo "  make verify-workspace        - Verify monorepo dependency alignment and run pnpm verify (lint/typecheck/test)"
 	@echo "  make workbench               - Start stack on host (default; auto-stops project Docker containers first)"
+	@echo "  make testbench-stack         - Start converged BFF + testbench-runner (APP_ENV=local) + testbench-web"
+	@echo "  make lint-testbench          - Run lint, typecheck, tests, and build for @pcr/testbench-runner and @pcr/testbench-web"
 	@echo "  make workbench-docker        - Start stack in local Docker (auto-stops host workbench first)"
 	@echo "  make workbench-stop          - Stop host workbench processes on 8787/8788/5179"
 	@echo "  make workbench-docker-stop   - Stop project Docker containers (preserves volumes & other projects)"
@@ -94,6 +96,18 @@ workbench-web:
 lint-workbench-web:
 	@cd tools/workbench/web && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build
 
+testbench-stack:
+	@set -e; \
+	trap 'kill 0 2>/dev/null || true' INT TERM EXIT; \
+	pnpm --filter @pcr/server dev & \
+	APP_ENV=local pnpm --filter @pcr/testbench-runner dev & \
+	pnpm --filter @pcr/testbench-web dev & \
+	wait
+
+lint-testbench:
+	@pnpm --filter @pcr/testbench-runner lint && pnpm --filter @pcr/testbench-runner typecheck && pnpm --filter @pcr/testbench-runner test
+	@pnpm --filter @pcr/testbench-web lint && pnpm --filter @pcr/testbench-web typecheck && pnpm --filter @pcr/testbench-web test && pnpm --filter @pcr/testbench-web build
+
 verify-anti-false-green:
 	@node scripts/harness/verify-anti-false-green.mjs
 
@@ -157,4 +171,4 @@ harness-verify:
 	@node scripts/harness/run-gate.mjs --suite all
 
 clean:
-	@rm -rf .turbo ios/DerivedData ios/build backend-bff/dist backend-bff/.wrangler admin-console/server/dist admin-console/web/dist tools/workbench/web/dist
+	@rm -rf .turbo ios/DerivedData ios/build backend-bff/dist backend-bff/.wrangler admin-console/server/dist admin-console/web/dist tools/workbench/web/dist apps/testbench/web/dist

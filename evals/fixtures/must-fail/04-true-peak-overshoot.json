@@ -1,0 +1,21 @@
+{
+  "fixture_id": "04-true-peak-overshoot",
+  "canary_type": "true_peak_overshoot",
+  "must_fail": true,
+  "expected_gate": "loudness_true_peak_ceiling",
+  "expected_error_code": "TRUE_PEAK_OVERSHOOT",
+  "description": "Audio segment exceeding the -1.0 dBTP true-peak ceiling (-0.25 dBTP).",
+  "max_true_peak_dbtp": -1.0,
+  "segments": [
+    {
+      "segment_id": "seg_normal_01",
+      "measured_lufs": -16.0,
+      "measured_true_peak_dbtp": -1.8
+    },
+    {
+      "segment_id": "seg_overshoot_02",
+      "measured_lufs": -15.4,
+      "measured_true_peak_dbtp": -0.25
+    }
+  ]
+}

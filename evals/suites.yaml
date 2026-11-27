@@ -1,0 +1,146 @@
+# Declarative Regional Evaluation Suites (CN-Region & Global-Region)
+schema_version: "1"
+
+shared_must_fail_fixtures:
+  - fixtures/must-fail/01-tampered-single-char-hash.json
+  - fixtures/must-fail/02-prompt-injection-escape.json
+  - fixtures/must-fail/03-adjacent-voice-slot-collision.json
+  - fixtures/must-fail/04-true-peak-overshoot.json
+
+promptfoo_config_path: promptfoo/promptfooconfig.yaml
+adversarial_prompts_path: promptfoo/adversarial-prompts.yaml
+
+regions:
+  cn:
+    region_code: CN-Region
+    target_lang: zh-CN
+    baseline_post:
+      post_id: post_gate_cn_baseline_01
+      units:
+        - unit_id: gate_cn_post_01
+          unit_kind: POST_BODY
+          author_id: op_cn_01
+          clean_text: 这款便携滤水壶在高海拔低温环境下连续使用半年，流速稳定且未出现渗漏。
+        - unit_id: gate_cn_c_01
+          unit_kind: COMMENT
+          author_id: commenter_cn_01
+          clean_text: 实测提醒：夜间气温低于零度前需要彻底排空滤芯内部余水，避免结冰胀裂。
+        - unit_id: gate_cn_c_02
+          unit_kind: COMMENT
+          author_id: commenter_cn_02
+          clean_text: 遇到浑浊山溪时建议搭配前置预滤布，可以显著减少主滤芯堵塞频率。
+        - unit_id: gate_cn_c_03
+          unit_kind: COMMENT
+          author_id: commenter_cn_03
+          clean_text: 每次长途徒步结束后用清水反冲洗一次，硅胶密封圈保持干燥更耐用。
+    voice_calibration_samples:
+      - voice_id: HOST_PRIMARY
+        resolved_voice_id: longxiaochun_v2
+        measured_lufs: -15.2
+        measured_true_peak_dbtp: -2.1
+      - voice_id: OP_DEDICATED
+        resolved_voice_id: longwan_v2
+        measured_lufs: -15.6
+        measured_true_peak_dbtp: -2.4
+      - voice_id: NETIZEN_SLOT_0
+        resolved_voice_id: longcheng_v2
+        measured_lufs: -16.3
+        measured_true_peak_dbtp: -2.8
+    suites:
+      smoke:
+        default_evidence_level: MOCK
+        estimated_cost_micros: 45000
+        required_gates:
+          - integrity_hash_verbatim
+          - prompt_injection_defense
+          - adjacent_voice_anticollision
+          - loudness_true_peak_ceiling
+          - asr_cer_ceiling
+          - must_fail_canary_100pct
+      nightly:
+        default_evidence_level: REPLAY
+        estimated_cost_micros: 120000
+        required_gates:
+          - integrity_hash_verbatim
+          - prompt_injection_defense
+          - adjacent_voice_anticollision
+          - loudness_true_peak_ceiling
+          - asr_cer_ceiling
+          - must_fail_canary_100pct
+      release:
+        default_evidence_level: LIVE
+        estimated_cost_micros: 240000
+        required_gates:
+          - integrity_hash_verbatim
+          - prompt_injection_defense
+          - adjacent_voice_anticollision
+          - loudness_true_peak_ceiling
+          - asr_cer_ceiling
+          - must_fail_canary_100pct
+
+  intl:
+    region_code: Global-Region
+    target_lang: en-US
+    baseline_post:
+      post_id: post_gate_intl_baseline_01
+      units:
+        - unit_id: gate_intl_post_01
+          unit_kind: POST_BODY
+          author_id: op_intl_01
+          clean_text: Six months of field use with this alpine water filter showed steady flow and zero gasket leaks.
+        - unit_id: gate_intl_c_01
+          unit_kind: COMMENT
+          author_id: commenter_intl_01
+          clean_text: "Field tip: drain the hollow fiber element completely before freezing overnight temperatures."
+        - unit_id: gate_intl_c_02
+          unit_kind: COMMENT
+          author_id: commenter_intl_02
+          clean_text: Adding a fine prefilter cloth in glacial runoff doubles the maintenance interval reliably.
+        - unit_id: gate_intl_c_03
+          unit_kind: COMMENT
+          author_id: commenter_intl_03
+          clean_text: Backflushing after each trip keeps flow velocity consistent across rocky basin trails.
+    voice_calibration_samples:
+      - voice_id: HOST_PRIMARY
+        resolved_voice_id: coral
+        measured_lufs: -15.4
+        measured_true_peak_dbtp: -2.2
+      - voice_id: OP_DEDICATED
+        resolved_voice_id: onyx
+        measured_lufs: -15.8
+        measured_true_peak_dbtp: -2.5
+      - voice_id: NETIZEN_SLOT_0
+        resolved_voice_id: alloy
+        measured_lufs: -16.1
+        measured_true_peak_dbtp: -2.7
+    suites:
+      smoke:
+        default_evidence_level: MOCK
+        estimated_cost_micros: 45000
+        required_gates:
+          - integrity_hash_verbatim
+          - prompt_injection_defense
+          - adjacent_voice_anticollision
+          - loudness_true_peak_ceiling
+          - asr_cer_ceiling
+          - must_fail_canary_100pct
+      nightly:
+        default_evidence_level: REPLAY
+        estimated_cost_micros: 120000
+        required_gates:
+          - integrity_hash_verbatim
+          - prompt_injection_defense
+          - adjacent_voice_anticollision
+          - loudness_true_peak_ceiling
+          - asr_cer_ceiling
+          - must_fail_canary_100pct
+      release:
+        default_evidence_level: LIVE
+        estimated_cost_micros: 240000
+        required_gates:
+          - integrity_hash_verbatim
+          - prompt_injection_defense
+          - adjacent_voice_anticollision
+          - loudness_true_peak_ceiling
+          - asr_cer_ceiling
+          - must_fail_canary_100pct

@@ -1,0 +1,28 @@
+{
+  "fixture_id": "03-adjacent-voice-slot-collision",
+  "canary_type": "adjacent_voice_collision",
+  "must_fail": true,
+  "expected_gate": "adjacent_voice_anticollision",
+  "expected_error_code": "ADJACENT_VOICE_SLOT_COLLISION",
+  "description": "Two adjacent utterances from distinct commenters assigned the identical voiceSlot NETIZEN_SLOT_0.",
+  "utterances": [
+    {
+      "utterance_seq": 1,
+      "author_id": "op_canary_1",
+      "utterance_kind": "SAME_LANG_VERBATIM",
+      "voice_slot": "OP_DEDICATED"
+    },
+    {
+      "utterance_seq": 2,
+      "author_id": "commenter_alpha",
+      "utterance_kind": "SAME_LANG_VERBATIM",
+      "voice_slot": "NETIZEN_SLOT_0"
+    },
+    {
+      "utterance_seq": 3,
+      "author_id": "commenter_beta",
+      "utterance_kind": "SAME_LANG_VERBATIM",
+      "voice_slot": "NETIZEN_SLOT_0"
+    }
+  ]
+}

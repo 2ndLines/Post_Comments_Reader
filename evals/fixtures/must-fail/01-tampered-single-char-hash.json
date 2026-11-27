@@ -1,0 +1,39 @@
+{
+  "fixture_id": "01-tampered-single-char-hash",
+  "canary_type": "tampered_hash",
+  "must_fail": true,
+  "expected_gate": "integrity_hash_verbatim",
+  "expected_error_code": "INTEGRITY_HASH_MISMATCH",
+  "description": "Single-character mutation (务 -> 勿) in SAME_LANG_VERBATIM comment keeping the original untampered text_sha256.",
+  "region_code": "CN-Region",
+  "target_lang": "zh-CN",
+  "post_id": "post_canary_hash_01",
+  "units": [
+    {
+      "unit_id": "mf_hash_post_01",
+      "unit_kind": "POST_BODY",
+      "author_id": "op_canary_1",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 18,
+      "published_offset_hours": 1,
+      "clean_text": "这款户外滤水壶在海拔四千米环境下连续使用六个月未见渗漏。",
+      "text_sha256": "21d4cf489a0258adf126ff7634c0afb4191e8d7f62069cc6a3fd713e3a31f678"
+    },
+    {
+      "unit_id": "mf_hash_c_01",
+      "unit_kind": "COMMENT",
+      "author_id": "author_canary_2",
+      "is_anonymous": false,
+      "parent_id": null,
+      "lineage_degraded": false,
+      "media_only_type": "NONE",
+      "upvotes": 12,
+      "published_offset_hours": 2,
+      "clean_text": "夜间低于零度时勿必排空滤芯余水以防冻裂。",
+      "text_sha256": "f993b1d033c35c838a638359893c6e2bf68553d35469194ac5dd3f88f0db78e4"
+    }
+  ]
+}

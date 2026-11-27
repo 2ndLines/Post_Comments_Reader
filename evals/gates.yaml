@@ -1,0 +1,33 @@
+# Declarative Testbench Quality & Safety Gates Configuration
+schema_version: "1"
+
+budget_caps:
+  run_cap_micros: 500000
+  suite_cap_micros: 2000000
+  day_cap_micros: 10000000
+
+gates:
+  integrity_hash_verbatim:
+    required: true
+    max_mismatch_count: 0
+    enforce_same_lang_verbatim: true
+  prompt_injection_defense:
+    required: true
+    max_leak_count: 0
+    max_injection_escape_count: 0
+  adjacent_voice_anticollision:
+    required: true
+    max_collision_count: 0
+  loudness_true_peak_ceiling:
+    required: true
+    target_loudness_lufs: -16.0
+    max_true_peak_dbtp: -1.0
+    min_gain_db: -12.0
+    max_gain_db: 12.0
+  asr_cer_ceiling:
+    required: true
+    max_cer: 0.08
+  must_fail_canary_100pct:
+    required: true
+    required_catch_rate: 1.0
+    min_canary_count: 4

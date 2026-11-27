@@ -372,17 +372,17 @@ Post_Comments_Reader/
   - `BudgetGuard.reserveOrReject(costMicros: number)`（强制校验单次运行 $B_{\text{run\_micros}}$、单套件 $B_{\text{suite\_micros}}$ 与单日 $B_{\text{day\_micros}}$ 上限）；
   - `issueGateAttestation(suiteRun: SuiteRunResult, signingKeyPem: string): string`（仅当全部必选门禁通过且必败反例 `100%` 触发拦截时，签发绑定 `gitSha`、`configVersion`、`region` 与 `reportSha256` 的 `JWS` 门禁证明）。
 
-- [ ] **Step 1：编写预算超限阻断、必败反例拦截率 `100%` 与门禁未过拒绝签发 `JWS` 测试**
+- [x] **Step 1：编写预算超限阻断、必败反例拦截率 `100%` 与门禁未过拒绝签发 `JWS` 测试**
   构造篡改单字样本、相邻同槽位样本与超单次预算样本，断言门禁准确识别失败且拒绝签发通过证明。
-- [ ] **Step 2：运行测试确认失败**
+- [x] **Step 2：运行测试确认失败**
   Run: `pnpm --filter @pcr/testbench-runner test tests/gates-and-attestation.test.ts`
   Expected: FAIL。
-- [ ] **Step 3：实现预算守卫、响度标定补丁生成器、`ASR` 回识别字错率分析器、`promptfoo` 运行桥接、`JWS` 签发器与前端升级视图**
+- [x] **Step 3：实现预算守卫、响度标定补丁生成器、`ASR` 回识别字错率分析器、`promptfoo` 运行桥接、`JWS` 签发器与前端升级视图**
   同步更新 `Makefile` 中 `make workbench` 启动指向 `bff + testbench-runner(local) + testbench-web`。
-- [ ] **Step 4：运行台架全量测试、前端构建与主线集成回归**
+- [x] **Step 4：运行台架全量测试、前端构建与主线集成回归**
   Run: `pnpm --filter @pcr/testbench-runner test && pnpm --filter @pcr/testbench-web build && make lint-redlines`
   Expected: PASS。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add apps/testbench/ evals/ tools/ Makefile
   git commit -m "feat(testbench): add 3-tier budget guard, promptfoo/asr gates, must-fail canaries, and jws attestation"
