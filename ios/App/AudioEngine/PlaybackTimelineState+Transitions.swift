@@ -8,8 +8,9 @@ extension PlaybackTimelineTracker {
     AudioEngineMetricsSnapshot(
       clientSha256VerifyFailTotal: shaFailCount, lastFailoverSwitchDurationMs: lastFailoverMs,
       bufferedAudioMs: bufferedMs, billedStandardDurationMs: billedStandardDurationMs,
-      remainingQuotaMs: remainingQuotaMs, skippedPostIds: skippedPostIds,
-      aiGeneratedDisclosure: aiGeneratedDisclosure, deepSynthesisWatermark: deepSynthesisWatermark
+      remainingQuotaMs: remainingQuotaMs, remainingMc: remainingMc,
+      skippedPostIds: skippedPostIds, aiGeneratedDisclosure: aiGeneratedDisclosure,
+      deepSynthesisWatermark: deepSynthesisWatermark
     )
   }
 
@@ -29,6 +30,7 @@ extension PlaybackTimelineTracker {
   mutating func applyCheckpoint(_ ckpt: MeteringCheckpointEvent) {
     billedStandardDurationMs = ckpt.billedStandardDurationMs
     remainingQuotaMs = ckpt.remainingQuotaMs
+    remainingMc = ckpt.remainingMc
   }
 
   mutating func applySessionMeta(_ meta: SessionMetaEvent) {

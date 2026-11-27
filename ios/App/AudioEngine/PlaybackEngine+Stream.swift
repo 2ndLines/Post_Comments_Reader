@@ -107,20 +107,52 @@ extension PlaybackEngine {
     _ event: SseStreamEvent, postId: String, epoch: UInt64, generation: UInt64
   ) async throws {
     switch event {
+    case .sessionOpened(let opened):
+      timeline.activeSourceLang = opened.detectedSourceLang
     case .sessionMeta(let meta):
       timeline.applySessionMeta(meta)
-    case .videoChapterDirective:
-      break
     case .chapterOpen(let chapter):
       arrivedChapterCues.append(chapter)
     case .utteranceReady(let utt):
       try await processVerifiedUtterance(utt, postId: postId, epoch: epoch, generation: generation)
+    case .videoChapterDirective, .streamComplete:
+      break
+    default:
+      try await handleControlOrTerminalEvent(
+        event, postId: postId, generation: generation)
+    }
+  }
+
+  private func handleControlOrTerminalEvent(
+    _ event: SseStreamEvent, postId: String, generation: UInt64
+  ) async throws {
+    switch event {
     case .windowPaused(let paused):
       await handleWindowPaused(paused, generation: generation)
     case .meteringCheckpoint(let ckpt):
       timeline.applyCheckpoint(ckpt)
     case .quotaExhaustedHandover(let handover):
       try await handleQuotaHandover(handover, postId: postId, generation: generation)
+    case .streamError(let err):
+      throw mapStreamError(err)
+    default:
+      break
+    }
+  }
+
+  private func mapStreamError(_ err: StreamErrorEvent) -> AudioEngineError {
+    switch err.errorCode {
+    case "QUOTA_EXHAUSTED_UPGRADE_REQUIRED":
+      return .quotaExhaustedUpgradeRequired
+    case "DAILY_FUP_EXCEEDED":
+      return .dailyFupExceeded
+    default:
+      return .httpError(
+        statusCode: 500,
+        errorCode: err.errorCode,
+        message: err.message,
+        traceId: err.supportCode
+      )
     }
   }
 

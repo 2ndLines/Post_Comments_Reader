@@ -211,22 +211,18 @@ public actor SseStreamingOrchestrationClient {
   }
 
   private func syncEpochAndRevision(from event: SseStreamEvent) {
-    switch event {
-    case .sessionMeta(let meta):
-      ephemeralTaskId = meta.ephemeralTaskId
-      controllerEpoch = max(controllerEpoch, meta.controllerEpoch)
-      demandRevision = max(demandRevision, meta.demandRevision)
-    case .windowPaused(let paused):
+    if case .windowPaused(let paused) = event {
       syncWindowPaused(paused)
-    case .meteringCheckpoint(let ckpt):
-      controllerEpoch = max(controllerEpoch, ckpt.controllerEpoch)
-      demandRevision = max(demandRevision, ckpt.demandRevision)
-    case .quotaExhaustedHandover(let handover):
-      controllerEpoch = max(controllerEpoch, handover.controllerEpoch)
-      demandRevision = max(demandRevision, handover.demandRevision)
-    case .videoChapterDirective, .chapterOpen, .utteranceReady:
-      break
+      return
     }
+    guard let meta = event.cursorSyncMetadata else {
+      return
+    }
+    if let taskId = meta.taskId {
+      ephemeralTaskId = taskId
+    }
+    controllerEpoch = max(controllerEpoch, meta.epoch)
+    demandRevision = max(demandRevision, meta.revision)
   }
 
   private func startTuningEarconTimer(callback: (@Sendable () async -> Void)?)

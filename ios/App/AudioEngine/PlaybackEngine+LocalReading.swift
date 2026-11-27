@@ -61,6 +61,7 @@ extension PlaybackEngine {
   ) async throws {
     resetSlidingWindowForNewSession()
     timeline.remainingQuotaMs = handover.remainingQuotaMs
+    timeline.remainingMc = handover.remainingMc
     let lines = try await localReading.planQuotaHandover(
       postId: postId,
       handoverUnits: handover.handoverUnits,

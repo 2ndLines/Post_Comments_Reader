@@ -75,6 +75,8 @@ public struct SseFrameParser: Sendable {
   private func decodeEventJson(_ jsonData: Data) throws -> SseStreamEvent {
     let probe = try decoder.decode(EventNameProbe.self, from: jsonData)
     switch probe.event {
+    case "session_opened":
+      return .sessionOpened(try decoder.decode(SessionOpenedEvent.self, from: jsonData))
     case "session_meta":
       return .sessionMeta(try decoder.decode(SessionMetaEvent.self, from: jsonData))
     case "video_chapter_directive":
@@ -100,6 +102,10 @@ public struct SseFrameParser: Sendable {
     case "quota_exhausted_handover":
       return .quotaExhaustedHandover(
         try decoder.decode(QuotaExhaustedHandoverEvent.self, from: jsonData))
+    case "stream_complete":
+      return .streamComplete(try decoder.decode(StreamCompleteEvent.self, from: jsonData))
+    case "stream_error":
+      return .streamError(try decoder.decode(StreamErrorEvent.self, from: jsonData))
     default:
       throw AudioEngineError.invalidServerResponse(reason: "Unknown SSE event \(eventName)")
     }

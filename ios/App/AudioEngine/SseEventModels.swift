@@ -149,6 +149,7 @@ public struct HandoverUnit: Codable, Sendable, Equatable {
 }
 
 public enum SseStreamEvent: Sendable, Equatable {
+  case sessionOpened(SessionOpenedEvent)
   case sessionMeta(SessionMetaEvent)
   case videoChapterDirective(VideoChapterDirectiveEvent)
   case chapterOpen(ChapterOpenEvent)
@@ -156,6 +157,8 @@ public enum SseStreamEvent: Sendable, Equatable {
   case windowPaused(WindowPausedEvent)
   case meteringCheckpoint(MeteringCheckpointEvent)
   case quotaExhaustedHandover(QuotaExhaustedHandoverEvent)
+  case streamComplete(StreamCompleteEvent)
+  case streamError(StreamErrorEvent)
 }
 
 public struct TranscriptCardEntry: Sendable, Equatable {

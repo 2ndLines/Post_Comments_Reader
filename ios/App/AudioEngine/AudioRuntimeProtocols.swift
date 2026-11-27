@@ -32,6 +32,7 @@ public struct AudioEngineMetricsSnapshot: Sendable, Equatable {
   public let bufferedAudioMs: Int
   public let billedStandardDurationMs: Int
   public let remainingQuotaMs: Int
+  public let remainingMc: Int
   public let skippedPostIds: [String]
   public let aiGeneratedDisclosure: Bool
   public let deepSynthesisWatermark: Bool
@@ -42,6 +43,7 @@ public struct AudioEngineMetricsSnapshot: Sendable, Equatable {
     bufferedAudioMs: Int = 0,
     billedStandardDurationMs: Int = 0,
     remainingQuotaMs: Int = 0,
+    remainingMc: Int = 0,
     skippedPostIds: [String] = [],
     aiGeneratedDisclosure: Bool = false,
     deepSynthesisWatermark: Bool = false
@@ -51,6 +53,7 @@ public struct AudioEngineMetricsSnapshot: Sendable, Equatable {
     self.bufferedAudioMs = bufferedAudioMs
     self.billedStandardDurationMs = billedStandardDurationMs
     self.remainingQuotaMs = remainingQuotaMs
+    self.remainingMc = remainingMc
     self.skippedPostIds = skippedPostIds
     self.aiGeneratedDisclosure = aiGeneratedDisclosure
     self.deepSynthesisWatermark = deepSynthesisWatermark

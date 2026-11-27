@@ -43,6 +43,7 @@ struct PlaybackTimelineTracker: Sendable {
   var isUsingHedgedSecondary = false
   var billedStandardDurationMs = 0
   var remainingQuotaMs = 0
+  var remainingMc = 0
   var skippedPostIds: [String] = []
   var aiGeneratedDisclosure = false
   var deepSynthesisWatermark = false
