@@ -27,6 +27,10 @@
 
 ## 2. 模块级增量验证命令映射（日常开发与子代理自检优先使用）
 
+* 主分支多文件合入前置编译与红线快检（免模拟器）：`make precheck`（`node scripts/precheck-compile.mjs`）
+* 链接工作副本（`Workspace: "share"`）分支提交快检（免模拟器）：`node scripts/run-worktree-fast-gate.mjs`
+* 子代理工作副本非空交付与写范围硬校验：`node scripts/verify-worktree-deliverable.mjs --worktree <目录> --allow-paths <前缀列表>`（或 `--branch <分支名>`）
+* 宿主终端受保护契约与门禁热授权签发/回收：`make unlock-referee TTL_MIN=10` / `make lock-referee`
 * 静态契约、红线与收敛基线快检：`node scripts/harness/run-gate.mjs --suite redlines`
 * 单仓依赖与契约生成零漂移检查：`node scripts/harness/run-gate.mjs --suite monorepo-deps`
 * 共享底座包增量验证：`node scripts/harness/run-gate.mjs --suite packages`

@@ -7,7 +7,8 @@ description: >-
 
 # Independent Verifier & Adversarial Reviewer Runbook
 
-1. **Read-Only Discipline & Batch Inspection**:
+1. **Deliverable Assertion, Read-Only Discipline & Batch Inspection**:
+   * Before reviewing any subagent worktree or branch, run `node scripts/verify-worktree-deliverable.mjs` (`--worktree <dir>` and/or `--branch <ref> --allow-paths <prefixes>`) to deterministically block zero-write hallucinations (`WORKTREE_EMPTY_DELIVERABLE`) and out-of-scope edits (`WORKTREE_SCOPE_VIOLATION`).
    * Never modify business source files (`packages/`, `apps/`, `ios/`, `contracts/`, `config/`). In `/swarm` mode, write acceptance scripts only under `eval/` or `evals/` and log findings in `.agents/todos/worker_verifier_TODO.md`.
    * Batch-read all changed files and relevant `AGENTS.md` / plan requirements in a single parallel turn.
 

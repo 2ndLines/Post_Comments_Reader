@@ -30,9 +30,10 @@
 
 ## 5. 高效并行编排、分层门禁与错题晋升纪律
 * **批量并行工具调用**：每个代理在同一轮次内必须一次性并行发起全部独立的文件读取、检索与无重叠文件修改；严禁逐个文件分多轮串行读取或无新改动重复运行已通过的测试。
-* **独立工作副本（Worktree）分域并行**：公共契约提交锁定后，目录互不重叠的子任务通过平台 `Workspace: "share"`（或 `/swarm` 的 `workspace: "share"`）在独立工作副本并行开发与自测；共享根配置文件（如根 `package.json`、`Makefile`）统一由主代理合并协调。各角色写范围见 `.agents/specs/task_manifest.json`；修改 `contracts/`、`scripts/harness/` 须获宿主显式授权。
-* **端口隔离与两级门禁分离**：
+* **独立工作副本（Worktree）分支固化与交付校验**：公共契约提交锁定后，目录互不重叠的子任务通过 `Workspace: "share"`（或 `/swarm` 的 `workspace: "share"`）在独立工作副本并行开发，完成后直接在工作副本分支执行 `git commit`（`.githooks/pre-commit` 自动识别链接工作副本 `[ -f .git ]` 并路由至免模拟器的 `scripts/run-worktree-fast-gate.mjs`，将提交持久化至共享 `.git/objects`）；主代理执行 `git merge --squash` 合入前，必须先运行 `node scripts/verify-worktree-deliverable.mjs` 硬性校验非空有效落盘与目录白名单（见 `.agents/specs/task_manifest.json`）。会话中途确需修改受保护契约或门禁目录（`contracts/`、`scripts/harness/`）时，须由用户在宿主终端执行 `make unlock-referee TTL_MIN=10` 签发短时效 HMAC 热授权令牌，完成后执行 `make lock-referee` 立即回收。
+* **端口隔离、编译前置预检与两级门禁分离**：
   * 自测严禁占用常驻端口（`8787`、`8788`、`8791`、`5178`、`5179`），一律使用内存实例（`app.request()`）或动态临时端口（`127.0.0.1:0`，`finally` 销毁）。
+  * **编译前置快检（`make precheck`）**：主分支合入多模块改动或跨文件重构后，必须先运行 `make precheck`（`node scripts/precheck-compile.mjs`）一次性清空全部静态红线、TypeScript 与 Swift 编译错误，再执行单次 `git commit` 触发含模拟器单测的完整门禁，严禁将重型提交钩子当作编译试错循环。
   * **增量快检 vs 阶段总检**：子代理开发与审查期间仅执行本模块增量校验与静态红线扫描（`node scripts/harness/run-gate.mjs --suite <模块>`）；跨端全量回归门禁（`--suite all`）收敛在阶段收尾合入节点集中执行。
-* **风险分级审查与模型匹配**：脚手架、文档同步与纯静态配置由确定性脚本门禁直接准出；涉及计费账本、认证授权、密码学擦除与并发流控状态机的任务执行独立对抗审查（单任务返工上限 `1` 轮）。简单机械子任务优先指派轻量高速模型（普通会话用 `flash_lite` / `flash`，`/swarm` 模式用 `Hydrogen`）。
+* **风险分级审查与分层模型路由**：脚手架、文档同步与纯静态配置由确定性脚本门禁直接准出；涉及计费账本、认证授权、密码学擦除与并发流控状态机的任务执行独立对抗审查（单任务返工上限 `1` 轮）。模型指派严格按复杂度分层：`flash_lite`（`/swarm` 对应 `Hydrogen`）仅限零写入只读盘点或单文件纯机械替换，严禁指派新建多文件、跨组件状态接线或编写测试套件任务；独立单模块视图与常规单测增补使用 `flash`；并发流控、安全密码学与跨模块深度耦合集成统一使用 `inherit`。
 * **错题本与自动本地提交**：开工前必读 `.agents/mistakes/MISTAKE_LEDGER.md` 及 `.agents/skills/worker-tdd-loop/SKILL.md` 的前置防御清单；发生返工须归档 `pattern_id`，同一 `pattern_id` 累计超过 `3` 次即晋升写入规则文件。每项任务通过门禁验收后立即执行本地 `git add` 与 `git commit`（严禁 `--no-verify`，未经用户明确指令不执行 `git push`）。

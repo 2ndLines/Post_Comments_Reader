@@ -43,6 +43,7 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .agents/.last_post_check.json
+.agents/.referee_unlock_token.json
 .worktrees/
 .workbench.secrets.json
 **/.runtime-data/

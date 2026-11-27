@@ -1,11 +1,14 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui test dev-bff dev-admin-api dev-admin-web verify-anti-false-green harness-verify clean
+.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui test dev-bff dev-admin-api dev-admin-web verify-anti-false-green harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
 help:
 	@echo "Available targets:"
 	@echo "  make status-inventory        - Print frontend/backend module inventory, file presence, and redline check"
+	@echo "  make precheck                - Run fast simulator-free compile & redline precheck before git commit"
+	@echo "  make unlock-referee          - Host-only short-lived referee unlock token (default TTL_MIN=10)"
+	@echo "  make lock-referee            - Immediately revoke active host referee unlock token"
 	@echo "  make verify-workspace        - Verify monorepo dependency alignment and run pnpm verify (lint/typecheck/test)"
 	@echo "  make dev-bff                 - Start converged Regional BFF service standalone (127.0.0.1:8787)"
 	@echo "  make dev-admin-api           - Start converged Admin API service standalone (127.0.0.1:8791)"
@@ -27,6 +30,15 @@ check-contracts:
 
 status-inventory:
 	@node scripts/verify-module-inventory.mjs
+
+precheck:
+	@node scripts/precheck-compile.mjs
+
+unlock-referee:
+	@node scripts/referee-unlock-token.mjs issue --ttl-min $(or $(TTL_MIN),10)
+
+lock-referee:
+	@node scripts/referee-unlock-token.mjs revoke
 
 verify-workspace:
 	@node --test scripts/check-workspace-deps.test.mjs && pnpm verify

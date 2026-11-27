@@ -8,11 +8,13 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+function buildSanitizedEnv(extraEnv = {}) {
+  const { PCR_ALLOW_REFEREE_EDIT: _allow, PCR_AGENT_ROLE: _role, ...baseEnv } = process.env;
+  return { ...baseEnv, ...extraEnv };
+}
+
 function runGuard(payload, extraEnv = {}) {
-  const env = { ...process.env };
-  delete env.PCR_ALLOW_REFEREE_EDIT;
-  delete env.PCR_AGENT_ROLE;
-  Object.assign(env, extraEnv);
+  const env = buildSanitizedEnv(extraEnv);
 
   const res = spawnSync(process.execPath, [path.join(ROOT, 'scripts/harness/guard-pre-tool.mjs')], {
     cwd: ROOT,
@@ -231,9 +233,240 @@ test('task_manifest.json and AGENTS.md context pointers all resolve to existing 
     '.agents/specs/engineering_plan.md',
     '.agents/mistakes/MISTAKE_LEDGER.md',
     '.agents/skills/worker-tdd-loop/SKILL.md',
-    '.agents/skills/verifier-audit/SKILL.md'
+    '.agents/skills/verifier-audit/SKILL.md',
+    'scripts/verify-worktree-deliverable.mjs',
+    'scripts/run-worktree-fast-gate.mjs',
+    'scripts/precheck-compile.mjs',
+    'scripts/referee-unlock-token.mjs',
+    'scripts/harness-upgrade/guard-pre-tool.v3.mjs'
   ];
   for (const rel of requiredDocs) {
     assert.equal(fs.existsSync(path.join(ROOT, rel)), true, `Missing rule doc: ${rel}`);
+  }
+});
+
+function runGuardV3(payload, extraEnv = {}) {
+  const env = buildSanitizedEnv(extraEnv);
+
+  const res = spawnSync(
+    process.execPath,
+    [path.join(ROOT, 'scripts/harness-upgrade/guard-pre-tool.v3.mjs')],
+    {
+      cwd: ROOT,
+      input: JSON.stringify(payload),
+      encoding: 'utf8',
+      env
+    }
+  );
+  assert.equal(res.status, 0, `guard-pre-tool.v3 exited ${res.status}: ${res.stderr}`);
+  return JSON.parse(res.stdout.trim());
+}
+
+test('verify-worktree-deliverable blocks zero-write hallucinations and out-of-scope edits', async () => {
+  const { verifyDeliverables } = await import('./verify-worktree-deliverable.mjs');
+  const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'pcr_deliverable_test_'));
+
+  try {
+    spawnSync('git', ['init', '-b', 'main'], { cwd: tmpRepo, encoding: 'utf8' });
+    spawnSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpRepo, encoding: 'utf8' });
+    spawnSync('git', ['config', 'user.name', 'Test Runner'], { cwd: tmpRepo, encoding: 'utf8' });
+    fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# temp\n');
+    spawnSync('git', ['add', 'README.md'], { cwd: tmpRepo, encoding: 'utf8' });
+    spawnSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, encoding: 'utf8' });
+
+    fs.writeFileSync(path.join(tmpRepo, '.DS_Store'), '');
+    fs.writeFileSync(path.join(tmpRepo, '.swarm_role'), 'ios\n');
+    fs.mkdirSync(path.join(tmpRepo, 'docs/prd'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'docs/prd/untracked.md'), 'draft\n');
+
+    const emptyVerdict = verifyDeliverables({ repoDir: tmpRepo, worktreeDir: tmpRepo });
+    assert.equal(emptyVerdict.ok, false);
+    assert.equal(emptyVerdict.code, 'WORKTREE_EMPTY_DELIVERABLE');
+
+    const cliEmpty = spawnSync(
+      process.execPath,
+      [path.join(ROOT, 'scripts/verify-worktree-deliverable.mjs'), '--worktree', tmpRepo],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    assert.equal(cliEmpty.status, 1);
+    assert.match(cliEmpty.stderr, /WORKTREE_EMPTY_DELIVERABLE/);
+
+    fs.mkdirSync(path.join(tmpRepo, 'apps/server/src'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'apps/server/src/out.ts'), 'export const x = 1;\n');
+    const scopeVerdict = verifyDeliverables({
+      repoDir: tmpRepo,
+      worktreeDir: tmpRepo,
+      allowPaths: ['ios/App/Features/']
+    });
+    assert.equal(scopeVerdict.ok, false);
+    assert.equal(scopeVerdict.code, 'WORKTREE_SCOPE_VIOLATION');
+    fs.rmSync(path.join(tmpRepo, 'apps'), { recursive: true, force: true });
+
+    spawnSync('git', ['checkout', '-b', 'feat/quota-ui'], { cwd: tmpRepo, encoding: 'utf8' });
+    fs.mkdirSync(path.join(tmpRepo, 'ios/App/Features'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'ios/App/Features/QuotaView.swift'), 'struct QuotaView {}\n');
+    spawnSync('git', ['add', 'ios/App/Features/QuotaView.swift'], { cwd: tmpRepo, encoding: 'utf8' });
+    spawnSync('git', ['commit', '-m', 'feat: add QuotaView'], { cwd: tmpRepo, encoding: 'utf8' });
+
+    const branchVerdict = verifyDeliverables({
+      repoDir: tmpRepo,
+      branchRef: 'feat/quota-ui',
+      baseRef: 'main',
+      allowPaths: ['ios/App/Features/']
+    });
+    assert.equal(branchVerdict.ok, true);
+    assert.deepEqual(branchVerdict.changedFiles, ['ios/App/Features/QuotaView.swift']);
+  } finally {
+    fs.rmSync(tmpRepo, { recursive: true, force: true });
+  }
+});
+
+test('run-worktree-fast-gate, precheck-compile, and .githooks/pre-commit route simulator-free stages', () => {
+  const preCommitHook = fs.readFileSync(path.join(ROOT, '.githooks/pre-commit'), 'utf8');
+  assert.match(preCommitHook, /\[\s+-f\s+.*\/\.git"\s+\]/);
+  assert.match(preCommitHook, /run-worktree-fast-gate\.mjs/);
+
+  const emptyGate = spawnSync(
+    process.execPath,
+    ['scripts/run-worktree-fast-gate.mjs', '--files', '', '--dry-run'],
+    { cwd: ROOT, encoding: 'utf8' }
+  );
+  assert.equal(emptyGate.status, 1);
+
+  const iosFastGate = spawnSync(
+    process.execPath,
+    ['scripts/run-worktree-fast-gate.mjs', '--files', 'ios/App/Features/Home/HomeView.swift', '--dry-run'],
+    { cwd: ROOT, encoding: 'utf8' }
+  );
+  assert.equal(iosFastGate.status, 0, iosFastGate.stderr);
+  assert.match(iosFastGate.stdout, /checks=\[redlines, ios-compile-only\] \(simulator-free\)/);
+
+  const serverFastGate = spawnSync(
+    process.execPath,
+    ['scripts/run-worktree-fast-gate.mjs', '--files', 'apps/server/src/entry/bff.ts', '--dry-run'],
+    { cwd: ROOT, encoding: 'utf8' }
+  );
+  assert.equal(serverFastGate.status, 0, serverFastGate.stderr);
+  assert.match(serverFastGate.stdout, /checks=\[redlines, server\]/);
+
+  const precheckDry = spawnSync(
+    process.execPath,
+    [
+      'scripts/precheck-compile.mjs',
+      '--files',
+      'ios/App/Features/Home/HomeView.swift,apps/server/src/entry/bff.ts',
+      '--dry-run'
+    ],
+    { cwd: ROOT, encoding: 'utf8' }
+  );
+  assert.equal(precheckDry.status, 0, precheckDry.stderr);
+  assert.match(precheckDry.stdout, /stages=\[redlines, ts-lint-typecheck, ios-compile-only\]/);
+});
+
+test('referee-unlock-token and guard-pre-tool.v3 enforce TTY minting, HMAC TTL hot-unlock, and anti-forgery locks', async () => {
+  const { issueRefereeUnlockToken, verifyRefereeUnlockToken, revokeRefereeUnlockToken } = await import(
+    './referee-unlock-token.mjs'
+  );
+
+  assert.throws(
+    () => issueRefereeUnlockToken({ isInteractiveTty: false }),
+    /Refusing to mint referee unlock token/
+  );
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pcr_referee_token_'));
+  const tokenPath = path.join(tmpDir, '.referee_unlock_token.json');
+  const secretPath = path.join(tmpDir, '.pcr_referee_hmac_key');
+  const prevUnitFlag = process.env.PCR_REFEREE_TOKEN_UNIT_TEST;
+
+  try {
+    process.env.PCR_REFEREE_TOKEN_UNIT_TEST = '1';
+    const issuedNowMs = Date.now();
+    issueRefereeUnlockToken({
+      ttlMin: 5,
+      tokenPath,
+      secretPath,
+      nowMs: issuedNowMs,
+      isInteractiveTty: false
+    });
+
+    assert.equal(verifyRefereeUnlockToken({ tokenPath, secretPath, nowMs: issuedNowMs + 1000 }).valid, true);
+
+    const tokenEnv = {
+      PCR_REFEREE_TOKEN_PATH_OVERRIDE: tokenPath,
+      PCR_REFEREE_SECRET_PATH_OVERRIDE: secretPath
+    };
+
+    assert.equal(
+      runGuardV3(
+        {
+          toolCall: {
+            name: 'edit_file',
+            args: { Path: path.join(ROOT, 'scripts/harness/run-gate.mjs'), Replacement: '// unlocked\n' }
+          }
+        },
+        tokenEnv
+      ).decision,
+      'allow'
+    );
+
+    assert.equal(
+      runGuardV3(
+        {
+          toolCall: {
+            name: 'run_command',
+            args: { CommandLine: 'make unlock-referee TTL_MIN=10' }
+          }
+        },
+        tokenEnv
+      ).decision,
+      'deny'
+    );
+
+    assert.equal(
+      runGuardV3(
+        {
+          toolCall: {
+            name: 'write_file',
+            args: { Path: path.join(ROOT, '.agents/.referee_unlock_token.json'), Content: '{}' }
+          }
+        },
+        tokenEnv
+      ).decision,
+      'deny'
+    );
+
+    const expiredCheck = verifyRefereeUnlockToken({
+      tokenPath,
+      secretPath,
+      nowMs: issuedNowMs + 6 * 60_000
+    });
+    assert.equal(expiredCheck.valid, false);
+    assert.equal(expiredCheck.reason, 'TOKEN_EXPIRED');
+    assert.equal(fs.existsSync(tokenPath), false);
+
+    issueRefereeUnlockToken({
+      ttlMin: 5,
+      tokenPath,
+      secretPath,
+      nowMs: Date.now(),
+      isInteractiveTty: false
+    });
+    assert.equal(revokeRefereeUnlockToken({ tokenPath }), true);
+
+    assert.equal(
+      runGuardV3(
+        {
+          toolCall: {
+            name: 'edit_file',
+            args: { Path: path.join(ROOT, 'scripts/harness/run-gate.mjs'), Replacement: '// locked again\n' }
+          }
+        },
+        tokenEnv
+      ).decision,
+      'deny'
+    );
+  } finally {
+    process.env.PCR_REFEREE_TOKEN_UNIT_TEST = prevUnitFlag ?? '0';
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

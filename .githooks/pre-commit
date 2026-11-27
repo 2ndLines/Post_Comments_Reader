@@ -1,4 +1,9 @@
 #!/bin/sh
 set -e
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+if [ -f "$REPO_ROOT/.git" ]; then
+  echo "[Harness Pre-Commit: Worktree Fast Gate] Running static redlines and simulator-free compile checks..."
+  exec node "$REPO_ROOT/scripts/run-worktree-fast-gate.mjs"
+fi
 echo "[Harness Pre-Commit] Running deterministic contract, redline, and test gates..."
-node scripts/harness/run-gate.mjs --suite auto
+exec node "$REPO_ROOT/scripts/harness/run-gate.mjs" --suite auto
