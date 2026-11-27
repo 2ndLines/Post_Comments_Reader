@@ -26,7 +26,7 @@ final actor MockOnboardingTransport: StreamingHttpTransport {
   {
     recordedRequests.append(
       RecordedHttpRequest(url: url, method: method, headers: headers, body: body))
-    if url.path.hasSuffix("/v2/onboarding/samples") {
+    if url.path.hasSuffix(ConvergedApiRoute.onboardingSamples.rawValue) {
       return (200, Data(listJson.utf8))
     }
     if let data = manifestsByUrl[url.absoluteString] {

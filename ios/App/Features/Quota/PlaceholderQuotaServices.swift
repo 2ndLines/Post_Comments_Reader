@@ -14,8 +14,11 @@ struct PlaceholderQuotaServices: QuotaGateServicing {
 
   func status(forPostId postId: String) async -> QuotaStatus {
     QuotaStatus(
-      remainingQuotaMs: Self.isExhaustedForDebugging ? 0 : Int.max, tier: .free,
-      isCachedSameVersion: false, isLocalReadingAvailable: true)
+      remainingMc: Self.isExhaustedForDebugging ? 0 : Int.max,
+      grantedMc: Int.max,
+      tier: .free,
+      isCachedSameVersion: false,
+      isLocalReadingAvailable: true)
   }
   func startLocalReading(postId: String) async {}
   func upgrade(to tier: SubscriptionTier) async -> Bool { false }

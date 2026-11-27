@@ -81,48 +81,22 @@ enum AppFaultClassifier {
     traceId: String? = nil
   ) -> AppFault {
     let normalizedCode = errorCode.isEmpty ? "HTTP_\(statusCode)" : errorCode
-    switch statusCode {
-    case 401:
-      return AppFault(
-        category: .authExpired,
-        errorCode: normalizedCode,
-        httpStatusCode: statusCode,
-        traceId: traceId,
-        userMessage: String(appLocalized: "登录状态已失效，请重新登录")
-      )
-    case 402, 403:
-      return AppFault(
-        category: .entitlementOrQuota,
-        errorCode: normalizedCode,
-        httpStatusCode: statusCode,
-        traceId: traceId,
-        userMessage: String(appLocalized: "当前账号权限或配额不足")
-      )
-    case 429:
-      return AppFault(
-        category: .rateLimited,
-        errorCode: normalizedCode,
-        httpStatusCode: statusCode,
-        traceId: traceId,
-        userMessage: String(appLocalized: "操作太频繁，请稍后再试")
-      )
-    case 500...599:
-      return AppFault(
-        category: .serviceUnavailable,
-        errorCode: normalizedCode,
-        httpStatusCode: statusCode,
-        traceId: traceId,
-        userMessage: String(appLocalized: "服务暂时不可用，请稍后重试")
-      )
-    default:
-      return AppFault(
-        category: .contractOrData,
-        errorCode: normalizedCode,
-        httpStatusCode: statusCode,
-        traceId: traceId,
-        userMessage: String(appLocalized: "请求参数或响应数据异常，请稍后重试")
-      )
-    }
+    let mapped: (category: AppFaultCategory, key: String.LocalizationValue) =
+      switch statusCode {
+      case 401: (.authExpired, "登录状态已失效，请重新登录")
+      case 402, 403: (.entitlementOrQuota, "当前账号权限或配额不足")
+      case 404, 405: (.contractOrData, "服务接口版本不匹配，请更新应用或稍后重试")
+      case 429: (.rateLimited, "操作太频繁，请稍后再试")
+      case 500...599: (.serviceUnavailable, "服务暂时不可用，请稍后重试")
+      default: (.contractOrData, "请求参数或响应数据异常，请稍后重试")
+      }
+    return AppFault(
+      category: mapped.category,
+      errorCode: normalizedCode,
+      httpStatusCode: statusCode,
+      traceId: traceId,
+      userMessage: String(appLocalized: mapped.key)
+    )
   }
 
   static func classifySignInTransportError(_ error: Error, isNetworkConnected: Bool)
@@ -140,8 +114,12 @@ enum AppFaultClassifier {
       return .securityCheckFailed
     case .rateLimited:
       return .tooManyRequests
-    case .serviceUnavailable, .authExpired, .entitlementOrQuota, .contractOrData,
-      .localStorageOrDevice:
+    case .contractOrData:
+      if fault.httpStatusCode == 404 || fault.httpStatusCode == 405 {
+        return .endpointMismatch
+      }
+      return .serviceUnavailable
+    case .serviceUnavailable, .authExpired, .entitlementOrQuota, .localStorageOrDevice:
       return .serviceUnavailable
     }
   }

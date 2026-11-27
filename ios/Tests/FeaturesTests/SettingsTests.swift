@@ -117,12 +117,12 @@ struct SettingsViewModelTests {
       summary: AccountSummary(
         displayName: "Test Bench", homeRegion: .globalRegion, tier: .pro,
         signInMethod: .email, accountIdentifier: "test_bench@gmail.com"),
-      remainingQuotaMs: 3_600_000,
+      remainingMc: 3_600_000,
       targetLanguageCode: "en-US",
       passthroughLanguageCodes: ["zh-CN"]
     )
     #expect(model.signInMethodTitle == SettingsCopy.signInMethodEmail)
-    #expect(model.remainingQuotaMs == 3_600_000)
+    #expect(model.remainingMc == 3_600_000)
     for doc in SettingsDocument.allCases {
       #expect(doc.url == nil)
       #expect(!doc.sections.isEmpty)

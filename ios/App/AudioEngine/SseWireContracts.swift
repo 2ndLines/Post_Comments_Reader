@@ -64,7 +64,7 @@ public struct DirectorPrefsWire: Codable, Sendable, Equatable {
   }
 
   enum CodingKeys: String, CodingKey {
-    case mode
+    case mode = "playback_style"
     case densityTier = "density_tier"
     case opMustRead = "op_must_read"
     case pitfallBoost = "pitfall_boost"

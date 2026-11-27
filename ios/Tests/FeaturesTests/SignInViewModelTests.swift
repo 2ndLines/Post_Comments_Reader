@@ -164,6 +164,16 @@ struct SignInViewModelTests {
     await model.finishApple(.granted(credential))
     #expect((model.error?.target) == .apple)
   }
+
+  @Test func `Endpoint mismatch displays version mismatch message`() async {
+    let auth = FakeAuthenticator(issuedAtEpochMs: clock.nowMs)
+    let model = makeModel(auth)
+    model.email = "a@b.co"
+    await auth.setRequest(.failure(.endpointMismatch))
+    await model.requestCode()
+    #expect(model.error?.target == .email)
+    #expect(model.error?.message == String(appLocalized: "服务接口版本不匹配，请更新应用或稍后重试"))
+  }
 }
 
 @MainActor

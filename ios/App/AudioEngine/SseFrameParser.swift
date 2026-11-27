@@ -1,7 +1,7 @@
 import Foundation
 import SharedKit
 
-/// Incremental chunk-safe Server-Sent Events parser for /v2/streams/orchestrate.
+/// Incremental chunk-safe Server-Sent Events parser for `ConvergedApiRoute.streamsOrchestrate`.
 public struct SseFrameParser: Sendable {
   private var buffer = Data()
   private let decoder = JSONDecoder()

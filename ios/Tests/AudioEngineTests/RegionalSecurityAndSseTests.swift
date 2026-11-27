@@ -10,11 +10,11 @@ struct RegionalSecurityAndSseTests {
     let cnRouter = RegionalEndpointRouter(homeRegion: .cnRegion)
     #expect(
       try cnRouter.orchestrateURL(tokenRegion: .cnRegion).absoluteString
-        == "https://cn-edge.reader.internal/v2/streams/orchestrate"
+        == "https://cn-edge.reader.internal\(ConvergedApiRoute.streamsOrchestrate.rawValue)"
     )
     #expect(
       cnRouter.onboardingSamplesURL().absoluteString
-        == "https://cn-edge.reader.internal/v2/onboarding/samples"
+        == "https://cn-edge.reader.internal\(ConvergedApiRoute.onboardingSamples.rawValue)"
     )
     #expect(
       throws: AudioEngineError.regionBindingMismatch(expected: .cnRegion, actual: .globalRegion)
@@ -25,7 +25,7 @@ struct RegionalSecurityAndSseTests {
     let globalRouter = RegionalEndpointRouter(homeRegion: .globalRegion)
     #expect(
       try globalRouter.orchestrateURL(tokenRegion: .globalRegion).absoluteString
-        == "https://global-edge.reader.internal/v2/streams/orchestrate"
+        == "https://global-edge.reader.internal\(ConvergedApiRoute.streamsOrchestrate.rawValue)"
     )
   }
 
@@ -76,7 +76,7 @@ struct RegionalSecurityAndSseTests {
     let body = Data("{\"post_id\":\"p1\"}".utf8)
     let headers = await signer.signRequestAsync(
       method: "POST",
-      path: "/v2/streams/orchestrate",
+      path: ConvergedApiRoute.streamsOrchestrate.rawValue,
       region: .cnRegion,
       nowEpochMs: 1_763_600_123_456,
       body: body
@@ -88,16 +88,16 @@ struct RegionalSecurityAndSseTests {
     #expect(headers["X-Timestamp"] == "1763600123")
     #expect(headers["X-Nonce"] == "0123456789abcdef0123456789abcdef")
     #expect(headers["X-Device-Attest"] == "attest_device_ok_v1")
-    // Exact cross-end test vector matching backend-bff raw UTF-8 body canonical string
+    // Exact cross-end test vector matching BFF raw UTF-8 body canonical string for v3 orchestrate
     #expect(
       headers["X-Payload-HMAC"]
-        == "ad3e7e7a6c1d47fe2fe5a52884561ba5e7b6f58eae3c4d9ddf82a4a1bfafa521"
+        == "676450ac89f7067ab8e59221c11720621e95fd95c2a5fba060624864da3a41d8"
     )
     #expect(
       signer.verifyHeaders(
         headers,
         method: "POST",
-        path: "/v2/streams/orchestrate",
+        path: ConvergedApiRoute.streamsOrchestrate.rawValue,
         region: .cnRegion,
         body: body
       )
@@ -106,7 +106,7 @@ struct RegionalSecurityAndSseTests {
       !signer.verifyHeaders(
         headers,
         method: "POST",
-        path: "/v2/streams/orchestrate",
+        path: ConvergedApiRoute.streamsOrchestrate.rawValue,
         region: .cnRegion,
         body: Data("{\"post_id\":\"tampered\"}".utf8)
       )
@@ -211,7 +211,7 @@ struct RegionalSecurityAndSseTests {
     #expect(samples[0].postId == "sample_01")
     let recorded = await transport.recordedRequests
     let sampleListRequest = try #require(
-      recorded.first(where: { $0.url.path.hasSuffix("/v2/onboarding/samples") })
+      recorded.first(where: { $0.url.path.hasSuffix(ConvergedApiRoute.onboardingSamples.rawValue) })
     )
     #expect(sampleListRequest.headers["Authorization"] == "Bearer tok_onboard_global_v27")
     #expect(sampleListRequest.headers["X-Region-Code"] == "Global-Region")
@@ -449,7 +449,7 @@ struct RegionalSecurityAndSseTests {
         signer.verifyHeaders(
           hdrs,
           method: "POST",
-          path: "/v2/streams/orchestrate",
+          path: ConvergedApiRoute.streamsOrchestrate.rawValue,
           region: .cnRegion,
           body: bodies[idx]
         )

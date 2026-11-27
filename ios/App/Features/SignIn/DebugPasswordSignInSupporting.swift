@@ -19,7 +19,7 @@ import SharedKit
     ]
   }
 
-  /// Debug-only protocol allowing direct sign-in to pre-registered BFF test accounts via `/v2/auth/login`.
+  /// Debug-only protocol allowing direct sign-in to pre-registered BFF test accounts via `ConvergedApiRoute.authLogin`.
   protocol DebugPasswordSignInSupporting: Sendable {
     func signInWithPassword(email: String, password: String) async throws(SignInFailure)
       -> AccountSummary

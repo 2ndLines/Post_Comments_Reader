@@ -138,6 +138,15 @@ final class SignInViewModel: ObservableObject {
     error = nil
   }
 
+  private static let fallbackFailureMessages: [SignInFailure: String.LocalizationValue] = [
+    .tooManyRequests: "操作太频繁，请稍后再试",
+    .networkUnavailable: "网络不可用，请检查网络后重试",
+    .serviceUnavailable: "服务暂时不可用，请稍后重试",
+    .endpointMismatch: "服务接口版本不匹配，请更新应用或稍后重试",
+    .securityCheckFailed: "安全连接校验失败，请检查系统时间或网络代理",
+    .rejected: "登录被拒绝，请重试",
+  ]
+
   private static func describe(_ failure: SignInFailure, fallback: SignInErrorTarget)
     -> SignInError?
   {
@@ -148,16 +157,9 @@ final class SignInViewModel: ObservableObject {
       return SignInError(target: .code, message: String(appLocalized: "验证码不正确，请重新输入"))
     case .codeExpired:
       return SignInError(target: .code, message: String(appLocalized: "验证码已过期，请重新获取"))
-    case .tooManyRequests:
-      return SignInError(target: fallback, message: String(appLocalized: "操作太频繁，请稍后再试"))
-    case .networkUnavailable:
-      return SignInError(target: fallback, message: String(appLocalized: "网络不可用，请检查网络后重试"))
-    case .serviceUnavailable:
-      return SignInError(target: fallback, message: String(appLocalized: "服务暂时不可用，请稍后重试"))
-    case .securityCheckFailed:
-      return SignInError(
-        target: fallback, message: String(appLocalized: "安全连接校验失败，请检查系统时间或网络代理"))
-    case .rejected: return SignInError(target: fallback, message: String(appLocalized: "登录被拒绝，请重试"))
+    default:
+      let key = fallbackFailureMessages[failure] ?? "登录被拒绝，请重试"
+      return SignInError(target: fallback, message: String(appLocalized: key))
     }
   }
 }

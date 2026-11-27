@@ -155,7 +155,7 @@ final class AppRootModel: ObservableObject {
     nowPlaying.updateSubscriptionTier(snapshot.summary.tier)
     settings.applyRemoteProfile(
       summary: snapshot.summary,
-      remainingQuotaMs: snapshot.remainingQuotaMs,
+      remainingMc: snapshot.remainingMc,
       targetLanguageCode: snapshot.targetLanguageCode,
       passthroughLanguageCodes: snapshot.passthroughLanguageCodes
     )

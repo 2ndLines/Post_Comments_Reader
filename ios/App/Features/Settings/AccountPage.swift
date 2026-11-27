@@ -22,7 +22,7 @@ struct AccountPage: View {
         NavigationLink {
           SubscriptionView(
             currentTier: model.summary?.tier ?? .free,
-            remainingQuotaMs: model.remainingQuotaMs,
+            remainingMc: model.remainingMc,
             onOpenDocument: { model.openDocument($0) },
             onRestorePurchases: { await model.restorePurchases() })
         } label: {

@@ -26,7 +26,8 @@ actor BffAccountProfileSync {
     let token = await sessionStore.currentAccessToken()
     let region = await sessionStore.currentRegion()
     guard !token.isEmpty else { return nil }
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent("v2/account/me")
+    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(
+      ConvergedApiRoute.accountMe.relativePath)
     let headers = [
       "Authorization": "Bearer \(token)",
       "Accept": "application/json",
@@ -67,7 +68,7 @@ actor BffAccountProfileSync {
     )
     guard let body = try? encoder.encode(payload) else { return }
     let url = config.makeRouter(for: region).baseURL()
-      .appendingPathComponent("v2/account/preferences")
+      .appendingPathComponent(ConvergedApiRoute.accountPreferences.relativePath)
     let headers = [
       "Authorization": "Bearer \(token)",
       "Content-Type": "application/json",
@@ -98,24 +99,29 @@ actor BffAccountProfileSync {
     -> RemoteAccountProfileSnapshot
   {
     let existing = await sessionStore.loadSession()
+    let remainingMc = max(0, decoded.account.remainingMc)
     let summary = AccountSummary(
       displayName: decoded.account.displayName,
       homeRegion: decoded.account.homeRegion,
       tier: decoded.account.tier,
       signInMethod: existing?.signInMethod ?? .email,
-      accountIdentifier: existing?.accountIdentifier
+      accountIdentifier: existing?.accountIdentifier,
+      remainingMc: remainingMc,
+      supportCode: decoded.account.supportCode ?? existing?.supportCode
     )
     await sessionStore.updateAccountProfile(
       displayName: summary.displayName,
       tier: summary.tier,
-      homeRegion: summary.homeRegion
+      homeRegion: summary.homeRegion,
+      remainingMc: remainingMc,
+      supportCode: summary.supportCode
     )
     if let langWire = decoded.iosPrefs?.languagePrefs, let playbackEngine {
       await playbackEngine.configureLanguagePreferences(langWire.toAudioLanguagePreferences())
     }
     return RemoteAccountProfileSnapshot(
       summary: summary,
-      remainingQuotaMs: max(0, decoded.account.remainingQuotaMs),
+      remainingMc: remainingMc,
       targetLanguageCode: decoded.iosPrefs?.languagePrefs?.targetLang,
       passthroughLanguageCodes: decoded.iosPrefs?.languagePrefs.map { Set($0.passthroughLangs) },
       perPostOverride: decoded.iosPrefs?.languagePrefs.flatMap {

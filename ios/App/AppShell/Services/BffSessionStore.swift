@@ -13,6 +13,8 @@ struct StoredBffSession: Codable, Sendable, Equatable, CustomStringConvertible,
   let hmacSigningKey: String
   let signInMethod: AccountSignInMethod?
   let accountIdentifier: String?
+  let remainingMc: Int?
+  let supportCode: String?
 
   init(
     accountId: String,
@@ -22,7 +24,9 @@ struct StoredBffSession: Codable, Sendable, Equatable, CustomStringConvertible,
     accessToken: String,
     hmacSigningKey: String,
     signInMethod: AccountSignInMethod? = .email,
-    accountIdentifier: String? = nil
+    accountIdentifier: String? = nil,
+    remainingMc: Int? = nil,
+    supportCode: String? = nil
   ) {
     self.accountId = accountId
     self.displayName = displayName
@@ -32,6 +36,8 @@ struct StoredBffSession: Codable, Sendable, Equatable, CustomStringConvertible,
     self.hmacSigningKey = hmacSigningKey
     self.signInMethod = signInMethod
     self.accountIdentifier = accountIdentifier
+    self.remainingMc = remainingMc
+    self.supportCode = supportCode
   }
 
   var summary: AccountSummary {
@@ -40,7 +46,9 @@ struct StoredBffSession: Codable, Sendable, Equatable, CustomStringConvertible,
       homeRegion: homeRegion,
       tier: tier,
       signInMethod: signInMethod ?? .email,
-      accountIdentifier: accountIdentifier
+      accountIdentifier: accountIdentifier,
+      remainingMc: remainingMc ?? 0,
+      supportCode: supportCode
     )
   }
 
@@ -89,16 +97,28 @@ actor BffSessionStore: AccessTokenProviding, HmacSigningKeyProviding {
   func updateTier(_ tier: SubscriptionTier) async {
     guard let current = await loadSession(), current.tier != tier else { return }
     await updateAccountProfile(
-      displayName: current.displayName, tier: tier, homeRegion: current.homeRegion)
+      displayName: current.displayName,
+      tier: tier,
+      homeRegion: current.homeRegion,
+      remainingMc: current.remainingMc,
+      supportCode: current.supportCode
+    )
   }
 
-  func updateAccountProfile(displayName: String, tier: SubscriptionTier, homeRegion: RegionCode)
-    async
-  {
+  func updateAccountProfile(
+    displayName: String,
+    tier: SubscriptionTier,
+    homeRegion: RegionCode,
+    remainingMc: Int? = nil,
+    supportCode: String? = nil
+  ) async {
     guard let current = await loadSession() else { return }
+    let nextRemainingMc = remainingMc ?? current.remainingMc
+    let nextSupportCode = supportCode ?? current.supportCode
     guard
       current.displayName != displayName || current.tier != tier
-        || current.homeRegion != homeRegion
+        || current.homeRegion != homeRegion || current.remainingMc != nextRemainingMc
+        || current.supportCode != nextSupportCode
     else { return }
     let updated = StoredBffSession(
       accountId: current.accountId,
@@ -108,7 +128,9 @@ actor BffSessionStore: AccessTokenProviding, HmacSigningKeyProviding {
       accessToken: current.accessToken,
       hmacSigningKey: current.hmacSigningKey,
       signInMethod: current.signInMethod,
-      accountIdentifier: current.accountIdentifier
+      accountIdentifier: current.accountIdentifier,
+      remainingMc: nextRemainingMc,
+      supportCode: nextSupportCode
     )
     try? await saveSession(updated)
   }

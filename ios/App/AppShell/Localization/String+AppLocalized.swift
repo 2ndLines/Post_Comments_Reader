@@ -19,6 +19,8 @@ extension String {
     "当前帖子语种暂不支持原文朗读，将自动翻译播报。":
       "Original-language reading is unavailable for this post; translated playback will be used.",
     "服务暂时不可用，请稍后重试": "Service temporarily unavailable. Please try again later.",
+    "服务接口版本不匹配，请更新应用或稍后重试": "Service endpoint mismatch. Please update the app or try again later.",
+    "本月剩余额度：": "Remaining monthly credits: ",
     "安全连接校验失败，请检查系统时间或网络代理":
       "Secure connection verification failed. Check system time or network proxy.",
     "登录状态已失效，请重新登录": "Session expired. Please sign in again.",

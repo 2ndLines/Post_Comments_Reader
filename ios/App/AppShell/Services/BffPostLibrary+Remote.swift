@@ -59,14 +59,16 @@ extension BffPostLibrary {
       return local
     }
     if let remote = try await fetchRemoteCanonicalPost(
-      pathPrefix: "v2/feed/posts", postId: postId)
-    {
+      relativePath: ConvergedApiRoute.feedPostCanonical.relativePath(
+        substituting: ["postId": postId])
+    ) {
       try await postStore.savePost(remote, nowEpochMs: epochMsProvider())
       return remote
     }
     if let accountPost = try await fetchRemoteCanonicalPost(
-      pathPrefix: "v2/account/posts", postId: postId)
-    {
+      relativePath: ConvergedApiRoute.accountPostCanonical.relativePath(
+        substituting: ["postId": postId])
+    ) {
       try await postStore.savePost(accountPost, nowEpochMs: epochMsProvider())
       return accountPost
     }
@@ -86,7 +88,8 @@ extension BffPostLibrary {
       accountOrder = []
       return []
     }
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent("v2/account/posts")
+    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(
+      ConvergedApiRoute.accountPosts.relativePath)
     let headers = [
       "Authorization": "Bearer \(token)",
       "Accept": "application/json",
@@ -125,7 +128,8 @@ extension BffPostLibrary {
       if recommendedCards.isEmpty { recommendedCards = StubPostLibrary.defaultRecommended }
       return
     }
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent("v2/feed/recommended")
+    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(
+      ConvergedApiRoute.feedRecommended.relativePath)
     let headers = [
       "Authorization": "Bearer \(token)",
       "Accept": "application/json",
@@ -149,15 +153,11 @@ extension BffPostLibrary {
     }
   }
 
-  private func fetchRemoteCanonicalPost(pathPrefix: String, postId: String) async throws
-    -> CanonicalPost?
-  {
+  private func fetchRemoteCanonicalPost(relativePath: String) async throws -> CanonicalPost? {
     let token = await sessionStore.currentAccessToken()
     guard !token.isEmpty else { return nil }
     let region = await sessionStore.currentRegion()
-    let encodedId = postId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? postId
-    let url = config.makeRouter(for: region).baseURL()
-      .appendingPathComponent("\(pathPrefix)/\(encodedId)/canonical")
+    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(relativePath)
     let headers = [
       "Authorization": "Bearer \(token)",
       "Accept": "application/json",

@@ -24,7 +24,6 @@ final class SettingsViewModel: ObservableObject {
   @Published private(set) var isConfirmingSignOut = false
   @Published private(set) var cacheUsedMb = 0.0
   @Published private(set) var totalUsedMb = 0.0
-  @Published private(set) var remainingQuotaMs: Int?
   @Published private(set) var notificationPermission: NotificationPermissionStatus = .notDetermined
   @Published var activeDocument: SettingsDocument?
   let cacheMaxMb = 100.0
@@ -146,12 +145,23 @@ final class SettingsViewModel: ObservableObject {
 
   func applyRemoteProfile(
     summary nextSummary: AccountSummary,
-    remainingQuotaMs nextQuotaMs: Int? = nil,
+    remainingMc nextMc: Int? = nil,
     targetLanguageCode: String?,
     passthroughLanguageCodes: Set<String>?
   ) {
-    summary = nextSummary
-    if let nextQuotaMs { remainingQuotaMs = max(0, nextQuotaMs) }
+    if let nextMc, nextSummary.remainingMc != max(0, nextMc) {
+      summary = AccountSummary(
+        displayName: nextSummary.displayName,
+        homeRegion: nextSummary.homeRegion,
+        tier: nextSummary.tier,
+        signInMethod: nextSummary.signInMethod,
+        accountIdentifier: nextSummary.accountIdentifier,
+        remainingMc: nextMc,
+        supportCode: nextSummary.supportCode
+      )
+    } else {
+      summary = nextSummary
+    }
     isApplyingRemoteProfile = true
     defer { isApplyingRemoteProfile = false }
     if let targetLanguageCode, !targetLanguageCode.isEmpty,

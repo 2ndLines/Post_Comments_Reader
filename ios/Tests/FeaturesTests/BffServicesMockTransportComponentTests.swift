@@ -86,7 +86,7 @@ private actor SpyPlaybackCore: PlaybackControlling {
   }
 }
 
-struct BffLiveServicesIntegrationTests {
+struct BffServicesMockTransportComponentTests {
   private static func makeLocalConfig() throws -> BffRuntimeConfig {
     let url = try #require(URL(string: "http://127.0.0.1:8787"))
     return BffRuntimeConfig(
@@ -107,12 +107,12 @@ struct BffLiveServicesIntegrationTests {
       signer: signer, postStore: postStore, epochMsProvider: { 1_700_000_000_000 }
     )
 
-    await transport.register(path: "/v2/auth/email-code/send") { _, _, _, _ in
+    await transport.register(path: ConvergedApiRoute.authEmailCodeSend.rawValue) { _, _, _, _ in
       let json =
         #"{"resend_cooldown_sec":120,"issued_at_epoch_ms":1700000000000,"dev_preview_code":"654321"}"#
       return (200, Data(json.utf8))
     }
-    await transport.register(path: "/v2/auth/email-code/verify") { _, _, _, _ in
+    await transport.register(path: ConvergedApiRoute.authEmailCodeVerify.rawValue) { _, _, _, _ in
       let json = """
         {
           "account": {
@@ -120,7 +120,9 @@ struct BffLiveServicesIntegrationTests {
             "display_name": "Test Listener",
             "home_region": "CN-Region",
             "tier": "PLUS",
-            "remaining_quota_ms": 1800000
+            "support_code": "SUP-TEST-123",
+            "remaining_mc": 1800000,
+            "granted_mc": 3000000
           },
           "session": {
             "access_token": "tok_real_123",
@@ -131,7 +133,7 @@ struct BffLiveServicesIntegrationTests {
         """
       return (200, Data(json.utf8))
     }
-    await transport.register(path: "/v2/account/erasure") { _, _, headers, _ in
+    await transport.register(path: ConvergedApiRoute.accountErasure.rawValue) { _, _, headers, _ in
       let hasHmac = !(headers["X-Payload-HMAC"] ?? "").isEmpty
       let hasBearer = headers["Authorization"] == "Bearer tok_real_123"
       return (hasHmac && hasBearer ? 200 : 401, Data(#"{"erased":true}"#.utf8))
@@ -146,6 +148,8 @@ struct BffLiveServicesIntegrationTests {
     let summary = try await auth.confirmEmailCode(email: "user@example.com", code: "654321")
     #expect(summary.displayName == "Test Listener")
     #expect(summary.tier == .plus)
+    #expect(summary.remainingMc == 1_800_000)
+    #expect(summary.supportCode == "SUP-TEST-123")
     #expect(await auth.currentPhase() == .signedIn(summary))
     #expect(await sessionStore.currentAccessToken() == "tok_real_123")
 
@@ -175,7 +179,7 @@ struct BffLiveServicesIntegrationTests {
 
     let bodySha = DeterministicTextCleaner.computeUnitSha256(
       unitId: "u1", authorId: "op", cleanText: "真实后端推荐正文")
-    await transport.register(path: "/v2/feed/recommended") { _, _, _, _ in
+    await transport.register(path: ConvergedApiRoute.feedRecommended.rawValue) { _, _, _, _ in
       let json = """
         {
           "items": [
@@ -194,7 +198,10 @@ struct BffLiveServicesIntegrationTests {
         """
       return (200, Data(json.utf8))
     }
-    await transport.register(path: "/v2/feed/posts/rec_1/canonical") { _, _, _, _ in
+    await transport.register(
+      path:
+        "/\(ConvergedApiRoute.feedPostCanonical.relativePath(substituting: ["postId": "rec_1"]))"
+    ) { _, _, _, _ in
       let json = """
         {
           "post_id": "rec_1",
@@ -260,7 +267,7 @@ struct BffLiveServicesIntegrationTests {
       playbackController: spyPlayback, postStore: MemoryEncryptedStore(), notices: notices
     )
 
-    await transport.register(path: "/v2/account/me") { _, _, _, _ in
+    await transport.register(path: ConvergedApiRoute.accountMe.rawValue) { _, _, _, _ in
       let json = """
         {
           "account": {
@@ -268,7 +275,8 @@ struct BffLiveServicesIntegrationTests {
             "display_name": "Test",
             "home_region": "CN-Region",
             "tier": "FREE",
-            "remaining_quota_ms": 0
+            "remaining_mc": 0,
+            "granted_mc": 120000
           }
         }
         """
@@ -276,7 +284,8 @@ struct BffLiveServicesIntegrationTests {
     }
 
     let status = await quotaService.status(forPostId: "post_any")
-    #expect(status.remainingQuotaMs == 0)
+    #expect(status.remainingMc == 0)
+    #expect(status.grantedMc == 120_000)
     #expect(status.tier == .free)
     let recordedNotices = await notices.notices()
     #expect(recordedNotices.first?.kind == .quotaExhausted)
@@ -328,14 +337,17 @@ struct BffLiveServicesIntegrationTests {
         config: config, transport: transport, sessionStore: sessionStore,
         signer: signer, postStore: MemoryEncryptedStore(), epochMsProvider: { 1_700_000_000_000 }
       )
-      await transport.register(path: "/v2/auth/login") { _, _, _, _ in
+      await transport.register(path: ConvergedApiRoute.authLogin.rawValue) { _, _, _, _ in
         let json = """
           {
-            "user": {
+            "account": {
               "account_id": "usr_test_bench",
-              "username": "Test Bench",
+              "display_name": "Test Bench",
               "home_region": "Global-Region",
-              "subscription_tier": "PRO"
+              "tier": "PRO",
+              "support_code": "SUP-PRO-001",
+              "remaining_mc": 240000,
+              "granted_mc": 240000
             },
             "session": {
               "access_token": "tok_bench_pro",
@@ -378,7 +390,7 @@ struct BffLiveServicesIntegrationTests {
     let bodySha = DeterministicTextCleaner.computeUnitSha256(
       unitId: "u_ws_1", authorId: "op_ws", cleanText: "工作台同步正文")
 
-    await transport.register(path: "/v2/account/posts") { _, _, _, _ in
+    await transport.register(path: ConvergedApiRoute.accountPosts.rawValue) { _, _, _, _ in
       let json = """
         {
           "items": [
@@ -398,7 +410,10 @@ struct BffLiveServicesIntegrationTests {
         """
       return (200, Data(json.utf8))
     }
-    await transport.register(path: "/v2/account/posts/ws_post_1/canonical") { _, _, _, _ in
+    await transport.register(
+      path:
+        "/\(ConvergedApiRoute.accountPostCanonical.relativePath(substituting: ["postId": "ws_post_1"]))"
+    ) { _, _, _, _ in
       let json = """
         {
           "post_id": "ws_post_1",
@@ -430,7 +445,7 @@ struct BffLiveServicesIntegrationTests {
         """
       return (200, Data(json.utf8))
     }
-    await transport.register(path: "/v2/account/me") { _, _, _, _ in
+    await transport.register(path: ConvergedApiRoute.accountMe.rawValue) { _, _, _, _ in
       let json = """
         {
           "account": {
@@ -438,7 +453,8 @@ struct BffLiveServicesIntegrationTests {
             "display_name": "Bench Updated",
             "home_region": "Global-Region",
             "tier": "PLUS",
-            "remaining_quota_ms": 900000
+            "remaining_mc": 900000,
+            "granted_mc": 1200000
           },
           "ios_prefs": {
             "language_prefs": {
@@ -447,7 +463,7 @@ struct BffLiveServicesIntegrationTests {
               "per_post_override": "AUTO"
             },
             "director_prefs": {
-              "mode": "FIRESIDE",
+              "playback_style": "FIRESIDE",
               "density_tier": "DEEP",
               "op_must_read": false,
               "pitfall_boost": true,
@@ -458,7 +474,7 @@ struct BffLiveServicesIntegrationTests {
         """
       return (200, Data(json.utf8))
     }
-    await transport.register(path: "/v2/account/preferences") { _, _, _, _ in
+    await transport.register(path: ConvergedApiRoute.accountPreferences.rawValue) { _, _, _, _ in
       return (200, Data(#"{}"#.utf8))
     }
 
@@ -487,7 +503,27 @@ struct BffLiveServicesIntegrationTests {
       directorPreferences: DirectorPreferences(mode: .soloRadio, densityTier: .brief)
     )
     let recorded = await transport.recordedRequests
-    #expect(recorded.contains { $0.method == "PATCH" && $0.path == "/v2/account/preferences" })
+    #expect(
+      recorded.contains {
+        $0.method == "PATCH" && $0.path == ConvergedApiRoute.accountPreferences.rawValue
+      })
+  }
+
+  @Test
+  func bffAuthenticatorMapsHttp404ToEndpointMismatch() async throws {
+    let config = try Self.makeLocalConfig()
+    let transport = MockBffTransport()
+    let keychain = InMemoryKeychainVault()
+    let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .cnRegion)
+    let signer = RequestHmacSigner(
+      signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
+    let auth = BffAccountAuthenticator(
+      config: config, transport: transport, sessionStore: sessionStore,
+      signer: signer, postStore: MemoryEncryptedStore(), epochMsProvider: { 1_700_000_000_000 }
+    )
+    await #expect(throws: SignInFailure.endpointMismatch) {
+      _ = try await auth.requestEmailCode(email: "user@example.com")
+    }
   }
 }
 

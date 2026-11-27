@@ -43,13 +43,14 @@ public enum AuthPhase: Sendable, Equatable {
   }
 }
 
-public enum SignInFailure: Error, Sendable, Equatable {
+public enum SignInFailure: Error, Sendable, Equatable, Hashable {
   case invalidEmail
   case invalidCode
   case codeExpired
   case tooManyRequests
   case networkUnavailable
   case serviceUnavailable
+  case endpointMismatch
   case securityCheckFailed
   case cancelled
   case rejected

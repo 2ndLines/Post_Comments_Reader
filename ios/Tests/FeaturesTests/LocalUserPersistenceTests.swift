@@ -79,7 +79,7 @@ struct LocalUserPersistenceTests {
 
     let transport = StubPersistenceTransport()
     await transport.setRoute(
-      "/v2/feed/recommended", status: 200,
+      ConvergedApiRoute.feedRecommended.rawValue, status: 200,
       json: """
         {"items":[
           {"post_id":"rec_1","title":"持久化推荐帖","source_domain":"example.com",

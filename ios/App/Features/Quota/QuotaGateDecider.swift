@@ -5,7 +5,7 @@ enum QuotaGateDecider {
   static func decide(isSample: Bool, source: LaunchSource, status: QuotaStatus) -> QuotaGateOutcome
   {
     if isSample || source == .enqueueOnly || status.isCachedSameVersion { return .proceed }
-    guard status.remainingQuotaMs <= 0 else { return .proceed }
+    guard status.remainingMc <= 0 else { return .proceed }
     return .gate(
       QuotaGateOptions(
         upgradeTarget: nextTier(after: status.tier),

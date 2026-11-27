@@ -1,9 +1,9 @@
 import Foundation
 import SharedKit
 
-/// Production `QuotaGateServicing` and `QuotaReserving` backed by `/v2/account/me` and local cache state.
+/// Production `QuotaGateServicing` and `QuotaReserving` backed by `ConvergedApiRoute.accountMe` and local cache state.
 actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
-  private static let lowQuotaThresholdMs = 300_000
+  private static let lowQuotaRatioPercent = 10
 
   private let config: BffRuntimeConfig
   private let transport: any StreamingHttpTransport
@@ -15,7 +15,8 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
   private let notices: AppNoticeStore
   private let decoder = JSONDecoder()
 
-  private var cachedRemainingQuotaMs: Int?
+  private var cachedRemainingMc: Int?
+  private var cachedGrantedMc: Int?
   private var cachedTier: SubscriptionTier = .free
 
   init(
@@ -44,17 +45,28 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
     let snapshot = await refreshAccountSnapshot()
     let hasCachedAudio = await audioCache?.hasCompletedSegments(forPostId: postId) ?? false
     let localAvailable = await evaluateLocalReadingAvailability(forPostId: postId)
-    if snapshot.remainingQuotaMs == 0 {
+    if snapshot.remainingMc == 0 {
       await notices.record(kind: .quotaExhausted, relatedDomain: nil)
-    } else if snapshot.remainingQuotaMs <= Self.lowQuotaThresholdMs {
+    } else if Self.isLowQuota(remainingMc: snapshot.remainingMc, grantedMc: snapshot.grantedMc) {
       await notices.record(kind: .quotaLow, relatedDomain: nil)
     }
     return QuotaStatus(
-      remainingQuotaMs: snapshot.remainingQuotaMs,
+      remainingMc: snapshot.remainingMc,
+      grantedMc: snapshot.grantedMc,
       tier: snapshot.tier,
       isCachedSameVersion: hasCachedAudio,
       isLocalReadingAvailable: localAvailable
     )
+  }
+
+  private static func isLowQuota(remainingMc: Int, grantedMc: Int) -> Bool {
+    guard remainingMc > 0, grantedMc > 0 else { return false }
+    let lhs = remainingMc.multipliedReportingOverflow(by: 100)
+    let rhs = grantedMc.multipliedReportingOverflow(by: Self.lowQuotaRatioPercent)
+    if !lhs.overflow, !rhs.overflow {
+      return lhs.partialValue <= rhs.partialValue
+    }
+    return Double(remainingMc) * 100.0 <= Double(grantedMc) * Double(Self.lowQuotaRatioPercent)
   }
 
   func reserveQuota(forPostId postId: String) async {
@@ -83,13 +95,23 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
     return prefs.passthroughLangs.map(\.rawValue).contains(sourceLang)
   }
 
-  private func refreshAccountSnapshot() async -> (remainingQuotaMs: Int, tier: SubscriptionTier) {
+  private struct AccountQuotaSnapshot: Sendable {
+    let remainingMc: Int
+    let grantedMc: Int
+    let tier: SubscriptionTier
+  }
+
+  private func refreshAccountSnapshot() async -> AccountQuotaSnapshot {
     let token = await sessionStore.currentAccessToken()
     let region = await sessionStore.currentRegion()
     guard !token.isEmpty else {
-      return (cachedRemainingQuotaMs ?? Int.max, cachedTier)
+      return AccountQuotaSnapshot(
+        remainingMc: cachedRemainingMc ?? Int.max,
+        grantedMc: cachedGrantedMc ?? Int.max,
+        tier: cachedTier)
     }
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent("v2/account/me")
+    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(
+      ConvergedApiRoute.accountMe.relativePath)
     let headers = [
       "Authorization": "Bearer \(token)",
       "Accept": "application/json",
@@ -100,11 +122,18 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
       status == 200,
       let decoded = try? decoder.decode(BffAccountMeWire.self, from: data)
     {
-      cachedRemainingQuotaMs = max(0, decoded.account.remainingQuotaMs)
+      let remainingMc = max(0, decoded.account.remainingMc)
+      let grantedMc = max(0, decoded.account.grantedMc)
+      cachedRemainingMc = remainingMc
+      cachedGrantedMc = grantedMc
       cachedTier = decoded.account.tier
       await sessionStore.updateTier(decoded.account.tier)
-      return (max(0, decoded.account.remainingQuotaMs), decoded.account.tier)
+      return AccountQuotaSnapshot(
+        remainingMc: remainingMc, grantedMc: grantedMc, tier: decoded.account.tier)
     }
-    return (cachedRemainingQuotaMs ?? Int.max, cachedTier)
+    return AccountQuotaSnapshot(
+      remainingMc: cachedRemainingMc ?? Int.max,
+      grantedMc: cachedGrantedMc ?? Int.max,
+      tier: cachedTier)
   }
 }

@@ -66,7 +66,7 @@ struct QuotaGuideAndFilingViewTests {
         remainingMc: 95_000,
         supportCode: "SUP-CN-8899"
       ),
-      remainingQuotaMs: 50_000,
+      remainingMc: 95_000,
       targetLanguageCode: "zh-CN",
       passthroughLanguageCodes: nil
     )

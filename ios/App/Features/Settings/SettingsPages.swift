@@ -10,7 +10,7 @@ enum SettingsPages {
     case .subscription:
       SubscriptionView(
         currentTier: model.summary?.tier ?? .free,
-        remainingQuotaMs: model.remainingQuotaMs,
+        remainingMc: model.remainingMc,
         onOpenDocument: { model.openDocument($0) },
         onRestorePurchases: { await model.restorePurchases() })
     case .playback: PlaybackPage(model: model)

@@ -74,7 +74,7 @@ struct BffRemoteDirectorPrefsWire: Codable, Sendable, Equatable {
   let filterLowInfo: Bool
 
   enum CodingKeys: String, CodingKey {
-    case mode
+    case mode = "playback_style"
     case densityTier = "density_tier"
     case opMustRead = "op_must_read"
     case pitfallBoost = "pitfall_boost"
@@ -122,7 +122,7 @@ struct BffAccountMeFullWire: Decodable, Sendable {
 
 struct RemoteAccountProfileSnapshot: Sendable, Equatable {
   let summary: AccountSummary
-  let remainingQuotaMs: Int
+  let remainingMc: Int
   let targetLanguageCode: String?
   let passthroughLanguageCodes: Set<String>?
   let perPostOverride: PerPostOverride?

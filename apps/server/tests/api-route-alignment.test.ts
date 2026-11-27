@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import {
   ADMIN_API_ROUTES,
   type ApiRouteSpec,
@@ -9,6 +11,20 @@ import type { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { createAdminApiApp } from "../src/entry/admin-api.ts";
 import { createConvergedBffApp, createLocalDevBffOptions } from "../src/entry/bff.ts";
+
+function collectSwiftFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === "DerivedData" || entry.name === ".build") continue;
+      out.push(...collectSwiftFiles(full));
+    } else if (entry.name.endsWith(".swift")) {
+      out.push(full);
+    }
+  }
+  return out;
+}
 
 function collectRegisteredRouteKeys(app: Hono): string[] {
   const keys = new Set<string>();
@@ -67,5 +83,26 @@ describe("Contract-to-Server API Route Alignment", () => {
     const actual = collectRegisteredRouteKeys(app);
     const expected = toSortedRouteKeys([...PROBE_ROUTES, ...ADMIN_API_ROUTES]);
     expect(actual).toEqual(expected);
+  });
+
+  it("bans hardcoded /v[0-9]+/ route string literals in iOS source and tests", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
+    const iosDir = path.join(repoRoot, "ios");
+    const excluded = new Set([
+      path.join(iosDir, "SharedKit", "Protocols", "GeneratedConvergedContracts.swift"),
+      path.join(iosDir, "SharedKit", "Protocols", "GeneratedConvergedApiRoutes.swift"),
+    ]);
+    const violations: string[] = [];
+    const literalPattern = /["']\/?v\d+\//;
+    for (const file of collectSwiftFiles(iosDir)) {
+      if (excluded.has(file)) continue;
+      const lines = fs.readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, index) => {
+        if (literalPattern.test(line)) {
+          violations.push(`${path.relative(repoRoot, file)}:${index + 1}`);
+        }
+      });
+    }
+    expect(violations).toEqual([]);
   });
 });

@@ -96,6 +96,11 @@ struct DiagnosticsAndFaultClassifierTests {
       AppFaultClassifier.classifyHttpStatus(503, errorCode: "DOWN").category == .serviceUnavailable)
     #expect(
       AppFaultClassifier.classifyHttpStatus(400, errorCode: "BAD").category == .contractOrData)
+    let fault404 = AppFaultClassifier.classifyHttpStatus(404, errorCode: "NOT_FOUND")
+    #expect(fault404.category == .contractOrData)
+    #expect(AppFaultClassifier.mapFaultToSignInFailure(fault404) == .endpointMismatch)
+    let fault405 = AppFaultClassifier.classifyHttpStatus(405, errorCode: "METHOD_NOT_ALLOWED")
+    #expect(AppFaultClassifier.mapFaultToSignInFailure(fault405) == .endpointMismatch)
   }
 
   @Test func `Authenticator reports serviceUnavailable instead of offline on refused or 503`() async

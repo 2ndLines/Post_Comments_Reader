@@ -7,14 +7,15 @@ import SharedKit
       -> AccountSummary
     {
       let body = try encodeRequest(BffPasswordLoginRequest(email: email, password: password))
-      let (status, data) = try await postJSON(path: "/v2/auth/login", body: body)
+      let (status, data) = try await postJSON(
+        path: ConvergedApiRoute.authLogin.rawValue, body: body)
       guard status == 200 else {
         throw await mapAndRecordSignInFailure(statusCode: status, data: data)
       }
-      guard let decoded = try? decoder.decode(BffPasswordLoginOutcomeWire.self, from: data) else {
+      guard let decoded = try? decoder.decode(BffAuthOutcomeWire.self, from: data) else {
         throw .rejected
       }
-      let session = decoded.toStoredSession(accountIdentifier: email)
+      let session = decoded.toStoredSession(signInMethod: .email, accountIdentifier: email)
       do {
         try await sessionStore.saveSession(session)
       } catch {

@@ -37,8 +37,8 @@ struct QuotaGateDeciderTests {
     remaining: Int = 0, tier: SubscriptionTier = .free, cached: Bool = false, local: Bool = true
   ) -> QuotaStatus {
     QuotaStatus(
-      remainingQuotaMs: remaining, tier: tier, isCachedSameVersion: cached,
-      isLocalReadingAvailable: local)
+      remainingMc: remaining, grantedMc: max(remaining, 1_000), tier: tier,
+      isCachedSameVersion: cached, isLocalReadingAvailable: local)
   }
 
   @Test func `Gate appears only for new non sample launches with zero quota`() {
@@ -96,7 +96,8 @@ struct QuotaGateHomeTests {
   ) {
     let services = GateServices(
       status: QuotaStatus(
-        remainingQuotaMs: 0, tier: tier, isCachedSameVersion: false, isLocalReadingAvailable: local)
+        remainingMc: 0, grantedMc: 1_000, tier: tier, isCachedSameVersion: false,
+        isLocalReadingAvailable: local)
     )
     let counters = Counters()
     let model = HomeViewModel(

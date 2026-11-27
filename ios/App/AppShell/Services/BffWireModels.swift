@@ -52,14 +52,18 @@ struct BffAccountSummaryWire: Decodable, Sendable {
   let displayName: String
   let homeRegion: RegionCode
   let tier: SubscriptionTier
-  let remainingQuotaMs: Int
+  let supportCode: String?
+  let remainingMc: Int
+  let grantedMc: Int
 
   enum CodingKeys: String, CodingKey {
     case accountId = "account_id"
     case displayName = "display_name"
     case homeRegion = "home_region"
     case tier
-    case remainingQuotaMs = "remaining_quota_ms"
+    case supportCode = "support_code"
+    case remainingMc = "remaining_mc"
+    case grantedMc = "granted_mc"
   }
 }
 
@@ -91,7 +95,9 @@ struct BffAuthOutcomeWire: Decodable, Sendable {
       accessToken: session.accessToken,
       hmacSigningKey: session.hmacSigningKey,
       signInMethod: signInMethod,
-      accountIdentifier: accountIdentifier
+      accountIdentifier: accountIdentifier,
+      remainingMc: max(0, account.remainingMc),
+      supportCode: account.supportCode
     )
   }
 }
@@ -100,38 +106,6 @@ struct BffAuthOutcomeWire: Decodable, Sendable {
   struct BffPasswordLoginRequest: Encodable, Sendable {
     let email: String
     let password: String
-  }
-
-  struct BffUserPublicViewWire: Decodable, Sendable {
-    let accountId: String
-    let username: String
-    let homeRegion: RegionCode
-    let subscriptionTier: SubscriptionTier
-
-    enum CodingKeys: String, CodingKey {
-      case accountId = "account_id"
-      case username
-      case homeRegion = "home_region"
-      case subscriptionTier = "subscription_tier"
-    }
-  }
-
-  struct BffPasswordLoginOutcomeWire: Decodable, Sendable {
-    let user: BffUserPublicViewWire
-    let session: BffSessionCredentialsWire
-
-    func toStoredSession(accountIdentifier: String? = nil) -> StoredBffSession {
-      StoredBffSession(
-        accountId: user.accountId,
-        displayName: user.username,
-        homeRegion: session.homeRegion,
-        tier: user.subscriptionTier,
-        accessToken: session.accessToken,
-        hmacSigningKey: session.hmacSigningKey,
-        signInMethod: .email,
-        accountIdentifier: accountIdentifier
-      )
-    }
   }
 #endif
 

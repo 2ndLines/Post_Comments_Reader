@@ -70,7 +70,7 @@ struct PlaybackEngineIntegrationTests {
       accessTokenProvider: StaticAccessTokenProvider(token: "tok_live")
     )
     let firstHeaders = await signer.signRequestAsync(
-      method: "POST", path: "/v2/streams/orchestrate", region: .cnRegion,
+      method: "POST", path: ConvergedApiRoute.streamsOrchestrate.rawValue, region: .cnRegion,
       nowEpochMs: 1_700_000_000_000, body: Data("{}".utf8)
     )
     #expect(firstHeaders["Authorization"] == "Bearer tok_live")
@@ -78,7 +78,7 @@ struct PlaybackEngineIntegrationTests {
 
     await keyProvider.update("secret_v2")
     let secondHeaders = await signer.signRequestAsync(
-      method: "POST", path: "/v2/streams/orchestrate", region: .cnRegion,
+      method: "POST", path: ConvergedApiRoute.streamsOrchestrate.rawValue, region: .cnRegion,
       nowEpochMs: 1_700_000_000_000, body: Data("{}".utf8)
     )
     #expect(firstHeaders["X-Payload-HMAC"] != secondHeaders["X-Payload-HMAC"])

@@ -6,7 +6,7 @@ public struct OrchestrationStreamItem: Sendable, Equatable {
   public let transcriptCard: TranscriptCardEntry?
 }
 
-/// Incremental SSE client for /v2/streams/orchestrate with 500ms tuning earcon hook,
+/// Incremental SSE client for `ConvergedApiRoute.streamsOrchestrate` with 500ms tuning earcon hook,
 /// lossless resume_cursor reconnection, window cursor tracking, and SAME_LANG_VERBATIM binding.
 public actor SseStreamingOrchestrationClient {
   private let router: RegionalEndpointRouter
@@ -184,7 +184,7 @@ public actor SseStreamingOrchestrationClient {
     let effectiveRegion: RegionCode =
       if let regionProvider { await regionProvider() } else { router.homeRegion }
     return await signer.signRequestAsync(
-      method: "POST", path: "/v2/streams/orchestrate", region: effectiveRegion,
+      method: "POST", path: ConvergedApiRoute.streamsOrchestrate.rawValue, region: effectiveRegion,
       nowEpochMs: nowMs, body: body)
   }
 

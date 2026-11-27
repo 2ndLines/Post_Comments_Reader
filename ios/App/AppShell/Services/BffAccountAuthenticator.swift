@@ -1,7 +1,7 @@
 import Foundation
 import SharedKit
 
-/// Production `AccountAuthenticating` implementation backed by Regional BFF `/v2/auth/*` and Keychain.
+/// Production `AccountAuthenticating` implementation backed by Regional BFF `ConvergedApiRoute` auth routes and Keychain.
 actor BffAccountAuthenticator: AccountAuthenticating {
   private let config: BffRuntimeConfig
   private let transport: any StreamingHttpTransport
@@ -59,7 +59,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
   func requestEmailCode(email: String) async throws(SignInFailure) -> EmailCodeChallenge {
     let body = try encodeRequest(
       BffSendEmailCodeRequest(email: email, homeRegion: config.defaultRegion))
-    let (status, data) = try await postJSON(path: "/v2/auth/email-code/send", body: body)
+    let (status, data) = try await postJSON(
+      path: ConvergedApiRoute.authEmailCodeSend.rawValue, body: body)
     guard status == 200 else {
       throw await mapAndRecordSignInFailure(statusCode: status, data: data)
     }
@@ -83,7 +84,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
   func confirmEmailCode(email: String, code: String) async throws(SignInFailure) -> AccountSummary {
     let body = try encodeRequest(
       BffVerifyEmailCodeRequest(email: email, code: code, homeRegion: config.defaultRegion))
-    let (status, data) = try await postJSON(path: "/v2/auth/email-code/verify", body: body)
+    let (status, data) = try await postJSON(
+      path: ConvergedApiRoute.authEmailCodeVerify.rawValue, body: body)
     return try await handleAuthResponse(
       statusCode: status, data: data, signInMethod: .email, accountIdentifier: email)
   }
@@ -104,7 +106,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
         homeRegion: config.defaultRegion
       )
     )
-    let (status, data) = try await postJSON(path: "/v2/auth/apple", body: body)
+    let (status, data) = try await postJSON(path: ConvergedApiRoute.authApple.rawValue, body: body)
     return try await handleAuthResponse(
       statusCode: status, data: data, signInMethod: .apple, accountIdentifier: nil)
   }
@@ -113,7 +115,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     let token = await sessionStore.currentAccessToken()
     let region = await sessionStore.currentRegion()
     if !token.isEmpty {
-      let url = config.makeRouter(for: region).baseURL().appendingPathComponent("v2/auth/logout")
+      let url = config.makeRouter(for: region).baseURL().appendingPathComponent(
+        ConvergedApiRoute.authLogout.relativePath)
       let headers = [
         "Authorization": "Bearer \(token)",
         "X-Region-Code": region.rawValue,
@@ -129,9 +132,9 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     guard let session = await sessionStore.loadSession() else {
       throw .notSignedIn
     }
-    let path = "/v2/account/erasure"
+    let path = ConvergedApiRoute.accountErasure.rawValue
     let url = config.makeRouter(for: session.homeRegion).baseURL().appendingPathComponent(
-      "v2/account/erasure")
+      ConvergedApiRoute.accountErasure.relativePath)
     let headers = await signer.signRequestAsync(
       method: "DELETE",
       path: path,
@@ -222,6 +225,9 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     let fault = AppFaultClassifier.classifyHttpStatus(
       statusCode, errorCode: code, traceId: wire?.traceId)
     await diagnostics?.record(module: "auth", fault: fault)
+    if statusCode == 404 || statusCode == 405 {
+      return .endpointMismatch
+    }
     if statusCode == 429 || code.contains("RATE_LIMIT") || code.contains("TOO_MANY") {
       return .tooManyRequests
     }

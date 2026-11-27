@@ -4,7 +4,7 @@ import SwiftUI
 /// 订阅管理: slogan, remaining quota, player preview, plan table, upgrade button and store links.
 struct SubscriptionView: View {
   let currentTier: SubscriptionTier
-  var remainingQuotaMs: Int?
+  var remainingMc: Int?
   var onOpenDocument: (SettingsDocument) -> Void = { _ in }
   var onUpgrade: (SubscriptionTier) -> Void = { _ in }
   var onRestorePurchases: (() async -> String)?
@@ -21,9 +21,9 @@ struct SubscriptionView: View {
   }
 
   private var formattedRemainingQuota: String? {
-    guard let remainingQuotaMs else { return nil }
-    let minutes = max(0, remainingQuotaMs / 60_000)
-    return String(appLocalized: "本月剩余云端合成额度：\(minutes) 分钟")
+    guard let remainingMc else { return nil }
+    let credits = QuotaUsageGuideCatalog.formatCreditsFromMc(remainingMc)
+    return "\(String(appLocalized: "本月剩余额度："))\(credits)"
   }
 
   var body: some View {

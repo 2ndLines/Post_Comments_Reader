@@ -38,11 +38,11 @@ public struct RegionalEndpointRouter: Sendable, Equatable {
     if let tokenRegion, tokenRegion != homeRegion {
       throw AudioEngineError.regionBindingMismatch(expected: homeRegion, actual: tokenRegion)
     }
-    return baseURL().appendingPathComponent("v2/streams/orchestrate")
+    return baseURL().appendingPathComponent(ConvergedApiRoute.streamsOrchestrate.relativePath)
   }
 
   public func onboardingSamplesURL() -> URL {
-    baseURL().appendingPathComponent("v2/onboarding/samples")
+    baseURL().appendingPathComponent(ConvergedApiRoute.onboardingSamples.relativePath)
   }
 }
 
