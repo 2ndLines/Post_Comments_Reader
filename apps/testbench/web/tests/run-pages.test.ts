@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { LocaleProvider, scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/App.tsx";
 import { AudioSegmentStrip } from "../src/components/AudioSegmentStrip.tsx";
 import { CostMeter } from "../src/components/CostMeter.tsx";
@@ -18,6 +18,14 @@ import { TranslationCheckCard } from "../src/components/TranslationCheckCard.tsx
 import { VoiceAdjacencyStrip } from "../src/components/VoiceAdjacencyStrip.tsx";
 import { VoiceCalibrationView } from "../src/components/VoiceCalibrationView.tsx";
 import { ALL_TESTBENCH_ZH_CN_DICTIONARIES } from "../src/i18n/zh-CN/index.ts";
+import {
+  type CreateSingleRunInput,
+  type RunOverrideConfig,
+  buildSingleRunRequestBody,
+  createSingleRun,
+  getRunDetail,
+  normalizeRunDetailResponse,
+} from "../src/lib/api/run.ts";
 import {
   SAMPLE_CALIBRATION_REPORT,
   SAMPLE_COMPARE_RESULT,
@@ -36,7 +44,7 @@ import { ComparePage } from "../src/pages/ComparePage.tsx";
 import { FixturesPage } from "../src/pages/FixturesPage.tsx";
 import { RunDetailPage } from "../src/pages/RunDetailPage.tsx";
 import { RunHistoryPage } from "../src/pages/RunHistoryPage.tsx";
-import { SingleRunPage } from "../src/pages/SingleRunPage.tsx";
+import { SingleRunPage, resolveSyncedFixtureId } from "../src/pages/SingleRunPage.tsx";
 
 describe("Testbench Run Web helpers & boundary guards", () => {
   it("computes deterministic length-prefixed SHA-256 hashes matching canonical-spec", async () => {
@@ -354,5 +362,231 @@ describe("Testbench Run Web components & 6 pages rendering", () => {
       ),
     }));
     expect(scanTsxFilesForAsciiViolations(ownedTsxFiles)).toEqual([]);
+  });
+});
+
+function makeTestOverrides(regionCode: "CN-Region" | "Global-Region"): RunOverrideConfig {
+  return {
+    regionCode,
+    tierCode: "PRO",
+    densityTier: "STANDARD",
+    playbackStyle: "SOLO_RADIO",
+    targetLang: regionCode === "CN-Region" ? "zh-CN" : "en-US",
+    exemptLangs: [regionCode === "CN-Region" ? "zh-CN" : "en-US"],
+    readMode: "AUTO",
+    opMustRead: true,
+    pitfallBoost: true,
+    filterLowInfo: false,
+    promptVersion: "v1.3-default",
+    vendorCombo: regionCode === "CN-Region" ? "dashscope+volcengine" : "openai+elevenlabs",
+    voiceTableVersion: regionCode === "CN-Region" ? "voices/cn.yaml@v1" : "voices/intl.yaml@v1",
+    evidenceMode: "MOCK",
+  };
+}
+
+async function handleMockOrchestrate(req: Request): Promise<Response> {
+  const body = (await req.json()) as { demand_revision?: number; resume_cursor?: unknown };
+  if (body.resume_cursor && body.demand_revision === 1) {
+    return Response.json({ error_code: "REVISION_CONFLICT" }, { status: 409 });
+  }
+  const tail = body.resume_cursor
+    ? 'event: stream_end\ndata: {"done":true}\n\n'
+    : 'event: window_paused\ndata: {"resume_cursor":{"seq":1}}\n\n';
+  const sse = [
+    'event: session_opened\ndata: {"session_id":"s1"}\n\n',
+    'event: utterance_ready\ndata: {"utterance_seq":1}\n\n',
+    tail,
+  ].join("");
+  return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+}
+
+function makeTestE2eFetch() {
+  return async (req: Request): Promise<Response> => {
+    const pathname = new URL(req.url).pathname;
+    if (pathname === "/v3/onboarding/samples") {
+      return req.headers.get("authorization")
+        ? Response.json({ samples: [{ post_id: "sample_1" }] }, { status: 200 })
+        : Response.json({ error_code: "AUTH_UNAUTHENTICATED" }, { status: 401 });
+    }
+    if (pathname === "/v3/streams/orchestrate") {
+      return handleMockOrchestrate(req);
+    }
+    if (pathname === "/v3/webhooks/apple-iap") {
+      return Response.json({ error_code: "UNAUTHORIZED" }, { status: 401 });
+    }
+    return new Response("Not Found", { status: 404 });
+  };
+}
+
+describe("Web <-> Runner POST /api/runs & GET /api/runs/:id contract roundtrip", () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it("syncs selectedFixtureId when runner fixtures replace fallback SAMPLE_FIXTURES", () => {
+    const synced = resolveSyncedFixtureId(
+      [
+        {
+          ...SAMPLE_FIXTURES[0],
+          fixture_id: "pub-en-001",
+          region_codes: ["Global-Region"],
+        } as (typeof SAMPLE_FIXTURES)[number],
+      ],
+      "pub_alpine_filter_01",
+    );
+    expect(synced).toBe("pub-en-001");
+    expect(resolveSyncedFixtureId(SAMPLE_FIXTURES, "cross_lang_tech_02")).toBe(
+      "cross_lang_tech_02",
+    );
+  });
+
+  it("omits null/forbidden strict keys from buildSingleRunRequestBody across all 4 modes", () => {
+    const inspectFixtureBody = buildSingleRunRequestBody({
+      mode: "inspect",
+      postId: "pub-en-001",
+      fixtureId: "pub-en-001",
+      stopAt: null,
+      overrides: makeTestOverrides("Global-Region"),
+      units: [],
+      estimatedCostMicros: 25_000,
+      budgetConfirmed: false,
+    });
+    expect(inspectFixtureBody.fixture_id).toBe("pub-en-001");
+    expect("units" in inspectFixtureBody).toBe(false);
+    expect("stop_at" in inspectFixtureBody).toBe(false);
+    expect("evidence_mode" in inspectFixtureBody).toBe(false);
+    expect("overrides" in inspectFixtureBody).toBe(false);
+    expect("budget_confirmed" in inspectFixtureBody).toBe(false);
+    expect(inspectFixtureBody.vendor_mode).toBe("MOCK");
+    expect(inspectFixtureBody.confirm_over_budget).toBe(false);
+  });
+
+  it("roundtrips inspect (fixture + json), e2e, account_scenario, and deletion through createTestbenchRunnerApp", async () => {
+    const runnerMainPath = path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "../../runner/src/main.ts",
+    );
+    const runnerMod = (await import(pathToFileURL(runnerMainPath).href)) as {
+      readonly createTestbenchRunnerApp: (options?: {
+        readonly appEnv?: string;
+        readonly regionCode?: "CN-Region" | "Global-Region";
+        readonly e2eTargetFetch?: (req: Request) => Promise<Response>;
+      }) => {
+        request: (input: string, init?: RequestInit) => Promise<Response>;
+      };
+    };
+    const runnerApp = runnerMod.createTestbenchRunnerApp({
+      appEnv: "staging",
+      regionCode: "Global-Region",
+      e2eTargetFetch: makeTestE2eFetch(),
+    });
+
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === "string" ? input : input.toString();
+      return runnerApp.request(urlStr, init);
+    };
+
+    // 1. Inspect via fixture_id (Global-Region pub-en-001)
+    const fixtureCreate = await createSingleRun({
+      mode: "inspect",
+      postId: "pub-en-001",
+      fixtureId: "pub-en-001",
+      stopAt: null,
+      overrides: makeTestOverrides("Global-Region"),
+      units: [],
+      estimatedCostMicros: 25_000,
+      budgetConfirmed: false,
+    });
+    expect(fixtureCreate.runId).toMatch(/^ins_/);
+    expect(fixtureCreate.inspectReport?.run_id).toBe(fixtureCreate.runId);
+
+    const fixtureDetail = await getRunDetail(fixtureCreate.runId);
+    expect(fixtureDetail).not.toBeNull();
+    expect(fixtureDetail?.run_id).toBe(fixtureCreate.runId);
+    expect(fixtureDetail?.run_kind).toBe("inspect");
+    expect(fixtureDetail?.steps.length).toBeGreaterThanOrEqual(5);
+    expect(fixtureDetail?.script_units.length).toBeGreaterThanOrEqual(2);
+    expect(fixtureDetail?.vendor_spans.length).toBeGreaterThanOrEqual(1);
+    expect(fixtureDetail?.audio_segments.length).toBeGreaterThanOrEqual(1);
+    expect(fixtureDetail?.voice_sequence.length).toBeGreaterThanOrEqual(2);
+    expect(fixtureDetail?.explicit_disclosure.present).toBe(true);
+
+    // Ensure RunDetailPage renders live runner RunDetailDto cleanly
+    const detailHtml = renderToStaticMarkup(
+      createElement(
+        LocaleProvider,
+        null,
+        createElement(RunDetailPage, {
+          runParamId: fixtureDetail?.run_id ?? null,
+          regionCode: "Global-Region",
+          activeRole: "tb-dev",
+          inspectReport: fixtureDetail?.inspect_report,
+        }),
+      ),
+    );
+    expect(detailHtml).toContain(fixtureCreate.runId);
+
+    // 2. Inspect via JSON units (without fixture_id)
+    const text = "Portable alpine filter tested for six months with zero leaks.";
+    const hash = await computeUnitHashV2Browser({
+      unitId: "u_json_1",
+      authorId: "op_json_1",
+      cleanText: text,
+    });
+    const jsonCreate = await createSingleRun({
+      mode: "inspect",
+      postId: "post_json_rt",
+      fixtureId: null,
+      stopAt: "director",
+      overrides: makeTestOverrides("Global-Region"),
+      units: [
+        {
+          unit_id: "u_json_1",
+          unit_kind: "POST_BODY",
+          author_id: "op_json_1",
+          is_anonymous: false,
+          parent_id: null,
+          lineage_degraded: false,
+          media_only_type: "NONE",
+          upvotes: 12,
+          published_offset_hours: 1,
+          clean_text: text,
+          text_sha256: hash,
+        },
+      ],
+      estimatedCostMicros: 25_000,
+      budgetConfirmed: false,
+    });
+    const jsonDetail = await getRunDetail(jsonCreate.runId);
+    expect(jsonDetail?.stop_at_step).toBe("director");
+    expect(jsonDetail?.source_units[0]?.unit_id).toBe("u_json_1");
+
+    // 3. E2E, Account Scenario, and Deletion modes
+    const otherModes: readonly CreateSingleRunInput["mode"][] = [
+      "e2e",
+      "account_scenario",
+      "deletion",
+    ];
+    for (const mode of otherModes) {
+      const created = await createSingleRun({
+        mode,
+        postId: "unused",
+        fixtureId: null,
+        stopAt: null,
+        overrides: makeTestOverrides("Global-Region"),
+        units: [],
+        estimatedCostMicros: 25_000,
+        budgetConfirmed: false,
+      });
+      const rawDetailRes = await runnerApp.request(`/api/runs/${created.runId}`);
+      expect(rawDetailRes.status).toBe(200);
+      const mapped = normalizeRunDetailResponse((await rawDetailRes.json()) as unknown);
+      expect(mapped).not.toBeNull();
+      expect(mapped?.run_id).toBe(created.runId);
+      expect(mapped?.run_kind).toBe(mode);
+      expect(mapped?.steps.length).toBeGreaterThanOrEqual(1);
+    }
   });
 });

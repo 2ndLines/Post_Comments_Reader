@@ -103,7 +103,10 @@ export function RunDetailPage({
     };
   }, [runParamId]);
 
-  const effectiveInspectReport = inspectReport ?? detail.inspect_report;
+  const effectiveInspectReport =
+    inspectReport && (!runParamId || inspectReport.run_id === runParamId)
+      ? inspectReport
+      : detail.inspect_report;
 
   async function handleRerun(): Promise<void> {
     setRerunning(true);

@@ -190,14 +190,16 @@ async function executeSingleRunRequest(params: {
   readonly estimatedCostMicros: number;
   readonly budgetConfirmed: boolean;
 }) {
-  const units = params.parsedUnits.map((u, idx) =>
-    normalizeUnitPayload(u, idx, params.unitDigests),
-  );
   const isFixture = params.inputTab === "fixture";
+  const units = isFixture
+    ? []
+    : params.parsedUnits.map((u, idx) => normalizeUnitPayload(u, idx, params.unitDigests));
+  const fixtureId =
+    isFixture && params.selectedFixtureId.trim().length > 0 ? params.selectedFixtureId : null;
   return createSingleRun({
     mode: params.launchMode,
     postId: isFixture ? params.selectedFixtureId : params.parsedPostId,
-    fixtureId: isFixture ? params.selectedFixtureId : null,
+    fixtureId,
     stopAt: params.stopAt,
     overrides: params.overrides,
     units,
@@ -475,6 +477,20 @@ function RunInputControlsCard(props: {
   );
 }
 
+export function resolveSyncedFixtureId(
+  visibleFixtures: readonly TestbenchFixtureSummary[],
+  currentId: string,
+): string {
+  if (visibleFixtures.length === 0) {
+    return currentId;
+  }
+  const exists = visibleFixtures.some((fix) => fix.fixture_id === currentId);
+  if (exists) {
+    return currentId;
+  }
+  return visibleFixtures[0]?.fixture_id ?? currentId;
+}
+
 export function SingleRunPage({
   appEnv,
   regionCode,
@@ -536,6 +552,13 @@ export function SingleRunPage({
     };
   }, [regionCode]);
 
+  useEffect(() => {
+    const nextId = resolveSyncedFixtureId(visibleFixtures, selectedFixtureId);
+    if (nextId !== selectedFixtureId) {
+      setSelectedFixtureId(nextId);
+    }
+  }, [visibleFixtures, selectedFixtureId]);
+
   const parsedJson = useMemo(() => parseUnitsFromJsonText(pastedJson), [pastedJson]);
 
   useEffect(() => {
@@ -576,7 +599,7 @@ export function SingleRunPage({
   const canLaunch =
     activeRole !== "tb-viewer" &&
     (!overBudgetCap || budgetConfirmed) &&
-    (inputTab === "fixture" || !parsedJson.error);
+    (inputTab === "fixture" ? selectedFixtureId.trim().length > 0 : !parsedJson.error);
 
   async function handleTriggerRun(): Promise<void> {
     if (overBudgetCap && !budgetConfirmed) {
