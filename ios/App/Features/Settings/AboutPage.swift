@@ -22,7 +22,16 @@ struct AboutPage: View {
         let documents = visibleDocuments
         ForEach(documents, id: \.self) { document in
           if document != documents.first { Divider().padding(.leading, 16) }
-          ListRow(label: document.title) { model.openDocument(document) }
+          if document == .algorithmFiling {
+            NavigationLink {
+              ModelFilingDisclosureView()
+            } label: {
+              ListRow(label: document.title, isNavigation: true)
+            }
+            .buttonStyle(.plain)
+          } else {
+            ListRow(label: document.title) { model.openDocument(document) }
+          }
         }
       }
     }

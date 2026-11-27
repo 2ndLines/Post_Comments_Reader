@@ -75,18 +75,88 @@ public actor LocalReadingCoordinator {
     return try await speechSynthesizer.synthesize(text: text, languageCode: line.languageCode)
   }
 
+  private struct HandoverLanguageContext {
+    let sourceLang: String?
+    let targetLanguage: TargetLanguageCode
+    let verbatimCodes: [String]
+    let perPostOverride: PerPostOverride
+  }
+
   /// The rest of a post after the cloud quota ran out mid-post. Every unit's text hash is checked
-  /// before anything is read.
+  /// before anything is read, and untranslated foreign handover units route through on-device translation.
   public func planQuotaHandover(
-    postId: String, handoverUnits: [HandoverUnit], targetLanguage: TargetLanguageCode
+    postId: String,
+    handoverUnits: [HandoverUnit],
+    targetLanguage: TargetLanguageCode,
+    passthroughLanguages: [TargetLanguageCode] = [],
+    perPostOverride: PerPostOverride = .auto,
+    sourceLangHint: String? = nil
   ) async throws -> [LocalSpeechLine] {
+    let post = try? await postStore.loadPost(postId: postId)
+    let context = HandoverLanguageContext(
+      sourceLang: Self.trimmedSourceLanguage(sourceLangHint ?? post?.detectedSourceLang),
+      targetLanguage: targetLanguage,
+      verbatimCodes: ([targetLanguage] + passthroughLanguages).map(\.rawValue),
+      perPostOverride: perPostOverride
+    )
     var lines: [LocalSpeechLine] = []
+    var emittedSkipNotice = false
+
     for unit in handoverUnits {
-      let text = try await integrityGate.verifyHandoverUnit(postId: postId, handoverUnit: unit)
-      lines.append(
-        LocalSpeechLine(text: text, languageCode: targetLanguage.rawValue, unitId: unit.unitId))
+      let verifiedText = try await integrityGate.verifyHandoverUnit(
+        postId: postId, handoverUnit: unit)
+      if let line = await buildHandoverSpeechLine(
+        unit: unit,
+        verifiedText: verifiedText,
+        context: context
+      ) {
+        lines.append(line)
+      } else if !emittedSkipNotice {
+        emittedSkipNotice = true
+        lines.append(
+          LocalSpeechLine(
+            text: Self.skipForeignNoticeText, languageCode: targetLanguage.rawValue, unitId: nil))
+      }
     }
     return lines
+  }
+
+  private func buildHandoverSpeechLine(
+    unit: HandoverUnit,
+    verifiedText: String,
+    context: HandoverLanguageContext
+  ) async -> LocalSpeechLine? {
+    let targetCode = context.targetLanguage.rawValue
+    let hasServerTranslation =
+      unit.utteranceKind == .crossLangTranslated && !(unit.translatedTtsText ?? "").isEmpty
+    if hasServerTranslation {
+      return LocalSpeechLine(text: verifiedText, languageCode: targetCode, unitId: unit.unitId)
+    }
+    let needsOnDeviceTranslation =
+      unit.utteranceKind == .crossLangTranslated
+      || (context.perPostOverride != .originalAudio
+        && context.sourceLang.map { !SpokenLanguage.code($0, isSpokenIn: context.verbatimCodes) }
+          == true)
+    guard needsOnDeviceTranslation else {
+      let spokenCode =
+        context.sourceLang.flatMap {
+          SpokenLanguage.code($0, isSpokenIn: context.verbatimCodes) ? $0 : nil
+        }
+        ?? targetCode
+      return LocalSpeechLine(text: verifiedText, languageCode: spokenCode, unitId: unit.unitId)
+    }
+    guard let sourceLang = context.sourceLang,
+      await textTranslator.isLanguagePackAvailable(from: sourceLang, to: targetCode)
+    else { return nil }
+    return LocalSpeechLine(
+      text: verifiedText, languageCode: targetCode, unitId: unit.unitId,
+      translateFromLang: sourceLang)
+  }
+
+  private static func trimmedSourceLanguage(_ raw: String?) -> String? {
+    guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty
+    else { return nil }
+    return trimmed
   }
 
   /// Picks the first post in the queue that can be read locally. Posts that cannot (missing, no

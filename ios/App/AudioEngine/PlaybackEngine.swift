@@ -20,12 +20,14 @@ public actor PlaybackEngine: PlaybackControlling {
   let positionStore: (any PlaybackPositionPersisting)?
   private let networkMonitor: any NetworkStatusMonitoring
   let clock: any AudioClock
+  let config: AudioRuntimeConfig
   let utteranceExecutor: PlaybackUtteranceExecutor
   let remotePostLoader: (@Sendable (String) async throws -> CanonicalPost?)?
 
   var session = PlaybackSessionModel()
   var timeline = PlaybackTimelineTracker()
   var languagePrefs = LanguagePreferences()
+  var activeDirectorPreferences = DirectorPreferences()
   var candidateLocalPostIds: [String] = []
   var playbackRate = 1.0
   var isLockScreenPrivacyEnabled = false
@@ -43,6 +45,9 @@ public actor PlaybackEngine: PlaybackControlling {
   var arrivedChapterCues: [ChapterOpenEvent] = []
   var trackFeed = TrackFeedCursor()
   var streamTask: Task<Void, Error>?
+  var slidingWindow = SlidingWindowCoordinatorState()
+  var pauseAbortTimerTask: Task<Void, Never>?
+  public internal(set) var pauseAbortedStreamCount = 0
 
   public init(
     postStore: any EncryptedPostStoring,
@@ -69,6 +74,7 @@ public actor PlaybackEngine: PlaybackControlling {
     self.positionStore = positionStore
     self.networkMonitor = networkMonitor
     self.clock = clock
+    self.config = config
     self.remotePostLoader = remotePostLoader
     self.utteranceExecutor = PlaybackUtteranceExecutor(
       integrityGate: integrityGate,
@@ -76,7 +82,6 @@ public actor PlaybackEngine: PlaybackControlling {
       mixer: mixer,
       clock: clock
     )
-    _ = config
   }
 
   public func configureLanguagePreferences(_ prefs: LanguagePreferences) { languagePrefs = prefs }
@@ -151,8 +156,10 @@ public actor PlaybackEngine: PlaybackControlling {
     try await postStore.savePost(post, nowEpochMs: await clock.nowEpochMs())
     guard generation == activeGeneration else { return }
     timeline.resetForPost(post)
+    activeDirectorPreferences = preferences
     await persistCurrentSubtitleIfChanged(explicitUnitId: startUnitId)
     session.phase = .streaming
+    if session.intent == .paused { startPauseAbortTimer(generation: generation) }
     await mixer.setPlaybackRate(playbackRate)
     await publishNowPlayingMetadata()
     try await runCloudStream(
@@ -165,6 +172,7 @@ public actor PlaybackEngine: PlaybackControlling {
     activeGeneration &+= 1
     let generation = activeGeneration
     session.begin(postId: postId, intent: intent)
+    resetSlidingWindowForNewSession()
     streamTask?.cancel()
     streamTask = nil
     sessionEpoch &+= 1

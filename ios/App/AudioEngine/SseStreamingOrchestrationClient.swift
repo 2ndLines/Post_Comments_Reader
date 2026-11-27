@@ -7,7 +7,7 @@ public struct OrchestrationStreamItem: Sendable, Equatable {
 }
 
 /// Incremental SSE client for /v2/streams/orchestrate with 500ms tuning earcon hook,
-/// lossless resume_cursor reconnection, and local-only SAME_LANG_VERBATIM text binding.
+/// lossless resume_cursor reconnection, window cursor tracking, and SAME_LANG_VERBATIM binding.
 public actor SseStreamingOrchestrationClient {
   private let router: RegionalEndpointRouter
   private let signer: RequestHmacSigner
@@ -18,14 +18,13 @@ public actor SseStreamingOrchestrationClient {
   private let regionProvider: (@Sendable () async -> RegionCode)?
 
   private var ephemeralTaskId: String?
-  /// Every seq up to this one is acknowledged. After a jump utterances arrive out of seq order, so
-  /// the cursor never claims a seq that is still missing: the server replays everything after it.
   private var lastAckUtteranceSeq = 0
   private var ackedSeqsAboveCursor: Set<Int> = []
-  /// Seqs already handed to the consumer; replays after a resume are deduplicated against them.
   private var yieldedUtteranceSeqs: Set<Int> = []
   private var cards: [TranscriptCardEntry] = []
   private var sawFirstAudio = false
+  private var controllerEpoch = 1
+  private var demandRevision = 1
 
   public init(
     router: RegionalEndpointRouter,
@@ -53,8 +52,25 @@ public actor SseStreamingOrchestrationClient {
     }
   }
 
-  public func transcriptCards() -> [TranscriptCardEntry] {
-    cards
+  @discardableResult
+  public func advanceDemandRevision() -> Int {
+    demandRevision += 1
+    return demandRevision
+  }
+
+  public func currentControllerEpoch() -> Int { controllerEpoch }
+  public func currentDemandRevision() -> Int { demandRevision }
+  public func currentLastAckUtteranceSeq() -> Int { lastAckUtteranceSeq }
+  public func transcriptCards() -> [TranscriptCardEntry] { cards }
+
+  public func syncWindowPaused(_ paused: WindowPausedEvent) {
+    if ephemeralTaskId == nil {
+      ephemeralTaskId = paused.resumeCursor.ephemeralTaskId
+    }
+    controllerEpoch = max(
+      controllerEpoch, max(paused.controllerEpoch, paused.resumeCursor.controllerEpoch))
+    demandRevision = max(
+      demandRevision, max(paused.demandRevision, paused.resumeCursor.demandRevision))
   }
 
   public func resetSession() {
@@ -64,6 +80,8 @@ public actor SseStreamingOrchestrationClient {
     yieldedUtteranceSeqs = []
     cards = []
     sawFirstAudio = false
+    controllerEpoch = 1
+    demandRevision = 1
   }
 
   public nonisolated func streamOrchestration(
@@ -76,21 +94,13 @@ public actor SseStreamingOrchestrationClient {
     onTuningWaitEarconRequired: (@Sendable () async -> Void)? = nil
   ) -> AsyncThrowingStream<OrchestrationStreamItem, Error> {
     let params = StreamRequestParameters(
-      post: post,
-      languagePrefs: languagePrefs,
-      directorPrefs: directorPrefs,
-      tokenRegion: tokenRegion,
-      startUnitId: startUnitId,
-      continuesSession: continuesSession
-    )
+      post: post, languagePrefs: languagePrefs, directorPrefs: directorPrefs,
+      tokenRegion: tokenRegion, startUnitId: startUnitId, continuesSession: continuesSession)
     return AsyncThrowingStream { continuation in
       let task = Task {
         do {
           try await self.runStreamingLoop(
-            params: params,
-            onTuningWait: onTuningWaitEarconRequired,
-            continuation: continuation
-          )
+            params: params, onTuningWait: onTuningWaitEarconRequired, continuation: continuation)
           continuation.finish()
         } catch {
           continuation.finish(throwing: error)
@@ -105,7 +115,6 @@ public actor SseStreamingOrchestrationClient {
     onTuningWait: (@Sendable () async -> Void)?,
     continuation: AsyncThrowingStream<OrchestrationStreamItem, Error>.Continuation
   ) async throws {
-    // A jump continues the session it moves: same task id, cursor and cards.
     if !params.continuesSession || ephemeralTaskId == nil {
       resetSession()
     } else {
@@ -118,10 +127,7 @@ public actor SseStreamingOrchestrationClient {
     while true {
       do {
         try await executeSingleAttempt(
-          params: params,
-          tuningTask: tuningTask,
-          continuation: continuation
-        )
+          params: params, tuningTask: tuningTask, continuation: continuation)
         return
       } catch let error where isRetryableDrop(error) && attempts < config.maxReconnectAttempts {
         attempts += 1
@@ -142,34 +148,33 @@ public actor SseStreamingOrchestrationClient {
     for try await chunk in await transport.openSseStream(url: url, headers: headers, body: body) {
       for event in try parser.feed(chunk) {
         try await emitParsedEvent(
-          event,
-          postId: params.post.postId,
-          tuningTask: tuningTask,
-          continuation: continuation
-        )
+          event, postId: params.post.postId, tuningTask: tuningTask, continuation: continuation)
       }
     }
     for event in try parser.flushTrailing() {
       try await emitParsedEvent(
-        event,
-        postId: params.post.postId,
-        tuningTask: tuningTask,
-        continuation: continuation
-      )
+        event, postId: params.post.postId, tuningTask: tuningTask, continuation: continuation)
     }
   }
 
   private func encodeSignedBody(params: StreamRequestParameters) throws -> Data {
     let cursor =
       ephemeralTaskId != nil
-      ? ResumeCursorWire(ephemeralTaskId: ephemeralTaskId, lastAckUtteranceSeq: lastAckUtteranceSeq)
+      ? ResumeCursorWire(
+        ephemeralTaskId: ephemeralTaskId,
+        lastAckUtteranceSeq: lastAckUtteranceSeq,
+        controllerEpoch: controllerEpoch,
+        demandRevision: demandRevision
+      )
       : nil
     let payload = OrchestrateRequestWire(
       post: params.post,
       languagePrefs: params.languagePrefs,
       directorPrefs: params.directorPrefs,
       resumeCursor: cursor,
-      startUnitId: params.startUnitId
+      startUnitId: params.startUnitId,
+      controllerEpoch: controllerEpoch,
+      demandRevision: demandRevision
     )
     return try JSONEncoder().encode(payload)
   }
@@ -179,12 +184,8 @@ public actor SseStreamingOrchestrationClient {
     let effectiveRegion: RegionCode =
       if let regionProvider { await regionProvider() } else { router.homeRegion }
     return await signer.signRequestAsync(
-      method: "POST",
-      path: "/v2/streams/orchestrate",
-      region: effectiveRegion,
-      nowEpochMs: nowMs,
-      body: body
-    )
+      method: "POST", path: "/v2/streams/orchestrate", region: effectiveRegion,
+      nowEpochMs: nowMs, body: body)
   }
 
   private func emitParsedEvent(
@@ -193,9 +194,7 @@ public actor SseStreamingOrchestrationClient {
     tuningTask: Task<Void, Never>?,
     continuation: AsyncThrowingStream<OrchestrationStreamItem, Error>.Continuation
   ) async throws {
-    if case .sessionMeta(let meta) = event {
-      ephemeralTaskId = meta.ephemeralTaskId
-    }
+    syncEpochAndRevision(from: event)
     var card: TranscriptCardEntry?
     if case .utteranceReady(let utt) = event {
       guard yieldedUtteranceSeqs.insert(utt.utteranceSeq).inserted else { return }
@@ -211,6 +210,25 @@ public actor SseStreamingOrchestrationClient {
     continuation.yield(OrchestrationStreamItem(event: event, transcriptCard: card))
   }
 
+  private func syncEpochAndRevision(from event: SseStreamEvent) {
+    switch event {
+    case .sessionMeta(let meta):
+      ephemeralTaskId = meta.ephemeralTaskId
+      controllerEpoch = max(controllerEpoch, meta.controllerEpoch)
+      demandRevision = max(demandRevision, meta.demandRevision)
+    case .windowPaused(let paused):
+      syncWindowPaused(paused)
+    case .meteringCheckpoint(let ckpt):
+      controllerEpoch = max(controllerEpoch, ckpt.controllerEpoch)
+      demandRevision = max(demandRevision, ckpt.demandRevision)
+    case .quotaExhaustedHandover(let handover):
+      controllerEpoch = max(controllerEpoch, handover.controllerEpoch)
+      demandRevision = max(demandRevision, handover.demandRevision)
+    case .videoChapterDirective, .chapterOpen, .utteranceReady:
+      break
+    }
+  }
+
   private func startTuningEarconTimer(callback: (@Sendable () async -> Void)?)
     -> Task<Void, Never>?
   {
@@ -218,21 +236,12 @@ public actor SseStreamingOrchestrationClient {
     let thresholdMs = config.tuningWaitEarconThresholdMs
     let activeClock = clock
     return Task {
-      do {
-        try await activeClock.sleepMs(thresholdMs)
-        if !Task.isCancelled {
-          await callback()
-        }
-      } catch {
-        // Cancelled before threshold
-      }
+      try? await activeClock.sleepMs(thresholdMs)
+      if !Task.isCancelled { await callback() }
     }
   }
 
   private func isRetryableDrop(_ error: Error) -> Bool {
-    if let engineErr = error as? AudioEngineError {
-      return engineErr == .streamInterrupted
-    }
-    return false
+    (error as? AudioEngineError) == .streamInterrupted
   }
 }

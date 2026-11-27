@@ -22,6 +22,8 @@ public struct AudioRuntimeConfig: Sendable, Equatable {
   public let hedgedFailoverSwitchMaxMs: Double
   public let maxReconnectAttempts: Int
   public let minOfflineInfoGraphemes: Int
+  public let lowWaterBufferSec: Double
+  public let pauseAbortTimeoutSec: Double
 
   public init(
     nBrief: Int = 3,
@@ -42,7 +44,9 @@ public struct AudioRuntimeConfig: Sendable, Equatable {
     tuningWaitEarconThresholdMs: Int = 500,
     hedgedFailoverSwitchMaxMs: Double = 50.0,
     maxReconnectAttempts: Int = 3,
-    minOfflineInfoGraphemes: Int = 4
+    minOfflineInfoGraphemes: Int = 4,
+    lowWaterBufferSec: Double = 8.0,
+    pauseAbortTimeoutSec: Double = 20.0
   ) {
     self.nBrief = max(1, nBrief)
     self.tHedgeMs = max(50, tHedgeMs)
@@ -63,6 +67,8 @@ public struct AudioRuntimeConfig: Sendable, Equatable {
     self.hedgedFailoverSwitchMaxMs = max(1.0, hedgedFailoverSwitchMaxMs)
     self.maxReconnectAttempts = max(0, maxReconnectAttempts)
     self.minOfflineInfoGraphemes = max(2, minOfflineInfoGraphemes)
+    self.lowWaterBufferSec = max(0.5, lowWaterBufferSec)
+    self.pauseAbortTimeoutSec = max(0.5, pauseAbortTimeoutSec)
   }
 
   public static func loadFromContractJson(_ data: Data) throws -> AudioRuntimeConfig {
@@ -82,7 +88,9 @@ public struct AudioRuntimeConfig: Sendable, Equatable {
       unbookmarkedRetentionDays: raw.clientLimits.unbookmarkedRetentionDays,
       audioPreloadBufferSec: raw.clientLimits.audioPreloadBufferSec,
       prevGuardSec: raw.clientLimits.prevGuardSec,
-      rewindStepSec: raw.clientLimits.rewindStepSec
+      rewindStepSec: raw.clientLimits.rewindStepSec,
+      lowWaterBufferSec: raw.clientLimits.lowWaterBufferSec ?? 8.0,
+      pauseAbortTimeoutSec: raw.clientLimits.pauseAbortTimeoutSec ?? 20.0
     )
   }
 }
@@ -122,6 +130,8 @@ private struct ContractClientLimitParams: Decodable {
   let audioPreloadBufferSec: Double
   let prevGuardSec: Double
   let rewindStepSec: Double
+  let lowWaterBufferSec: Double?
+  let pauseAbortTimeoutSec: Double?
 
   enum CodingKeys: String, CodingKey {
     case audioLruMaxBytes = "audio_lru_max_bytes"
@@ -129,6 +139,8 @@ private struct ContractClientLimitParams: Decodable {
     case audioPreloadBufferSec = "audio_preload_buffer_sec"
     case prevGuardSec = "prev_guard_sec"
     case rewindStepSec = "rewind_step_sec"
+    case lowWaterBufferSec = "low_water_buffer_sec"
+    case pauseAbortTimeoutSec = "pause_abort_timeout_sec"
   }
 }
 

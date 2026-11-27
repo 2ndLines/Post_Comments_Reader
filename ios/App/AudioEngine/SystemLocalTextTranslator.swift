@@ -1,52 +1,109 @@
 import Foundation
 import Translation
 
-/// On-device translation executor backed by Apple's Translation framework.
-///
-/// It translates only between languages whose packs are already downloaded on the device
-/// (`LanguageAvailability.Status.installed`): the local route runs exactly when the cloud cannot be
-/// used, often without a network, and a UI-less session cannot ask to download a pack. Anything
-/// else reports "pack unavailable", and the local route skips the post with a spoken notice
-/// instead of reading foreign text untranslated.
-///
-/// `TranslationSession(installedSource:target:)` (no SwiftUI view needed) requires iOS 26; on
-/// earlier systems every pair is unavailable. The framework is weak-linked by the toolchain, so
-/// the app still launches on iOS 16-17, where it does not exist.
-///
-/// Sessions and availability objects are not `Sendable`: each call creates its own and never lets
-/// it escape, so nothing is shared across isolation domains. Text is never logged.
+/// Injectable iOS 18.0+ offline translation executor protocol so callers can bind a SwiftUI
+/// `.translationTask` `TranslationSession` on iOS 18.0+ or inject a deterministic offline model.
+public protocol OfflineTranslationExecuting: Sendable {
+  func isLanguagePairInstalled(source: Locale.Language, target: Locale.Language) async -> Bool
+  func translateInstalled(
+    text: String,
+    source: Locale.Language,
+    target: Locale.Language
+  ) async throws -> String
+}
+
+/// Closure-backed adapter conforming to `OfflineTranslationExecuting` for iOS 18.0+ offline fallback.
+public struct OfflineTranslationExecutor: OfflineTranslationExecuting, Sendable {
+  private let availabilityHandler: @Sendable (Locale.Language, Locale.Language) async -> Bool
+  private let translateHandler:
+    @Sendable (String, Locale.Language, Locale.Language) async throws -> String
+
+  public init(
+    isLanguagePairInstalled:
+      @escaping @Sendable (Locale.Language, Locale.Language) async -> Bool,
+    translate:
+      @escaping @Sendable (String, Locale.Language, Locale.Language) async throws -> String
+  ) {
+    self.availabilityHandler = isLanguagePairInstalled
+    self.translateHandler = translate
+  }
+
+  public func isLanguagePairInstalled(
+    source: Locale.Language,
+    target: Locale.Language
+  ) async -> Bool {
+    await availabilityHandler(source, target)
+  }
+
+  public func translateInstalled(
+    text: String,
+    source: Locale.Language,
+    target: Locale.Language
+  ) async throws -> String {
+    try await translateHandler(text, source, target)
+  }
+}
+
+/// On-device translation executor backed by Apple's iOS 18.0+ `Translation` framework
+/// (`LanguageAvailability` + `TranslationSession(installedSource:target:)` where SDK-available)
+/// alongside an optional injectable `OfflineTranslationExecuting` fallback.
 public struct SystemLocalTextTranslator: LocalTextTranslating {
-  public init() {}
+  private let fallbackExecutor: (any OfflineTranslationExecuting)?
+
+  public init(fallbackExecutor: (any OfflineTranslationExecuting)? = nil) {
+    self.fallbackExecutor = fallbackExecutor
+  }
 
   public func isLanguagePackAvailable(from sourceLang: String, to targetLang: String) async
     -> Bool
   {
-    guard #available(iOS 26.0, *) else { return false }
     let (source, target) = Self.languages(from: sourceLang, to: targetLang)
     guard source.minimalIdentifier != target.minimalIdentifier else { return false }
-    return await LanguageAvailability().status(from: source, to: target) == .installed
+    if let fallbackExecutor,
+      await fallbackExecutor.isLanguagePairInstalled(source: source, target: target)
+    {
+      return true
+    }
+    let status = await LanguageAvailability().status(from: source, to: target)
+    guard status == .installed else { return false }
+    if #available(iOS 26.0, *) { return true }
+    return fallbackExecutor != nil
   }
 
   public func translate(text: String, from sourceLang: String, to targetLang: String) async throws
     -> String
   {
-    guard #available(iOS 26.0, *) else {
-      throw AudioEngineError.offlineTranslationPackUnavailable(
-        sourceLang: sourceLang, targetLang: targetLang)
-    }
     let (source, target) = Self.languages(from: sourceLang, to: targetLang)
-    let session = TranslationSession(installedSource: source, target: target)
-    do {
-      return try await session.translate(text).targetText
-    } catch {
-      // Pack removed meanwhile, unsupported pair, or unreadable text: the caller skips the line.
+    guard source.minimalIdentifier != target.minimalIdentifier else {
       throw AudioEngineError.offlineTranslationPackUnavailable(
         sourceLang: sourceLang, targetLang: targetLang)
     }
+    if let fallbackExecutor,
+      await fallbackExecutor.isLanguagePairInstalled(source: source, target: target)
+    {
+      do {
+        return try await fallbackExecutor.translateInstalled(
+          text: text, source: source, target: target)
+      } catch {
+        throw AudioEngineError.offlineTranslationPackUnavailable(
+          sourceLang: sourceLang, targetLang: targetLang)
+      }
+    }
+    if #available(iOS 26.0, *) {
+      let session = TranslationSession(installedSource: source, target: target)
+      do {
+        return try await session.translate(text).targetText
+      } catch {
+        throw AudioEngineError.offlineTranslationPackUnavailable(
+          sourceLang: sourceLang, targetLang: targetLang)
+      }
+    }
+    throw AudioEngineError.offlineTranslationPackUnavailable(
+      sourceLang: sourceLang, targetLang: targetLang)
   }
 
   /// BCP-47 codes as the app stores them ("zh-CN", "en-US", "ja-JP") to framework languages.
-  static func languages(from sourceLang: String, to targetLang: String)
+  public static func languages(from sourceLang: String, to targetLang: String)
     -> (source: Locale.Language, target: Locale.Language)
   {
     (Locale.Language(identifier: sourceLang), Locale.Language(identifier: targetLang))

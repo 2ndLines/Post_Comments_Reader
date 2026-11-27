@@ -13,12 +13,13 @@ enum QuotaCopy {
   static func upgradeTo(_ tier: String) -> String { String(appLocalized: "升级为 \(tier)") }
   static var localHandover: String { String(appLocalized: "本月合成时长已用完，本篇改用本机语音朗读") }
   static var subscriptionTitle: String { String(appLocalized: "订阅管理") }
+  static var usageGuideTitle: String { String(appLocalized: "额度消耗参考说明") }
 
   static var allStrings: [String] {
     [
       gateTitle, nextMonth, canReadLocally, cannotReadLocally, upgrade, localReading, cancel,
       localUnavailable, proRestore, localHandover,
-      subscriptionTitle,
+      subscriptionTitle, usageGuideTitle,
     ]
   }
 }

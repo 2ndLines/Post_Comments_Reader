@@ -8,14 +8,42 @@ struct CloudStreamRequest: Sendable {
   let continuesSession: Bool
 }
 
-/// The cloud stream of a post session. A session may run several streams: the first one, and one
-/// per jump that continues it (`moveTrack`). Each runs in `streamTask` so a jump can drop it
-/// at once instead of waiting for its next event.
+/// The cloud stream of a post session. A session may run several streams: the initial window,
+/// low-water continuations after `window_paused` or pause-timeout abort, and jumps (`moveTrack`).
 extension PlaybackEngine {
   func runCloudStream(
     post: CanonicalPost, preferences: DirectorPreferences, startUnitId: String?,
     continuesSession: Bool, generation: UInt64
   ) async throws {
+    var nextStartUnitId = startUnitId
+    var isContinuation = continuesSession
+    while generation == activeGeneration {
+      let completedNormally = try await runSingleCloudWindow(
+        post: post, preferences: preferences, startUnitId: nextStartUnitId,
+        continuesSession: isContinuation, generation: generation)
+      guard completedNormally, generation == activeGeneration else { return }
+      if slidingWindow.isAwaitingWindowContinuation {
+        queueVerifiedAudio()
+        await pumpRendering(generation: generation)
+        guard await shouldContinueImmediatelyAfterWindowClose(generation: generation) else {
+          return
+        }
+        slidingWindow.isAwaitingWindowContinuation = false
+        slidingWindow.wasAbortedByPauseTimeout = false
+        _ = await sseClient.advanceDemandRevision()
+        nextStartUnitId = nil
+        isContinuation = true
+        continue
+      }
+      await finalizeCompletedCloudStream(generation: generation)
+      return
+    }
+  }
+
+  private func runSingleCloudWindow(
+    post: CanonicalPost, preferences: DirectorPreferences, startUnitId: String?,
+    continuesSession: Bool, generation: UInt64
+  ) async throws -> Bool {
     streamTask?.cancel()
     trackFeed.beginRun()
     let epoch = sessionEpoch
@@ -32,17 +60,27 @@ extension PlaybackEngine {
       } onCancel: {
         task.cancel()
       }
-      if generation == activeGeneration, session.phase == .streaming {
-        session.phase = .finished
-        queueVerifiedAudio()  // the stream is closed: gaps it never filled are passed over
-        queueTrailingChapterCues()
-        await pumpRendering(generation: generation)  // flushes a trailing chapter cue
-      }
+      clearStreamTaskIfMatching(task)
+      return !task.isCancelled
     } catch let err as AudioEngineError {
-      guard generation == activeGeneration else { return }
+      clearStreamTaskIfMatching(task)
+      guard generation == activeGeneration, !task.isCancelled else { return false }
       try await handleStreamFailure(err, postId: post.postId, generation: generation)
+      return false
     } catch is CancellationError {
-      return
+      clearStreamTaskIfMatching(task)
+      return false
+    }
+  }
+
+  private func finalizeCompletedCloudStream(generation: UInt64) async {
+    cancelPauseAbortTimer()
+    slidingWindow.clearPendingContinuation()
+    if generation == activeGeneration, session.phase == .streaming {
+      session.phase = .finished
+      queueVerifiedAudio()
+      queueTrailingChapterCues()
+      await pumpRendering(generation: generation)
     }
   }
 
@@ -57,10 +95,12 @@ extension PlaybackEngine {
       onTuningWaitEarconRequired: { await activeMixer.playEarcon(.tuningWait) }
     )
     for try await item in stream {
-      guard generation == activeGeneration, !Task.isCancelled else { return }
+      try Task.checkCancellation()
+      guard generation == activeGeneration else { return }
       try await handleStreamEvent(
         item.event, postId: post.postId, epoch: epoch, generation: generation)
     }
+    try Task.checkCancellation()
   }
 
   private func handleStreamEvent(
@@ -72,21 +112,27 @@ extension PlaybackEngine {
     case .videoChapterDirective:
       break
     case .chapterOpen(let chapter):
-      // The cue is rendered into the lead-in of the utterance that follows it.
       arrivedChapterCues.append(chapter)
     case .utteranceReady(let utt):
-      let verified = try await utteranceExecutor.verifyAndStash(utterance: utt, postId: postId)
-      // Kept even if a jump started meanwhile: the SSE client will not deliver this seq again.
-      guard epoch == sessionEpoch else { return }
-      await sseClient.acknowledgeUtterance(seq: utt.utteranceSeq)
-      storeVerified(verified)
-      guard generation == activeGeneration else { return }
-      queueVerifiedAudio()
-      await pumpRendering(generation: generation)
+      try await processVerifiedUtterance(utt, postId: postId, epoch: epoch, generation: generation)
+    case .windowPaused(let paused):
+      await handleWindowPaused(paused, generation: generation)
     case .meteringCheckpoint(let ckpt):
       timeline.applyCheckpoint(ckpt)
     case .quotaExhaustedHandover(let handover):
       try await handleQuotaHandover(handover, postId: postId, generation: generation)
     }
+  }
+
+  private func processVerifiedUtterance(
+    _ utt: UtteranceReadyEvent, postId: String, epoch: UInt64, generation: UInt64
+  ) async throws {
+    let verified = try await utteranceExecutor.verifyAndStash(utterance: utt, postId: postId)
+    guard epoch == sessionEpoch else { return }
+    await sseClient.acknowledgeUtterance(seq: utt.utteranceSeq)
+    storeVerified(verified)
+    guard generation == activeGeneration else { return }
+    queueVerifiedAudio()
+    await pumpRendering(generation: generation)
   }
 }

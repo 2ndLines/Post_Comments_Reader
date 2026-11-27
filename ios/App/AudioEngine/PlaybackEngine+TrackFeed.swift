@@ -43,6 +43,8 @@ extension PlaybackEngine {
   func moveTrack(toUnitId unitId: String, preferences: DirectorPreferences) async throws {
     activeGeneration &+= 1
     let generation = activeGeneration
+    resetSlidingWindowForNewSession()
+    activeDirectorPreferences = preferences
     streamTask?.cancel()
     streamTask = nil
     arrivedChapterCues = []
@@ -65,6 +67,7 @@ extension PlaybackEngine {
     guard let post = try? await resolveLocalOrRemotePost(postId: timeline.activePostId ?? ""),
       generation == activeGeneration
     else { return }
+    _ = await sseClient.advanceDemandRevision()
     session.phase = .streaming
     try await runCloudStream(
       post: post, preferences: preferences, startUnitId: unitId, continuesSession: true,

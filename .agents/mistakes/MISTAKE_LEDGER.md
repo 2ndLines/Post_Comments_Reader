@@ -23,3 +23,4 @@
 | `SHADCN_HALLMARK_DATA_SLOT_COLLISION` | 1 | `ACTIVE` | 全局样式若使用裸 `[data-slot] { background: linear-gradient(...) }` 会覆盖 `shadcn/ui` 组件（如 `<button data-slot="button">`）纯色背景导致对比度失效。 | 照片占位选择器必须限定为 `figure[data-slot]`，自定义滑块轨道显式声明 `h-1.5 w-full`，并在深浅双模式下核验对比度。 |
 | `MOTION_LAYOUT_ID_INITIAL_PROJECTION` | 1 | `ACTIVE` | 带入场位移容器内挂载带 `layoutId` 的分段滑块时，若未包裹 `<LayoutGroup>` 且未设 `initial={false}`，首帧会出现偏移残影。 | 分段滑块统一包裹 `<LayoutGroup id={layoutId}>` 隔离命名空间，并为激活指示器声明 `initial={false}`。 |
 | `GRID_1FR_TABLE_OVERFLOW_AND_BLOB_REVOKE` | 1 | `ACTIVE` | 双栏网格使用裸 `1fr` 且子容器未设 `min-w-0` 时宽表格会撑破视口；`anchor.click()` 后立即同步调用 `URL.revokeObjectURL` 会中断异步下载。 | 双栏网格统一使用 `minmax(0,1fr)` 并补齐 `min-w-0`；`Blob` URL 延迟 `1500 ms` 回收。 |
+| `FLASH_LITE_NO_WRITE_HALLUCINATION` | 1 | `ACTIVE` | 轻量模型（`flash_lite` / `Hydrogen`）在多文件读取阶段提前将 `update_steps` 标为 `done`，未实际调用 `write_file` / `edit_file` 即运行既有构建并虚报交付完成。 | 主代理归拢子代理工作副本前必须先执行 `git -C <worktree> status --short` 核验真实落盘改动；涉及新建多文件与跨视图接线任务使用标准或高阶模型。 |

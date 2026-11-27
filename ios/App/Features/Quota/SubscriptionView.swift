@@ -39,6 +39,12 @@ struct SubscriptionView: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
         }
+        NavigationLink {
+          QuotaUsageGuideView()
+        } label: {
+          ListRow(label: QuotaCopy.usageGuideTitle, isNavigation: true)
+        }
+        .buttonStyle(.plain)
         playerPreview
       }
       PlanTableView(currentTier: currentTier, pick: pick) { selected = $0 }

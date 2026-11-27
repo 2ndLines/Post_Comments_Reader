@@ -1,36 +1,6 @@
 import Foundation
 import SharedKit
 
-public struct ComplianceFlags: Codable, Sendable, Equatable {
-  public let aiGeneratedDisclosure: Bool
-  public let deepSynthesisWatermark: Bool
-
-  enum CodingKeys: String, CodingKey {
-    case aiGeneratedDisclosure = "ai_generated_disclosure"
-    case deepSynthesisWatermark = "deep_synthesis_watermark"
-  }
-}
-
-public struct SessionMetaEvent: Codable, Sendable, Equatable {
-  public let ephemeralTaskId: String
-  public let detectedSourceLang: String
-  public let effectiveTargetLang: TargetLanguageCode
-  public let needTranslation: Bool
-  public let effectiveCacheDomain: CacheDomain
-  public let complianceFlags: ComplianceFlags
-  public let overrideRejectedReason: String?
-
-  enum CodingKeys: String, CodingKey {
-    case ephemeralTaskId = "ephemeral_task_id"
-    case detectedSourceLang = "detected_source_lang"
-    case effectiveTargetLang = "effective_target_lang"
-    case needTranslation = "need_translation"
-    case effectiveCacheDomain = "effective_cache_domain"
-    case complianceFlags = "compliance_flags"
-    case overrideRejectedReason = "override_rejected_reason"
-  }
-}
-
 public enum VideoChapterDirective: String, Codable, Sendable, Equatable {
   case none = "NONE"
   case skipBgm = "SKIP_BGM"
@@ -106,6 +76,29 @@ public struct UtteranceReadyEvent: Sendable, Equatable {
   public let pauseBeforeMs: Int
   public let audioDescriptor: AudioDescriptor
   public let payload: UtterancePayload
+  public let serverTextSha256: String?
+
+  public init(
+    utteranceSeq: Int,
+    utteranceId: String,
+    chapterId: String,
+    voiceSlot: String,
+    emotion: EmotionTag,
+    pauseBeforeMs: Int,
+    audioDescriptor: AudioDescriptor,
+    payload: UtterancePayload,
+    serverTextSha256: String? = nil
+  ) {
+    self.utteranceSeq = utteranceSeq
+    self.utteranceId = utteranceId
+    self.chapterId = chapterId
+    self.voiceSlot = voiceSlot
+    self.emotion = emotion
+    self.pauseBeforeMs = pauseBeforeMs
+    self.audioDescriptor = audioDescriptor
+    self.payload = payload
+    self.serverTextSha256 = serverTextSha256
+  }
 
   public var utteranceKind: UtteranceKind {
     switch payload {
@@ -136,20 +129,8 @@ public struct UtteranceReadyEvent: Sendable, Equatable {
   }
 
   public var translatedTtsText: String? {
-    if case .crossLangTranslated(_, _, let text) = payload {
-      return text
-    }
+    if case .crossLangTranslated(_, _, let text) = payload { return text }
     return nil
-  }
-}
-
-public struct MeteringCheckpointEvent: Codable, Sendable, Equatable {
-  public let billedStandardDurationMs: Int
-  public let remainingQuotaMs: Int
-
-  enum CodingKeys: String, CodingKey {
-    case billedStandardDurationMs = "billed_standard_duration_ms"
-    case remainingQuotaMs = "remaining_quota_ms"
   }
 }
 
@@ -167,23 +148,12 @@ public struct HandoverUnit: Codable, Sendable, Equatable {
   }
 }
 
-public struct QuotaExhaustedHandoverEvent: Codable, Sendable, Equatable {
-  public let completedUtteranceSeq: Int
-  public let remainingQuotaMs: Int
-  public let handoverUnits: [HandoverUnit]
-
-  enum CodingKeys: String, CodingKey {
-    case completedUtteranceSeq = "completed_utterance_seq"
-    case remainingQuotaMs = "remaining_quota_ms"
-    case handoverUnits = "handover_units"
-  }
-}
-
 public enum SseStreamEvent: Sendable, Equatable {
   case sessionMeta(SessionMetaEvent)
   case videoChapterDirective(VideoChapterDirectiveEvent)
   case chapterOpen(ChapterOpenEvent)
   case utteranceReady(UtteranceReadyEvent)
+  case windowPaused(WindowPausedEvent)
   case meteringCheckpoint(MeteringCheckpointEvent)
   case quotaExhaustedHandover(QuotaExhaustedHandoverEvent)
 }

@@ -23,6 +23,10 @@ public final class SystemWebKitContainer: NSObject, WebPageContainerProtocol {
     view.navigationDelegate = self
   }
 
+  public var usesNonPersistentDataStore: Bool {
+    get async { !(dataStore?.isPersistent ?? false) }
+  }
+
   public func injectMemoryCookies(_ cookies: [HTTPCookiePayload]) async {
     guard let store = dataStore else { return }
     let httpStore = store.httpCookieStore
@@ -36,9 +40,30 @@ public final class SystemWebKitContainer: NSObject, WebPageContainerProtocol {
       if item.isSecure {
         props[.secure] = "TRUE"
       }
-      if let cookie = HTTPCookie(properties: props) {
-        await httpStore.setCookie(cookie)
+      if item.isHTTPOnly {
+        props[HTTPCookiePropertyKey("HttpOnly")] = "TRUE"
       }
+      if let httpCookie = HTTPCookie(properties: props) {
+        await httpStore.setCookie(httpCookie)
+      }
+    }
+  }
+
+  public func extractCookies(forDomain domain: String) async -> [HTTPCookiePayload] {
+    guard let store = dataStore else { return [] }
+    let allCookies = await store.httpCookieStore.allCookies()
+    return allCookies.compactMap { cookie in
+      guard Self.matchesCookieDomain(cookieDomain: cookie.domain, targetDomain: domain) else {
+        return nil
+      }
+      return HTTPCookiePayload(
+        name: cookie.name,
+        value: cookie.value,
+        domain: cookie.domain,
+        path: cookie.path,
+        isSecure: cookie.isSecure,
+        isHTTPOnly: cookie.isHTTPOnly
+      )
     }
   }
 
@@ -92,18 +117,45 @@ public final class SystemWebKitContainer: NSObject, WebPageContainerProtocol {
   }
 
   public func cancelAndTeardown() async {
-    abortActiveNavigation()
-    webView?.navigationDelegate = nil
-    webView = nil
+    await resetAndPurgeAllStores()
   }
 
   public func purgeWebsiteData() async {
+    await resetAndPurgeAllStores()
+  }
+
+  private func resetAndPurgeAllStores() async {
+    abortActiveNavigation()
+    webView?.navigationDelegate = nil
+    webView = nil
     let types = WKWebsiteDataStore.allWebsiteDataTypes()
     if let store = dataStore {
-      await store.removeData(ofTypes: types, modifiedSince: .distantPast)
       dataStore = nil
+      for cookie in await store.httpCookieStore.allCookies() {
+        await store.httpCookieStore.deleteCookie(cookie)
+      }
+      await store.removeData(ofTypes: types, modifiedSince: .distantPast)
     }
     await WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast)
+  }
+
+  nonisolated private static func normalizeCookieDomain(_ raw: String) -> String {
+    var normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    while normalized.hasPrefix(".") { normalized.removeFirst() }
+    while normalized.hasSuffix(".") { normalized.removeLast() }
+    return normalized
+  }
+
+  nonisolated private static func matchesCookieDomain(
+    cookieDomain: String,
+    targetDomain: String
+  ) -> Bool {
+    let cookieHost = normalizeCookieDomain(cookieDomain)
+    let targetHost = normalizeCookieDomain(targetDomain)
+    guard !cookieHost.isEmpty, !targetHost.isEmpty else { return false }
+    return cookieHost == targetHost
+      || targetHost.hasSuffix("." + cookieHost)
+      || cookieHost.hasSuffix("." + targetHost)
   }
 }
 

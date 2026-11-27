@@ -78,6 +78,7 @@ enum SettingsCopy {
     String(appLocalized: "诊断记录仅保存在本机，不包含原帖正文、外链、邮箱或登录凭证。")
   }
   static var version: String { String(appLocalized: "版本") }
+  static var supportCode: String { String(appLocalized: "支持识别码") }
   static var notAvailableYet: String { String(appLocalized: "这一项即将提供") }
   static var failed: String { String(appLocalized: "操作失败，请稍后重试") }
   static var siteLoginsEmpty: String { String(appLocalized: "还没有登录过任何站点") }

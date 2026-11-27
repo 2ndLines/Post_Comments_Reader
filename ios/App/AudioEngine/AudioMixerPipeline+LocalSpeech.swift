@@ -3,7 +3,8 @@ import Foundation
 /// Local route: system-synthesized speech joins the same track as cloud audio.
 extension AudioMixerPipeline {
   /// Schedules one locally synthesized line. Cloud audio arrives mastered at -16 LUFS; system
-  /// speech does not, so it is levelled first and switching routes never jumps in loudness.
+  /// speech does not, so it is normalized to 48 kHz mono, levelled via single-pass -16 LUFS AGC,
+  /// and clamped by the <= -1 dBTP lookahead limiter on the exact same `AVAudioEngine` track.
   public func renderLocalSpeech(
     _ raw: PcmAudioBuffer,
     utteranceId: String,
@@ -19,8 +20,10 @@ extension AudioMixerPipeline {
     return span
   }
 
-  /// Loudness levelling plus true-peak limiting for system-synthesized speech.
+  /// Resamples to the unified 48 kHz mono render rate, then applies -16 LUFS AGC and -1 dBTP limiting.
   public func prepareLocalSpeech(_ raw: PcmAudioBuffer) -> PcmAudioBuffer {
-    processNativeTrackChunk(raw)
+    let normalized = AudioPayloadDecoder.resampleToMono(
+      raw, targetSampleRateHz: AVAudioEngineRenderBackend.renderSampleRateHz)
+    return processNativeTrackChunk(normalized)
   }
 }

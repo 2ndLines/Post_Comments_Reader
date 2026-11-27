@@ -523,15 +523,15 @@ Post_Comments_Reader/
 - Consumes: `packages/contracts` 生成的端云接口协议、`packages/canonical-spec` 黄金向量。
 - Produces: 满足 `< 15 MB` 扩展峰值、`<= 80 MB` 后台常驻内存、零沙盒明文 Cookie 残留、支持无缝离线翻译与本机语音混音接力、支持按需滑动窗口续拉的完整 `iOS 18.0+` 客户端。
 
-- [ ] **Step 1：编写网页容器退后台沙盒扫描测试、低水位续拉状态机测试、暂停超时主动断流测试与中途配额耗尽混音切换测试**
-- [ ] **Step 2：运行 iOS 测试套件确认新增用例失败**
+- [x] **Step 1：编写网页容器退后台沙盒扫描测试、低水位续拉状态机测试、暂停超时主动断流测试与中途配额耗尽混音切换测试**
+- [x] **Step 2：运行 iOS 测试套件确认新增用例失败**
   Run: `make test-ios`
   Expected: FAIL。
-- [ ] **Step 3：实现非持久 `WKWebView` + Keychain 凭证库、`TranslationSession` 离线翻译器、低水位续拉/暂停断流协调器及额度说明/备案界面**
-- [ ] **Step 4：运行全栈最终验收门禁（iOS 双包单测 + UI 测试 + 后端/管理端/测试台架全套件 + 静态红线）**
+- [x] **Step 3：实现非持久 `WKWebView` + Keychain 凭证库、`TranslationSession` 离线翻译器、低水位续拉/暂停断流协调器及额度说明/备案界面**
+- [x] **Step 4：运行全栈最终验收门禁（iOS 双包单测 + UI 测试 + 后端/管理端/测试台架全套件 + 静态红线）**
   Run: `make lint && make test && pnpm testbench gates --region cn --suite smoke && pnpm testbench gates --region intl --suite smoke`
   Expected: PASS（全仓退出码 `0`，门禁证明验签通过）。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add ios/
   git commit -m "feat(ios): complete non-persistent webkit keychain vault, iOS 18 offline translation, and sliding-window playback"

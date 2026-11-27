@@ -84,45 +84,30 @@ public struct SseFrameParser: Sendable {
       return .chapterOpen(try decoder.decode(ChapterOpenEvent.self, from: jsonData))
     case "utterance_ready":
       return .utteranceReady(try decodeUtterance(jsonData))
+    default:
+      return try decodeTerminalOrControlEvent(probe.event, jsonData: jsonData)
+    }
+  }
+
+  private func decodeTerminalOrControlEvent(_ eventName: String, jsonData: Data) throws
+    -> SseStreamEvent
+  {
+    switch eventName {
+    case "window_paused":
+      return .windowPaused(try decoder.decode(WindowPausedEvent.self, from: jsonData))
     case "metering_checkpoint":
       return .meteringCheckpoint(try decoder.decode(MeteringCheckpointEvent.self, from: jsonData))
     case "quota_exhausted_handover":
       return .quotaExhaustedHandover(
         try decoder.decode(QuotaExhaustedHandoverEvent.self, from: jsonData))
     default:
-      throw AudioEngineError.invalidServerResponse(reason: "Unknown SSE event \(probe.event)")
+      throw AudioEngineError.invalidServerResponse(reason: "Unknown SSE event \(eventName)")
     }
   }
 
   private func decodeUtterance(_ jsonData: Data) throws -> UtteranceReadyEvent {
     let raw = try decoder.decode(RawUtteranceWire.self, from: jsonData)
-    let payload: UtterancePayload
-    switch raw.utteranceKind {
-    case .hostTransition:
-      guard let hostText = raw.hostText else {
-        throw AudioEngineError.invalidServerResponse(reason: "Missing host_text")
-      }
-      payload = .hostTransition(hostText: hostText)
-    case .sameLangVerbatim:
-      guard let unitId = raw.unitId, let textSha = raw.textSha256 else {
-        throw AudioEngineError.invalidServerResponse(reason: "Missing unit_id or text_sha256")
-      }
-      payload = .sameLangVerbatim(unitId: unitId, textSha256: textSha)
-    case .crossLangTranslated:
-      guard let unitId = raw.unitId, let srcSha = raw.sourceTextSha256,
-        let translated = raw.translatedTtsText
-      else {
-        throw AudioEngineError.invalidServerResponse(reason: "Missing cross-lang fields")
-      }
-      payload = .crossLangTranslated(
-        unitId: unitId, sourceTextSha256: srcSha, translatedTtsText: translated)
-    case .mediaNotice:
-      guard let unitId = raw.unitId, let notice = raw.noticeText else {
-        throw AudioEngineError.invalidServerResponse(reason: "Missing media notice fields")
-      }
-      payload = .mediaNotice(unitId: unitId, noticeText: notice)
-    }
-
+    let payload = try Self.makeUtterancePayload(from: raw)
     return UtteranceReadyEvent(
       utteranceSeq: raw.utteranceSeq,
       utteranceId: raw.utteranceId,
@@ -131,8 +116,47 @@ public struct SseFrameParser: Sendable {
       emotion: raw.emotion,
       pauseBeforeMs: raw.pauseBeforeMs,
       audioDescriptor: raw.audioDescriptor,
-      payload: payload
+      payload: payload,
+      serverTextSha256: raw.resolvedServerTextSha256
     )
+  }
+
+  private static func makeUtterancePayload(from raw: RawUtteranceWire) throws -> UtterancePayload {
+    switch raw.utteranceKind {
+    case .hostTransition:
+      guard let hostText = raw.hostText else {
+        throw AudioEngineError.invalidServerResponse(reason: "Missing host_text")
+      }
+      return .hostTransition(hostText: hostText)
+    case .sameLangVerbatim:
+      guard let unitId = raw.unitId, let textSha = raw.textSha256 else {
+        throw AudioEngineError.invalidServerResponse(reason: "Missing unit_id or text_sha256")
+      }
+      return .sameLangVerbatim(unitId: unitId, textSha256: textSha)
+    case .crossLangTranslated:
+      return try makeCrossLangPayload(from: raw)
+    case .mediaNotice:
+      return try makeMediaNoticePayload(from: raw)
+    }
+  }
+
+  private static func makeCrossLangPayload(from raw: RawUtteranceWire) throws -> UtterancePayload {
+    let resolvedSha = raw.sourceTextSha256 ?? raw.textSha256
+    guard let unitId = raw.unitId, let srcSha = resolvedSha, let translated = raw.translatedTtsText
+    else {
+      throw AudioEngineError.invalidServerResponse(reason: "Missing cross-lang fields")
+    }
+    return .crossLangTranslated(
+      unitId: unitId, sourceTextSha256: srcSha, translatedTtsText: translated)
+  }
+
+  private static func makeMediaNoticePayload(from raw: RawUtteranceWire) throws -> UtterancePayload
+  {
+    let resolvedNotice = raw.noticeText ?? raw.hostText ?? raw.translatedTtsText
+    guard let unitId = raw.unitId, let notice = resolvedNotice else {
+      throw AudioEngineError.invalidServerResponse(reason: "Missing media notice fields")
+    }
+    return .mediaNotice(unitId: unitId, noticeText: notice)
   }
 }
 
@@ -148,6 +172,7 @@ private struct RawUtteranceWire: Decodable {
   let unitId: String?
   let textSha256: String?
   let sourceTextSha256: String?
+  let serverTextSha256: String?
   let translatedTtsText: String?
   let hostText: String?
   let noticeText: String?
@@ -155,6 +180,11 @@ private struct RawUtteranceWire: Decodable {
   let emotion: EmotionTag
   let pauseBeforeMs: Int
   let audioDescriptor: AudioDescriptor
+
+  var resolvedServerTextSha256: String? {
+    if let serverTextSha256 { return serverTextSha256 }
+    return audioDescriptor.serverTextSha256
+  }
 
   enum CodingKeys: String, CodingKey {
     case utteranceSeq = "utterance_seq"
@@ -164,6 +194,7 @@ private struct RawUtteranceWire: Decodable {
     case unitId = "unit_id"
     case textSha256 = "text_sha256"
     case sourceTextSha256 = "source_text_sha256"
+    case serverTextSha256 = "server_text_sha256"
     case translatedTtsText = "translated_tts_text"
     case hostText = "host_text"
     case noticeText = "notice_text"

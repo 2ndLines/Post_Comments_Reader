@@ -11,19 +11,25 @@ public struct AccountSummary: Sendable, Equatable {
   public let tier: SubscriptionTier
   public let signInMethod: AccountSignInMethod
   public let accountIdentifier: String?
+  public let remainingMc: Int
+  public let supportCode: String?
 
   public init(
     displayName: String,
     homeRegion: RegionCode,
     tier: SubscriptionTier,
     signInMethod: AccountSignInMethod = .email,
-    accountIdentifier: String? = nil
+    accountIdentifier: String? = nil,
+    remainingMc: Int = 0,
+    supportCode: String? = nil
   ) {
     self.displayName = displayName
     self.homeRegion = homeRegion
     self.tier = tier
     self.signInMethod = signInMethod
     self.accountIdentifier = accountIdentifier
+    self.remainingMc = max(0, remainingMc)
+    self.supportCode = supportCode
   }
 }
 

@@ -30,21 +30,29 @@ extension PlaybackEngine {
 
   @discardableResult
   func refreshTransport() async -> RenderTransportSnapshot {
+    let wasPlaying = session.intent == .playing
     let snapshot = await mixer.transportSnapshot()
     timeline.apply(snapshot)
     switch session.reconcile(with: snapshot, hasQueuedAudio: !pendingRender.isEmpty) {
     case .unchanged, .suspended:
+      if wasPlaying, session.intent == .paused {
+        startPauseAbortTimer(generation: activeGeneration)
+      }
       if snapshot.isRendering { await persistCurrentSubtitleIfChanged() }
+      await evaluateLowWaterContinuation(snapshot: snapshot, generation: activeGeneration)
       return snapshot
     case .finished:
+      cancelPauseAbortTimer()
       await mixer.pauseRendering()
       await mixer.releaseAudioSession()
       await persistCurrentSubtitleIfChanged()
       return snapshot
     case .resumeAfterInterruption:
+      cancelPauseAbortTimer()
       await mixer.resumeRendering()
       let resumed = await mixer.transportSnapshot()
       timeline.apply(resumed)
+      await evaluateLowWaterContinuation(snapshot: resumed, generation: activeGeneration)
       await publishNowPlayingMetadata(snapshot: resumed)
       return resumed
     }
@@ -56,11 +64,13 @@ extension PlaybackEngine {
     if session.intent == .paused, session.isPausedBySystem {
       // Pausing during an interruption makes the pause the listener's: it must not end by itself.
       session.setListenerIntent(.paused)
+      startPauseAbortTimer(generation: activeGeneration)
       await mixer.pauseRendering()
       return
     }
     guard session.intent == .playing else { return }
     session.setListenerIntent(.paused)
+    startPauseAbortTimer(generation: activeGeneration)
     await mixer.pauseRendering()
     await persistCurrentSubtitleIfChanged()
     await publishNowPlayingMetadata()
@@ -108,13 +118,16 @@ extension PlaybackEngine {
     case .restartStream(let postId):
       return .restartRequired(postId: postId)
     case .replayFromStart:
+      cancelPauseAbortTimer()
       session.setListenerIntent(.playing)
       await restoreReleasedSpeech(near: 0, generation: activeGeneration)
       await mixer.seekRendering(toMilliseconds: 0)
       await mixer.resumeRendering()
     case .continueTrack:
+      cancelPauseAbortTimer()
       session.setListenerIntent(.playing)
       await mixer.resumeRendering()
+      await evaluateLowWaterContinuation(snapshot: snapshot, generation: activeGeneration)
     }
     await publishNowPlayingMetadata()
     return .resumed
@@ -222,25 +235,5 @@ extension PlaybackEngine {
   {
     await mixer.renderNativeTrackChapter(
       rawBuffer: buffer, chapterId: chapterId, utteranceId: unitId)
-  }
-}
-
-extension PlaybackSessionState {
-  /// Compares everything except the moving position, so playback ticks are not state changes.
-  func isEqualIgnoringElapsed(to other: PlaybackSessionState) -> Bool {
-    switch (self, other) {
-    case (
-      .playingCloudPrimary(let lhsPost, let lhsChapter, _),
-      .playingCloudPrimary(let rhsPost, let rhsChapter, _)
-    ),
-      (
-        .playingCloudHedgedSecondary(let lhsPost, let lhsChapter, _),
-        .playingCloudHedgedSecondary(let rhsPost, let rhsChapter, _)
-      ),
-      (.paused(let lhsPost, let lhsChapter, _), .paused(let rhsPost, let rhsChapter, _)):
-      return lhsPost == rhsPost && lhsChapter == rhsChapter
-    default:
-      return self == other
-    }
   }
 }

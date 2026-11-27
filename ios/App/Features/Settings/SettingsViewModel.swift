@@ -218,20 +218,6 @@ final class SettingsViewModel: ObservableObject {
     }
   }
 
-  static func formatMegabytes(_ valueMb: Double) -> String {
-    if valueMb <= 0.05 { return "0 MB" }
-    if valueMb < 10 { return String(format: "%.1f MB", valueMb) }
-    return "\(Int(valueMb.rounded())) MB"
-  }
-
-  private static func defaultDiagnosticExport(
-    _ region: RegionCode, _ check: ConnectivityCheckSnapshot?
-  ) async -> String {
-    _ = region
-    _ = check
-    return ""
-  }
-
   func refreshDiagnostics() async {
     isCheckingConnectivity = true
     diagnosticsNotice = nil

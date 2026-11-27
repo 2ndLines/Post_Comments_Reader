@@ -56,6 +56,44 @@ public actor OnDemandWebKitExtractor {
     }
   }
 
+  public func completeInteractiveLogin(
+    url: URL,
+    sourceDomain: String
+  ) async throws -> [HTTPCookiePayload] {
+    guard isForegroundScreenActive else {
+      throw IngestError.backgroundExecutionForbidden
+    }
+    let ticket = try await urlValidator.validateAndIssueTicket(for: url)
+    let trimmedSource = sourceDomain.trimmingCharacters(in: .whitespacesAndNewlines)
+    let normalizedDomain = PublicSourcePolicy.normalizeHost(
+      trimmedSource.isEmpty ? ticket.originalHost : trimmedSource
+    )
+
+    if activeContainer != nil {
+      await teardownActiveContainerAndPurge()
+    }
+    let container = await containerFactory.makeContainer()
+    activeContainer = container
+    let timeoutMs = max(config.extGrabTimeoutMs * 2, 8_000)
+
+    do {
+      _ = try await container.loadAndExtractHTML(url: ticket.originalURL, timeoutMs: timeoutMs)
+      guard isForegroundScreenActive else {
+        throw IngestError.backgroundExecutionForbidden
+      }
+      let extracted = await container.extractCookies(forDomain: normalizedDomain)
+      guard !extracted.isEmpty else {
+        throw IngestError.emptyExtractedContent
+      }
+      try await persistCookies(extracted, for: normalizedDomain)
+      await teardownActiveContainerAndPurge()
+      return extracted
+    } catch {
+      await teardownActiveContainerAndPurge()
+      throw error
+    }
+  }
+
   public func extractSinglePost(url: URL, sourceDomain: String) async throws -> CanonicalPost {
     let posts = try await extractPrefetchBatch(urls: [url], overrideDomain: sourceDomain)
     guard let first = posts.first else {
@@ -133,10 +171,27 @@ public actor OnDemandWebKitExtractor {
       guard isForegroundScreenActive else {
         throw IngestError.backgroundExecutionForbidden
       }
+      try await refreshStoredCookiesIfNeeded(
+        from: container,
+        domain: normalizedDomain,
+        hadInitialCookies: !cookies.isEmpty
+      )
       return post
     } catch {
       activeTask = nil
       throw error
+    }
+  }
+
+  private func refreshStoredCookiesIfNeeded(
+    from container: any WebPageContainerProtocol,
+    domain: String,
+    hadInitialCookies: Bool
+  ) async throws {
+    let refreshed = await container.extractCookies(forDomain: domain)
+    guard !refreshed.isEmpty else { return }
+    if hadInitialCookies || publicPolicy.classify(domain: domain) == .loginRequiredOrDynamic {
+      try await persistCookies(refreshed, for: domain)
     }
   }
 
@@ -149,8 +204,17 @@ public actor OnDemandWebKitExtractor {
     return created
   }
 
+  private func cookieAccountKey(for domain: String) -> String {
+    "cookie.\(PublicSourcePolicy.normalizeHost(domain))"
+  }
+
+  private func persistCookies(_ cookies: [HTTPCookiePayload], for domain: String) async throws {
+    let encoded = try JSONEncoder().encode(cookies)
+    try await keychain.saveSecret(encoded, accountKey: cookieAccountKey(for: domain))
+  }
+
   private func loadMemoryCookies(for domain: String) async throws -> [HTTPCookiePayload] {
-    guard let raw = try await keychain.loadSecret(accountKey: "cookie.\(domain)") else {
+    guard let raw = try await keychain.loadSecret(accountKey: cookieAccountKey(for: domain)) else {
       return []
     }
     return try JSONDecoder().decode([HTTPCookiePayload].self, from: raw)

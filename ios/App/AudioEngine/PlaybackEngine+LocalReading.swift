@@ -59,10 +59,16 @@ extension PlaybackEngine {
   func handleQuotaHandover(
     _ handover: QuotaExhaustedHandoverEvent, postId: String, generation: UInt64
   ) async throws {
+    resetSlidingWindowForNewSession()
     timeline.remainingQuotaMs = handover.remainingQuotaMs
     let lines = try await localReading.planQuotaHandover(
-      postId: postId, handoverUnits: handover.handoverUnits,
-      targetLanguage: languagePrefs.targetLang)
+      postId: postId,
+      handoverUnits: handover.handoverUnits,
+      targetLanguage: languagePrefs.targetLang,
+      passthroughLanguages: languagePrefs.passthroughLangs,
+      perPostOverride: languagePrefs.perPostOverride,
+      sourceLangHint: timeline.activeSourceLang
+    )
     guard generation == activeGeneration else { return }
     session.mode = .local(reason: .midPostQuotaExhaustedHandover)
     queueVerifiedAudio()  // cloud audio still waiting for a gap goes first; no more is coming

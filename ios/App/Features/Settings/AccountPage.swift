@@ -12,6 +12,10 @@ struct AccountPage: View {
           Divider().padding(.leading, 16)
           ListRow(label: SettingsCopy.accountIdentifier, value: identifier)
         }
+        if let supportCode = model.summary?.supportCode, !supportCode.isEmpty {
+          Divider().padding(.leading, 16)
+          ListRow(label: SettingsCopy.supportCode, value: supportCode)
+        }
         Divider().padding(.leading, 16)
         ListRow(label: SettingsCopy.signInMethod, value: model.signInMethodTitle)
         Divider().padding(.leading, 16)

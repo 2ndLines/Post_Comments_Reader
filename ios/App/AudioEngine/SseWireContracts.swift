@@ -137,17 +137,12 @@ public struct CanonicalUnitWire: Codable, Sendable, Equatable {
   }
 
   public init(from unit: CanonicalUnit) {
-    self.unitId = unit.unitId
-    self.unitKind = unit.unitKind
-    self.authorId = unit.authorId
-    self.isAnonymous = unit.isAnonymous
-    self.parentId = unit.parentId
-    self.lineageDegraded = unit.lineageDegraded
-    self.mediaOnlyType = unit.mediaOnlyType
-    self.upvotes = unit.upvotes
-    self.publishedOffsetHours = unit.publishedOffsetHours
-    self.cleanText = unit.cleanText
-    self.textSha256 = unit.textSha256
+    self.init(
+      unitId: unit.unitId, unitKind: unit.unitKind, authorId: unit.authorId,
+      isAnonymous: unit.isAnonymous, parentId: unit.parentId,
+      lineageDegraded: unit.lineageDegraded, mediaOnlyType: unit.mediaOnlyType,
+      upvotes: unit.upvotes, publishedOffsetHours: unit.publishedOffsetHours,
+      cleanText: unit.cleanText, textSha256: unit.textSha256)
   }
 
   enum CodingKeys: String, CodingKey {
@@ -177,69 +172,5 @@ public struct CanonicalUnitWire: Codable, Sendable, Equatable {
     try container.encode(publishedOffsetHours, forKey: .publishedOffsetHours)
     try container.encode(cleanText, forKey: .cleanText)
     try container.encode(textSha256, forKey: .textSha256)
-  }
-}
-
-public struct ResumeCursorWire: Codable, Sendable, Equatable {
-  public let ephemeralTaskId: String?
-  public let lastAckUtteranceSeq: Int
-
-  public init(ephemeralTaskId: String?, lastAckUtteranceSeq: Int) {
-    self.ephemeralTaskId = ephemeralTaskId
-    self.lastAckUtteranceSeq = lastAckUtteranceSeq
-  }
-
-  enum CodingKeys: String, CodingKey {
-    case ephemeralTaskId = "ephemeral_task_id"
-    case lastAckUtteranceSeq = "last_ack_utterance_seq"
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(ephemeralTaskId, forKey: .ephemeralTaskId)
-    try container.encode(lastAckUtteranceSeq, forKey: .lastAckUtteranceSeq)
-  }
-}
-
-public struct OrchestrateRequestWire: Codable, Sendable, Equatable {
-  public let postId: String
-  public let sourceDomain: String
-  public let clientCacheDomain: CacheDomain
-  public let languagePrefs: LanguagePreferences
-  public let directorPrefs: DirectorPrefsWire
-  public let videoChapter: VideoChapterWire
-  public let resumeCursor: ResumeCursorWire?
-  /// Synthesis starts at this unit; nil plays from the top.
-  public let startUnitId: String?
-  public let units: [CanonicalUnitWire]
-
-  public init(
-    post: CanonicalPost,
-    languagePrefs: LanguagePreferences,
-    directorPrefs: DirectorPreferences,
-    resumeCursor: ResumeCursorWire?,
-    startUnitId: String? = nil
-  ) {
-    self.postId = post.postId
-    self.sourceDomain = post.sourceDomain
-    self.clientCacheDomain = post.clientCacheDomain
-    self.languagePrefs = languagePrefs
-    self.directorPrefs = DirectorPrefsWire(from: directorPrefs)
-    self.videoChapter = VideoChapterWire(from: post.videoChapter)
-    self.resumeCursor = resumeCursor
-    self.startUnitId = startUnitId
-    self.units = post.units.map { CanonicalUnitWire(from: $0) }
-  }
-
-  enum CodingKeys: String, CodingKey {
-    case postId = "post_id"
-    case sourceDomain = "source_domain"
-    case clientCacheDomain = "client_cache_domain"
-    case languagePrefs = "language_prefs"
-    case directorPrefs = "director_prefs"
-    case videoChapter = "video_chapter"
-    case resumeCursor = "resume_cursor"
-    case startUnitId = "start_unit_id"
-    case units
   }
 }
