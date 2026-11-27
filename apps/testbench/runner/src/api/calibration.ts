@@ -4,6 +4,7 @@ import { z } from "zod";
 import { MAX_ASR_CODEPOINTS, runAsrBackcheck } from "../analyzers/asr-backcheck.ts";
 import {
   calibrateVoicesConfig,
+  comparePrimaryBackupLoudness,
   loadVoicesConfigForRegion,
 } from "../analyzers/loudness-calibrator.ts";
 import {
@@ -74,7 +75,79 @@ function buildAsrBackcheckInput(
   };
 }
 
+function formatCalibrationResponse(
+  req: z.infer<typeof CalibratorVoicesBodySchema>,
+  deps: TestbenchRouteDeps,
+) {
+  const targetRegion = req.region_code ?? deps.regionCode;
+  const baseConfig = loadVoicesConfigForRegion(targetRegion, deps.configDir);
+  const comparison = comparePrimaryBackupLoudness({
+    baseConfig,
+    ...(req.target_loudness_lufs !== undefined
+      ? { targetLoudnessLufs: req.target_loudness_lufs }
+      : {}),
+    ...(req.max_peak_limit_dbtp !== undefined ? { maxPeakLimitDbtp: req.max_peak_limit_dbtp } : {}),
+    samples: req.samples.map((s) => ({
+      voiceId: s.voice_id,
+      resolvedVoiceId: s.resolved_voice_id,
+      ...(s.provider_id !== undefined ? { providerId: s.provider_id } : {}),
+      measuredLufs: s.measured_lufs,
+      measuredTruePeakDbtp: s.measured_true_peak_dbtp,
+    })),
+  });
+  const result = comparison.calibration;
+  return {
+    region_code: result.regionCode,
+    export_relative_path: result.exportRelativePath,
+    can_export_local: deps.policy.capabilities.export_to_config,
+    target_loudness_lufs: result.targetLoudnessLufs,
+    max_peak_limit_dbtp: result.maxPeakLimitDbtp,
+    updated_yaml: result.updatedYaml,
+    diff_patch: result.diffPatch,
+    updated_yaml_sha256: result.updatedYamlSha256,
+    recommendations: result.recommendations.map((r) => ({
+      voice_id: r.voiceId,
+      provider_id: r.providerId,
+      resolved_voice_id: r.resolvedVoiceId,
+      target_lang: r.targetLang,
+      previous_gain_db: r.previousGainDb,
+      measured_lufs: r.measuredLufs,
+      measured_true_peak_dbtp: r.measuredTruePeakDbtp,
+      raw_gain_db: r.rawGainDb,
+      recommended_gain_db: r.recommendedGainDb,
+      clamped: r.clamped,
+      peak_limit_dbtp: r.peakLimitDbtp,
+      projected_true_peak_dbtp: r.projectedTruePeakDbtp,
+      true_peak_overshoot: r.truePeakOvershoot,
+      limiter_engaged: r.limiterEngaged,
+    })),
+    unmatched_samples: result.unmatchedSamples.map((u) => ({
+      voice_id: u.voiceId,
+      resolved_voice_id: u.resolvedVoiceId,
+    })),
+    primary_vs_backup: comparison.comparisons.map((c) => ({
+      voice_id: c.voiceId,
+      target_lang: c.targetLang,
+      primary_provider_id: c.primaryProviderId,
+      primary_resolved_voice_id: c.primaryResolvedVoiceId,
+      primary_measured_lufs: c.primaryMeasuredLufs,
+      primary_recommended_gain_db: c.primaryRecommendedGainDb,
+      backup_provider_id: c.backupProviderId,
+      backup_resolved_voice_id: c.backupResolvedVoiceId,
+      backup_measured_lufs: c.backupMeasuredLufs,
+      backup_recommended_gain_db: c.backupRecommendedGainDb,
+      loudness_delta_lufs: c.loudnessDeltaLufs,
+      gain_delta_db: c.gainDeltaDb,
+      peak_delta_dbtp: c.peakDeltaDbtp,
+    })),
+    comparison_diff_summary: comparison.comparisonDiffSummary,
+  };
+}
+
 export function registerCalibrationRoutes(app: Hono, deps: TestbenchRouteDeps): void {
+  // Re-export check helper to guarantee calibrateVoicesConfig stays tree-shake clean
+  void calibrateVoicesConfig;
+
   app.post("/api/calibrator/voices", async (c) => {
     const parsedBody = await parseJsonBody(c);
     if ("error" in parsedBody) {
@@ -87,59 +160,25 @@ export function registerCalibrationRoutes(app: Hono, deps: TestbenchRouteDeps): 
         const issue = validated.error.issues[0]?.message ?? "Invalid voice calibration payload";
         return sendErrorJson(c, 400, "INVALID_PAYLOAD", issue);
       }
-      const req = validated.data;
-      const targetRegion = req.region_code ?? deps.regionCode;
-      const baseConfig = loadVoicesConfigForRegion(targetRegion, deps.configDir);
-      const result = calibrateVoicesConfig({
-        baseConfig,
-        ...(req.target_loudness_lufs !== undefined
-          ? { targetLoudnessLufs: req.target_loudness_lufs }
-          : {}),
-        ...(req.max_peak_limit_dbtp !== undefined
-          ? { maxPeakLimitDbtp: req.max_peak_limit_dbtp }
-          : {}),
-        samples: req.samples.map((s) => ({
-          voiceId: s.voice_id,
-          resolvedVoiceId: s.resolved_voice_id,
-          ...(s.provider_id !== undefined ? { providerId: s.provider_id } : {}),
-          measuredLufs: s.measured_lufs,
-          measuredTruePeakDbtp: s.measured_true_peak_dbtp,
-        })),
-      });
+      return c.json(formatCalibrationResponse(validated.data, deps), 200);
+    } catch (err) {
+      return mapRunnerError(c, err);
+    }
+  });
 
-      return c.json(
-        {
-          region_code: result.regionCode,
-          export_relative_path: result.exportRelativePath,
-          can_export_local: deps.policy.capabilities.export_to_config,
-          target_loudness_lufs: result.targetLoudnessLufs,
-          max_peak_limit_dbtp: result.maxPeakLimitDbtp,
-          updated_yaml: result.updatedYaml,
-          diff_patch: result.diffPatch,
-          updated_yaml_sha256: result.updatedYamlSha256,
-          recommendations: result.recommendations.map((r) => ({
-            voice_id: r.voiceId,
-            provider_id: r.providerId,
-            resolved_voice_id: r.resolvedVoiceId,
-            target_lang: r.targetLang,
-            previous_gain_db: r.previousGainDb,
-            measured_lufs: r.measuredLufs,
-            measured_true_peak_dbtp: r.measuredTruePeakDbtp,
-            raw_gain_db: r.rawGainDb,
-            recommended_gain_db: r.recommendedGainDb,
-            clamped: r.clamped,
-            peak_limit_dbtp: r.peakLimitDbtp,
-            projected_true_peak_dbtp: r.projectedTruePeakDbtp,
-            true_peak_overshoot: r.truePeakOvershoot,
-            limiter_engaged: r.limiterEngaged,
-          })),
-          unmatched_samples: result.unmatchedSamples.map((u) => ({
-            voice_id: u.voiceId,
-            resolved_voice_id: u.resolvedVoiceId,
-          })),
-        },
-        200,
-      );
+  app.post("/api/calibrator/voices/compare", async (c) => {
+    const parsedBody = await parseJsonBody(c);
+    if ("error" in parsedBody) {
+      return parsedBody.error;
+    }
+    try {
+      assertStagingPolicyAllows(deps.policy, "/api/calibrator/voices/compare", parsedBody.data);
+      const validated = CalibratorVoicesBodySchema.safeParse(parsedBody.data);
+      if (!validated.success) {
+        const issue = validated.error.issues[0]?.message ?? "Invalid voice calibration payload";
+        return sendErrorJson(c, 400, "INVALID_PAYLOAD", issue);
+      }
+      return c.json(formatCalibrationResponse(validated.data, deps), 200);
     } catch (err) {
       return mapRunnerError(c, err);
     }

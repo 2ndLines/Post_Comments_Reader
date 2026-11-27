@@ -76,6 +76,33 @@ export interface OfflineMockAsrOptions {
   readonly latencyMs?: number;
 }
 
+export interface SegmentAsrBackcheckItem {
+  readonly segmentId: string;
+  readonly utteranceSeq: number;
+  readonly expectedText: string;
+  readonly actualText?: string;
+  readonly audioBytes?: Uint8Array;
+  readonly contentType?: string;
+  readonly languageCode?: string;
+}
+
+export interface SegmentAsrBackcheckResult extends AsrBackcheckResult {
+  readonly segmentId: string;
+  readonly utteranceSeq: number;
+  readonly highlighted: boolean;
+  readonly exceedsThreshold: boolean;
+}
+
+export interface BatchAsrBackcheckResult {
+  readonly maxCer: number;
+  readonly p95Cer: number;
+  readonly totalSegments: number;
+  readonly highlightedSegmentIds: readonly string[];
+  readonly passed: boolean;
+  readonly segments: readonly SegmentAsrBackcheckResult[];
+}
+
+export const DEFAULT_E_CER = 0.05;
 export const MAX_ASR_CODEPOINTS = 2_000;
 export const MAX_ASR_DP_CELLS = 4_000_000;
 
@@ -376,5 +403,77 @@ export async function runAsrBackcheck(input: AsrBackcheckInput): Promise<AsrBack
     ...analysis,
     engineId: transcription.engineId,
     transcriptionLatencyMs: transcription.latencyMs,
+  };
+}
+
+function computeP95Value(values: readonly number[]): number {
+  if (values.length === 0) {
+    return 0;
+  }
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1));
+  return sorted[idx] ?? 0;
+}
+
+async function runSingleSegmentBackcheck(params: {
+  readonly seg: SegmentAsrBackcheckItem;
+  readonly maxCer: number;
+  readonly transcriber?: AsrTranscriberPort;
+  readonly normalization?: AsrNormalizationOptions;
+}): Promise<SegmentAsrBackcheckResult> {
+  const { seg, maxCer } = params;
+  const res = await runAsrBackcheck({
+    utteranceId: seg.segmentId,
+    expectedText: seg.expectedText,
+    ...(seg.actualText !== undefined ? { actualText: seg.actualText } : {}),
+    ...(seg.audioBytes !== undefined ? { audioBytes: seg.audioBytes } : {}),
+    ...(seg.contentType !== undefined ? { contentType: seg.contentType } : {}),
+    ...(seg.languageCode !== undefined ? { languageCode: seg.languageCode } : {}),
+    ...(params.transcriber !== undefined ? { transcriber: params.transcriber } : {}),
+    ...(params.normalization !== undefined ? { normalization: params.normalization } : {}),
+    maxCer,
+  });
+  const exceeds = res.cer > maxCer;
+  return {
+    ...res,
+    segmentId: seg.segmentId,
+    utteranceSeq: seg.utteranceSeq,
+    highlighted: exceeds,
+    exceedsThreshold: exceeds,
+  };
+}
+
+export async function runPerSegmentAsrBackcheck(params: {
+  readonly segments: readonly SegmentAsrBackcheckItem[];
+  readonly maxCer?: number;
+  readonly transcriber?: AsrTranscriberPort;
+  readonly normalization?: AsrNormalizationOptions;
+}): Promise<BatchAsrBackcheckResult> {
+  const maxCer = params.maxCer ?? DEFAULT_E_CER;
+  if (!Number.isFinite(maxCer) || maxCer < 0) {
+    throw new AsrBackcheckValidationError("maxCer must be a finite non-negative number");
+  }
+  const results: SegmentAsrBackcheckResult[] = [];
+  for (const seg of params.segments) {
+    results.push(
+      await runSingleSegmentBackcheck({
+        seg,
+        maxCer,
+        ...(params.transcriber !== undefined ? { transcriber: params.transcriber } : {}),
+        ...(params.normalization !== undefined ? { normalization: params.normalization } : {}),
+      }),
+    );
+  }
+
+  const p95Cer = computeP95Value(results.map((r) => r.cer));
+  const highlightedSegmentIds = results.filter((r) => r.highlighted).map((r) => r.segmentId);
+
+  return {
+    maxCer,
+    p95Cer,
+    totalSegments: results.length,
+    highlightedSegmentIds,
+    passed: p95Cer <= maxCer && highlightedSegmentIds.length === 0,
+    segments: results,
   };
 }

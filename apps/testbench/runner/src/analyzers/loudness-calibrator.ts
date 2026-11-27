@@ -60,6 +60,30 @@ export interface LoudnessCalibrationResult {
   readonly updatedYamlSha256: string;
 }
 
+export interface PrimaryBackupComparisonRow {
+  readonly voiceId: string;
+  readonly targetLang: string;
+  readonly primaryProviderId: string;
+  readonly primaryResolvedVoiceId: string;
+  readonly primaryMeasuredLufs: number;
+  readonly primaryRecommendedGainDb: number;
+  readonly primaryTruePeakDbtp: number;
+  readonly backupProviderId: string;
+  readonly backupResolvedVoiceId: string;
+  readonly backupMeasuredLufs: number;
+  readonly backupRecommendedGainDb: number;
+  readonly backupTruePeakDbtp: number;
+  readonly loudnessDeltaLufs: number;
+  readonly gainDeltaDb: number;
+  readonly peakDeltaDbtp: number;
+}
+
+export interface PrimaryBackupLoudnessComparisonResult {
+  readonly calibration: LoudnessCalibrationResult;
+  readonly comparisons: readonly PrimaryBackupComparisonRow[];
+  readonly comparisonDiffSummary: string;
+}
+
 interface LineDiffOp {
   readonly kind: "context" | "delete" | "insert";
   readonly line: string;
@@ -386,5 +410,61 @@ export function calibrateVoicesConfig(input: LoudnessCalibrationInput): Loudness
     updatedYaml,
     diffPatch,
     updatedYamlSha256,
+  };
+}
+
+function buildComparisonRow(
+  primary: VoiceCalibrationRecommendation,
+  backup: VoiceCalibrationRecommendation,
+): PrimaryBackupComparisonRow {
+  return {
+    voiceId: primary.voiceId,
+    targetLang: primary.targetLang,
+    primaryProviderId: primary.providerId,
+    primaryResolvedVoiceId: primary.resolvedVoiceId,
+    primaryMeasuredLufs: primary.measuredLufs,
+    primaryRecommendedGainDb: primary.recommendedGainDb,
+    primaryTruePeakDbtp: primary.measuredTruePeakDbtp,
+    backupProviderId: backup.providerId,
+    backupResolvedVoiceId: backup.resolvedVoiceId,
+    backupMeasuredLufs: backup.measuredLufs,
+    backupRecommendedGainDb: backup.recommendedGainDb,
+    backupTruePeakDbtp: backup.measuredTruePeakDbtp,
+    loudnessDeltaLufs: round2(primary.measuredLufs - backup.measuredLufs),
+    gainDeltaDb: round2(primary.recommendedGainDb - backup.recommendedGainDb),
+    peakDeltaDbtp: round2(primary.measuredTruePeakDbtp - backup.measuredTruePeakDbtp),
+  };
+}
+
+export function comparePrimaryBackupLoudness(
+  input: LoudnessCalibrationInput,
+): PrimaryBackupLoudnessComparisonResult {
+  const calibration = calibrateVoicesConfig(input);
+  const bySlot = new Map<string, VoiceCalibrationRecommendation[]>();
+  for (const rec of calibration.recommendations) {
+    const key = `${rec.voiceId}::${rec.targetLang}`;
+    const list = bySlot.get(key) ?? [];
+    list.push(rec);
+    bySlot.set(key, list);
+  }
+
+  const comparisons: PrimaryBackupComparisonRow[] = [];
+  for (const list of bySlot.values()) {
+    const primary = list[0];
+    const backup = list[1];
+    if (primary !== undefined && backup !== undefined) {
+      comparisons.push(buildComparisonRow(primary, backup));
+    }
+  }
+
+  const comparisonLines = comparisons.map(
+    (c) =>
+      `${c.voiceId} (${c.targetLang}): ${c.primaryProviderId}=${c.primaryMeasuredLufs} LUFS vs ${c.backupProviderId}=${c.backupMeasuredLufs} LUFS (delta=${c.loudnessDeltaLufs} LU, gain_delta=${c.gainDeltaDb} dB)`,
+  );
+
+  return {
+    calibration,
+    comparisons,
+    comparisonDiffSummary: comparisonLines.join("\n"),
   };
 }
