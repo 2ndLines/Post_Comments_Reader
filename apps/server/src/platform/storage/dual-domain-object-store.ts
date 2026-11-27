@@ -20,6 +20,21 @@ import type { SingleFlightCoordinator } from "../redis/single-flight.ts";
 
 export { PrivateCacheForbiddenError };
 
+export class PublicCacheDenylistedError extends Error {
+  readonly statusCode = 451 as const;
+  readonly errorCode = "PUBLIC_CACHE_DENYLISTED" as const;
+
+  constructor(message = "PUBLIC cache write rejected because content is denylisted") {
+    super(message);
+    this.name = "PublicCacheDenylistedError";
+  }
+}
+
+export interface PurgePublicContentResult {
+  readonly deletedObjectCount: number;
+  readonly deletedIndexCount: number;
+}
+
 const MS_PER_HOUR = 3_600_000;
 const S3_DELETE_BATCH_SIZE = 1_000;
 
@@ -267,6 +282,7 @@ export interface DualDomainCacheRepositoryDeps {
   readonly kms: EnvelopeEncryptionService;
   readonly singleFlight: SingleFlightCoordinator;
   readonly config: DualDomainCacheConfig;
+  readonly isPublicContentDenylisted?: (contentSha256OrKey: string) => boolean;
 }
 
 export interface PutCacheArtifactInput {
@@ -372,6 +388,7 @@ export class DualDomainCacheRepository {
   readonly #singleFlight: SingleFlightCoordinator;
   readonly #config: DualDomainCacheConfig;
   readonly #nowMs: () => number;
+  #isPublicContentDenylisted: ((contentSha256OrKey: string) => boolean) | undefined;
 
   constructor(deps: DualDomainCacheRepositoryDeps) {
     this.#db = deps.db;
@@ -380,6 +397,31 @@ export class DualDomainCacheRepository {
     this.#singleFlight = deps.singleFlight;
     this.#config = deps.config;
     this.#nowMs = deps.config.nowMs ?? (() => Date.now());
+    this.#isPublicContentDenylisted = deps.isPublicContentDenylisted;
+  }
+
+  attachPublicDenylistChecker(
+    checker: ((contentSha256OrKey: string) => boolean) | undefined,
+  ): void {
+    this.#isPublicContentDenylisted = checker;
+  }
+
+  #isPublicEntryDenylisted(candidates: readonly (string | null | undefined)[]): boolean {
+    const checker = this.#isPublicContentDenylisted;
+    if (checker === undefined) {
+      return false;
+    }
+    for (const candidate of candidates) {
+      if (
+        candidate !== null &&
+        candidate !== undefined &&
+        candidate.length > 0 &&
+        checker(candidate)
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   #bucketForDomain(cacheDomain: CacheDomain): string {
@@ -396,6 +438,12 @@ export class DualDomainCacheRepository {
   }
 
   async put(input: PutCacheArtifactInput): Promise<CacheIndexRecord> {
+    if (
+      input.cacheDomain === "PUBLIC" &&
+      this.#isPublicEntryDenylisted([input.cacheKey, input.serverTextSha256, input.audioSha256])
+    ) {
+      throw new PublicCacheDenylistedError();
+    }
     const scopeHash = input.cacheDomain === "PUBLIC" ? null : input.accountScopeHash;
     if (input.cacheDomain === "PRIVATE" && !scopeHash) {
       throw new PrivateCacheForbiddenError("PRIVATE cache put requires accountScopeHash");
@@ -455,12 +503,22 @@ export class DualDomainCacheRepository {
   }
 
   async get(input: GetCacheArtifactInput): Promise<CacheReadResult | null> {
+    if (input.cacheDomain === "PUBLIC" && this.#isPublicEntryDenylisted([input.cacheKey])) {
+      return null;
+    }
     const record = await this.#db.withTransaction((tx) => tx.findCacheIndexByKey(input.cacheKey));
     if (!record) {
       return null;
     }
 
     assertPrivateOwnership(record, input.requesterAccountScopeHash);
+
+    if (
+      record.cacheDomain === "PUBLIC" &&
+      this.#isPublicEntryDenylisted([record.cacheKey, record.serverTextSha256, record.audioSha256])
+    ) {
+      return null;
+    }
 
     if (input.cacheDomain !== undefined && record.cacheDomain !== input.cacheDomain) {
       if (record.cacheDomain === "PRIVATE") {
@@ -597,6 +655,34 @@ export class DualDomainCacheRepository {
       deletedObjectCount,
       deletedIndexCount: deletedIndexRows.length,
     };
+  }
+
+  async purgePublicByContentSha256(contentSha256: string): Promise<PurgePublicContentResult> {
+    const normalized = contentSha256.trim().toLowerCase();
+    const publicRows = await this.#db.withTransaction((tx) =>
+      tx.listCacheIndexByDomain("PUBLIC", null),
+    );
+    const matchedCacheKeys: string[] = [];
+    const matchedObjectKeys: string[] = [];
+    for (const row of publicRows) {
+      const isMatch =
+        row.cacheKey.toLowerCase() === normalized ||
+        row.serverTextSha256.toLowerCase() === normalized ||
+        (row.audioSha256 !== null && row.audioSha256.toLowerCase() === normalized);
+      if (isMatch) {
+        matchedCacheKeys.push(row.cacheKey);
+        matchedObjectKeys.push(row.objectKey);
+      }
+    }
+    const deletedObjectCount =
+      matchedObjectKeys.length > 0
+        ? await this.#storage.deleteObjects(this.#config.publicBucket, matchedObjectKeys)
+        : 0;
+    const deletedIndexCount =
+      matchedCacheKeys.length > 0
+        ? await this.#db.withTransaction((tx) => tx.deleteCacheIndexByKeys(matchedCacheKeys))
+        : 0;
+    return { deletedObjectCount, deletedIndexCount };
   }
 
   async evictExpired(): Promise<number> {

@@ -20,6 +20,9 @@ export interface TokenBucketEvalResult {
   readonly retryAfterMs: number;
 }
 
+export type RedisMessageListener = (message: string) => void;
+export type RedisUnsubscribeFn = () => Promise<void>;
+
 export interface RedisClientPort {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, options?: RedisSetOptions): Promise<boolean>;
@@ -28,6 +31,8 @@ export interface RedisClientPort {
   incrWithTtl(key: string, ttlMs: number): Promise<number>;
   evalTokenBucket(input: TokenBucketEvalInput): Promise<TokenBucketEvalResult>;
   pttlMs(key: string): Promise<number>;
+  publish(channel: string, message: string): Promise<number>;
+  subscribe(channel: string, listener: RedisMessageListener): Promise<RedisUnsubscribeFn>;
   close(): Promise<void>;
 }
 
@@ -131,11 +136,58 @@ export interface IoRedisConnectionOptions {
   readonly lazyConnect?: boolean;
 }
 
+function dispatchToListeners(
+  listeners: ReadonlySet<RedisMessageListener> | undefined,
+  message: string,
+): number {
+  if (!listeners || listeners.size === 0) {
+    return 0;
+  }
+  const snapshot = Array.from(listeners);
+  for (const listener of snapshot) {
+    try {
+      listener(message);
+    } catch {
+      // Isolate individual subscriber errors so broadcast fan-out remains unaffected.
+    }
+  }
+  return snapshot.length;
+}
+
 export class IoRedisAdapter implements RedisClientPort {
   readonly #client: Redis;
+  #subscriber: Redis | null = null;
+  readonly #channelListeners = new Map<string, Set<RedisMessageListener>>();
 
   constructor(client: Redis) {
     this.#client = client;
+  }
+
+  #ensureSubscriber(): Redis {
+    if (this.#subscriber !== null) {
+      return this.#subscriber;
+    }
+    const sub = this.#client.duplicate();
+    sub.on("message", (channel: string, message: string) => {
+      dispatchToListeners(this.#channelListeners.get(channel), message);
+    });
+    this.#subscriber = sub;
+    return sub;
+  }
+
+  async #removeChannelListener(channel: string, listener: RedisMessageListener): Promise<void> {
+    const current = this.#channelListeners.get(channel);
+    if (!current) {
+      return;
+    }
+    current.delete(listener);
+    if (current.size > 0) {
+      return;
+    }
+    this.#channelListeners.delete(channel);
+    if (this.#subscriber !== null) {
+      await this.#subscriber.unsubscribe(channel);
+    }
   }
 
   static fromUrl(url: string, options: IoRedisConnectionOptions = {}): IoRedisAdapter {
@@ -208,7 +260,39 @@ export class IoRedisAdapter implements RedisClientPort {
     return this.#client.pttl(key);
   }
 
+  async publish(channel: string, message: string): Promise<number> {
+    return this.#client.publish(channel, message);
+  }
+
+  async subscribe(channel: string, listener: RedisMessageListener): Promise<RedisUnsubscribeFn> {
+    const sub = this.#ensureSubscriber();
+    let listeners = this.#channelListeners.get(channel);
+    const isFirst = listeners === undefined;
+    if (!listeners) {
+      listeners = new Set();
+      this.#channelListeners.set(channel, listeners);
+    }
+    listeners.add(listener);
+    if (isFirst) {
+      await sub.subscribe(channel);
+    }
+    let unsubscribed = false;
+    return async () => {
+      if (unsubscribed) {
+        return;
+      }
+      unsubscribed = true;
+      await this.#removeChannelListener(channel, listener);
+    };
+  }
+
   async close(): Promise<void> {
+    this.#channelListeners.clear();
+    if (this.#subscriber !== null) {
+      const sub = this.#subscriber;
+      this.#subscriber = null;
+      await sub.quit();
+    }
     await this.#client.quit();
   }
 }
@@ -232,6 +316,7 @@ export class InMemoryRedisAdapter implements RedisClientPort {
   readonly #nowMs: () => number;
   readonly #strings = new Map<string, StoredEntry>();
   readonly #buckets = new Map<string, BucketEntry>();
+  readonly #channelListeners = new Map<string, Set<RedisMessageListener>>();
 
   constructor(options: InMemoryRedisOptions = {}) {
     this.#nowMs = options.nowMs ?? (() => Date.now());
@@ -335,8 +420,37 @@ export class InMemoryRedisAdapter implements RedisClientPort {
     return Math.max(0, entry.expiresAtMs - this.#nowMs());
   }
 
+  async publish(channel: string, message: string): Promise<number> {
+    return dispatchToListeners(this.#channelListeners.get(channel), message);
+  }
+
+  async subscribe(channel: string, listener: RedisMessageListener): Promise<RedisUnsubscribeFn> {
+    let listeners = this.#channelListeners.get(channel);
+    if (!listeners) {
+      listeners = new Set();
+      this.#channelListeners.set(channel, listeners);
+    }
+    listeners.add(listener);
+    let unsubscribed = false;
+    return async () => {
+      if (unsubscribed) {
+        return;
+      }
+      unsubscribed = true;
+      const current = this.#channelListeners.get(channel);
+      if (!current) {
+        return;
+      }
+      current.delete(listener);
+      if (current.size === 0) {
+        this.#channelListeners.delete(channel);
+      }
+    };
+  }
+
   async close(): Promise<void> {
     this.#strings.clear();
     this.#buckets.clear();
+    this.#channelListeners.clear();
   }
 }

@@ -547,4 +547,206 @@ describe("Admin Web typed API client (createAdminApiClient)", () => {
     mockFetch.mockResolvedValueOnce(new Response("Gateway Down", { status: 502 }));
     await expect(client.getComputeCostReport(24)).rejects.toBeInstanceOf(AdminApiClientError);
   });
+
+  it("aligns 1:1 with Task 4.3 admin-api endpoints for config releases, runtime flags, incidents, cache denylist, CN complaints, and recommended feed", async () => {
+    const calls: Array<{ readonly url: string; readonly method: string }> = [];
+    const mockJson = (payload: unknown) =>
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+
+    const rawSampleRelease = SAMPLE_CONFIG_RELEASE_BY_REGION["CN-Region"];
+    const sampleRelease = {
+      release_id: rawSampleRelease.release_id,
+      region_code: rawSampleRelease.region_code,
+      active_config_version: rawSampleRelease.active_config_version,
+      canary_config_version: rawSampleRelease.canary_config_version,
+      canary_percent: rawSampleRelease.canary_percent,
+      min_observation_sec: rawSampleRelease.min_observation_sec,
+      updated_at_epoch_ms: rawSampleRelease.updated_at_epoch_ms,
+    };
+    const sampleFlag = SAMPLE_RUNTIME_FLAGS[0];
+    const sampleIncident = SAMPLE_INCIDENTS[0];
+    const sampleDenylist = SAMPLE_CACHE_DENYLIST[0];
+    const sampleFeedItem = SAMPLE_RECOMMENDED_FEED[0];
+    if (!sampleFlag || !sampleIncident || !sampleDenylist || !sampleFeedItem) {
+      throw new Error("Sample fixtures missing");
+    }
+
+    const complaintFixture = {
+      complaint_id: "cmp_cn_001",
+      record_id: "cmp_cn_001",
+      region_code: "CN-Region" as const,
+      category: "USER_REPORT_TAKEDOWN",
+      content_sha256: "4".repeat(64),
+      status: "RESOLVED" as const,
+      decision: "TAKEDOWN_PUBLIC_CACHE",
+      resolution_action: "TAKEDOWN_PUBLIC_CACHE" as const,
+      resolved_by_admin_id: "adm_comp_01",
+      resolved_at_epoch_ms: NOW_MS,
+      created_at_epoch_ms: NOW_MS - 60_000,
+    };
+
+    const incidentDetailFixture = {
+      incident: sampleIncident,
+      linked_compensation_batch_ids: ["comp_batch_01"],
+      source_alert_id: "alt_2026_001",
+      updated_at_epoch_ms: NOW_MS,
+      resolved_at_epoch_ms: null,
+    };
+
+    const responses: Response[] = [
+      mockJson({ region_code: "CN-Region", current: sampleRelease, history: [] }),
+      mockJson(sampleRelease),
+      mockJson(sampleRelease),
+      mockJson({
+        region_code: "CN-Region",
+        flag_max_hours: 24,
+        flag_apply_sec: 10,
+        flags: [sampleFlag],
+      }),
+      mockJson(sampleFlag),
+      mockJson({ region_code: "CN-Region", incidents: [incidentDetailFixture] }),
+      mockJson({ ...incidentDetailFixture, audit_id: "aud_inc_create" }),
+      mockJson({ ...incidentDetailFixture, audit_id: "aud_inc_status" }),
+      mockJson({ region_code: "CN-Region", purge_max_sec: 300, entries: [sampleDenylist] }),
+      mockJson(sampleDenylist),
+      mockJson({ region_code: "CN-Region", kind: "complaints", records: [complaintFixture] }),
+      mockJson({
+        complaint: complaintFixture,
+        denylist_entry: sampleDenylist,
+        audit_id: "aud_cmp_resolve",
+      }),
+      mockJson({ region_code: "CN-Region", items: [sampleFeedItem] }),
+      mockJson(sampleFeedItem),
+    ];
+
+    const mockFetch = vi.fn<typeof fetch>(async (input, init) => {
+      calls.push({ url: String(input), method: init?.method ?? "GET" });
+      const next = responses.shift();
+      if (!next) {
+        throw new Error(`Unexpected fetch call: ${String(input)}`);
+      }
+      return next;
+    });
+
+    const client = createAdminApiClient({
+      adminApiBaseUrl: "https://admin.example.test",
+      regionCode: "CN-Region",
+      sessionToken: "sess_tok_ops_43",
+      fetchImpl: mockFetch,
+    });
+
+    const relList = await client.getConfigReleases();
+    expect(relList.current.release_id).toBe(sampleRelease.release_id);
+    await client.publishConfigCanary({
+      bundle_id: "bnd_cn_01",
+      config_version: "2026.11.27-v1",
+      region_code: "CN-Region",
+      bundle_sha256: "a".repeat(64),
+      signature_b64: "A".repeat(86),
+      signing_key_id: "cfg-key-1",
+      gate_attestation_jws: "aaa.bbb.ccc",
+      canary_percent: 10,
+      min_observation_sec: 300,
+      reason: "Publish verified canary release",
+      reauth_token_id: "reauth_001",
+    });
+    await client.rollbackConfig({
+      region_code: "CN-Region",
+      target_config_version: "2026.11.26-base",
+      incident_id: sampleIncident.incident_id,
+      reason: "Rollback during incident",
+      reauth_token_id: "reauth_002",
+    });
+
+    const flagsList = await client.getRuntimeFlags();
+    expect(flagsList.flag_max_hours).toBe(24);
+    await client.setRuntimeFlag({
+      region_code: "CN-Region",
+      flag_key: "disable_hedged_tts",
+      enabled: true,
+      ttl_hours: 4,
+      incident_id: sampleIncident.incident_id,
+      reason: "Enable emergency flag",
+      reauth_token_id: "reauth_003",
+    });
+
+    const incidentsList = await client.getIncidents();
+    expect(incidentsList.incidents).toHaveLength(1);
+    const createdInc = await client.createIncident({
+      region_code: "CN-Region",
+      severity: "P1",
+      summary: "TTS latency incident creation",
+      reason: "Open tracked incident",
+      reauth_token_id: "reauth_004",
+    });
+    expect(createdInc.audit_id).toBe("aud_inc_create");
+    const updatedInc = await client.transitionIncidentStatus(sampleIncident.incident_id, {
+      region_code: "CN-Region",
+      status: "RESOLVED",
+      reason: "Incident mitigated and resolved",
+      reauth_token_id: "reauth_005",
+    });
+    expect(updatedInc.audit_id).toBe("aud_inc_status");
+
+    const denylistList = await client.getCacheDenylist();
+    expect(denylistList.purge_max_sec).toBe(300);
+    await client.addCacheDenylist({
+      region_code: "CN-Region",
+      content_sha256: sampleDenylist.content_sha256,
+      reason_code: "COMPLIANCE_TAKEDOWN",
+      reason: "Compliance takedown sync",
+      reauth_token_id: "reauth_006",
+    });
+
+    const complaintsList = await client.getComplianceComplaints();
+    expect(complaintsList.records).toHaveLength(1);
+    const resolvedCmp = await client.resolveComplianceComplaint("cmp_cn_001", {
+      region_code: "CN-Region",
+      resolution_action: "TAKEDOWN_PUBLIC_CACHE",
+      reason: "Confirmed CN compliance takedown",
+      reauth_token_id: "reauth_007",
+    });
+    expect(resolvedCmp.denylist_entry?.content_sha256).toBe(sampleDenylist.content_sha256);
+
+    const feedList = await client.getRecommendedFeed();
+    expect(feedList.items).toHaveLength(1);
+    await client.curateRecommendedFeed({
+      region_code: "CN-Region",
+      post_id: sampleFeedItem.post_id,
+      title: sampleFeedItem.title,
+      source_domain: sampleFeedItem.source_domain,
+      target_lang: sampleFeedItem.target_lang,
+      estimated_duration_sec: sampleFeedItem.estimated_duration_sec,
+      publish: true,
+      trigger_audio_warmup: true,
+      reason: "Curate public feed entry",
+      reauth_token_id: "reauth_008",
+    });
+
+    expect(calls).toEqual([
+      { url: "https://admin.example.test/v3/admin/config-releases", method: "GET" },
+      { url: "https://admin.example.test/v3/admin/config-releases/publish", method: "POST" },
+      { url: "https://admin.example.test/v3/admin/config-releases/rollback", method: "POST" },
+      { url: "https://admin.example.test/v3/admin/flags", method: "GET" },
+      { url: "https://admin.example.test/v3/admin/flags/set", method: "POST" },
+      { url: "https://admin.example.test/v3/admin/incidents", method: "GET" },
+      { url: "https://admin.example.test/v3/admin/incidents", method: "POST" },
+      {
+        url: `https://admin.example.test/v3/admin/incidents/${encodeURIComponent(sampleIncident.incident_id)}/status`,
+        method: "POST",
+      },
+      { url: "https://admin.example.test/v3/admin/cache-denylist", method: "GET" },
+      { url: "https://admin.example.test/v3/admin/cache-denylist", method: "POST" },
+      { url: "https://admin.example.test/v3/admin/compliance/complaints", method: "GET" },
+      {
+        url: "https://admin.example.test/v3/admin/compliance/complaints/cmp_cn_001/resolve",
+        method: "POST",
+      },
+      { url: "https://admin.example.test/v3/admin/recommended-feed", method: "GET" },
+      { url: "https://admin.example.test/v3/admin/recommended-feed/curate", method: "POST" },
+    ]);
+  });
 });

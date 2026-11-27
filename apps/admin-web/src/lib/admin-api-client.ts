@@ -1,6 +1,8 @@
 import {
   type AdminComputeCostReport,
   AdminComputeCostReportSchema,
+  type AdminIncident,
+  AdminIncidentSchema,
   type AdminPasskeyReauthRequest,
   AdminPasskeyReauthRequestSchema,
   type AdminPasskeyReauthResponse,
@@ -22,19 +24,27 @@ import {
   ConfigReleaseStateSchema,
   type ConfigRollbackRequest,
   ConfigRollbackRequestSchema,
+  type IncidentSeverity,
+  IncidentSeveritySchema,
+  type IncidentStatus,
+  IncidentStatusSchema,
   type PublicCacheDenylistAddRequest,
   PublicCacheDenylistAddRequestSchema,
   type PublicCacheDenylistEntry,
   PublicCacheDenylistEntrySchema,
+  type PublicCacheDenylistReason,
+  PublicCacheDenylistReasonSchema,
   type RecommendedFeedCurateRequest,
   RecommendedFeedCurateRequestSchema,
   type RecommendedFeedItem,
   RecommendedFeedItemSchema,
   type RegionCode,
+  RegionCodeSchema,
   type RuntimeFlagState,
   RuntimeFlagStateSchema,
   type SetRuntimeFlagRequest,
   SetRuntimeFlagRequestSchema,
+  Sha256HexSchema,
   type SupportAccountSummary,
   SupportAccountSummarySchema,
   type SupportCodeLookupRequest,
@@ -43,6 +53,111 @@ import {
 
 interface ParseableSchema<T> {
   readonly parse: (input: unknown) => T;
+}
+
+export interface ConfigReleaseHistoryItem {
+  readonly release_id: string;
+  readonly bundle_id: string;
+  readonly config_version: string;
+  readonly region_code: RegionCode;
+  readonly bundle_sha256: string;
+  readonly signing_key_id: string;
+  readonly attestation_run_id: string | null;
+  readonly recorded_at_epoch_ms: number;
+}
+
+export interface ConfigReleasesListResponse {
+  readonly region_code: RegionCode;
+  readonly current: ConfigReleaseState;
+  readonly history: readonly ConfigReleaseHistoryItem[];
+}
+
+export interface RuntimeFlagsListResponse {
+  readonly region_code: RegionCode;
+  readonly flag_max_hours: number;
+  readonly flag_apply_sec: number;
+  readonly flags: readonly RuntimeFlagState[];
+}
+
+export interface AdminIncidentDetail {
+  readonly incident: AdminIncident;
+  readonly linked_compensation_batch_ids: readonly string[];
+  readonly source_alert_id: string | null;
+  readonly updated_at_epoch_ms: number;
+  readonly resolved_at_epoch_ms: number | null;
+}
+
+export interface AdminIncidentMutationResponse extends AdminIncidentDetail {
+  readonly audit_id: string;
+}
+
+export interface AdminIncidentsListResponse {
+  readonly region_code: RegionCode;
+  readonly incidents: readonly AdminIncidentDetail[];
+}
+
+export interface CreateAdminIncidentRequest {
+  readonly region_code: RegionCode;
+  readonly severity: IncidentSeverity;
+  readonly summary: string;
+  readonly incident_id?: string;
+  readonly source_alert_id?: string;
+  readonly reason: string;
+  readonly reauth_token_id: string;
+}
+
+export interface TransitionIncidentStatusRequest {
+  readonly region_code: RegionCode;
+  readonly status: IncidentStatus;
+  readonly reason: string;
+  readonly reauth_token_id: string;
+}
+
+export interface CacheDenylistListResponse {
+  readonly region_code: RegionCode;
+  readonly purge_max_sec: number;
+  readonly entries: readonly PublicCacheDenylistEntry[];
+}
+
+export type ComplianceResolutionAction = "TAKEDOWN_PUBLIC_CACHE" | "DISMISSED_NO_VIOLATION";
+
+export interface ComplianceComplaintRecord {
+  readonly complaint_id: string;
+  readonly record_id: string;
+  readonly region_code: "CN-Region";
+  readonly category: string;
+  readonly content_sha256: string;
+  readonly status: "OPEN" | "RESOLVED";
+  readonly decision: string;
+  readonly resolution_action: ComplianceResolutionAction | null;
+  readonly resolved_by_admin_id: string | null;
+  readonly resolved_at_epoch_ms: number | null;
+  readonly created_at_epoch_ms: number;
+}
+
+export interface ComplianceComplaintsListResponse {
+  readonly region_code: RegionCode;
+  readonly kind: "complaints";
+  readonly records: readonly ComplianceComplaintRecord[];
+}
+
+export interface ResolveComplianceComplaintRequest {
+  readonly region_code: RegionCode;
+  readonly resolution_action: ComplianceResolutionAction;
+  readonly denylist_reason_code?: PublicCacheDenylistReason;
+  readonly reason: string;
+  readonly reauth_token_id: string;
+}
+
+export interface ResolveComplianceComplaintResponse {
+  readonly complaint: ComplianceComplaintRecord;
+  readonly denylist_entry: PublicCacheDenylistEntry | null;
+  readonly audit_id: string;
+}
+
+export interface RecommendedFeedListResponse {
+  readonly region_code: RegionCode;
+  readonly items: readonly RecommendedFeedItem[];
 }
 
 export interface AdminApiClientOptions {
@@ -64,6 +179,282 @@ export class AdminApiClientError extends Error {
     this.errorCode = errorCode;
     this.traceId = traceId;
   }
+}
+
+function asRecord(input: unknown, label: string): Record<string, unknown> {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    throw new TypeError(`${label} must be an object`);
+  }
+  return input as Record<string, unknown>;
+}
+
+function requireString(val: unknown, label: string, minLen = 1): string {
+  if (typeof val !== "string" || val.trim().length < minLen) {
+    throw new TypeError(`${label} must be a non-empty string`);
+  }
+  return val;
+}
+
+function requireNullableString(val: unknown, label: string): string | null {
+  if (val === null) {
+    return null;
+  }
+  return requireString(val, label);
+}
+
+function requireSafeNonNegativeInt(val: unknown, label: string): number {
+  if (typeof val !== "number" || !Number.isSafeInteger(val) || val < 0) {
+    throw new TypeError(`${label} must be a non-negative safe integer`);
+  }
+  return val;
+}
+
+function requireNullableEpochMs(val: unknown, label: string): number | null {
+  if (val === null) {
+    return null;
+  }
+  return requireSafeNonNegativeInt(val, label);
+}
+
+function requireStringArray(val: unknown, label: string): string[] {
+  if (!Array.isArray(val)) {
+    throw new TypeError(`${label} must be an array`);
+  }
+  return val.map((item, idx) => requireString(item, `${label}[${idx}]`));
+}
+
+function parseHistoryItem(input: unknown): ConfigReleaseHistoryItem {
+  const rec = asRecord(input, "historyItem");
+  return {
+    release_id: requireString(rec.release_id, "release_id"),
+    bundle_id: requireString(rec.bundle_id, "bundle_id"),
+    config_version: requireString(rec.config_version, "config_version"),
+    region_code: RegionCodeSchema.parse(rec.region_code),
+    bundle_sha256: Sha256HexSchema.parse(rec.bundle_sha256),
+    signing_key_id: requireString(rec.signing_key_id, "signing_key_id"),
+    attestation_run_id: requireNullableString(rec.attestation_run_id, "attestation_run_id"),
+    recorded_at_epoch_ms: requireSafeNonNegativeInt(
+      rec.recorded_at_epoch_ms,
+      "recorded_at_epoch_ms",
+    ),
+  };
+}
+
+function parseIncidentDetail(input: unknown): AdminIncidentDetail {
+  const rec = asRecord(input, "incidentDetail");
+  return {
+    incident: AdminIncidentSchema.parse(rec.incident),
+    linked_compensation_batch_ids: requireStringArray(
+      rec.linked_compensation_batch_ids,
+      "linked_compensation_batch_ids",
+    ),
+    source_alert_id: requireNullableString(rec.source_alert_id, "source_alert_id"),
+    updated_at_epoch_ms: requireSafeNonNegativeInt(rec.updated_at_epoch_ms, "updated_at_epoch_ms"),
+    resolved_at_epoch_ms: requireNullableEpochMs(rec.resolved_at_epoch_ms, "resolved_at_epoch_ms"),
+  };
+}
+
+function parseResolutionAction(val: unknown): ComplianceResolutionAction | null {
+  if (val === null) {
+    return null;
+  }
+  if (val === "TAKEDOWN_PUBLIC_CACHE" || val === "DISMISSED_NO_VIOLATION") {
+    return val;
+  }
+  throw new TypeError("Invalid resolution_action");
+}
+
+function parseComplaintStatus(val: unknown): "OPEN" | "RESOLVED" {
+  if (val === "OPEN" || val === "RESOLVED") {
+    return val;
+  }
+  throw new TypeError("Invalid complaint status");
+}
+
+function parseComplaintRecord(input: unknown): ComplianceComplaintRecord {
+  const rec = asRecord(input, "complaintRecord");
+  if (rec.region_code !== "CN-Region") {
+    throw new TypeError("CN compliance complaint must belong to CN-Region");
+  }
+  return {
+    complaint_id: requireString(rec.complaint_id, "complaint_id"),
+    record_id: requireString(rec.record_id, "record_id"),
+    region_code: "CN-Region",
+    category: requireString(rec.category, "category"),
+    content_sha256: Sha256HexSchema.parse(rec.content_sha256),
+    status: parseComplaintStatus(rec.status),
+    decision: requireString(rec.decision, "decision"),
+    resolution_action: parseResolutionAction(rec.resolution_action),
+    resolved_by_admin_id: requireNullableString(rec.resolved_by_admin_id, "resolved_by_admin_id"),
+    resolved_at_epoch_ms: requireNullableEpochMs(rec.resolved_at_epoch_ms, "resolved_at_epoch_ms"),
+    created_at_epoch_ms: requireSafeNonNegativeInt(rec.created_at_epoch_ms, "created_at_epoch_ms"),
+  };
+}
+
+const ConfigReleasesListParser: ParseableSchema<ConfigReleasesListResponse> = {
+  parse(input: unknown): ConfigReleasesListResponse {
+    const rec = asRecord(input, "ConfigReleasesListResponse");
+    if (!Array.isArray(rec.history)) {
+      throw new TypeError("history must be an array");
+    }
+    return {
+      region_code: RegionCodeSchema.parse(rec.region_code),
+      current: ConfigReleaseStateSchema.parse(rec.current),
+      history: rec.history.map(parseHistoryItem),
+    };
+  },
+};
+
+const RuntimeFlagsListParser: ParseableSchema<RuntimeFlagsListResponse> = {
+  parse(input: unknown): RuntimeFlagsListResponse {
+    const rec = asRecord(input, "RuntimeFlagsListResponse");
+    if (!Array.isArray(rec.flags)) {
+      throw new TypeError("flags must be an array");
+    }
+    return {
+      region_code: RegionCodeSchema.parse(rec.region_code),
+      flag_max_hours: requireSafeNonNegativeInt(rec.flag_max_hours, "flag_max_hours"),
+      flag_apply_sec: requireSafeNonNegativeInt(rec.flag_apply_sec, "flag_apply_sec"),
+      flags: rec.flags.map((flag) => RuntimeFlagStateSchema.parse(flag)),
+    };
+  },
+};
+
+const IncidentsListParser: ParseableSchema<AdminIncidentsListResponse> = {
+  parse(input: unknown): AdminIncidentsListResponse {
+    const rec = asRecord(input, "AdminIncidentsListResponse");
+    if (!Array.isArray(rec.incidents)) {
+      throw new TypeError("incidents must be an array");
+    }
+    return {
+      region_code: RegionCodeSchema.parse(rec.region_code),
+      incidents: rec.incidents.map(parseIncidentDetail),
+    };
+  },
+};
+
+const IncidentMutationParser: ParseableSchema<AdminIncidentMutationResponse> = {
+  parse(input: unknown): AdminIncidentMutationResponse {
+    const rec = asRecord(input, "AdminIncidentMutationResponse");
+    return {
+      ...parseIncidentDetail(rec),
+      audit_id: requireString(rec.audit_id, "audit_id"),
+    };
+  },
+};
+
+const CacheDenylistListParser: ParseableSchema<CacheDenylistListResponse> = {
+  parse(input: unknown): CacheDenylistListResponse {
+    const rec = asRecord(input, "CacheDenylistListResponse");
+    if (!Array.isArray(rec.entries)) {
+      throw new TypeError("entries must be an array");
+    }
+    return {
+      region_code: RegionCodeSchema.parse(rec.region_code),
+      purge_max_sec: requireSafeNonNegativeInt(rec.purge_max_sec, "purge_max_sec"),
+      entries: rec.entries.map((entry) => PublicCacheDenylistEntrySchema.parse(entry)),
+    };
+  },
+};
+
+const ComplianceComplaintsListParser: ParseableSchema<ComplianceComplaintsListResponse> = {
+  parse(input: unknown): ComplianceComplaintsListResponse {
+    const rec = asRecord(input, "ComplianceComplaintsListResponse");
+    if (rec.kind !== "complaints" || !Array.isArray(rec.records)) {
+      throw new TypeError("Invalid compliance complaints response");
+    }
+    return {
+      region_code: RegionCodeSchema.parse(rec.region_code),
+      kind: "complaints",
+      records: rec.records.map(parseComplaintRecord),
+    };
+  },
+};
+
+const ResolveComplianceComplaintParser: ParseableSchema<ResolveComplianceComplaintResponse> = {
+  parse(input: unknown): ResolveComplianceComplaintResponse {
+    const rec = asRecord(input, "ResolveComplianceComplaintResponse");
+    return {
+      complaint: parseComplaintRecord(rec.complaint),
+      denylist_entry:
+        rec.denylist_entry === null
+          ? null
+          : PublicCacheDenylistEntrySchema.parse(rec.denylist_entry),
+      audit_id: requireString(rec.audit_id, "audit_id"),
+    };
+  },
+};
+
+const RecommendedFeedListParser: ParseableSchema<RecommendedFeedListResponse> = {
+  parse(input: unknown): RecommendedFeedListResponse {
+    const rec = asRecord(input, "RecommendedFeedListResponse");
+    if (!Array.isArray(rec.items)) {
+      throw new TypeError("items must be an array");
+    }
+    return {
+      region_code: RegionCodeSchema.parse(rec.region_code),
+      items: rec.items.map((item) => RecommendedFeedItemSchema.parse(item)),
+    };
+  },
+};
+
+function validateCreateIncidentBody(input: CreateAdminIncidentRequest): CreateAdminIncidentRequest {
+  RegionCodeSchema.parse(input.region_code);
+  IncidentSeveritySchema.parse(input.severity);
+  requireString(input.summary, "summary", 4);
+  requireString(input.reason, "reason", 4);
+  requireString(input.reauth_token_id, "reauth_token_id", 4);
+  return {
+    region_code: input.region_code,
+    severity: input.severity,
+    summary: input.summary,
+    ...(input.incident_id !== undefined
+      ? { incident_id: requireString(input.incident_id, "incident_id", 4) }
+      : {}),
+    ...(input.source_alert_id !== undefined
+      ? { source_alert_id: requireString(input.source_alert_id, "source_alert_id", 4) }
+      : {}),
+    reason: input.reason,
+    reauth_token_id: input.reauth_token_id,
+  };
+}
+
+function validateTransitionIncidentBody(
+  input: TransitionIncidentStatusRequest,
+): TransitionIncidentStatusRequest {
+  RegionCodeSchema.parse(input.region_code);
+  IncidentStatusSchema.parse(input.status);
+  requireString(input.reason, "reason", 4);
+  requireString(input.reauth_token_id, "reauth_token_id", 4);
+  return {
+    region_code: input.region_code,
+    status: input.status,
+    reason: input.reason,
+    reauth_token_id: input.reauth_token_id,
+  };
+}
+
+function validateResolveComplaintBody(
+  input: ResolveComplianceComplaintRequest,
+): ResolveComplianceComplaintRequest {
+  RegionCodeSchema.parse(input.region_code);
+  if (
+    input.resolution_action !== "TAKEDOWN_PUBLIC_CACHE" &&
+    input.resolution_action !== "DISMISSED_NO_VIOLATION"
+  ) {
+    throw new TypeError("Invalid resolution_action");
+  }
+  requireString(input.reason, "reason", 4);
+  requireString(input.reauth_token_id, "reauth_token_id", 4);
+  return {
+    region_code: input.region_code,
+    resolution_action: input.resolution_action,
+    ...(input.denylist_reason_code !== undefined
+      ? { denylist_reason_code: PublicCacheDenylistReasonSchema.parse(input.denylist_reason_code) }
+      : {}),
+    reason: input.reason,
+    reauth_token_id: input.reauth_token_id,
+  };
 }
 
 function buildRequestHeaders(
@@ -180,6 +571,9 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
         body,
       );
     },
+    getRecommendedFeed(): Promise<RecommendedFeedListResponse> {
+      return requestJson("GET", "/v3/admin/recommended-feed", RecommendedFeedListParser);
+    },
     curateRecommendedFeed(input: RecommendedFeedCurateRequest): Promise<RecommendedFeedItem> {
       const body = RecommendedFeedCurateRequestSchema.parse(input);
       return requestJson(
@@ -189,11 +583,14 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
         body,
       );
     },
+    getConfigReleases(): Promise<ConfigReleasesListResponse> {
+      return requestJson("GET", "/v3/admin/config-releases", ConfigReleasesListParser);
+    },
     publishConfigCanary(input: ConfigCanaryPublishRequest): Promise<ConfigReleaseState> {
       const body = ConfigCanaryPublishRequestSchema.parse(input);
       return requestJson(
         "POST",
-        "/v3/admin/config-releases/canary",
+        "/v3/admin/config-releases/publish",
         ConfigReleaseStateSchema,
         body,
       );
@@ -207,13 +604,55 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
         body,
       );
     },
+    getRuntimeFlags(): Promise<RuntimeFlagsListResponse> {
+      return requestJson("GET", "/v3/admin/flags", RuntimeFlagsListParser);
+    },
     setRuntimeFlag(input: SetRuntimeFlagRequest): Promise<RuntimeFlagState> {
       const body = SetRuntimeFlagRequestSchema.parse(input);
-      return requestJson("POST", "/v3/admin/runtime-flags", RuntimeFlagStateSchema, body);
+      return requestJson("POST", "/v3/admin/flags/set", RuntimeFlagStateSchema, body);
+    },
+    getIncidents(): Promise<AdminIncidentsListResponse> {
+      return requestJson("GET", "/v3/admin/incidents", IncidentsListParser);
+    },
+    createIncident(input: CreateAdminIncidentRequest): Promise<AdminIncidentMutationResponse> {
+      const body = validateCreateIncidentBody(input);
+      return requestJson("POST", "/v3/admin/incidents", IncidentMutationParser, body);
+    },
+    transitionIncidentStatus(
+      incidentId: string,
+      input: TransitionIncidentStatusRequest,
+    ): Promise<AdminIncidentMutationResponse> {
+      const normalizedId = requireString(incidentId, "incidentId", 4);
+      const body = validateTransitionIncidentBody(input);
+      return requestJson(
+        "POST",
+        `/v3/admin/incidents/${encodeURIComponent(normalizedId)}/status`,
+        IncidentMutationParser,
+        body,
+      );
+    },
+    getCacheDenylist(): Promise<CacheDenylistListResponse> {
+      return requestJson("GET", "/v3/admin/cache-denylist", CacheDenylistListParser);
     },
     addCacheDenylist(input: PublicCacheDenylistAddRequest): Promise<PublicCacheDenylistEntry> {
       const body = PublicCacheDenylistAddRequestSchema.parse(input);
       return requestJson("POST", "/v3/admin/cache-denylist", PublicCacheDenylistEntrySchema, body);
+    },
+    getComplianceComplaints(): Promise<ComplianceComplaintsListResponse> {
+      return requestJson("GET", "/v3/admin/compliance/complaints", ComplianceComplaintsListParser);
+    },
+    resolveComplianceComplaint(
+      complaintId: string,
+      input: ResolveComplianceComplaintRequest,
+    ): Promise<ResolveComplianceComplaintResponse> {
+      const normalizedId = requireString(complaintId, "complaintId", 4);
+      const body = validateResolveComplaintBody(input);
+      return requestJson(
+        "POST",
+        `/v3/admin/compliance/complaints/${encodeURIComponent(normalizedId)}/resolve`,
+        ResolveComplianceComplaintParser,
+        body,
+      );
     },
   };
 }

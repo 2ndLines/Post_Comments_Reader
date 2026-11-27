@@ -462,15 +462,15 @@ Post_Comments_Reader/
 **接口与边界契约：**
 - Produces: 完整的“发现告警 → 开启限时应急开关隔离故障 → 关联事件单圈定受影响用户批量补偿（由 `owner` 重验确认，单用户受 $C_{\text{comp\_max\_mc}}$ 约束）→ 验证门禁证明灰度发布修复配置或一键回滚 → 违规公共缓存在 $T_{\text{purge\_min}}$ 内全区禁读下架”服务端与后台闭环。
 
-- [ ] **Step 1：编写无门禁签名配置包拒绝发布、应急开关跨实例生效确认、批量补偿幂等防重发及公共缓存下架立即禁命中的集成测试**
-- [ ] **Step 2：运行集成测试确认失败**
+- [x] **Step 1：编写无门禁签名配置包拒绝发布、应急开关跨实例生效确认、批量补偿幂等防重发及公共缓存下架立即禁命中的集成测试**
+- [x] **Step 2：运行集成测试确认失败**
   Run: `pnpm --filter @pcr/server test tests/int/ops-closure-and-release.int.test.ts`
   Expected: FAIL。
-- [ ] **Step 3：实现配置灰度发布服务、运行时开关广播、事件批量补偿工作器与公共缓存禁止名单**
-- [ ] **Step 4：运行后端与管理端全量测试及端到端回归**
+- [x] **Step 3：实现配置灰度发布服务、运行时开关广播、事件批量补偿工作器与公共缓存禁止名单**
+- [x] **Step 4：运行后端与管理端全量测试及端到端回归**
   Run: `pnpm --filter @pcr/server test && pnpm --filter @pcr/admin-web test && make lint-redlines`
   Expected: PASS。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add apps/server/ apps/admin-web/
   git commit -m "feat(ops): complete signed config canary rollout, runtime flags, incident batch compensation, and cache takedown"

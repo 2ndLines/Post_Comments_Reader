@@ -20,6 +20,7 @@ import {
   BatchCompensationRequestSchema,
   type BatchCompensationResponse,
   BatchCompensationResponseSchema,
+  ConfigCanaryPublishRequestSchema,
   type ErrorCode,
   type RegionCode,
   RegionCodeSchema,
@@ -46,13 +47,31 @@ import {
   evaluateRouteAccess,
   formatAdminRouteKey,
 } from "../modules/admin/index.ts";
+import { ConfigReleaseService, type TrustedEd25519Key } from "../modules/config-release/index.ts";
 import { scrubSecrets } from "../modules/llm-substrate/index.ts";
-import { computeRemainingMc } from "../modules/quota/index.ts";
 import {
+  CnComplianceComplaintsService,
+  IncidentClosureService,
+  PublicCacheDenylistService,
+  RecommendedFeedAdminService,
+  type RecommendedFeedWarmupPort,
+} from "../modules/ops-closure/index.ts";
+import { computeRemainingMc } from "../modules/quota/index.ts";
+import { RuntimeFlagService } from "../modules/runtime-flags/index.ts";
+import {
+  type DualDomainCacheRepository,
+  InMemoryRedisAdapter,
   InMemoryServerDatabase,
+  type RedisClientPort,
   type ServerDatabasePort,
   loadRegionConfigSet,
 } from "../platform/index.ts";
+import {
+  type AdminOpsRouteDeps,
+  executeVerifiedConfigPublish,
+  mapOpsRouteError,
+  registerAdminOpsClosureRoutes,
+} from "./admin-ops-routes.ts";
 
 const DEFAULT_ADMIN_PORT = 8791;
 const MAX_ERROR_MESSAGE_CHARS = 500;
@@ -85,8 +104,20 @@ export interface CreateAdminApiOptions {
   readonly origin?: string;
   readonly auditHmacSecret?: string;
   readonly db?: ServerDatabasePort;
+  readonly redis?: RedisClientPort;
+  readonly cacheRepo?: DualDomainCacheRepository;
   readonly alertChannels?: readonly AlertChannelPort[];
   readonly recoveryCodeService?: RecoveryCodeService;
+  readonly configReleaseService?: ConfigReleaseService;
+  readonly configBundleSigningKeys?: readonly TrustedEd25519Key[];
+  readonly gateAttestationPublicKeys?: readonly TrustedEd25519Key[];
+  readonly initialActiveConfigVersion?: string;
+  readonly runtimeFlagService?: RuntimeFlagService;
+  readonly incidentService?: IncidentClosureService;
+  readonly publicCacheDenylistService?: PublicCacheDenylistService;
+  readonly complaintsService?: CnComplianceComplaintsService;
+  readonly recommendedFeedService?: RecommendedFeedAdminService;
+  readonly recommendedFeedWarmupPort?: RecommendedFeedWarmupPort;
   readonly initialAdmins?: readonly AdminAccountRecord[];
   readonly initialCredentials?: readonly AdminPasskeyCredential[];
   readonly opsConfigOverrides?: Partial<OpsConfig>;
@@ -316,6 +347,12 @@ interface AdminRuntimeContext {
   readonly alertNotifier: AdminAlertNotifier;
   readonly authService: PasskeyAuthService;
   readonly recoveryService: RecoveryCodeService;
+  readonly configReleaseService: ConfigReleaseService;
+  readonly runtimeFlagService: RuntimeFlagService;
+  readonly incidentService: IncidentClosureService;
+  readonly publicCacheDenylistService: PublicCacheDenylistService;
+  readonly complaintsService: CnComplianceComplaintsService;
+  readonly recommendedFeedService: RecommendedFeedAdminService;
   readonly registry: ReadonlyMap<string, AdminRoutePermissionRule>;
   readonly dailyCompMcByAdminDay: Map<string, number>;
   readonly compIdempotencyMap: Map<string, CompensationIdempotencyRecord>;
@@ -1002,8 +1039,10 @@ async function runReservedCompensation(params: {
         auditId: audit.auditId,
       });
 
+      const batchId = `comp_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+      params.ctx.incidentService.linkCompensationBatchId(params.req.incident_id, batchId);
       const response = BatchCompensationResponseSchema.parse({
-        batch_id: `comp_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`,
+        batch_id: batchId,
         incident_id: params.req.incident_id,
         credited_account_count: creditedCount,
         total_comp_mc: totalCompMc,
@@ -1201,6 +1240,71 @@ function reserveDualMakerCheckerCaps(params: {
   return { ok: true, reservations: [reqRes.reservation, appRes.reservation] };
 }
 
+function buildAdminOpsRouteDeps(ctx: AdminRuntimeContext): AdminOpsRouteDeps {
+  return {
+    regionCode: ctx.regionCode,
+    opsConfig: ctx.opsConfig,
+    authService: ctx.authService,
+    auditLogger: ctx.auditLogger,
+    alertNotifier: ctx.alertNotifier,
+    configReleaseService: ctx.configReleaseService,
+    runtimeFlagService: ctx.runtimeFlagService,
+    incidentService: ctx.incidentService,
+    publicCacheDenylistService: ctx.publicCacheDenylistService,
+    complaintsService: ctx.complaintsService,
+    recommendedFeedService: ctx.recommendedFeedService,
+    authorizeRoute: (c, method, pathPattern) => authorizeSessionRoute(c, ctx, method, pathPattern),
+    readJsonBody,
+    jsonAdminError,
+  };
+}
+
+async function handleApproveConfigPublishTicket(params: {
+  readonly c: Context;
+  readonly ctx: AdminRuntimeContext;
+  readonly approvalId: string;
+  readonly approverSession: AdminSessionRecord;
+  readonly reauthTokenId: string;
+  readonly reason: string;
+  readonly ticketPayload: unknown;
+}): Promise<Response> {
+  const opsDeps = buildAdminOpsRouteDeps(params.ctx);
+  const publishReq = ConfigCanaryPublishRequestSchema.parse(params.ticketPayload);
+  try {
+    params.ctx.configReleaseService.verifyPublishEligibility(publishReq);
+    const approvedTicket = params.ctx.authService.approveTicket({
+      approvalId: params.approvalId,
+      approverSession: params.approverSession,
+      reauthTokenId: params.reauthTokenId,
+    });
+    const result = await executeVerifiedConfigPublish({
+      deps: opsDeps,
+      actorAdminId: params.approverSession.adminId,
+      actorRole: "owner",
+      req: publishReq,
+    });
+    const audit = await params.ctx.auditLogger.append({
+      adminId: params.approverSession.adminId,
+      activeRole: params.approverSession.activeRole,
+      action: "MAKER_CHECKER_APPROVED",
+      targetType: "APPROVAL_TICKET",
+      reason: params.reason,
+      afterSummary: {
+        approval_id: approvedTicket.approvalId,
+        requester: approvedTicket.requesterAdminId,
+      },
+    });
+    return params.c.json({
+      approval_id: approvedTicket.approvalId,
+      status: approvedTicket.status,
+      result,
+      audit_id: audit.auditId,
+    });
+  } catch (err) {
+    return mapOpsRouteError(params.c, opsDeps, err);
+  }
+}
+
 async function handleApproveTicket(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
   const auth = await authorizeSessionRoute(
     c,
@@ -1238,6 +1342,18 @@ async function handleApproveTicket(c: Context, ctx: AdminRuntimeContext): Promis
       });
     }
     return mapAdminAuthError(c, err);
+  }
+
+  if (eligibleTicket.action === "admin.config.publish") {
+    return handleApproveConfigPublishTicket({
+      c,
+      ctx,
+      approvalId,
+      approverSession: auth.session,
+      reauthTokenId: validated.data.reauth_token_id,
+      reason: validated.data.reason,
+      ticketPayload: eligibleTicket.payload,
+    });
   }
 
   if (eligibleTicket.action !== "admin.quota.compensate") {
@@ -1320,8 +1436,11 @@ async function handleComplianceList(
     targetType: "COMPLIANCE_QUEUE",
     reason: `Compliance operator read ${kind} records`,
   });
-  const records = kind === "interceptions" ? ctx.complianceInterceptions : ctx.complianceComplaints;
-  return c.json({ region_code: ctx.regionCode, kind, records: [...records] });
+  const records =
+    kind === "interceptions"
+      ? [...ctx.complianceInterceptions]
+      : [...ctx.complaintsService.listComplaints()];
+  return c.json({ region_code: ctx.regionCode, kind, records });
 }
 
 async function handleAuditLogsList(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
@@ -1374,6 +1493,98 @@ function createPasskeyAuthFromOptions(
   });
 }
 
+function buildDefaultConfigReleaseService(
+  options: CreateAdminApiOptions,
+  regionCode: RegionCode,
+  redis: RedisClientPort,
+  nowMs: () => number,
+): ConfigReleaseService {
+  if (options.configReleaseService !== undefined) {
+    return options.configReleaseService;
+  }
+  return new ConfigReleaseService({
+    regionCode,
+    redis,
+    nowMs,
+    ...(options.initialActiveConfigVersion !== undefined
+      ? { initialActiveVersion: options.initialActiveConfigVersion }
+      : {}),
+    ...(options.configBundleSigningKeys !== undefined
+      ? { bundleSigningKeys: options.configBundleSigningKeys }
+      : {}),
+    ...(options.gateAttestationPublicKeys !== undefined
+      ? { attestationPublicKeys: options.gateAttestationPublicKeys }
+      : {}),
+  });
+}
+
+function buildOpsClosureServices(params: {
+  readonly options: CreateAdminApiOptions;
+  readonly regionCode: RegionCode;
+  readonly ops: OpsConfig;
+  readonly nowMs: () => number;
+}) {
+  const { options, regionCode, ops, nowMs } = params;
+  const redis = options.redis ?? new InMemoryRedisAdapter({ nowMs });
+  const configReleaseService = buildDefaultConfigReleaseService(options, regionCode, redis, nowMs);
+  const runtimeFlagService =
+    options.runtimeFlagService ??
+    new RuntimeFlagService({
+      regionCode,
+      flagMaxHours: ops.flag_max_hours,
+      flagApplySec: ops.flag_apply_sec,
+      redis,
+      nowMs,
+    });
+  const incidentService =
+    options.incidentService ?? new IncidentClosureService({ regionCode, nowMs });
+  const publicCacheDenylistService =
+    options.publicCacheDenylistService ??
+    new PublicCacheDenylistService({
+      regionCode,
+      purgeMaxSec: ops.purge_max_sec,
+      redis,
+      ...(options.cacheRepo !== undefined ? { cacheRepo: options.cacheRepo } : {}),
+      nowMs,
+    });
+  if (options.cacheRepo !== undefined && options.publicCacheDenylistService === undefined) {
+    options.cacheRepo.attachPublicDenylistChecker((hash) =>
+      publicCacheDenylistService.isDenylisted(hash),
+    );
+  }
+  const initialComplaints = (options.complianceComplaints ?? []).map((item) => ({
+    complaintId: item.record_id,
+    category: item.category,
+    contentSha256: item.content_sha256,
+    createdAtEpochMs: item.created_at_epoch_ms,
+  }));
+  const complaintsService =
+    options.complaintsService ??
+    new CnComplianceComplaintsService({
+      regionCode,
+      cacheDenylistService: publicCacheDenylistService,
+      initialComplaints,
+      nowMs,
+    });
+  const recommendedFeedService =
+    options.recommendedFeedService ??
+    new RecommendedFeedAdminService({
+      regionCode,
+      ...(options.recommendedFeedWarmupPort !== undefined
+        ? { warmupPort: options.recommendedFeedWarmupPort }
+        : {}),
+      nowMs,
+    });
+  return {
+    configReleaseService,
+    runtimeFlagService,
+    incidentService,
+    publicCacheDenylistService,
+    complaintsService,
+    recommendedFeedService,
+  };
+}
+
 function buildAdminRuntimeContext(options: CreateAdminApiOptions): AdminRuntimeContext {
   const regionCode = resolveRegionCode(options.regionCode);
   const { ops, quotas } = resolveRegionalPolicies(
@@ -1391,6 +1602,7 @@ function buildAdminRuntimeContext(options: CreateAdminApiOptions): AdminRuntimeC
   });
   const authService = createPasskeyAuthFromOptions(options, regionCode, ops, nowMs);
   const recoveryService = options.recoveryCodeService ?? new RecoveryCodeService({ nowMs });
+  const opsServices = buildOpsClosureServices({ options, regionCode, ops, nowMs });
   const registry = assertAllAdminRoutesRegistered(
     [],
     options.permissionRules ?? ADMIN_ROUTE_PERMISSIONS,
@@ -1407,6 +1619,7 @@ function buildAdminRuntimeContext(options: CreateAdminApiOptions): AdminRuntimeC
     alertNotifier,
     authService,
     recoveryService,
+    ...opsServices,
     registry,
     dailyCompMcByAdminDay: new Map(),
     compIdempotencyMap: new Map(),
@@ -1505,6 +1718,8 @@ export function createAdminApiApp(options: CreateAdminApiOptions = {}): Hono {
   );
   app.get("/v3/admin/compliance/complaints", (c) => handleComplianceList(c, ctx, "complaints"));
   app.get("/v3/admin/audit-logs", (c) => handleAuditLogsList(c, ctx));
+
+  registerAdminOpsClosureRoutes(app, buildAdminOpsRouteDeps(ctx));
 
   options.routeExtensions?.(app);
 

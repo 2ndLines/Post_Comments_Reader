@@ -15,7 +15,10 @@
     "./tts-substrate": "./src/modules/tts-substrate/index.ts",
     "./stream-coordinator": "./src/modules/stream-coordinator/index.ts",
     "./admin": "./src/modules/admin/index.ts",
-    "./admin-api": "./src/entry/admin-api.ts"
+    "./admin-api": "./src/entry/admin-api.ts",
+    "./config-release": "./src/modules/config-release/index.ts",
+    "./runtime-flags": "./src/modules/runtime-flags/index.ts",
+    "./ops-closure": "./src/modules/ops-closure/index.ts"
   },
   "scripts": {
     "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts drizzle.config.ts",
