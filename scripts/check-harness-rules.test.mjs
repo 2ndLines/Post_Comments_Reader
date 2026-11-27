@@ -265,14 +265,19 @@ function runGuardV3(payload, extraEnv = {}) {
 test('verify-worktree-deliverable blocks zero-write hallucinations and out-of-scope edits', async () => {
   const { verifyDeliverables } = await import('./verify-worktree-deliverable.mjs');
   const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'pcr_deliverable_test_'));
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.GIT_DIR;
+  delete cleanEnv.GIT_INDEX_FILE;
+  delete cleanEnv.GIT_WORK_TREE;
+  delete cleanEnv.GIT_COMMON_DIR;
 
   try {
-    spawnSync('git', ['init', '-b', 'main'], { cwd: tmpRepo, encoding: 'utf8' });
-    spawnSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpRepo, encoding: 'utf8' });
-    spawnSync('git', ['config', 'user.name', 'Test Runner'], { cwd: tmpRepo, encoding: 'utf8' });
+    spawnSync('git', ['init', '-b', 'main'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
+    spawnSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
+    spawnSync('git', ['config', 'user.name', 'Test Runner'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
     fs.writeFileSync(path.join(tmpRepo, 'README.md'), '# temp\n');
-    spawnSync('git', ['add', 'README.md'], { cwd: tmpRepo, encoding: 'utf8' });
-    spawnSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, encoding: 'utf8' });
+    spawnSync('git', ['add', 'README.md'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
+    spawnSync('git', ['commit', '-m', 'init'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
 
     fs.writeFileSync(path.join(tmpRepo, '.DS_Store'), '');
     fs.writeFileSync(path.join(tmpRepo, '.swarm_role'), 'ios\n');
@@ -286,7 +291,7 @@ test('verify-worktree-deliverable blocks zero-write hallucinations and out-of-sc
     const cliEmpty = spawnSync(
       process.execPath,
       [path.join(ROOT, 'scripts/verify-worktree-deliverable.mjs'), '--worktree', tmpRepo],
-      { cwd: ROOT, encoding: 'utf8' }
+      { cwd: ROOT, encoding: 'utf8', env: cleanEnv }
     );
     assert.equal(cliEmpty.status, 1);
     assert.match(cliEmpty.stderr, /WORKTREE_EMPTY_DELIVERABLE/);
@@ -302,11 +307,11 @@ test('verify-worktree-deliverable blocks zero-write hallucinations and out-of-sc
     assert.equal(scopeVerdict.code, 'WORKTREE_SCOPE_VIOLATION');
     fs.rmSync(path.join(tmpRepo, 'apps'), { recursive: true, force: true });
 
-    spawnSync('git', ['checkout', '-b', 'feat/quota-ui'], { cwd: tmpRepo, encoding: 'utf8' });
+    spawnSync('git', ['checkout', '-b', 'feat/quota-ui'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
     fs.mkdirSync(path.join(tmpRepo, 'ios/App/Features'), { recursive: true });
     fs.writeFileSync(path.join(tmpRepo, 'ios/App/Features/QuotaView.swift'), 'struct QuotaView {}\n');
-    spawnSync('git', ['add', 'ios/App/Features/QuotaView.swift'], { cwd: tmpRepo, encoding: 'utf8' });
-    spawnSync('git', ['commit', '-m', 'feat: add QuotaView'], { cwd: tmpRepo, encoding: 'utf8' });
+    spawnSync('git', ['add', 'ios/App/Features/QuotaView.swift'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
+    spawnSync('git', ['commit', '-m', 'feat: add QuotaView'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
 
     const branchVerdict = verifyDeliverables({
       repoDir: tmpRepo,
@@ -360,7 +365,7 @@ test('run-worktree-fast-gate, precheck-compile, and .githooks/pre-commit route s
     { cwd: ROOT, encoding: 'utf8' }
   );
   assert.equal(precheckDry.status, 0, precheckDry.stderr);
-  assert.match(precheckDry.stdout, /stages=\[redlines, ts-lint-typecheck, ios-compile-only\]/);
+  assert.match(precheckDry.stdout, /stages=\[redlines, ts-lint-typecheck, api-route-alignment, ios-compile-only\]/);
 });
 
 test('referee-unlock-token and guard-pre-tool.v3 enforce TTY minting, HMAC TTL hot-unlock, and anti-forgery locks', async () => {
