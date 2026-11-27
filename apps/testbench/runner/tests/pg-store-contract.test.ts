@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { TestbenchRunArtifactRecord, TestbenchRunRecord } from "@pcr/contracts";
+import { Pool } from "pg";
 import { afterEach, describe, expect, it } from "vitest";
 import { createTestbenchRunnerApp, startTestbenchRunnerServer } from "../src/main.ts";
 import {
@@ -37,6 +38,53 @@ async function makeTempDir(prefix: string): Promise<string> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
+}
+
+async function withClearedTestbenchDbUrl<T>(fn: () => T | Promise<T>): Promise<T> {
+  const prevDbUrl = process.env.PCR_TESTBENCH_DATABASE_URL;
+  try {
+    Reflect.deleteProperty(process.env, "PCR_TESTBENCH_DATABASE_URL");
+    return await fn();
+  } finally {
+    if (prevDbUrl !== undefined) {
+      process.env.PCR_TESTBENCH_DATABASE_URL = prevDbUrl;
+    }
+  }
+}
+
+const PG_CONTRACT_TABLE_PKS: ReadonlyArray<readonly [table: string, pkCol: string]> = [
+  ["review_scores", "score_id"],
+  ["review_tasks", "task_id"],
+  ["run_steps", "step_id"],
+  ["run_artifacts", "artifact_id"],
+  ["vendor_calls", "call_id"],
+  ["budget_ledger", "ledger_id"],
+  ["gate_results", "gate_result_id"],
+  ["failures", "failure_id"],
+  ["runs", "run_id"],
+  ["suite_runs", "suite_run_id"],
+  ["waivers", "waiver_id"],
+  ["baselines", "baseline_id"],
+  ["recordings", "recording_id"],
+  ["thresholds", "threshold_id"],
+  ["tb_audit", "audit_id"],
+  ["client_results", "import_id"],
+  ["attestations", "attestation_id"],
+  ["budget_overrides", "override_id"],
+  ["sample_packs", "pack_id"],
+  ["reconciliations", "recon_id"],
+  ["qual_efficiency", "eval_id"],
+];
+
+async function cleanupPgContractRows(connectionString: string): Promise<void> {
+  const pool = new Pool({ connectionString });
+  try {
+    for (const [table, pkCol] of PG_CONTRACT_TABLE_PKS) {
+      await pool.query(`DELETE FROM testbench.${table} WHERE ${pkCol} LIKE 'pg_%'`);
+    }
+  } finally {
+    await pool.end();
+  }
 }
 
 function makeRunRecord(
@@ -500,21 +548,14 @@ describe("Testbench store env resolver, artifact signed URLs, retention job, and
       /TESTBENCH_DATABASE_REQUIRED/,
     );
 
-    expect(() =>
-      createTestbenchRunnerApp({ appEnv: "staging", failClosedOnMissingDatabase: true }),
-    ).toThrow(/TESTBENCH_DATABASE_REQUIRED/);
-
-    const prevDbUrl = process.env.PCR_TESTBENCH_DATABASE_URL;
-    try {
-      Reflect.deleteProperty(process.env, "PCR_TESTBENCH_DATABASE_URL");
+    await withClearedTestbenchDbUrl(() => {
+      expect(() =>
+        createTestbenchRunnerApp({ appEnv: "staging", failClosedOnMissingDatabase: true }),
+      ).toThrow(/TESTBENCH_DATABASE_REQUIRED/);
       expect(() =>
         startTestbenchRunnerServer({ appEnv: "staging", host: "127.0.0.1", port: 0 }),
       ).toThrow(/TESTBENCH_DATABASE_REQUIRED/);
-    } finally {
-      if (prevDbUrl !== undefined) {
-        process.env.PCR_TESTBENCH_DATABASE_URL = prevDbUrl;
-      }
-    }
+    });
 
     const pgResolved = createTestbenchStoreFromEnv({
       appEnv: "staging",
@@ -535,19 +576,21 @@ describe("Testbench store env resolver, artifact signed URLs, retention job, and
     ]);
     expect(() => readEnabledRegionsFromEnv("EU-Region")).toThrowError(TestbenchEnabledRegionsError);
 
-    const app = createTestbenchRunnerApp({
-      appEnv: "local",
-      regionCode: "CN-Region",
-      enabledRegions: ["CN-Region"],
+    await withClearedTestbenchDbUrl(async () => {
+      const app = createTestbenchRunnerApp({
+        appEnv: "local",
+        regionCode: "CN-Region",
+        enabledRegions: ["CN-Region"],
+      });
+      const healthRes = await app.request("/healthz");
+      expect(healthRes.status).toBe(200);
+      const health = (await healthRes.json()) as {
+        store: string;
+        enabled_regions: string[];
+      };
+      expect(health.store).toBe("memory");
+      expect(health.enabled_regions).toEqual(["CN-Region"]);
     });
-    const healthRes = await app.request("/healthz");
-    expect(healthRes.status).toBe(200);
-    const health = (await healthRes.json()) as {
-      store: string;
-      enabled_regions: string[];
-    };
-    expect(health.store).toBe("memory");
-    expect(health.enabled_regions).toEqual(["CN-Region"]);
   });
 
   it("serves local artifacts only via valid non-expired HMAC signed tokens and blocks path traversal", async () => {
@@ -690,12 +733,14 @@ describe("Testbench store env resolver, artifact signed URLs, retention job, and
       expect(pgUrl).toBeUndefined();
       return;
     }
+    await cleanupPgContractRows(pgUrl);
     const pgStore = createPgTestbenchStore({ connectionString: pgUrl });
     const suffix = `pg_${crypto.randomUUID().replaceAll("-", "").slice(0, 8)}`;
     try {
       await runStoreParityContract(pgStore, suffix, 1_764_100_000_000);
     } finally {
       await pgStore.close();
+      await cleanupPgContractRows(pgUrl);
     }
   });
 });
