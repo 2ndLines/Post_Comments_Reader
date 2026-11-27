@@ -29,6 +29,7 @@ export {
 export {
   CreditText,
   FINANCIAL_MASK_TEXT,
+  FINANCIAL_MASK_TEXT_LOCALIZED,
   INVALID_NUMERIC_TEXT,
   formatMicroCurrency,
   formatMillicredits,

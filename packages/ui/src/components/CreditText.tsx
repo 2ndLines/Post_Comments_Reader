@@ -2,6 +2,7 @@ import type { CurrencyCode } from "@pcr/contracts";
 import { cn } from "../lib/cn.ts";
 
 export const FINANCIAL_MASK_TEXT = "••••（仅 owner 可见）";
+export const FINANCIAL_MASK_TEXT_LOCALIZED = "••••（仅所有者可见）";
 export const INVALID_NUMERIC_TEXT = "--";
 
 const CURRENCY_SYMBOLS: Readonly<Record<CurrencyCode, string>> = {
@@ -23,7 +24,11 @@ function formatBigIntWithCommas(value: bigint): string {
   return out;
 }
 
-export function formatMillicredits(amountMc: number, signed = false): string {
+export function formatMillicredits(
+  amountMc: number,
+  signed = false,
+  localizedOnly = false,
+): string {
   if (!Number.isFinite(amountMc)) {
     return INVALID_NUMERIC_TEXT;
   }
@@ -35,6 +40,9 @@ export function formatMillicredits(amountMc: number, signed = false): string {
   const fracMc = (abs % 1000n).toString().padStart(3, "0");
   const mcFormatted = formatBigIntWithCommas(abs);
   const creditsFormatted = `${formatBigIntWithCommas(wholeCredits)}.${fracMc}`;
+  if (localizedOnly) {
+    return `${sign}${mcFormatted} 毫点（${sign}${creditsFormatted} 额度）`;
+  }
   return `${sign}${mcFormatted} mc (${sign}${creditsFormatted} cr)`;
 }
 
@@ -65,6 +73,7 @@ export type CreditTextProps =
       readonly kind: "mc";
       readonly amountMc: number;
       readonly signed?: boolean;
+      readonly localizedOnly?: boolean;
       readonly className?: string;
     }
   | {
@@ -72,10 +81,13 @@ export type CreditTextProps =
       readonly amountMicros: number;
       readonly currency: CurrencyCode;
       readonly financialVisible: boolean;
+      readonly localizedOnly?: boolean;
       readonly className?: string;
     };
 
 export function CreditText(props: CreditTextProps) {
+  const localizedOnly = props.localizedOnly ?? false;
+
   if (props.kind === "mc") {
     return (
       <span
@@ -84,7 +96,7 @@ export function CreditText(props: CreditTextProps) {
         data-masked="false"
         className={cn("font-mono tabular-nums", props.className)}
       >
-        {formatMillicredits(props.amountMc, props.signed ?? false)}
+        {formatMillicredits(props.amountMc, props.signed ?? false, localizedOnly)}
       </span>
     );
   }
@@ -97,7 +109,7 @@ export function CreditText(props: CreditTextProps) {
         data-masked="true"
         className={cn("font-mono text-ink-muted select-none", props.className)}
       >
-        {FINANCIAL_MASK_TEXT}
+        {localizedOnly ? FINANCIAL_MASK_TEXT_LOCALIZED : FINANCIAL_MASK_TEXT}
       </span>
     );
   }

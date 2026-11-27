@@ -86,6 +86,7 @@ export interface ConfirmActionProps {
   readonly nowMs?: number;
   readonly requireMakerChecker?: boolean;
   readonly makerCheckerNotice?: string;
+  readonly localizedOnly?: boolean;
   readonly initialReason?: string;
   readonly reason?: string;
   readonly onReasonChange?: (value: string) => void;
@@ -96,36 +97,61 @@ export interface ConfirmActionProps {
   readonly className?: string;
 }
 
+const DEFAULT_MAKER_CHECKER_NOTICE =
+  "该高危操作启用双人审批（Maker-Checker）：提交后需另一名具备审批权限的管理员复核生效。";
+const DEFAULT_MAKER_CHECKER_NOTICE_LOCALIZED =
+  "该高危操作启用双人审批：提交后需另一名具备审批权限的管理员复核生效。";
+
+function formatReauthBadgeText(
+  reauthValid: boolean,
+  remainingReauthSec: number,
+  localizedOnly: boolean,
+): string {
+  if (!reauthValid) {
+    return "未重验或已过期";
+  }
+  const unit = localizedOnly ? "秒" : "sec";
+  return `有效（剩余 ${remainingReauthSec} ${unit}）`;
+}
+
 function ReauthStatusRow({
   reauthValid,
   remainingReauthSec,
+  localizedOnly,
   onRequestReauth,
 }: {
   readonly reauthValid: boolean;
   readonly remainingReauthSec: number;
+  readonly localizedOnly: boolean;
   readonly onRequestReauth?: () => void;
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rule bg-paper px-3 py-2 text-xs">
       <div className="flex items-center gap-2">
         <KeyRound className="size-3.5 shrink-0 text-ink-muted" aria-hidden="true" />
-        <span className="text-ink-2">Passkey 重验状态</span>
+        <span className="text-ink-2">
+          {localizedOnly ? "通行密钥重验状态" : "Passkey 重验状态"}
+        </span>
         <Badge variant={reauthValid ? "ok" : "destructive"}>
-          {reauthValid ? `有效（剩余 ${remainingReauthSec} sec）` : "未重验或已过期"}
+          {formatReauthBadgeText(reauthValid, remainingReauthSec, localizedOnly)}
         </Badge>
       </div>
       {!reauthValid && onRequestReauth ? (
         <Button size="sm" variant="outline" onClick={onRequestReauth}>
-          执行 Passkey 重验
+          {localizedOnly ? "执行通行密钥重验" : "执行 Passkey 重验"}
         </Button>
       ) : null}
     </div>
   );
 }
 
-function blockingMessage(code: ConfirmActionBlockingCode, minLen: number): string {
+function blockingMessage(
+  code: ConfirmActionBlockingCode,
+  minLen: number,
+  localizedOnly: boolean,
+): string {
   if (code === "REAUTH_REQUIRED") {
-    return "需完成有效 Passkey 重验后方可提交";
+    return localizedOnly ? "需完成有效通行密钥重验后方可提交" : "需完成有效 Passkey 重验后方可提交";
   }
   if (code === "REASON_REQUIRED") {
     return `还需补充操作原因（至少 ${minLen} 字）`;
@@ -142,7 +168,8 @@ export function ConfirmAction({
   reauthValidUntilEpochMs,
   nowMs,
   requireMakerChecker = false,
-  makerCheckerNotice = "该高危操作启用双人审批（Maker-Checker）：提交后需另一名具备审批权限的管理员复核生效。",
+  makerCheckerNotice,
+  localizedOnly = false,
   initialReason = "",
   reason: controlledReason,
   onReasonChange,
@@ -156,6 +183,12 @@ export function ConfirmAction({
   const currentReason = controlledReason ?? uncontrolledReason;
   const effectiveMinLen = clampMinReasonLength(minReasonLength);
   const renderNowMs = nowMs ?? Date.now();
+  const effectiveMakerCheckerNotice =
+    makerCheckerNotice ??
+    (localizedOnly ? DEFAULT_MAKER_CHECKER_NOTICE_LOCALIZED : DEFAULT_MAKER_CHECKER_NOTICE);
+  const reasonPlaceholder = localizedOnly
+    ? "请输入操作原因说明..."
+    : "例如：INC-2026-0412 应急故障隔离与恢复";
 
   const validation = evaluateConfirmAction({
     reason: currentReason,
@@ -213,13 +246,14 @@ export function ConfirmAction({
           className="flex items-start gap-2 rounded-lg border border-cool/30 bg-cool-soft px-3 py-2 text-xs text-cool"
         >
           <Users className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span>{makerCheckerNotice}</span>
+          <span>{effectiveMakerCheckerNotice}</span>
         </div>
       ) : null}
 
       <ReauthStatusRow
         reauthValid={validation.reauthValid}
         remainingReauthSec={validation.remainingReauthSec}
+        localizedOnly={localizedOnly}
         {...(onRequestReauth ? { onRequestReauth } : {})}
       />
 
@@ -231,14 +265,14 @@ export function ConfirmAction({
           minLength={effectiveMinLen}
           value={currentReason}
           onChange={(event) => handleReasonUpdate(event.target.value)}
-          placeholder="例如：INC-2026-0412 应急故障隔离与恢复"
+          placeholder={reasonPlaceholder}
           className="w-full rounded-[8px] border border-rule-2 bg-paper px-3 py-2 text-xs text-ink placeholder:text-ink-muted"
         />
       </label>
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="text-[11px] text-ink-muted">
-          {blockingMessage(validation.blockingCode, effectiveMinLen)}
+          {blockingMessage(validation.blockingCode, effectiveMinLen, localizedOnly)}
         </span>
         <div className="flex items-center gap-2">
           {onCancel ? (
