@@ -1,3 +1,4 @@
+import Combine
 import SharedKit
 import SwiftUI
 
@@ -25,7 +26,7 @@ struct AppRootView: View {
     .onOpenURL { url in
       Task { await model.handleIncomingURL(url) }
     }
-    .onChange(of: scenePhase) { newPhase in
+    .onChange(of: scenePhase) { _, newPhase in
       Task {
         if newPhase == .background { await model.browser.handleDidEnterBackground() }
         if newPhase != .inactive {
@@ -69,7 +70,9 @@ struct AppRootView: View {
       }
     }
     .onAppear { AppearanceOverride.apply(model.settings.preferredColorScheme) }
-    .onChange(of: model.settings.preferredColorScheme) { AppearanceOverride.apply($0) }
+    .onChange(of: model.settings.preferredColorScheme) { _, scheme in
+      AppearanceOverride.apply(scheme)
+    }
   }
 
   private var coverBinding: Binding<RootCover?> {

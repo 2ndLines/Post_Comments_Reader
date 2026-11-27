@@ -15,12 +15,13 @@ actor RegionalCrashTelemetryAdapter: CrashTelemetryReporting {
   private var collectionEnabled: Bool
 
   init(initialRegion: RegionCode) {
-    self.collectionEnabled = RegionalTelemetryPolicy.allowsFirebaseCrashlytics(for: initialRegion)
+    self.collectionEnabled = RegionalTelemetryPolicy.allowsExternalCrashTelemetry(
+      for: initialRegion)
   }
 
   func applyRegionPolicy(region: RegionCode) async {
-    collectionEnabled = RegionalTelemetryPolicy.allowsFirebaseCrashlytics(for: region)
-    await FirebaseCrashlyticsRuntime.applyCollectionEnabled(collectionEnabled, region: region)
+    collectionEnabled = RegionalTelemetryPolicy.allowsExternalCrashTelemetry(for: region)
+    await ExternalCrashTelemetryRuntime.applyCollectionEnabled(collectionEnabled, region: region)
   }
 
   func isExternalCrashCollectionEnabled() -> Bool {
@@ -29,7 +30,7 @@ actor RegionalCrashTelemetryAdapter: CrashTelemetryReporting {
 
   func recordNonFatal(event: SanitizedDiagnosticEvent) async {
     guard collectionEnabled else { return }
-    await FirebaseCrashlyticsRuntime.recordSanitizedNonFatal(event)
+    await ExternalCrashTelemetryRuntime.recordSanitizedNonFatal(event)
   }
 }
 

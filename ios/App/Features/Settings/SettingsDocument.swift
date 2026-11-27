@@ -2,7 +2,7 @@ import Foundation
 
 /// Legal and support documents presented natively in-app (never pointing to placeholder domains).
 enum SettingsDocument: String, CaseIterable, Identifiable {
-  case terms, privacy, legal, feedback
+  case terms, privacy, legal, algorithmFiling, feedback
 
   var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
     case .terms: return String(appLocalized: "服务条款")
     case .privacy: return String(appLocalized: "隐私政策")
     case .legal: return String(appLocalized: "法律声明")
+    case .algorithmFiling: return String(appLocalized: "模型与算法备案公示")
     case .feedback: return String(appLocalized: "意见反馈")
     }
   }
@@ -52,6 +53,10 @@ enum SettingsDocument: String, CaseIterable, Identifiable {
           String(appLocalized: "原帖与评论内容的版权归原作者及原站点所有，本应用仅用于个人辅助收听。")
         ),
       ]
+    case .algorithmFiling:
+      return RegionBundleProfile.cnAlgorithmFilingItems().map { item in
+        (item.roleTitle, "\(item.capabilitySummary)\n\(item.synthesisDisclosure)")
+      }
     case .feedback:
       return [
         (

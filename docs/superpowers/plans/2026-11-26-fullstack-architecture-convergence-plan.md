@@ -492,17 +492,17 @@ Post_Comments_Reader/
 - Produces:
   - 两个共享业务源码但编译期物理隔离的 Application Target：`PostCommentsReaderCN`（`com.pcr.app.cn` + 对应 `ShareExtensionCN`）与 `PostCommentsReaderIntl`（`com.pcr.app` + 对应 `ShareExtensionIntl`），最低系统版本均为 `iOS 18.0`。
 
-- [ ] **Step 1：编写双 Scheme 编译验证与国区二进制零 Firebase 符号扫描脚本**
+- [x] **Step 1：编写双 Scheme 编译验证与国区二进制零 Firebase 符号扫描脚本**
   在 `scripts/verify-ios-cn-binary.sh` 中使用 `nm` / `otool -L` 扫描 `PostCommentsReaderCN.app` 可执行文件，断言零 `Firebase` / `Crashlytics` 符号且 `MinimumOSVersion == "18.0"`。
-- [ ] **Step 2：运行构建与扫描脚本确认当前单 Target 及 `iOS 16.0` 配置失败**
+- [x] **Step 2：运行构建与扫描脚本确认当前单 Target 及 `iOS 16.0` 配置失败**
   Run: `bash scripts/verify-ios-cn-binary.sh`
   Expected: FAIL。
-- [ ] **Step 3：重构 `project.yml` 与 `.xcconfig`，拆分国内外双 Target 并升级部署目标至 `iOS 18.0`**
+- [x] **Step 3：重构 `project.yml` 与 `.xcconfig`，拆分国内外双 Target 并升级部署目标至 `iOS 18.0`**
   清理代码库内不再需要的 `@available(iOS 18.0, *)` 低版本兼容分支。
-- [ ] **Step 4：生成 Xcode 工程，构建双 Scheme 并执行二进制合规扫描与单元测试**
+- [x] **Step 4：生成 Xcode 工程，构建双 Scheme 并执行二进制合规扫描与单元测试**
   Run: `make generate-ios && bash scripts/verify-ios-cn-binary.sh && make lint-ios && make test-ios`
   Expected: PASS。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add ios/ scripts/verify-ios-cn-binary.sh Makefile
   git commit -m "build(ios): upgrade deployment target to iOS 18.0 and split CN/Intl dual bundle ID targets"

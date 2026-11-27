@@ -14,7 +14,7 @@ struct BffRuntimeConfig: Sendable, Equatable {
       if let raw = env["PCR_HOME_REGION"], let parsed = RegionCode(rawValue: raw) {
         parsed
       } else {
-        .cnRegion
+        RegionBundleProfile.resolveHomeRegion()
       }
     if let rawURL = env["PCR_BFF_BASE_URL"], let customURL = URL(string: rawURL) {
       let isLocalHTTP =

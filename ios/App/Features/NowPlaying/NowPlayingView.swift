@@ -93,7 +93,7 @@ struct NowPlayingView: View {
         .accessibilityIdentifier("player.scrollView")
         .onPreferenceChange(ScrollOffsetKey.self) { updateCompact(offset: $0) }
         .modifier(ScrollOffsetObserver(onChange: updateCompact(offset:)))
-        .onChange(of: model.activeLineIndex) { index in
+        .onChange(of: model.activeLineIndex) { _, index in
           if model.display.isPlaying { withAnimation { proxy.scrollTo(index, anchor: .center) } }
         }
       }
@@ -112,7 +112,7 @@ struct NowPlayingView: View {
       await playlist.refresh()
       await model.refresh()
     }
-    .onChange(of: model.display.postId) { _ in Task { await playlist.refresh() } }
+    .onChange(of: model.display.postId) { _, _ in Task { await playlist.refresh() } }
     .sheet(item: $activeSheet) { sheet in
       switch sheet {
       case .options:

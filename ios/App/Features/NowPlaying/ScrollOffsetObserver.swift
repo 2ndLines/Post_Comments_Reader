@@ -1,18 +1,14 @@
 import SharedKit
 import SwiftUI
 
-/// Reports the scroll offset: the native API on iOS 18 and later, the preference above before that.
+/// Reports the scroll offset via the native iOS 18 scroll geometry observer.
 struct ScrollOffsetObserver: ViewModifier {
   let onChange: (CGFloat) -> Void
 
   func body(content: Content) -> some View {
-    if #available(iOS 18.0, *) {
-      content.onScrollGeometryChange(
-        for: CGFloat.self,
-        of: { $0.contentOffset.y + $0.contentInsets.top },
-        action: { _, offset in onChange(offset) })
-    } else {
-      content
-    }
+    content.onScrollGeometryChange(
+      for: CGFloat.self,
+      of: { $0.contentOffset.y + $0.contentInsets.top },
+      action: { _, offset in onChange(offset) })
   }
 }

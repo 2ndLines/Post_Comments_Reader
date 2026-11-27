@@ -8,7 +8,6 @@ enum LanguagePackStatus: Equatable, Sendable {
   case unsupported
 
   /// Maps the framework status; `.supported` means the pair works once its pack is downloaded.
-  @available(iOS 18.0, *)
   init(_ status: LanguageAvailability.Status) {
     switch status {
     case .installed: self = .installed

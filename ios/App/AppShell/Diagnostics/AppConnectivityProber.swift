@@ -97,7 +97,7 @@ actor AppConnectivityProber {
   }
 
   static func localizedTelemetrySummary(for region: RegionCode) -> String {
-    if RegionalTelemetryPolicy.allowsFirebaseCrashlytics(for: region) {
+    if RegionalTelemetryPolicy.allowsExternalCrashTelemetry(for: region) {
       return String(appLocalized: "MetricKit + Crashlytics（匿名）")
     }
     return String(appLocalized: "仅本机 MetricKit（境内合规）")

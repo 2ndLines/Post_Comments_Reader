@@ -28,7 +28,7 @@ struct CodeSlotsView: View {
     // The whole slot row is the tap target, and focus moves here once a code has been requested.
     .contentShape(Rectangle())
     .onTapGesture { if !isDisabled { isFocused = true } }
-    .onChange(of: isDisabled) { disabled in
+    .onChange(of: isDisabled) { _, disabled in
       if !disabled { isFocused = true }
     }
   }

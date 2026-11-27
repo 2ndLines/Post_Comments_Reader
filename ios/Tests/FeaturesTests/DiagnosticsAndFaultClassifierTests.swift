@@ -170,9 +170,11 @@ struct DiagnosticsAndFaultClassifierTests {
     #expect(!exported.contains("cookie"))
   }
 
-  @Test func `Regional telemetry policy enables Crashlytics only for Global-Region`() async {
-    #expect(!RegionalTelemetryPolicy.allowsFirebaseCrashlytics(for: .cnRegion))
-    #expect(RegionalTelemetryPolicy.allowsFirebaseCrashlytics(for: .globalRegion))
+  @Test func `Regional telemetry policy enables external crash telemetry only for Global-Region`()
+    async
+  {
+    #expect(!RegionalTelemetryPolicy.allowsExternalCrashTelemetry(for: .cnRegion))
+    #expect(RegionalTelemetryPolicy.allowsExternalCrashTelemetry(for: .globalRegion))
 
     let adapter = RegionalCrashTelemetryAdapter(initialRegion: .cnRegion)
     #expect(!(await adapter.isExternalCrashCollectionEnabled()))

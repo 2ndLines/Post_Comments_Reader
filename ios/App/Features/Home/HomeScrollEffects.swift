@@ -55,29 +55,25 @@ struct ScrollDirectionReader: ViewModifier {
   @State private var anchorOffsetPt: CGFloat = 0
 
   func body(content: Content) -> some View {
-    if #available(iOS 18.0, *) {
-      content.onScrollGeometryChange(for: CGFloat.self) {
-        $0.contentOffset.y + $0.contentInsets.top
-      } action: { _, newOffsetPt in
-        if newOffsetPt <= thresholdPt {
+    content.onScrollGeometryChange(for: CGFloat.self) {
+      $0.contentOffset.y + $0.contentInsets.top
+    } action: { _, newOffsetPt in
+      if newOffsetPt <= thresholdPt {
+        isHidden = false
+        anchorOffsetPt = newOffsetPt
+      } else if isHidden {
+        anchorOffsetPt = max(anchorOffsetPt, newOffsetPt)
+        if anchorOffsetPt - newOffsetPt > thresholdPt {
           isHidden = false
           anchorOffsetPt = newOffsetPt
-        } else if isHidden {
-          anchorOffsetPt = max(anchorOffsetPt, newOffsetPt)
-          if anchorOffsetPt - newOffsetPt > thresholdPt {
-            isHidden = false
-            anchorOffsetPt = newOffsetPt
-          }
-        } else {
-          anchorOffsetPt = min(anchorOffsetPt, newOffsetPt)
-          if newOffsetPt - anchorOffsetPt > thresholdPt {
-            isHidden = true
-            anchorOffsetPt = newOffsetPt
-          }
+        }
+      } else {
+        anchorOffsetPt = min(anchorOffsetPt, newOffsetPt)
+        if newOffsetPt - anchorOffsetPt > thresholdPt {
+          isHidden = true
+          anchorOffsetPt = newOffsetPt
         }
       }
-    } else {
-      content
     }
   }
 }
@@ -89,24 +85,19 @@ extension View {
 }
 
 /// Reports whether the feed's last card extends below the visible bottom edge (iOS 18+).
-/// Earlier systems report `true`, keeping the fade always on.
 struct BottomOverflowReader: ViewModifier {
   /// Trailing padding inside the scroll content that is not a card.
   let contentBottomPaddingPt: CGFloat
   @Binding var isOverflowing: Bool
 
   func body(content: Content) -> some View {
-    if #available(iOS 18.0, *) {
-      content.onScrollGeometryChange(for: Bool.self) { geometry in
-        let cardsBottomPt = geometry.contentSize.height - contentBottomPaddingPt
-        let visibleBottomPt =
-          geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
-        return cardsBottomPt > visibleBottomPt
-      } action: { _, overflowing in
-        isOverflowing = overflowing
-      }
-    } else {
-      content
+    content.onScrollGeometryChange(for: Bool.self) { geometry in
+      let cardsBottomPt = geometry.contentSize.height - contentBottomPaddingPt
+      let visibleBottomPt =
+        geometry.contentOffset.y + geometry.containerSize.height - geometry.contentInsets.bottom
+      return cardsBottomPt > visibleBottomPt
+    } action: { _, overflowing in
+      isOverflowing = overflowing
     }
   }
 }

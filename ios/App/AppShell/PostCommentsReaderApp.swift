@@ -6,7 +6,7 @@ struct PostCommentsReaderApp: App {
   @StateObject private var rootModel: AppRootModel
 
   init() {
-    FirebaseCrashlyticsRuntime.configureIfAvailable()
+    ExternalCrashTelemetryRuntime.configureIfAvailable()
     let services: AppServiceContainer
     #if DEBUG
       if ProcessInfo.processInfo.arguments.contains("--uitest") {

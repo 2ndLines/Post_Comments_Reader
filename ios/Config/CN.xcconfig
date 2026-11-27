@@ -1,0 +1,6 @@
+#include "Base.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = com.pcr.app.cn
+SHARE_EXTENSION_BUNDLE_IDENTIFIER = com.pcr.app.cn.share
+HOME_REGION = CN-Region
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) PCR_REGION_CN

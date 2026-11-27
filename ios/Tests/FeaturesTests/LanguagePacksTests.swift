@@ -29,7 +29,6 @@ struct LanguagePacksViewModelTests {
     LanguageOption(code: "ko-KR", title: "韩语"),
   ]
 
-  @available(iOS 18.0, *)
   @Test func `Framework status maps to pack status`() {
     #expect(LanguagePackStatus(LanguageAvailability.Status.installed) == .installed)
     #expect(LanguagePackStatus(LanguageAvailability.Status.supported) == .downloadable)

@@ -65,15 +65,10 @@ struct HoldsPlaceOnFold: ViewModifier {
   @State private var isFoldPending = false
 
   func body(content: Content) -> some View {
-    if #available(iOS 18.0, *) {
-      FoldOffsetKeeper(content: content, isFoldPending: $isFoldPending)
-    } else {
-      content
-    }
+    FoldOffsetKeeper(content: content, isFoldPending: $isFoldPending)
   }
 }
 
-@available(iOS 18.0, *)
 private struct FoldOffsetKeeper<Content: View>: View {
   let content: Content
   @Binding var isFoldPending: Bool

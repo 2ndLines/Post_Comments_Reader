@@ -115,15 +115,15 @@ public struct ConnectivityCheckSnapshot: Sendable, Equatable {
   }
 }
 
-/// Regional compliance gate for crash telemetry: MetricKit runs in all regions while Firebase
-/// Crashlytics is strictly limited to `Global-Region` to keep `CN-Region` data domestic.
+/// Regional compliance gate for crash telemetry: MetricKit runs in all regions while external
+/// telemetry is strictly limited to `Global-Region` to keep `CN-Region` data domestic.
 public enum RegionalTelemetryPolicy: Sendable {
-  public static func allowsFirebaseCrashlytics(for region: RegionCode) -> Bool {
+  public static func allowsExternalCrashTelemetry(for region: RegionCode) -> Bool {
     region == .globalRegion
   }
 
   public static func policyCode(for region: RegionCode) -> String {
-    allowsFirebaseCrashlytics(for: region)
+    allowsExternalCrashTelemetry(for: region)
       ? "METRICKIT_AND_CRASHLYTICS_ANON"
       : "METRICKIT_LOCAL_ONLY_CN"
   }
