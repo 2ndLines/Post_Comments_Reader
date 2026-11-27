@@ -9,6 +9,7 @@
     "./streams": "./src/streams.ts",
     "./admin": "./src/admin.ts",
     "./testbench": "./src/testbench.ts",
+    "./routes": "./src/routes.ts",
     "./codegen": "./src/codegen.ts"
   },
   "bin": {

@@ -76,6 +76,12 @@ export const ErrorCodeSchema = z.enum([
   "BUDGET_LIMIT_EXCEEDED",
   "STAGING_MUTATION_FORBIDDEN",
   "PRODUCTION_RUNNER_FORBIDDEN",
+  "INVALID_EMAIL",
+  "INVALID_EMAIL_CODE",
+  "EMAIL_CODE_EXPIRED",
+  "AUTH_RATE_LIMITED",
+  "INVALID_CREDENTIALS",
+  "SERVICE_UNAVAILABLE",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 

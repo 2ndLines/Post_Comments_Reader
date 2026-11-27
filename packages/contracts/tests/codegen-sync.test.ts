@@ -3,23 +3,29 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  ADMIN_API_ROUTES,
+  ALL_CONTRACT_ROUTES,
   AdminComputeCostReportSchema,
   AdminPasskeyReauthRequestSchema,
   AdminRoleSwitchRequestSchema,
   BatchCompensationRequestSchema,
+  CLIENT_API_ROUTES,
   CallerSourceSchema,
   ConfigCanaryPublishRequestSchema,
   DirectorPrefsSchema,
   EvidenceModeSchema,
   GateAttestationPayloadSchema,
   OrchestrateStreamRequestSchema,
+  PROBE_ROUTES,
   PublicCacheDenylistAddRequestSchema,
   QuotaLedgerEntrySchema,
   RecommendedFeedCurateRequestSchema,
   SetRuntimeFlagRequestSchema,
   StreamEventSchema,
   SupportCodeLookupRequestSchema,
+  TESTBENCH_API_ROUTES,
   TestbenchRunRequestSchema,
+  WEBHOOK_API_ROUTES,
   generateAllContractArtifacts,
 } from "../src/index.ts";
 
@@ -29,6 +35,10 @@ const OPENAPI_PATH = path.resolve(THIS_DIR, "../generated/converged-v3.openapi.j
 const SWIFT_PATH = path.resolve(
   REPO_ROOT,
   "ios/SharedKit/Protocols/GeneratedConvergedContracts.swift",
+);
+const SWIFT_ROUTES_PATH = path.resolve(
+  REPO_ROOT,
+  "ios/SharedKit/Protocols/GeneratedConvergedApiRoutes.swift",
 );
 
 const SAMPLE_SHA256 = "a".repeat(64);
@@ -356,27 +366,68 @@ describe("@pcr/contracts Zod schema invariants", () => {
   });
 });
 
+function assertPrefixGroup(
+  routes: readonly { readonly path: string }[],
+  prefixes: readonly string[],
+) {
+  for (const route of routes) {
+    expect(prefixes.some((prefix) => route.path.startsWith(prefix))).toBe(true);
+  }
+}
+
 describe("@pcr/contracts codegen synchronization", () => {
+  it("enforces unique route IDs and valid path prefixes across manifests", () => {
+    const seenIds = new Set<string>();
+    const seenMethodPaths = new Set<string>();
+    for (const route of ALL_CONTRACT_ROUTES) {
+      expect(seenIds.has(route.id)).toBe(false);
+      seenIds.add(route.id);
+      const mp = `${route.method} ${route.path}`;
+      expect(seenMethodPaths.has(mp)).toBe(false);
+      seenMethodPaths.add(mp);
+    }
+
+    expect(CLIENT_API_ROUTES.length).toBe(14);
+    assertPrefixGroup(CLIENT_API_ROUTES, ["/v3/"]);
+    assertPrefixGroup(WEBHOOK_API_ROUTES, ["/v3/webhooks/"]);
+    expect(ADMIN_API_ROUTES.length).toBe(26);
+    assertPrefixGroup(ADMIN_API_ROUTES, ["/v3/admin/"]);
+    expect(PROBE_ROUTES.map((r) => r.path)).toEqual(["/healthz", "/readyz"]);
+    assertPrefixGroup(TESTBENCH_API_ROUTES, ["/api/", "/local/"]);
+  });
+
   it("keeps generated OpenAPI 3.1 spec and Swift contracts 100% in sync with live codegen", () => {
     const generated = generateAllContractArtifacts();
 
     expect(fs.existsSync(OPENAPI_PATH)).toBe(true);
     expect(fs.existsSync(SWIFT_PATH)).toBe(true);
+    expect(fs.existsSync(SWIFT_ROUTES_PATH)).toBe(true);
 
     const diskOpenApi = fs.readFileSync(OPENAPI_PATH, "utf8");
     const diskSwift = fs.readFileSync(SWIFT_PATH, "utf8");
+    const diskSwiftRoutes = fs.readFileSync(SWIFT_ROUTES_PATH, "utf8");
 
     expect(diskOpenApi).toBe(generated.openApiJson);
     expect(diskSwift).toBe(generated.swiftSource);
+    expect(diskSwiftRoutes).toBe(generated.swiftRoutesSource);
 
     const parsedOpenApi = JSON.parse(diskOpenApi) as {
       openapi: string;
-      paths: Record<string, unknown>;
+      paths: Record<string, Record<string, unknown>>;
       components: { schemas: Record<string, unknown> };
     };
     expect(parsedOpenApi.openapi).toBe("3.1.0");
     expect(Object.keys(parsedOpenApi.paths)).toContain("/v3/streams/orchestrate");
+    expect(Object.keys(parsedOpenApi.paths)).not.toContain("/admin/v2/auth/passkey");
+    expect(Object.keys(parsedOpenApi.paths)).not.toContain("/testbench/v1/runs");
+    for (const route of ALL_CONTRACT_ROUTES) {
+      const openApiPath = route.path.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
+      const pathEntry = parsedOpenApi.paths[openApiPath];
+      expect(pathEntry).toBeDefined();
+      expect(pathEntry?.[route.method.toLowerCase()]).toBeDefined();
+    }
     expect(/custom_prompt|free_prompt|system_prompt/i.test(diskOpenApi)).toBe(false);
     expect(/swiftlint:disable|@unchecked\s+Sendable/i.test(diskSwift)).toBe(false);
+    expect(/swiftlint:disable|@unchecked\s+Sendable/i.test(diskSwiftRoutes)).toBe(false);
   });
 });

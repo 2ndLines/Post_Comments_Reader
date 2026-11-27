@@ -53,6 +53,32 @@ import {
   VideoChapterModeSchema,
 } from "./common.ts";
 import {
+  ALL_CONTRACT_ROUTES,
+  AccountErasureResponseSchema,
+  AccountMeResponseSchema,
+  type ApiRouteSpec,
+  AppleIapWebhookRequestSchema,
+  AppleIapWebhookResponseSchema,
+  AppleSignInRequestSchema,
+  ClientAccountSummarySchema,
+  ClientAuthOutcomeSchema,
+  ClientCanonicalPostSchema,
+  ClientIosPrefsSchema,
+  ClientLogoutResponseSchema,
+  ClientSessionCredentialsSchema,
+  DebugPasswordLoginRequestSchema,
+  FeedMediaKindSchema,
+  FeedPostCardSchema,
+  FeedPostsListResponseSchema,
+  GenericJsonPayloadSchema,
+  ProbeResponseSchema,
+  SendEmailCodeRequestSchema,
+  SendEmailCodeResponseSchema,
+  UpdateAccountPreferencesRequestSchema,
+  UpdateAccountPreferencesResponseSchema,
+  VerifyEmailCodeRequestSchema,
+} from "./routes.ts";
+import {
   AudioDescriptorSchema,
   CanonicalUnitSchema,
   ChapterOpenEventSchema,
@@ -73,7 +99,7 @@ import {
   VideoChapterDescriptorSchema,
   WindowPausedEventSchema,
 } from "./streams.ts";
-import { generateSwiftContractsSource } from "./swift-emitter.ts";
+import { generateSwiftApiRoutesSource, generateSwiftContractsSource } from "./swift-emitter.ts";
 import {
   GateAttestationPayloadSchema,
   PipelineStepNameSchema,
@@ -95,6 +121,7 @@ import {
 export interface GeneratedContractArtifacts {
   readonly openApiJson: string;
   readonly swiftSource: string;
+  readonly swiftRoutesSource: string;
 }
 
 const COMPONENT_SCHEMA_ENTRIES: readonly (readonly [string, AnyZodSchema])[] = [
@@ -177,6 +204,28 @@ const COMPONENT_SCHEMA_ENTRIES: readonly (readonly [string, AnyZodSchema])[] = [
   ["TestbenchRunReport", TestbenchRunReportSchema],
   ["GateAttestationPayload", GateAttestationPayloadSchema],
   ["SignedGateAttestation", SignedGateAttestationSchema],
+  ["GenericJsonPayload", GenericJsonPayloadSchema],
+  ["ProbeResponse", ProbeResponseSchema],
+  ["SendEmailCodeRequest", SendEmailCodeRequestSchema],
+  ["SendEmailCodeResponse", SendEmailCodeResponseSchema],
+  ["VerifyEmailCodeRequest", VerifyEmailCodeRequestSchema],
+  ["AppleSignInRequest", AppleSignInRequestSchema],
+  ["DebugPasswordLoginRequest", DebugPasswordLoginRequestSchema],
+  ["ClientAccountSummary", ClientAccountSummarySchema],
+  ["ClientSessionCredentials", ClientSessionCredentialsSchema],
+  ["ClientAuthOutcome", ClientAuthOutcomeSchema],
+  ["ClientLogoutResponse", ClientLogoutResponseSchema],
+  ["ClientIosPrefs", ClientIosPrefsSchema],
+  ["AccountMeResponse", AccountMeResponseSchema],
+  ["UpdateAccountPreferencesRequest", UpdateAccountPreferencesRequestSchema],
+  ["UpdateAccountPreferencesResponse", UpdateAccountPreferencesResponseSchema],
+  ["AccountErasureResponse", AccountErasureResponseSchema],
+  ["FeedMediaKind", FeedMediaKindSchema],
+  ["FeedPostCard", FeedPostCardSchema],
+  ["FeedPostsListResponse", FeedPostsListResponseSchema],
+  ["ClientCanonicalPost", ClientCanonicalPostSchema],
+  ["AppleIapWebhookRequest", AppleIapWebhookRequestSchema],
+  ["AppleIapWebhookResponse", AppleIapWebhookResponseSchema],
 ];
 
 function schemaRef(name: string): OpenApiSchemaObject {
@@ -187,148 +236,58 @@ function jsonContent(schemaName: string): OpenApiSchemaObject {
   return { "application/json": { schema: schemaRef(schemaName) } };
 }
 
-function buildPostEndpoint(
-  summary: string,
-  reqSchema: string,
-  resSchema: string,
-): OpenApiSchemaObject {
-  return {
-    post: {
-      summary,
-      requestBody: { required: true, content: jsonContent(reqSchema) },
-      responses: {
-        "200": { description: "Success", content: jsonContent(resSchema) },
-        "400": { description: "Invalid payload", content: jsonContent("ApiError") },
-        "403": { description: "Forbidden", content: jsonContent("ApiError") },
-      },
-    },
-  };
+function toOpenApiPath(routePath: string): string {
+  return routePath.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
 }
 
-function buildOpenApiPaths(): Record<string, OpenApiSchemaObject> {
-  return {
-    "/v3/onboarding/samples": {
-      get: {
-        summary: "Fetch static public onboarding sample posts",
-        responses: {
-          "200": {
-            description: "Static sample manifests",
-            content: jsonContent("OnboardingSamplesResponse"),
-          },
-        },
-      },
+function resolveResponseMediaType(route: ApiRouteSpec, schemaName: string): OpenApiSchemaObject {
+  if (route.responseContentType === "text/event-stream") {
+    return { "text/event-stream": { schema: schemaRef(schemaName) } };
+  }
+  return jsonContent(schemaName);
+}
+
+function buildOperationForRoute(
+  route: ApiRouteSpec,
+  componentNames: ReadonlyMap<AnyZodSchema, string>,
+): OpenApiSchemaObject {
+  const resName = componentNames.get(route.responseSchema) ?? "GenericJsonPayload";
+  const responses: Record<string, OpenApiSchemaObject> = {
+    "200": {
+      description: "Success",
+      content: resolveResponseMediaType(route, resName),
     },
-    "/v3/streams/orchestrate": {
-      post: {
-        summary: "Initiate or resume versioned sliding-window SSE audio orchestration",
-        requestBody: { required: true, content: jsonContent("OrchestrateStreamRequest") },
-        responses: {
-          "200": {
-            description: "Converged SSE event stream",
-            content: { "text/event-stream": { schema: schemaRef("StreamEvent") } },
-          },
-          "402": { description: "Quota exhausted", content: jsonContent("ApiError") },
-          "403": { description: "Tier or region forbidden", content: jsonContent("ApiError") },
-          "409": {
-            description: "Controller epoch or demand revision conflict",
-            content: jsonContent("ApiError"),
-          },
-          "429": {
-            description: "Daily fair-use policy exceeded",
-            content: jsonContent("ApiError"),
-          },
-        },
-      },
-    },
-    "/admin/v2/auth/passkey": buildPostEndpoint(
-      "Authenticate admin session via Passkey",
-      "AdminPasskeyAuthRequest",
-      "AdminSessionProfile",
-    ),
-    "/admin/v2/auth/reauth": buildPostEndpoint(
-      "Verify hardware Passkey re-authentication window",
-      "AdminPasskeyReauthRequest",
-      "AdminPasskeyReauthResponse",
-    ),
-    "/admin/v2/auth/role-switch": buildPostEndpoint(
-      "Switch active single-operator multi-role session",
-      "AdminRoleSwitchRequest",
-      "AdminRoleSwitchResponse",
-    ),
-    "/admin/v2/support/lookup": buildPostEndpoint(
-      "Exact support-code or masked-account lookup",
-      "SupportCodeLookupRequest",
-      "SupportAccountSummary",
-    ),
-    "/admin/v2/quota/ledger": {
-      get: {
-        summary: "Query unified millicredit quota ledger including cache_hit debits",
-        responses: {
-          "200": { description: "Quota ledger", content: jsonContent("QuotaLedgerQueryResponse") },
-          "403": { description: "Forbidden", content: jsonContent("ApiError") },
-        },
-      },
-    },
-    "/admin/v2/config/canary": buildPostEndpoint(
-      "Publish Ed25519-signed config bundle with JWS gate attestation",
-      "ConfigCanaryPublishRequest",
-      "ConfigReleaseState",
-    ),
-    "/admin/v2/config/rollback": buildPostEndpoint(
-      "Atomically roll back active regional config bundle",
-      "ConfigRollbackRequest",
-      "ConfigReleaseState",
-    ),
-    "/admin/v2/flags": buildPostEndpoint(
-      "Toggle time-bounded runtime emergency flag",
-      "SetRuntimeFlagRequest",
-      "RuntimeFlagState",
-    ),
-    "/admin/v2/incidents/compensations": buildPostEndpoint(
-      "Issue incident-linked batch millicredit compensation",
-      "BatchCompensationRequest",
-      "BatchCompensationResponse",
-    ),
-    "/admin/v2/cache/denylist": buildPostEndpoint(
-      "Add content digest to regional public cache denylist",
-      "PublicCacheDenylistAddRequest",
-      "PublicCacheDenylistEntry",
-    ),
-    "/admin/v2/recommended-feed": buildPostEndpoint(
-      "Curate public recommended feed entry and trigger audio warmup",
-      "RecommendedFeedCurateRequest",
-      "RecommendedFeedItem",
-    ),
-    "/admin/v2/costs/compute": {
-      get: {
-        summary: "Query regional compute costs including tts_hedged_extra_cost",
-        responses: {
-          "200": {
-            description: "Compute cost report",
-            content: jsonContent("AdminComputeCostReport"),
-          },
-          "403": { description: "Forbidden", content: jsonContent("ApiError") },
-        },
-      },
-    },
-    "/testbench/v1/runs": buildPostEndpoint(
-      "Trigger local or staging testbench pipeline run",
-      "TestbenchRunRequest",
-      "TestbenchRunReport",
-    ),
-    "/testbench/v1/attestations": {
-      get: {
-        summary: "Retrieve signed JWS gate attestation for staging release suite",
-        responses: {
-          "200": {
-            description: "Signed gate attestation",
-            content: jsonContent("SignedGateAttestation"),
-          },
-          "403": { description: "Forbidden", content: jsonContent("ApiError") },
-        },
-      },
-    },
+    "400": { description: "Invalid payload", content: jsonContent("ApiError") },
+    "401": { description: "Unauthenticated", content: jsonContent("ApiError") },
+    "403": { description: "Forbidden", content: jsonContent("ApiError") },
   };
+  const operation: OpenApiSchemaObject = {
+    operationId: route.id,
+    summary: route.summary,
+    responses,
+  };
+  if (route.requestSchema !== undefined) {
+    const reqName = componentNames.get(route.requestSchema) ?? "GenericJsonPayload";
+    operation.requestBody = {
+      required: true,
+      content: jsonContent(reqName),
+    };
+  }
+  return operation;
+}
+
+function buildOpenApiPaths(
+  componentNames: ReadonlyMap<AnyZodSchema, string>,
+): Record<string, OpenApiSchemaObject> {
+  const paths: Record<string, OpenApiSchemaObject> = {};
+  for (const route of ALL_CONTRACT_ROUTES) {
+    const openApiPath = toOpenApiPath(route.path);
+    const methodKey = route.method.toLowerCase();
+    const existing = paths[openApiPath] ?? {};
+    existing[methodKey] = buildOperationForRoute(route, componentNames);
+    paths[openApiPath] = existing;
+  }
+  return paths;
 }
 
 export function generateOpenApiDocument(): Record<string, unknown> {
@@ -348,7 +307,7 @@ export function generateOpenApiDocument(): Record<string, unknown> {
       description:
         "Generated deterministically from @pcr/contracts Zod schemas. Prohibits free-text prompts in client contracts and enforces physical unit suffixes.",
     },
-    paths: buildOpenApiPaths(),
+    paths: buildOpenApiPaths(componentNames),
     components: {
       schemas,
     },
@@ -360,5 +319,6 @@ export function generateAllContractArtifacts(): GeneratedContractArtifacts {
   return {
     openApiJson: `${JSON.stringify(openApiDoc, null, 2)}\n`,
     swiftSource: generateSwiftContractsSource(),
+    swiftRoutesSource: generateSwiftApiRoutesSource(),
   };
 }

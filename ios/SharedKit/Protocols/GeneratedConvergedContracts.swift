@@ -64,36 +64,6 @@ public enum ConvergedMeteringStage: String, Codable, Sendable, Equatable, CaseIt
   case replayFree = "replay_free"
 }
 
-public enum ConvergedErrorCode: String, Codable, Sendable, Equatable, CaseIterable {
-  case authUnauthenticated = "AUTH_UNAUTHENTICATED"
-  case authRevoked = "AUTH_REVOKED"
-  case regionMismatch = "REGION_MISMATCH"
-  case quotaExhausted = "QUOTA_EXHAUSTED"
-  case tierUpgradeRequired = "TIER_UPGRADE_REQUIRED"
-  case dailyFupExceeded = "DAILY_FUP_EXCEEDED"
-  case revisionConflict = "REVISION_CONFLICT"
-  case privateCacheForbidden = "PRIVATE_CACHE_FORBIDDEN"
-  case serverTtsUnavailableFallback = "SERVER_TTS_UNAVAILABLE_FALLBACK"
-  case integrityHashMismatch = "INTEGRITY_HASH_MISMATCH"
-  case invalidPayload = "INVALID_PAYLOAD"
-  case resourceNotFound = "RESOURCE_NOT_FOUND"
-  case adminUnauthenticated = "ADMIN_UNAUTHENTICATED"
-  case adminReauthRequired = "ADMIN_REAUTH_REQUIRED"
-  case adminSessionIdleExpired = "ADMIN_SESSION_IDLE_EXPIRED"
-  case adminRegionMismatch = "ADMIN_REGION_MISMATCH"
-  case adminRbacForbidden = "ADMIN_RBAC_FORBIDDEN"
-  case makerCheckerViolation = "MAKER_CHECKER_VIOLATION"
-  case compensationCapExceeded = "COMPENSATION_CAP_EXCEEDED"
-  case exportLimitExceeded = "EXPORT_LIMIT_EXCEEDED"
-  case exactCredentialRequired = "EXACT_CREDENTIAL_REQUIRED"
-  case configSignatureInvalid = "CONFIG_SIGNATURE_INVALID"
-  case gateAttestationInvalid = "GATE_ATTESTATION_INVALID"
-  case flagDurationExceeded = "FLAG_DURATION_EXCEEDED"
-  case budgetLimitExceeded = "BUDGET_LIMIT_EXCEEDED"
-  case stagingMutationForbidden = "STAGING_MUTATION_FORBIDDEN"
-  case productionRunnerForbidden = "PRODUCTION_RUNNER_FORBIDDEN"
-}
-
 public struct ConvergedDirectorPrefs: Codable, Sendable, Equatable {
   public let playbackStyle: ConvergedPlaybackStyle
   public let densityTier: ConvergedDensityTier
