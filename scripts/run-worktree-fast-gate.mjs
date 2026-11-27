@@ -152,6 +152,19 @@ if (checks.has('testbench') && fs.existsSync(path.join(ROOT, 'apps/testbench/run
   }
 }
 
+if (
+  checks.has('packages') ||
+  checks.has('server') ||
+  checks.has('admin-web') ||
+  checks.has('testbench') ||
+  checks.has('ios-compile-only')
+) {
+  ok =
+    runStep('Contract-Server-Consumer Route Alignment', process.execPath, [
+      'scripts/verify-api-route-alignment.mjs',
+    ]) && ok;
+}
+
 if (checks.has('ios-compile-only') && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
   const iosDir = path.join(ROOT, 'ios');
   ok = runStep('iOS SwiftLint Strict', 'swiftlint', ['lint', '--strict', '--quiet'], iosDir) && ok;

@@ -903,12 +903,10 @@ export async function listRecordings(ctx: OpsRequestContext): Promise<readonly R
 export async function triggerMonthlyRerecord(
   ctx: OpsRequestContext,
 ): Promise<RecordingRerecordReport> {
-  return requestWithFallback<RecordingRerecordReport>(
-    "/api/v1/recordings/rerecord",
-    "/api/recordings/rerecord",
-    ctx,
-    { method: "POST", body: { region_code: ctx.regionCode } },
-  );
+  return requestJson<RecordingRerecordReport>("/api/v1/recordings/rerecord", ctx, {
+    method: "POST",
+    body: { region_code: ctx.regionCode },
+  });
 }
 
 export async function listReviewTasks(ctx: OpsRequestContext): Promise<ReviewListResponse> {
@@ -953,9 +951,9 @@ export async function runThresholdCalibration(
   ctx: OpsRequestContext,
 ): Promise<ThresholdDashboardItem> {
   const res = await requestJson<{ readonly threshold: ThresholdDashboardItem }>(
-    `/api/v1/thresholds/${encodeURIComponent(thresholdId)}/calibrate`,
+    "/api/v1/thresholds/calibrate",
     ctx,
-    { method: "POST", body: { region_code: ctx.regionCode } },
+    { method: "POST", body: { threshold_id: thresholdId, region_code: ctx.regionCode } },
   );
   return res.threshold;
 }

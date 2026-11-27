@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui test dev-bff dev-admin-api dev-admin-web verify-anti-false-green harness-verify clean
+.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui test dev-bff dev-admin-api dev-admin-web verify-anti-false-green harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
@@ -27,6 +27,9 @@ help:
 
 check-contracts:
 	@node scripts/lint-redlines.mjs --contracts-only
+
+verify-api-routes:
+	@node scripts/verify-api-route-alignment.mjs
 
 status-inventory:
 	@node scripts/verify-module-inventory.mjs
@@ -96,7 +99,7 @@ lint-ios:
 	@cd ios && swiftlint lint --strict --quiet
 	@xcrun swift-format lint --strict --recursive ios/SharedKit ios/IngestKit ios/ShareExtension ios/App ios/Tests
 
-lint: check-contracts lint-redlines lint-packages lint-server lint-admin lint-testbench lint-ios
+lint: check-contracts verify-api-routes lint-redlines lint-packages lint-server lint-admin lint-testbench lint-ios
 
 test-packages:
 	@pnpm --filter "./packages/*" run test

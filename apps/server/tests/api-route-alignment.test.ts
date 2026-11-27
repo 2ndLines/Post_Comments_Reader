@@ -12,14 +12,18 @@ import { describe, expect, it } from "vitest";
 import { createAdminApiApp } from "../src/entry/admin-api.ts";
 import { createConvergedBffApp, createLocalDevBffOptions } from "../src/entry/bff.ts";
 
-function collectSwiftFiles(dir: string): string[] {
+function collectFilesByExt(
+  dir: string,
+  exts: readonly string[],
+  skipDirs: ReadonlySet<string>,
+): string[] {
   const out: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (entry.name === "DerivedData" || entry.name === ".build") continue;
-      out.push(...collectSwiftFiles(full));
-    } else if (entry.name.endsWith(".swift")) {
+      if (skipDirs.has(entry.name)) continue;
+      out.push(...collectFilesByExt(full, exts, skipDirs));
+    } else if (exts.some((ext) => entry.name.endsWith(ext))) {
       out.push(full);
     }
   }
@@ -94,8 +98,28 @@ describe("Contract-to-Server API Route Alignment", () => {
     ]);
     const violations: string[] = [];
     const literalPattern = /["']\/?v\d+\//;
-    for (const file of collectSwiftFiles(iosDir)) {
+    for (const file of collectFilesByExt(iosDir, [".swift"], new Set(["DerivedData", ".build"]))) {
       if (excluded.has(file)) continue;
+      const lines = fs.readFileSync(file, "utf8").split("\n");
+      lines.forEach((line, index) => {
+        if (literalPattern.test(line)) {
+          violations.push(`${path.relative(repoRoot, file)}:${index + 1}`);
+        }
+      });
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it("bans hardcoded /v3/admin route string literals in apps/admin-web/src", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
+    const adminSrcDir = path.join(repoRoot, "apps", "admin-web", "src");
+    const violations: string[] = [];
+    const literalPattern = /["'`]\/v\d+\/admin/;
+    for (const file of collectFilesByExt(
+      adminSrcDir,
+      [".ts", ".tsx"],
+      new Set(["node_modules", "dist"]),
+    )) {
       const lines = fs.readFileSync(file, "utf8").split("\n");
       lines.forEach((line, index) => {
         if (literalPattern.test(line)) {

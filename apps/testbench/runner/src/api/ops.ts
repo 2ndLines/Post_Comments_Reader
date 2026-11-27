@@ -15,6 +15,7 @@ import { scrubSecrets } from "@pcr/server/llm-substrate";
 import type { Context, Hono, Next } from "hono";
 import { z } from "zod";
 import { authorizeTestbenchRequest, recordTestbenchAudit } from "../auth/index.ts";
+import { RerecordMissingKeysError, runMonthlyRerecordJob } from "../jobs/rerecord.ts";
 import { evaluateNightlyRegression, switchActiveBaseline } from "../ops/baselines.ts";
 import {
   FailureWorkflowError,
@@ -516,6 +517,37 @@ function registerBaselineAndRecordingRoutes(app: Hono, deps: TestbenchRouteDeps)
     }
     const items = await deps.store.recordings.list(deps.regionCode);
     return c.json({ items }, 200);
+  });
+
+  app.post("/api/v1/recordings/rerecord", async (c) => {
+    const auth = await authorizeTestbenchRequest(c, deps, "recording_write");
+    if (!auth.ok) {
+      return auth.response;
+    }
+    try {
+      const report = await runMonthlyRerecordJob({
+        store: deps.store,
+        regionCode: deps.regionCode,
+        fixtureIds: [],
+        vendorId: "manual_trigger",
+        nowMs: deps.nowMs,
+      });
+      return c.json(
+        {
+          rerecorded_count: report.updatedRecordings.length,
+          diff_summary: report.diffs.map((d) => d.summary).join("\n"),
+          diff_patch: "",
+          diff_sha256: "",
+          recorded_at_epoch_ms: report.executedAtEpochMs,
+        },
+        200,
+      );
+    } catch (err) {
+      if (err instanceof RerecordMissingKeysError) {
+        return sendErrorJson(c, err.statusCode, err.errorCode, err.message);
+      }
+      throw err;
+    }
   });
 }
 

@@ -792,6 +792,11 @@ export const TESTBENCH_API_ROUTES: readonly ApiRouteSpec[] = [
     "Check regression",
   ),
   tbGet("tb_v1_recordings_list", "/api/v1/recordings", "List recordings"),
+  tbPost(
+    "tb_v1_recordings_rerecord",
+    "/api/v1/recordings/rerecord",
+    "Trigger monthly vendor rerecord",
+  ),
   tbGet("tb_v1_reviews_list", "/api/v1/reviews", "List reviews"),
   tbGet("tb_v1_review_detail", "/api/v1/reviews/:taskId", "Get review detail"),
   tbPost("tb_v1_reviews_create", "/api/v1/reviews", "Create review task"),

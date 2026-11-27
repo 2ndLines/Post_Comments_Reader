@@ -82,9 +82,19 @@ const hasTsWorkspace = dirty.some(
     f === 'biome.json'
 );
 const hasIos = dirty.some((f) => f.startsWith('ios/') || f.startsWith('apps/ios/'));
+const hasRouteSurface = dirty.some(
+  (f) =>
+    f.startsWith('packages/contracts/') ||
+    f.startsWith('apps/server/') ||
+    f.startsWith('apps/admin-web/') ||
+    f.startsWith('apps/testbench/') ||
+    f.startsWith('ios/') ||
+    f === 'scripts/verify-api-route-alignment.mjs'
+);
 
 const planned = ['redlines'];
 if (hasTsWorkspace) planned.push('ts-lint-typecheck');
+if (hasRouteSurface) planned.push('api-route-alignment');
 if (hasIos) planned.push('ios-compile-only');
 
 console.log(`[Precheck] files=${dirty.length} -> stages=[${planned.join(', ')}]`);
@@ -109,6 +119,13 @@ if (existingDirty.length > 0) {
 if (hasTsWorkspace) {
   ok = runStep('Workspace Biome Lint', 'pnpm', ['run', 'lint']) && ok;
   ok = runStep('Workspace TypeScript Check', 'pnpm', ['run', 'typecheck']) && ok;
+}
+
+if (hasRouteSurface) {
+  ok =
+    runStep('Contract-Server-Consumer Route Alignment', process.execPath, [
+      'scripts/verify-api-route-alignment.mjs',
+    ]) && ok;
 }
 
 if (hasIos && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {

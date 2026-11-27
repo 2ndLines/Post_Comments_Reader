@@ -1,4 +1,5 @@
 import {
+  ADMIN_ROUTE_BY_ID,
   type AdminComputeCostReport,
   AdminComputeCostReportSchema,
   type AdminIncident,
@@ -11,6 +12,7 @@ import {
   AdminRoleSwitchRequestSchema,
   type AdminRoleSwitchResponse,
   AdminRoleSwitchResponseSchema,
+  type AdminRouteId,
   type AdminSessionProfile,
   AdminSessionProfileSchema,
   ApiErrorSchema,
@@ -498,6 +500,17 @@ async function parseErrorResponse(response: Response): Promise<AdminApiClientErr
   );
 }
 
+function adminRoutePath(id: AdminRouteId, params?: Readonly<Record<string, string>>): string {
+  let resolved: string = ADMIN_ROUTE_BY_ID[id].path;
+  if (!params) {
+    return resolved;
+  }
+  for (const [key, value] of Object.entries(params)) {
+    resolved = resolved.replace(`:${key}`, encodeURIComponent(value));
+  }
+  return resolved;
+}
+
 export function createAdminApiClient(options: AdminApiClientOptions) {
   const baseUrl = (options.adminApiBaseUrl ?? "").replace(/\/+$/, "");
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
@@ -526,17 +539,22 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
 
   return {
     getSessionMe(): Promise<AdminSessionProfile> {
-      return requestJson("GET", "/v3/admin/session/me", AdminSessionProfileSchema);
+      return requestJson("GET", adminRoutePath("admin_session_me"), AdminSessionProfileSchema);
     },
     reauthPasskey(input: AdminPasskeyReauthRequest): Promise<AdminPasskeyReauthResponse> {
       const body = AdminPasskeyReauthRequestSchema.parse(input);
-      return requestJson("POST", "/v3/admin/auth/reauth", AdminPasskeyReauthResponseSchema, body);
+      return requestJson(
+        "POST",
+        adminRoutePath("admin_auth_reauth"),
+        AdminPasskeyReauthResponseSchema,
+        body,
+      );
     },
     switchRole(input: AdminRoleSwitchRequest): Promise<AdminRoleSwitchResponse> {
       const body = AdminRoleSwitchRequestSchema.parse(input);
       return requestJson(
         "POST",
-        "/v3/admin/session/switch-role",
+        adminRoutePath("admin_session_switch_role"),
         AdminRoleSwitchResponseSchema,
         body,
       );
@@ -547,9 +565,10 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
           `INVALID_WINDOW_HOURS: windowHours must be a safe integer in [1, 720] (got ${String(windowHours)})`,
         );
       }
+      const routePath = adminRoutePath("admin_metrics_compute_cost");
       return requestJson(
         "GET",
-        `/v3/admin/metrics/compute-cost?window_hours=${encodeURIComponent(String(windowHours))}`,
+        `${routePath}?window_hours=${encodeURIComponent(String(windowHours))}`,
         AdminComputeCostReportSchema,
       );
     },
@@ -557,7 +576,7 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
       const body = SupportCodeLookupRequestSchema.parse(input);
       return requestJson(
         "POST",
-        "/v3/admin/accounts/support-lookup",
+        adminRoutePath("admin_support_lookup"),
         SupportAccountSummarySchema,
         body,
       );
@@ -566,31 +585,39 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
       const body = BatchCompensationRequestSchema.parse(input);
       return requestJson(
         "POST",
-        "/v3/admin/quota/compensate",
+        adminRoutePath("admin_quota_compensate"),
         BatchCompensationResponseSchema,
         body,
       );
     },
     getRecommendedFeed(): Promise<RecommendedFeedListResponse> {
-      return requestJson("GET", "/v3/admin/recommended-feed", RecommendedFeedListParser);
+      return requestJson(
+        "GET",
+        adminRoutePath("admin_recommended_feed_list"),
+        RecommendedFeedListParser,
+      );
     },
     curateRecommendedFeed(input: RecommendedFeedCurateRequest): Promise<RecommendedFeedItem> {
       const body = RecommendedFeedCurateRequestSchema.parse(input);
       return requestJson(
         "POST",
-        "/v3/admin/recommended-feed/curate",
+        adminRoutePath("admin_recommended_feed_curate"),
         RecommendedFeedItemSchema,
         body,
       );
     },
     getConfigReleases(): Promise<ConfigReleasesListResponse> {
-      return requestJson("GET", "/v3/admin/config-releases", ConfigReleasesListParser);
+      return requestJson(
+        "GET",
+        adminRoutePath("admin_config_releases_list"),
+        ConfigReleasesListParser,
+      );
     },
     publishConfigCanary(input: ConfigCanaryPublishRequest): Promise<ConfigReleaseState> {
       const body = ConfigCanaryPublishRequestSchema.parse(input);
       return requestJson(
         "POST",
-        "/v3/admin/config-releases/publish",
+        adminRoutePath("admin_config_releases_publish"),
         ConfigReleaseStateSchema,
         body,
       );
@@ -599,24 +626,29 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
       const body = ConfigRollbackRequestSchema.parse(input);
       return requestJson(
         "POST",
-        "/v3/admin/config-releases/rollback",
+        adminRoutePath("admin_config_releases_rollback"),
         ConfigReleaseStateSchema,
         body,
       );
     },
     getRuntimeFlags(): Promise<RuntimeFlagsListResponse> {
-      return requestJson("GET", "/v3/admin/flags", RuntimeFlagsListParser);
+      return requestJson("GET", adminRoutePath("admin_flags_list"), RuntimeFlagsListParser);
     },
     setRuntimeFlag(input: SetRuntimeFlagRequest): Promise<RuntimeFlagState> {
       const body = SetRuntimeFlagRequestSchema.parse(input);
-      return requestJson("POST", "/v3/admin/flags/set", RuntimeFlagStateSchema, body);
+      return requestJson("POST", adminRoutePath("admin_flags_set"), RuntimeFlagStateSchema, body);
     },
     getIncidents(): Promise<AdminIncidentsListResponse> {
-      return requestJson("GET", "/v3/admin/incidents", IncidentsListParser);
+      return requestJson("GET", adminRoutePath("admin_incidents_list"), IncidentsListParser);
     },
     createIncident(input: CreateAdminIncidentRequest): Promise<AdminIncidentMutationResponse> {
       const body = validateCreateIncidentBody(input);
-      return requestJson("POST", "/v3/admin/incidents", IncidentMutationParser, body);
+      return requestJson(
+        "POST",
+        adminRoutePath("admin_incidents_create"),
+        IncidentMutationParser,
+        body,
+      );
     },
     transitionIncidentStatus(
       incidentId: string,
@@ -626,20 +658,33 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
       const body = validateTransitionIncidentBody(input);
       return requestJson(
         "POST",
-        `/v3/admin/incidents/${encodeURIComponent(normalizedId)}/status`,
+        adminRoutePath("admin_incident_status_transition", { incidentId: normalizedId }),
         IncidentMutationParser,
         body,
       );
     },
     getCacheDenylist(): Promise<CacheDenylistListResponse> {
-      return requestJson("GET", "/v3/admin/cache-denylist", CacheDenylistListParser);
+      return requestJson(
+        "GET",
+        adminRoutePath("admin_cache_denylist_list"),
+        CacheDenylistListParser,
+      );
     },
     addCacheDenylist(input: PublicCacheDenylistAddRequest): Promise<PublicCacheDenylistEntry> {
       const body = PublicCacheDenylistAddRequestSchema.parse(input);
-      return requestJson("POST", "/v3/admin/cache-denylist", PublicCacheDenylistEntrySchema, body);
+      return requestJson(
+        "POST",
+        adminRoutePath("admin_cache_denylist_add"),
+        PublicCacheDenylistEntrySchema,
+        body,
+      );
     },
     getComplianceComplaints(): Promise<ComplianceComplaintsListResponse> {
-      return requestJson("GET", "/v3/admin/compliance/complaints", ComplianceComplaintsListParser);
+      return requestJson(
+        "GET",
+        adminRoutePath("admin_compliance_complaints"),
+        ComplianceComplaintsListParser,
+      );
     },
     resolveComplianceComplaint(
       complaintId: string,
@@ -649,7 +694,7 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
       const body = validateResolveComplaintBody(input);
       return requestJson(
         "POST",
-        `/v3/admin/compliance/complaints/${encodeURIComponent(normalizedId)}/resolve`,
+        adminRoutePath("admin_compliance_complaint_resolve", { complaintId: normalizedId }),
         ResolveComplianceComplaintParser,
         body,
       );
