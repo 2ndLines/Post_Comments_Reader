@@ -7,26 +7,35 @@
     ".": "./src/index.ts",
     "./pipeline": "./src/pipeline.ts",
     "./editorial": "./src/modules/editorial/index.ts",
-    "./llm-substrate": "./src/modules/llm-substrate/index.ts"
+    "./llm-substrate": "./src/modules/llm-substrate/index.ts",
+    "./platform": "./src/platform/index.ts",
+    "./erasure": "./src/modules/erasure/index.ts"
   },
   "scripts": {
-    "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts",
+    "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts drizzle.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "dev": "node --experimental-transform-types --no-warnings src/entry/bff.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1178.0",
+    "@aws-sdk/s3-request-presigner": "^3.1178.0",
     "@hono/node-server": "^1.14.1",
     "@pcr/canonical-spec": "workspace:*",
     "@pcr/config-schema": "workspace:*",
     "@pcr/contracts": "workspace:*",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.7.10",
+    "ioredis": "^6.1.0",
+    "pg": "^8.23.1",
     "zod": "^3.24.4"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",
     "@pcr/tooling": "workspace:*",
     "@types/node": "^22.15.0",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
     "typescript": "^5.8.3",
     "vitest": "^3.1.3"
   }

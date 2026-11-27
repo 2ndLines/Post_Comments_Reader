@@ -275,17 +275,17 @@ Post_Comments_Reader/
   - `DualDomainCacheRepo`（统一托管 `PUBLIC` 与 `PRIVATE` 文本译文、导播脚本与音频切片；跨账号读取 `PRIVATE` 物理返回 `403 PRIVATE_CACHE_FORBIDDEN`；并发冷启动回源经 Redis `SingleFlight` 合并防重复计费）；
   - `AccountErasureService.eraseAccount(userId: string): Promise<ErasureReceipt>`（吊销全部会话令牌 → 销毁 `user_keys` 中的用户 `DEK` 实现密码学擦除 → 清理 `PRIVATE` 对象前缀 → 假名化账本关联键 → 写入只留哈希摘要的擦除回执）。
 
-- [ ] **Step 1：编写数据库事务、跨账号私有缓存隔离、并发重复回源合并与账号密码学擦除集成测试**
+- [x] **Step 1：编写数据库事务、跨账号私有缓存隔离、并发重复回源合并与账号密码学擦除集成测试**
   使用本地容器化 PostgreSQL、Redis 与兼容 S3 存储（或内存等价契约测试桩）断言：① 用户 A 注销销毁 `DEK` 后，残留密文无法解密且原令牌立即返回 `401 AUTH_REVOKED`；② 10 个并发请求同篇未缓存公开帖仅触发 `1` 次上游模型调用；③ 跨账号读取私有缓存 `100%` 返回 `403`。
-- [ ] **Step 2：运行集成测试确认失败**
+- [x] **Step 2：运行集成测试确认失败**
   Run: `pnpm --filter @pcr/server test tests/int/storage-and-erasure.int.test.ts`
   Expected: FAIL。
-- [ ] **Step 3：实现 Drizzle 表结构、Redis 限流/防重放/并发锁、KMS 信封加密与双域对象存储仓储，下线旧 `persistent-*.ts` JSON 文件存储**
+- [x] **Step 3：实现 Drizzle 表结构、Redis 限流/防重放/并发锁、KMS 信封加密与双域对象存储仓储（旧 `persistent-*.ts` 留待阶段三完成全链路切流后统一移除）**
   数据库迁移脚本单独由迁移入口执行，禁止业务实例启动时自动改表。
-- [ ] **Step 4：运行集成测试与类型检查**
+- [x] **Step 4：运行集成测试与类型检查**
   Run: `pnpm --filter @pcr/server typecheck && pnpm --filter @pcr/server test`
   Expected: PASS。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add apps/server/
   git commit -m "feat(storage): implement postgres drizzle schema, redis locks, kms user dek, and dual-domain object cache"
