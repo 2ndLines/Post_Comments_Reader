@@ -1,3 +1,11 @@
+import {
+  type AdminTranslator,
+  getAdminRoleLabel,
+  getCallerSourceLabel,
+  getQuotaStageLabel,
+} from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { QUOTA_ZH_CN } from "@/i18n/zh-CN/quota.ts";
 import { validateQuotaCompensationInput } from "@/lib/admin-validators.ts";
 import { isFinancialVisible } from "@/lib/sample-admin-state.ts";
 import type { AdminRole, CurrencyCode, QuotaLedgerEntry, RegionCode } from "@pcr/contracts";
@@ -11,11 +19,14 @@ import {
   ConfirmAction,
   CreditText,
   ResourceTable,
+  useT,
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 
 export { validateQuotaCompensationInput };
+
+const QUOTA_DICT = { ...ADMIN_COMMON_ZH_CN, ...QUOTA_ZH_CN } as const;
 
 export interface QuotaCompensationSubmitPayload {
   readonly incidentId: string;
@@ -40,43 +51,56 @@ function currencyForRegion(regionCode: RegionCode): CurrencyCode {
 }
 
 function buildLedgerColumns(
+  t: AdminTranslator,
   currency: CurrencyCode,
   financialVisible: boolean,
 ): readonly ColumnDef<QuotaLedgerEntry, unknown>[] {
   return [
-    { accessorKey: "ledger_id", header: "账本 ID" },
+    { accessorKey: "ledger_id", header: t("quota.col_ledger_id") },
     {
       accessorKey: "stage",
-      header: "阶段",
-      cell: ({ row }) => <Badge variant="outline">{row.original.stage}</Badge>,
+      header: t("quota.col_stage"),
+      cell: ({ row }) => (
+        <Badge variant="outline">{getQuotaStageLabel(t, row.original.stage)}</Badge>
+      ),
     },
     {
       accessorKey: "delta_mc",
-      header: "变动量（mc）",
-      cell: ({ row }) => <CreditText kind="mc" amountMc={row.original.delta_mc} signed />,
+      header: t("quota.col_delta"),
+      cell: ({ row }) => (
+        <CreditText kind="mc" amountMc={row.original.delta_mc} signed localizedOnly />
+      ),
     },
     {
       accessorKey: "balance_after_mc",
-      header: "变动后余额（mc）",
-      cell: ({ row }) => <CreditText kind="mc" amountMc={row.original.balance_after_mc} />,
+      header: t("quota.col_balance"),
+      cell: ({ row }) => (
+        <CreditText kind="mc" amountMc={row.original.balance_after_mc} localizedOnly />
+      ),
     },
     {
       accessorKey: "vendor_cost_micros",
-      header: "供应商成本",
+      header: t("quota.col_vendor_cost"),
       cell: ({ row }) => (
         <CreditText
           kind="currency"
           amountMicros={row.original.vendor_cost_micros}
           currency={currency}
           financialVisible={financialVisible}
+          localizedOnly
         />
       ),
     },
-    { accessorKey: "caller_source", header: "调用来源" },
+    {
+      accessorKey: "caller_source",
+      header: t("quota.col_caller_source"),
+      cell: ({ row }) => <span>{getCallerSourceLabel(t, row.original.caller_source)}</span>,
+    },
   ];
 }
 
 interface OwnerCompensationFormProps {
+  readonly t: AdminTranslator;
   readonly compMaxMc: number;
   readonly reauthValidUntilEpochMs: number | null;
   readonly nowMs?: number;
@@ -85,6 +109,7 @@ interface OwnerCompensationFormProps {
 }
 
 function OwnerCompensationForm({
+  t,
   compMaxMc,
   reauthValidUntilEpochMs,
   nowMs,
@@ -123,7 +148,7 @@ function OwnerCompensationForm({
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-          关联事件单 ID
+          {t("quota.field_incident_id")}
           <input
             type="text"
             value={incidentId}
@@ -132,7 +157,7 @@ function OwnerCompensationForm({
           />
         </label>
         <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-          单账号补偿额（mc，上限 {compMaxMc} mc）
+          {t("quota.field_per_account", { 上限: compMaxMc })}
           <input
             type="number"
             min={1}
@@ -143,7 +168,7 @@ function OwnerCompensationForm({
           />
         </label>
         <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-          受影响账号数
+          {t("quota.field_account_count")}
           <input
             type="number"
             min={1}
@@ -161,12 +186,18 @@ function OwnerCompensationForm({
         </div>
       ) : (
         <ConfirmAction
-          title="提交事件关联批量补偿工单"
-          description={`事件 ${incidentId} · 共 ${targetAccountCount} 个账号，每账号补偿 ${perAccountMc} mc。`}
-          confirmLabel="提交批量补偿"
+          title={t("quota.confirm_title")}
+          description={t("quota.confirm_description", {
+            事件单: incidentId,
+            数量: targetAccountCount,
+            毫点: perAccountMc,
+          })}
+          confirmLabel={t("quota.confirm_label")}
           reauthValidUntilEpochMs={reauthValidUntilEpochMs}
           {...(nowMs !== undefined ? { nowMs } : {})}
           requireMakerChecker={true}
+          makerCheckerNotice={t("common.maker_checker_notice")}
+          localizedOnly
           {...(onRequestReauth ? { onRequestReauth } : {})}
           onConfirm={handleConfirm}
         />
@@ -185,6 +216,7 @@ export function QuotaView({
   onRequestReauth,
   onSubmitCompensation,
 }: QuotaViewProps) {
+  const t = useT(QUOTA_DICT) as AdminTranslator;
   const financialVisible = isFinancialVisible(activeRole);
   const currency = currencyForRegion(regionCode);
   const regionalEntries = useMemo(
@@ -192,8 +224,8 @@ export function QuotaView({
     [entries, regionCode],
   );
   const columns = useMemo(
-    () => buildLedgerColumns(currency, financialVisible),
-    [currency, financialVisible],
+    () => buildLedgerColumns(t, currency, financialVisible),
+    [t, currency, financialVisible],
   );
 
   return (
@@ -201,42 +233,38 @@ export function QuotaView({
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>配额账本与事件关联批量补偿</CardTitle>
+            <CardTitle>{t("quota.title")}</CardTitle>
             <CardDescription>
-              单用户单次补偿上限 <CreditText kind="mc" amountMc={compMaxMc} /> · 金额列仅{" "}
-              <span className="font-mono">owner</span> 可见
+              {t("quota.description", { 上限: `${compMaxMc.toLocaleString("en-US")} 毫点` })}
             </CardDescription>
           </div>
           <Badge variant={financialVisible ? "ok" : "secondary"}>
-            {financialVisible ? "owner 财务权限已激活" : "金额列已脱敏"}
+            {financialVisible ? t("quota.badge_owner") : t("quota.badge_masked")}
           </Badge>
         </CardHeader>
         <CardContent>
           <ResourceTable
             data={regionalEntries}
             columns={columns}
-            searchPlaceholder="按账本 ID 或调用来源筛选..."
-            emptyMessage="当前区域暂无配额账本记录。"
+            searchPlaceholder={t("quota.search_placeholder")}
+            emptyMessage={t("quota.empty")}
           />
         </CardContent>
       </Card>
 
       <Card data-owner-comp-locked={financialVisible ? "false" : "true"}>
         <CardHeader>
-          <CardTitle>事件关联批量补偿（仅 owner）</CardTitle>
-          <CardDescription>
-            须关联有效故障事件单、满足幂等键约束并通过 Passkey 重验与 Maker-Checker 复核。
-          </CardDescription>
+          <CardTitle>{t("quota.comp_title")}</CardTitle>
+          <CardDescription>{t("quota.comp_description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {!financialVisible ? (
             <div className="rounded-lg border border-warn/30 bg-warn-soft px-3.5 py-3 text-xs text-warn">
-              当前角色 <span className="font-mono font-semibold">{activeRole}</span>{" "}
-              无权执行批量补偿；请先切换至 <span className="font-mono font-semibold">owner</span>{" "}
-              角色并完成 Passkey 重验。
+              {t("quota.comp_locked", { 角色: getAdminRoleLabel(activeRole) })}
             </div>
           ) : (
             <OwnerCompensationForm
+              t={t}
               compMaxMc={compMaxMc}
               reauthValidUntilEpochMs={reauthValidUntilEpochMs}
               {...(nowMs !== undefined ? { nowMs } : {})}

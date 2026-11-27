@@ -1,3 +1,12 @@
+import {
+  type AdminTranslator,
+  getAdminRoleLabel,
+  getComplianceCategoryLabel,
+  getComplianceDecisionLabel,
+  getRegionLabel,
+} from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { COMPLIANCE_ZH_CN } from "@/i18n/zh-CN/compliance.ts";
 import type { ComplianceModerationRecord } from "@/lib/sample-admin-state.ts";
 import type { AdminRole, RegionCode } from "@pcr/contracts";
 import {
@@ -9,6 +18,7 @@ import {
   CardTitle,
   DetailDrawer,
   ResourceTable,
+  useT,
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { ShieldAlert } from "lucide-react";
@@ -21,23 +31,29 @@ export interface ComplianceViewProps {
   readonly complaints: readonly ComplianceModerationRecord[];
 }
 
-function buildComplianceColumns(): readonly ColumnDef<ComplianceModerationRecord, unknown>[] {
+const COMPLIANCE_DICT = { ...ADMIN_COMMON_ZH_CN, ...COMPLIANCE_ZH_CN } as const;
+
+function buildComplianceColumns(
+  t: AdminTranslator,
+): readonly ColumnDef<ComplianceModerationRecord, unknown>[] {
   return [
     {
       accessorKey: "record_id",
-      header: "记录 ID",
+      header: t("compliance.col_id"),
       cell: ({ row }) => (
         <span className="font-mono text-xs font-medium text-ink">{row.original.record_id}</span>
       ),
     },
     {
       accessorKey: "category",
-      header: "合规类别",
-      cell: ({ row }) => <Badge variant="warn">{row.original.category}</Badge>,
+      header: t("compliance.col_category"),
+      cell: ({ row }) => (
+        <Badge variant="warn">{getComplianceCategoryLabel(t, row.original.category)}</Badge>
+      ),
     },
     {
       accessorKey: "content_sha256",
-      header: "内容摘要（SHA-256）",
+      header: t("compliance.col_hash"),
       cell: ({ row }) => (
         <span className="font-mono text-xs text-ink-2">
           {row.original.content_sha256.slice(0, 20)}...
@@ -46,8 +62,10 @@ function buildComplianceColumns(): readonly ColumnDef<ComplianceModerationRecord
     },
     {
       accessorKey: "decision",
-      header: "处置结论",
-      cell: ({ row }) => <Badge variant="outline">{row.original.decision}</Badge>,
+      header: t("compliance.col_decision"),
+      cell: ({ row }) => (
+        <Badge variant="outline">{getComplianceDecisionLabel(t, row.original.decision)}</Badge>
+      ),
     },
   ];
 }
@@ -58,8 +76,9 @@ export function ComplianceView({
   interceptions,
   complaints,
 }: ComplianceViewProps) {
+  const t = useT(COMPLIANCE_DICT) as AdminTranslator;
   const [selectedRecord, setSelectedRecord] = useState<ComplianceModerationRecord | null>(null);
-  const columns = useMemo(() => buildComplianceColumns(), []);
+  const columns = useMemo(() => buildComplianceColumns(t), [t]);
 
   if (regionCode !== "CN-Region") {
     return (
@@ -67,14 +86,13 @@ export function ComplianceView({
         <CardHeader>
           <div className="flex items-center gap-2">
             <ShieldAlert className="size-4 text-warn" aria-hidden="true" />
-            <CardTitle>区域隔离锁定（ADMIN_REGION_MISMATCH）</CardTitle>
+            <CardTitle>{t("compliance.region_lock_title")}</CardTitle>
           </div>
-          <Badge variant="warn">仅适用于 CN-Region</Badge>
+          <Badge variant="warn">{t("compliance.region_lock_badge")}</Badge>
         </CardHeader>
         <CardContent>
           <p className="text-xs text-ink-2">
-            合规拦截审计与国内用户投诉队列仅适用于中国大陆隔离区（CN-Region），当前区域{" "}
-            <span className="font-mono font-semibold">{regionCode}</span> 不可加载任何合规明细数据。
+            {t("compliance.region_lock_body", { 区域: getRegionLabel(regionCode) })}
           </p>
         </CardContent>
       </Card>
@@ -87,17 +105,13 @@ export function ComplianceView({
         <CardHeader>
           <div className="flex items-center gap-2">
             <ShieldAlert className="size-4 text-bad" aria-hidden="true" />
-            <CardTitle>角色隔离阻断（ROLE_SEPARATION_VIOLATION）</CardTitle>
+            <CardTitle>{t("compliance.role_lock_title")}</CardTitle>
           </div>
-          <Badge variant="destructive">仅 compliance 角色可访问</Badge>
+          <Badge variant="destructive">{t("compliance.role_lock_badge")}</Badge>
         </CardHeader>
         <CardContent>
           <p className="text-xs text-ink-2">
-            严格职责分离策略已激活：即使当前角色为{" "}
-            <span className="font-mono font-semibold">{activeRole}</span>（包括{" "}
-            <span className="font-mono">owner</span>），亦禁止在未显式切换至{" "}
-            <span className="font-mono font-semibold">compliance</span> 角色并通过 Passkey
-            重验前查看合规拦截或投诉记录。
+            {t("compliance.role_lock_body", { 当前角色: getAdminRoleLabel(activeRole) })}
           </p>
         </CardContent>
       </Card>
@@ -109,17 +123,17 @@ export function ComplianceView({
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>CN-Region 合规拦截记录</CardTitle>
-            <CardDescription>仅展示摘要与处置结论，严禁明文展示原帖与评论正文。</CardDescription>
+            <CardTitle>{t("compliance.interceptions_title")}</CardTitle>
+            <CardDescription>{t("compliance.interceptions_description")}</CardDescription>
           </div>
-          <Badge variant="ok">compliance 隔离上下文已激活</Badge>
+          <Badge variant="ok">{t("compliance.unlocked_badge")}</Badge>
         </CardHeader>
         <CardContent>
           <ResourceTable
             data={interceptions}
             columns={columns}
-            searchPlaceholder="按记录 ID 或处置结论筛选..."
-            emptyMessage="当前暂无合规拦截记录。"
+            searchPlaceholder={t("compliance.interceptions_search")}
+            emptyMessage={t("compliance.interceptions_empty")}
             onRowClick={setSelectedRecord}
           />
         </CardContent>
@@ -128,16 +142,16 @@ export function ComplianceView({
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>CN-Region 用户投诉受理队列</CardTitle>
-            <CardDescription>关联公共缓存下架禁读工作流，全程只追加留痕。</CardDescription>
+            <CardTitle>{t("compliance.complaints_title")}</CardTitle>
+            <CardDescription>{t("compliance.complaints_description")}</CardDescription>
           </div>
         </CardHeader>
         <CardContent>
           <ResourceTable
             data={complaints}
             columns={columns}
-            searchPlaceholder="按投诉记录 ID 筛选..."
-            emptyMessage="当前暂无待处理用户投诉。"
+            searchPlaceholder={t("compliance.complaints_search")}
+            emptyMessage={t("compliance.complaints_empty")}
             onRowClick={setSelectedRecord}
           />
         </CardContent>
@@ -145,20 +159,23 @@ export function ComplianceView({
 
       <DetailDrawer
         open={selectedRecord !== null}
-        title={selectedRecord ? `合规记录 · ${selectedRecord.record_id}` : ""}
-        subtitle="CN-Region 合规专属只读视图"
+        title={
+          selectedRecord ? t("compliance.drawer_title", { 编号: selectedRecord.record_id }) : ""
+        }
+        subtitle={t("compliance.drawer_subtitle")}
         onClose={() => setSelectedRecord(null)}
       >
         {selectedRecord ? (
           <dl className="space-y-3 text-xs">
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <dt className="text-ink-muted">类别 / 处置结论</dt>
-              <dd className="mt-1 font-mono text-ink">
-                {selectedRecord.category} · {selectedRecord.decision}
+              <dt className="text-ink-muted">{t("compliance.drawer_decision")}</dt>
+              <dd className="mt-1 text-ink">
+                {getComplianceCategoryLabel(t, selectedRecord.category)} ·{" "}
+                {getComplianceDecisionLabel(t, selectedRecord.decision)}
               </dd>
             </div>
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <dt className="text-ink-muted">内容 SHA-256</dt>
+              <dt className="text-ink-muted">{t("compliance.drawer_hash")}</dt>
               <dd className="mt-1 font-mono break-all text-ink">{selectedRecord.content_sha256}</dd>
             </div>
           </dl>

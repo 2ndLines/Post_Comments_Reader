@@ -1,0 +1,27 @@
+export const COMPLIANCE_ZH_CN = {
+  "compliance.region_lock_title": "区域隔离锁定",
+  "compliance.region_lock_badge": "仅适用于中国大陆区",
+  "compliance.region_lock_body":
+    "合规拦截审计与国内用户投诉队列仅适用于中国大陆区，当前区域 {区域} 不可加载任何合规明细数据。",
+  "compliance.role_lock_title": "角色隔离阻断",
+  "compliance.role_lock_badge": "仅合规角色可访问",
+  "compliance.role_lock_body":
+    "严格职责分离策略已激活：即使当前角色为 {当前角色}（包括所有者），亦禁止在未显式切换至合规角色并通过通行密钥重验前查看合规拦截或投诉记录。",
+  "compliance.interceptions_title": "中国大陆区合规拦截记录",
+  "compliance.interceptions_description": "仅展示摘要与处置结论，严禁明文展示原帖与评论正文。",
+  "compliance.unlocked_badge": "合规隔离上下文已激活",
+  "compliance.interceptions_search": "按记录编号或处置结论筛选...",
+  "compliance.interceptions_empty": "当前暂无合规拦截记录。",
+  "compliance.complaints_title": "中国大陆区用户投诉受理队列",
+  "compliance.complaints_description": "关联公共缓存下架禁读工作流，全程只追加留痕。",
+  "compliance.complaints_search": "按投诉记录编号筛选...",
+  "compliance.complaints_empty": "当前暂无待处理用户投诉。",
+  "compliance.col_id": "记录编号",
+  "compliance.col_category": "合规类别",
+  "compliance.col_hash": "内容摘要",
+  "compliance.col_decision": "处置结论",
+  "compliance.drawer_title": "合规记录 · {编号}",
+  "compliance.drawer_subtitle": "中国大陆区合规专属只读视图",
+  "compliance.drawer_decision": "类别 / 处置结论",
+  "compliance.drawer_hash": "内容摘要",
+} as const satisfies Record<string, string>;

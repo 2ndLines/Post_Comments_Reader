@@ -1,3 +1,12 @@
+import {
+  type AdminTranslator,
+  getAccountErrorLabel,
+  getAdminRoleLabel,
+  getRegionLabel,
+  getTierLabel,
+} from "@/i18n/labels.ts";
+import { ACCOUNTS_ZH_CN } from "@/i18n/zh-CN/accounts.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { validateSupportLookupInput } from "@/lib/admin-validators.ts";
 import type {
   AdminRole,
@@ -16,6 +25,7 @@ import {
   CreditText,
   DetailDrawer,
   ResourceTable,
+  useT,
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
@@ -29,35 +39,42 @@ export interface AccountsViewProps {
   readonly onLookup: (request: SupportCodeLookupRequest) => void;
 }
 
-function buildAccountColumns(): readonly ColumnDef<SupportAccountSummary, unknown>[] {
+const ACCOUNTS_DICT = { ...ADMIN_COMMON_ZH_CN, ...ACCOUNTS_ZH_CN } as const;
+
+function buildAccountColumns(
+  t: AdminTranslator,
+): readonly ColumnDef<SupportAccountSummary, unknown>[] {
   return [
-    { accessorKey: "masked_account_id", header: "脱敏账号 ID" },
-    { accessorKey: "support_code", header: "支持码" },
+    { accessorKey: "masked_account_id", header: t("accounts.col_masked_id") },
+    { accessorKey: "support_code", header: t("accounts.col_support_code") },
     {
       accessorKey: "tier_code",
-      header: "档位",
-      cell: ({ row }) => <Badge variant="outline">{row.original.tier_code}</Badge>,
+      header: t("accounts.col_tier"),
+      cell: ({ row }) => <Badge variant="outline">{getTierLabel(t, row.original.tier_code)}</Badge>,
     },
     {
       accessorKey: "remaining_mc",
-      header: "剩余配额（mc）",
-      cell: ({ row }) => <CreditText kind="mc" amountMc={row.original.remaining_mc} />,
+      header: t("accounts.col_remaining"),
+      cell: ({ row }) => (
+        <CreditText kind="mc" amountMc={row.original.remaining_mc} localizedOnly />
+      ),
     },
-    { accessorKey: "daily_calls_used", header: "当日调用次数" },
+    { accessorKey: "daily_calls_used", header: t("accounts.col_daily_calls") },
     {
       accessorKey: "last_error_code",
-      header: "最近错误码",
+      header: t("accounts.col_last_error"),
       cell: ({ row }) =>
         row.original.last_error_code ? (
-          <Badge variant="warn">{row.original.last_error_code}</Badge>
+          <Badge variant="warn">{getAccountErrorLabel(t, row.original.last_error_code)}</Badge>
         ) : (
-          <Badge variant="ok">NONE</Badge>
+          <Badge variant="ok">{getAccountErrorLabel(t, null)}</Badge>
         ),
     },
   ];
 }
 
 export function AccountsView({ activeRole, regionCode, accounts, onLookup }: AccountsViewProps) {
+  const t = useT(ACCOUNTS_DICT) as AdminTranslator;
   const [ticketRefId, setTicketRefId] = useState("TKT-2026-8801");
   const [supportCode, setSupportCode] = useState("");
   const [maskedAccountId, setMaskedAccountId] = useState("");
@@ -65,11 +82,12 @@ export function AccountsView({ activeRole, regionCode, accounts, onLookup }: Acc
   const [selectedAccount, setSelectedAccount] = useState<SupportAccountSummary | null>(null);
 
   const canLookup = activeRole === "ops" || activeRole === "owner";
-  const columns = useMemo(() => buildAccountColumns(), []);
+  const columns = useMemo(() => buildAccountColumns(t), [t]);
   const regionalAccounts = useMemo(
     () => accounts.filter((item) => item.home_region === regionCode),
     [accounts, regionCode],
   );
+  const roleLabel = getAdminRoleLabel(activeRole);
 
   function handleLookupSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -96,13 +114,13 @@ export function AccountsView({ activeRole, regionCode, accounts, onLookup }: Acc
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>支持码精确查账（受限列视图）</CardTitle>
-            <CardDescription>
-              仅查询脱敏账号摘要列，服务端数据库角色物理屏蔽所有加密密文字段；必须携带工单号与精确凭证。
-            </CardDescription>
+            <CardTitle>{t("accounts.title")}</CardTitle>
+            <CardDescription>{t("accounts.description")}</CardDescription>
           </div>
           <Badge variant={canLookup ? "ok" : "secondary"}>
-            {canLookup ? `${activeRole} 可查账` : `${activeRole} 只读受限`}
+            {canLookup
+              ? t("accounts.badge_allowed", { 角色: roleLabel })
+              : t("accounts.badge_readonly", { 角色: roleLabel })}
           </Badge>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -111,7 +129,7 @@ export function AccountsView({ activeRole, regionCode, accounts, onLookup }: Acc
             className="grid grid-cols-1 gap-3 rounded-lg border border-rule bg-paper p-3.5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end"
           >
             <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-              工单号（ticket_ref_id）
+              {t("accounts.field_ticket_ref")}
               <input
                 type="text"
                 value={ticketRefId}
@@ -120,27 +138,27 @@ export function AccountsView({ activeRole, regionCode, accounts, onLookup }: Acc
               />
             </label>
             <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-              精确支持码（support_code）
+              {t("accounts.field_support_code")}
               <input
                 type="text"
                 value={supportCode}
                 onChange={(e) => setSupportCode(e.target.value)}
-                placeholder="例如 SUP-CN-904218"
+                placeholder={t("accounts.placeholder_support_code")}
                 className="h-8 rounded-[8px] border border-rule-2 bg-surface px-2.5 text-xs text-ink"
               />
             </label>
             <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-              脱敏账号 ID（exact_masked_account_id）
+              {t("accounts.field_masked_account")}
               <input
                 type="text"
                 value={maskedAccountId}
                 onChange={(e) => setMaskedAccountId(e.target.value)}
-                placeholder="例如 acct_cn_8f2a9c"
+                placeholder={t("accounts.placeholder_masked_account")}
                 className="h-8 rounded-[8px] border border-rule-2 bg-surface px-2.5 text-xs text-ink"
               />
             </label>
             <Button type="submit" size="sm" disabled={!canLookup}>
-              精确检索
+              {t("accounts.submit")}
             </Button>
           </form>
 
@@ -153,8 +171,8 @@ export function AccountsView({ activeRole, regionCode, accounts, onLookup }: Acc
           <ResourceTable
             data={regionalAccounts}
             columns={columns}
-            searchPlaceholder="按支持码或脱敏账号筛选..."
-            emptyMessage="当前区域暂无已检索的账号摘要。"
+            searchPlaceholder={t("accounts.search_placeholder")}
+            emptyMessage={t("accounts.empty")}
             onRowClick={setSelectedAccount}
           />
         </CardContent>
@@ -162,34 +180,39 @@ export function AccountsView({ activeRole, regionCode, accounts, onLookup }: Acc
 
       <DetailDrawer
         open={selectedAccount !== null}
-        title={selectedAccount ? `账号摘要 · ${selectedAccount.masked_account_id}` : ""}
-        subtitle="受限列只读抽屉（零密文字段）"
+        title={
+          selectedAccount
+            ? t("accounts.drawer_title", { 编号: selectedAccount.masked_account_id })
+            : ""
+        }
+        subtitle={t("accounts.drawer_subtitle")}
         onClose={() => setSelectedAccount(null)}
       >
         {selectedAccount ? (
           <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <dt className="text-ink-muted">支持码</dt>
+              <dt className="text-ink-muted">{t("accounts.drawer_support_code")}</dt>
               <dd className="mt-1 font-mono font-medium text-ink">
                 {selectedAccount.support_code}
               </dd>
             </div>
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <dt className="text-ink-muted">归属区域 / 档位</dt>
-              <dd className="mt-1 font-mono font-medium text-ink">
-                {selectedAccount.home_region} · {selectedAccount.tier_code}
+              <dt className="text-ink-muted">{t("accounts.drawer_region_tier")}</dt>
+              <dd className="mt-1 font-medium text-ink">
+                {getRegionLabel(selectedAccount.home_region)} ·{" "}
+                {getTierLabel(t, selectedAccount.tier_code)}
               </dd>
             </div>
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <dt className="text-ink-muted">剩余配额</dt>
+              <dt className="text-ink-muted">{t("accounts.drawer_remaining")}</dt>
               <dd className="mt-1">
-                <CreditText kind="mc" amountMc={selectedAccount.remaining_mc} />
+                <CreditText kind="mc" amountMc={selectedAccount.remaining_mc} localizedOnly />
               </dd>
             </div>
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <dt className="text-ink-muted">注销擦除状态</dt>
-              <dd className="mt-1 font-mono text-ink">
-                {selectedAccount.erased ? "ERASED" : "ACTIVE"}
+              <dt className="text-ink-muted">{t("accounts.drawer_erased")}</dt>
+              <dd className="mt-1 text-ink">
+                {selectedAccount.erased ? t("accounts.erased_yes") : t("accounts.erased_no")}
               </dd>
             </div>
           </dl>

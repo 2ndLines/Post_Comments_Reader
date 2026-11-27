@@ -1,3 +1,12 @@
+import {
+  type AdminTranslator,
+  getIncidentStatusLabel,
+  getRegionLabel,
+  getRuntimeFlagLabel,
+  getSeverityLabel,
+} from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { INCIDENTS_ZH_CN } from "@/i18n/zh-CN/incidents.ts";
 import type { AdminIncident, RegionCode } from "@pcr/contracts";
 import {
   Badge,
@@ -8,6 +17,7 @@ import {
   CardTitle,
   DetailDrawer,
   ResourceTable,
+  useT,
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
@@ -17,27 +27,29 @@ export interface IncidentsViewProps {
   readonly incidents: readonly AdminIncident[];
 }
 
-function buildIncidentColumns(): readonly ColumnDef<AdminIncident, unknown>[] {
+const INCIDENTS_DICT = { ...ADMIN_COMMON_ZH_CN, ...INCIDENTS_ZH_CN } as const;
+
+function buildIncidentColumns(t: AdminTranslator): readonly ColumnDef<AdminIncident, unknown>[] {
   return [
     {
       accessorKey: "incident_id",
-      header: "事件单 ID",
+      header: t("incidents.col_id"),
       cell: ({ row }) => (
         <span className="font-mono text-xs font-medium text-ink">{row.original.incident_id}</span>
       ),
     },
     {
       accessorKey: "severity",
-      header: "级别",
+      header: t("incidents.col_severity"),
       cell: ({ row }) => (
         <Badge variant={row.original.severity === "P0" ? "destructive" : "warn"}>
-          {row.original.severity}
+          {getSeverityLabel(t, row.original.severity)}
         </Badge>
       ),
     },
     {
       accessorKey: "status",
-      header: "处置状态",
+      header: t("incidents.col_status"),
       cell: ({ row }) => (
         <Badge
           variant={
@@ -48,21 +60,24 @@ function buildIncidentColumns(): readonly ColumnDef<AdminIncident, unknown>[] {
                 : "destructive"
           }
         >
-          {row.original.status}
+          {getIncidentStatusLabel(t, row.original.status)}
         </Badge>
       ),
     },
     {
       accessorKey: "summary",
-      header: "事件摘要",
+      header: t("incidents.col_summary"),
       cell: ({ row }) => <span className="text-xs text-ink">{row.original.summary}</span>,
     },
     {
       accessorKey: "linked_release_id",
-      header: "关联发布 / 开关",
+      header: t("incidents.col_links"),
       cell: ({ row }) => (
         <span className="font-mono text-[11px] text-ink-2">
-          {row.original.linked_release_id ?? "无"} · 开关 {row.original.linked_flag_keys.length} 项
+          {t("incidents.links_summary", {
+            发布: row.original.linked_release_id ?? t("common.none"),
+            数量: row.original.linked_flag_keys.length,
+          })}
         </span>
       ),
     },
@@ -70,8 +85,9 @@ function buildIncidentColumns(): readonly ColumnDef<AdminIncident, unknown>[] {
 }
 
 export function IncidentsView({ regionCode, incidents }: IncidentsViewProps) {
+  const t = useT(INCIDENTS_DICT) as AdminTranslator;
   const [selectedIncident, setSelectedIncident] = useState<AdminIncident | null>(null);
-  const columns = useMemo(() => buildIncidentColumns(), []);
+  const columns = useMemo(() => buildIncidentColumns(t), [t]);
   const regionalIncidents = useMemo(
     () => incidents.filter((item) => item.region_code === regionCode),
     [incidents, regionCode],
@@ -82,19 +98,19 @@ export function IncidentsView({ regionCode, incidents }: IncidentsViewProps) {
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>故障事件单与闭环追踪</CardTitle>
-            <CardDescription>
-              串联应急开关隔离、签名配置回滚与事件关联批量补偿工单，点击任意行查看闭环明细。
-            </CardDescription>
+            <CardTitle>{t("incidents.title")}</CardTitle>
+            <CardDescription>{t("incidents.description")}</CardDescription>
           </div>
-          <Badge variant="outline">区域 {regionCode}</Badge>
+          <Badge variant="outline">
+            {t("incidents.badge_region", { 区域: getRegionLabel(regionCode) })}
+          </Badge>
         </CardHeader>
         <CardContent>
           <ResourceTable
             data={regionalIncidents}
             columns={columns}
-            searchPlaceholder="按事件单 ID 或摘要筛选..."
-            emptyMessage="当前区域暂无故障事件单。"
+            searchPlaceholder={t("incidents.search_placeholder")}
+            emptyMessage={t("incidents.empty")}
             onRowClick={setSelectedIncident}
           />
         </CardContent>
@@ -102,34 +118,38 @@ export function IncidentsView({ regionCode, incidents }: IncidentsViewProps) {
 
       <DetailDrawer
         open={selectedIncident !== null}
-        title={selectedIncident ? `事件单 ${selectedIncident.incident_id}` : ""}
-        subtitle="应急开关、配置回滚与批量补偿关联视图"
+        title={
+          selectedIncident
+            ? t("incidents.drawer_title", { 编号: selectedIncident.incident_id })
+            : ""
+        }
+        subtitle={t("incidents.drawer_subtitle")}
         onClose={() => setSelectedIncident(null)}
       >
         {selectedIncident ? (
           <div className="space-y-4 text-xs">
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <div className="text-ink-muted">事件摘要</div>
+              <div className="text-ink-muted">{t("incidents.drawer_summary")}</div>
               <div className="mt-1 text-ink">{selectedIncident.summary}</div>
             </div>
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <div className="text-ink-muted">关联限时应急开关</div>
+              <div className="text-ink-muted">{t("incidents.drawer_flags")}</div>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {selectedIncident.linked_flag_keys.length > 0 ? (
                   selectedIncident.linked_flag_keys.map((flag) => (
                     <Badge key={flag} variant="warn">
-                      {flag}
+                      {getRuntimeFlagLabel(t, flag)}
                     </Badge>
                   ))
                 ) : (
-                  <span className="text-ink-muted">无关联开关</span>
+                  <span className="text-ink-muted">{t("incidents.drawer_no_flags")}</span>
                 )}
               </div>
             </div>
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <div className="text-ink-muted">关联配置发布包</div>
+              <div className="text-ink-muted">{t("incidents.drawer_release")}</div>
               <div className="mt-1 font-mono text-ink">
-                {selectedIncident.linked_release_id ?? "无关联配置发布"}
+                {selectedIncident.linked_release_id ?? t("incidents.drawer_no_release")}
               </div>
             </div>
           </div>

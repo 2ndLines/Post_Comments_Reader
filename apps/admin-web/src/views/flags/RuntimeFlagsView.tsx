@@ -1,3 +1,6 @@
+import { type AdminTranslator, getRegionLabel, getRuntimeFlagLabel } from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { FLAGS_ZH_CN } from "@/i18n/zh-CN/flags.ts";
 import { validateRuntimeFlagTtl } from "@/lib/admin-validators.ts";
 import type {
   AdminRole,
@@ -14,6 +17,7 @@ import {
   CardTitle,
   ConfirmAction,
   ResourceTable,
+  useT,
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
@@ -27,6 +31,8 @@ const WHITELISTED_FLAGS: readonly RuntimeEmergencyFlagKey[] = [
   "disable_hedged_tts",
   "pause_new_streams",
 ];
+
+const FLAGS_DICT = { ...ADMIN_COMMON_ZH_CN, ...FLAGS_ZH_CN } as const;
 
 export interface RuntimeFlagUpdatePayload {
   readonly flagKey: RuntimeEmergencyFlagKey;
@@ -46,31 +52,38 @@ export interface RuntimeFlagsViewProps {
   readonly onUpdateFlag: (payload: RuntimeFlagUpdatePayload) => void;
 }
 
-function buildFlagColumns(): readonly ColumnDef<RuntimeFlagState, unknown>[] {
+function buildFlagColumns(t: AdminTranslator): readonly ColumnDef<RuntimeFlagState, unknown>[] {
   return [
-    { accessorKey: "flag_key", header: "白名单开关" },
+    {
+      accessorKey: "flag_key",
+      header: t("flags.col_key"),
+      cell: ({ row }) => <span>{getRuntimeFlagLabel(t, row.original.flag_key)}</span>,
+    },
     {
       accessorKey: "enabled",
-      header: "当前状态",
+      header: t("flags.col_enabled"),
       cell: ({ row }) => (
         <Badge variant={row.original.enabled ? "warn" : "ok"}>
-          {row.original.enabled ? "ENABLED" : "DISABLED"}
+          {row.original.enabled ? t("flags.status_enabled") : t("flags.status_disabled")}
         </Badge>
       ),
     },
-    { accessorKey: "applied_instance_count", header: "已生效实例数" },
+    { accessorKey: "applied_instance_count", header: t("flags.col_instances") },
     {
       accessorKey: "apply_latency_sec",
-      header: "全实例广播耗时（sec）",
+      header: t("flags.col_latency"),
       cell: ({ row }) => (
-        <span className="font-mono tabular-nums">{row.original.apply_latency_sec} sec</span>
+        <span className="font-mono tabular-nums">
+          {t("flags.latency_value", { 秒数: row.original.apply_latency_sec })}
+        </span>
       ),
     },
-    { accessorKey: "expires_at_epoch_ms", header: "自动过期时间戳（ms）" },
+    { accessorKey: "expires_at_epoch_ms", header: t("flags.col_expires") },
   ];
 }
 
 interface FlagMutationCardProps {
+  readonly t: AdminTranslator;
   readonly regionCode: RegionCode;
   readonly flagMaxHours: number;
   readonly reauthValidUntilEpochMs: number | null;
@@ -80,6 +93,7 @@ interface FlagMutationCardProps {
 }
 
 function FlagMutationCard({
+  t,
   regionCode,
   flagMaxHours,
   reauthValidUntilEpochMs,
@@ -99,40 +113,43 @@ function FlagMutationCard({
     onUpdateFlag({ flagKey, enabled, ttlHours, reason });
   }
 
+  const flagLabel = getRuntimeFlagLabel(t, flagKey);
+  const targetStateLabel = enabled ? t("flags.option_enabled") : t("flags.option_disabled");
+
   return (
     <Card>
       <CardHeader>
-        <CardTitle>变更白名单应急开关</CardTitle>
+        <CardTitle>{t("flags.mutate_title")}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            开关标识
+            {t("flags.field_key")}
             <select
               value={flagKey}
               onChange={(e) => setFlagKey(e.target.value as RuntimeEmergencyFlagKey)}
-              className="h-8 rounded-[8px] border border-rule-2 bg-paper px-2.5 font-mono text-xs text-ink"
+              className="h-8 rounded-[8px] border border-rule-2 bg-paper px-2.5 text-xs text-ink"
             >
               {WHITELISTED_FLAGS.map((key) => (
                 <option key={key} value={key}>
-                  {key}
+                  {getRuntimeFlagLabel(t, key)}
                 </option>
               ))}
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            目标状态
+            {t("flags.field_target")}
             <select
               value={enabled ? "true" : "false"}
               onChange={(e) => setEnabled(e.target.value === "true")}
               className="h-8 rounded-[8px] border border-rule-2 bg-paper px-2.5 text-xs text-ink"
             >
-              <option value="true">开启（ENABLED）</option>
-              <option value="false">关闭（DISABLED）</option>
+              <option value="true">{t("flags.option_enabled")}</option>
+              <option value="false">{t("flags.option_disabled")}</option>
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            有效期（ttl_hours，上限 {flagMaxHours} hours）
+            {t("flags.field_ttl", { 上限: flagMaxHours })}
             <input
               type="number"
               min={1}
@@ -150,9 +167,14 @@ function FlagMutationCard({
           </div>
         ) : (
           <ConfirmAction
-            title={`变更应急开关 ${flagKey}`}
-            description={`将在 ${regionCode} 置为 ${enabled ? "ENABLED" : "DISABLED"}，有效期 ${ttlHours} hours。`}
-            confirmLabel="广播变更"
+            title={t("flags.confirm_title", { 开关: flagLabel })}
+            description={t("flags.confirm_description", {
+              区域: getRegionLabel(regionCode),
+              状态: targetStateLabel,
+              小时: ttlHours,
+            })}
+            confirmLabel={t("flags.confirm_label")}
+            localizedOnly
             reauthValidUntilEpochMs={reauthValidUntilEpochMs}
             {...(nowMs !== undefined ? { nowMs } : {})}
             {...(onRequestReauth ? { onRequestReauth } : {})}
@@ -174,37 +196,37 @@ export function RuntimeFlagsView({
   onRequestReauth,
   onUpdateFlag,
 }: RuntimeFlagsViewProps) {
+  const t = useT(FLAGS_DICT) as AdminTranslator;
   const canMutate = activeRole === "ops" || activeRole === "owner";
   const regionalFlags = useMemo(
     () => flags.filter((item) => item.region_code === regionCode),
     [flags, regionCode],
   );
-  const columns = useMemo(() => buildFlagColumns(), []);
+  const columns = useMemo(() => buildFlagColumns(t), [t]);
 
   return (
     <div data-view="flags" className="min-w-0 space-y-5">
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>限时应急开关（热加载广播确认）</CardTitle>
-            <CardDescription>
-              所有应急开关强制绑定到期时间（ttl_hours &lt;= {flagMaxHours} hours），禁止永久开关。
-            </CardDescription>
+            <CardTitle>{t("flags.title")}</CardTitle>
+            <CardDescription>{t("flags.description", { 上限: flagMaxHours })}</CardDescription>
           </div>
-          <Badge variant="outline">最长有效期 {flagMaxHours} hours</Badge>
+          <Badge variant="outline">{t("flags.badge_max", { 上限: flagMaxHours })}</Badge>
         </CardHeader>
         <CardContent>
           <ResourceTable
             data={regionalFlags}
             columns={columns}
-            searchPlaceholder="按开关名称筛选..."
-            emptyMessage="当前区域暂无活跃应急开关记录。"
+            searchPlaceholder={t("flags.search_placeholder")}
+            emptyMessage={t("flags.empty")}
           />
         </CardContent>
       </Card>
 
       {canMutate ? (
         <FlagMutationCard
+          t={t}
           regionCode={regionCode}
           flagMaxHours={flagMaxHours}
           reauthValidUntilEpochMs={reauthValidUntilEpochMs}

@@ -1,0 +1,17 @@
+export const AUDIT_ZH_CN = {
+  "audit.title": "只追加不可变审计日志",
+  "audit.description": "用户主体统一采用服务端签名伪名；本视图严格只读，禁止任何修改或删除入口。",
+  "audit.badge_readonly": "只追加 · 只读防篡改",
+  "audit.search_placeholder": "按动作、伪名主体或追踪编号筛选...",
+  "audit.empty": "当前暂无审计日志记录。",
+  "audit.col_id": "审计编号",
+  "audit.col_role": "操作角色",
+  "audit.col_action": "动作",
+  "audit.col_subject": "签名伪名主体",
+  "audit.col_reason": "必填操作原因",
+  "audit.col_trace": "追踪编号",
+  "audit.snapshot_heading": "脱敏载荷快照检视（自动遮蔽密钥、令牌、凭据与加密字段）",
+  "audit.before_title": "变更前摘要 · {编号}",
+  "audit.after_title": "变更后摘要 · {编号}",
+  "audit.stream_title": "完整脱敏审计流快照",
+} as const satisfies Record<string, string>;

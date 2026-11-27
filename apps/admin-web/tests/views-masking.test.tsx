@@ -1,5 +1,5 @@
 import type { AdminRole } from "@pcr/contracts";
-import { FINANCIAL_MASK_TEXT } from "@pcr/ui";
+import { FINANCIAL_MASK_TEXT_LOCALIZED } from "@pcr/ui";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -63,7 +63,7 @@ describe("Admin Web financial masking across RBAC roles", () => {
           costReport,
         }),
       );
-      expect(dashHtml).toContain(FINANCIAL_MASK_TEXT);
+      expect(dashHtml).toContain(FINANCIAL_MASK_TEXT_LOCALIZED);
       expect(dashHtml).not.toContain("¥");
       expect(dashHtml).not.toContain("2.485");
 
@@ -78,7 +78,7 @@ describe("Admin Web financial masking across RBAC roles", () => {
           onSubmitCompensation: () => undefined,
         }),
       );
-      expect(quotaHtml).toContain(FINANCIAL_MASK_TEXT);
+      expect(quotaHtml).toContain(FINANCIAL_MASK_TEXT_LOCALIZED);
       expect(quotaHtml).not.toContain("¥0.12");
       expect(quotaHtml).toContain('data-owner-comp-locked="true"');
     }
@@ -94,7 +94,7 @@ describe("Admin Web financial masking across RBAC roles", () => {
       }),
     );
     expect(dashHtml).toContain("¥2.485");
-    expect(dashHtml).not.toContain(FINANCIAL_MASK_TEXT);
+    expect(dashHtml).not.toContain(FINANCIAL_MASK_TEXT_LOCALIZED);
 
     const quotaHtml = renderToStaticMarkup(
       createElement(QuotaView, {
@@ -172,7 +172,7 @@ describe("Admin Web RecommendedFeedView public curation & zero-vanity redline", 
         onCurate: () => undefined,
       }),
     );
-    expect(html).toContain("PUBLIC");
+    expect(html).toContain("公开共享隔离域");
     expect(html).toContain("音频预热");
     for (const term of FORBIDDEN_VANITY_AND_FLOOR_TERMS) {
       expect(html).not.toContain(term);
@@ -249,7 +249,7 @@ describe("Admin Web converged App shell & remaining domain views", () => {
         onRollback: () => undefined,
       }),
     );
-    expect(releasesHtml).toContain("Ed25519");
+    expect(releasesHtml).toContain("制品签名有效");
     expect(releasesHtml).toContain('data-diff-line="add"');
 
     const flagsHtml = renderToStaticMarkup(
@@ -311,7 +311,7 @@ describe("Admin Web role elevation Passkey reauth guard & write-view validators"
     expect(blockedNoReauth.allowed).toBe(false);
     if (!blockedNoReauth.allowed) {
       expect(blockedNoReauth.errorCode).toBe("ADMIN_REAUTH_REQUIRED");
-      expect(blockedNoReauth.message).toContain("ADMIN_REAUTH_REQUIRED");
+      expect(blockedNoReauth.message).toContain("需通行密钥重验");
     }
 
     const blockedExpired = evaluateRoleSwitchGuard({
@@ -430,7 +430,8 @@ describe("Admin Web role elevation Passkey reauth guard & write-view validators"
       });
       expect(res.valid).toBe(false);
       if (!res.valid) {
-        expect(res.message).toContain("EXACT_CREDENTIAL_REQUIRED");
+        expect(res.errorCode).toBe("EXACT_CREDENTIAL_REQUIRED");
+        expect(res.message).toContain("精确凭证");
       }
     }
 

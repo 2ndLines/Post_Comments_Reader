@@ -1,3 +1,6 @@
+import { type AdminTranslator, getAdminRoleLabel, getAuditActionLabel } from "@/i18n/labels.ts";
+import { AUDIT_ZH_CN } from "@/i18n/zh-CN/audit.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import type { AdminAuditRecordView } from "@/lib/sample-admin-state.ts";
 import {
   Badge,
@@ -8,6 +11,7 @@ import {
   CardTitle,
   JsonViewer,
   ResourceTable,
+  useT,
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
@@ -16,42 +20,50 @@ export interface AuditLogsViewProps {
   readonly logs: readonly AdminAuditRecordView[];
 }
 
-function buildAuditColumns(): readonly ColumnDef<AdminAuditRecordView, unknown>[] {
+const AUDIT_DICT = { ...ADMIN_COMMON_ZH_CN, ...AUDIT_ZH_CN } as const;
+
+function buildAuditColumns(
+  t: AdminTranslator,
+): readonly ColumnDef<AdminAuditRecordView, unknown>[] {
   return [
     {
       accessorKey: "audit_id",
-      header: "审计 ID",
+      header: t("audit.col_id"),
       cell: ({ row }) => (
         <span className="font-mono text-xs text-ink">{row.original.audit_id}</span>
       ),
     },
     {
       accessorKey: "active_role",
-      header: "操作角色",
-      cell: ({ row }) => <Badge variant="outline">{row.original.active_role}</Badge>,
+      header: t("audit.col_role"),
+      cell: ({ row }) => (
+        <Badge variant="outline">{getAdminRoleLabel(row.original.active_role)}</Badge>
+      ),
     },
     {
       accessorKey: "action",
-      header: "动作",
-      cell: ({ row }) => <span className="font-mono text-xs text-ink">{row.original.action}</span>,
+      header: t("audit.col_action"),
+      cell: ({ row }) => (
+        <span className="text-xs text-ink">{getAuditActionLabel(t, row.original.action)}</span>
+      ),
     },
     {
       accessorKey: "subject_ref",
-      header: "HMAC 伪名主体（subject_ref）",
+      header: t("audit.col_subject"),
       cell: ({ row }) => (
         <span className="font-mono text-[11px] text-ink-2">
-          {row.original.subject_ref ?? "SYSTEM"}
+          {row.original.subject_ref ?? t("common.system")}
         </span>
       ),
     },
     {
       accessorKey: "reason",
-      header: "必填操作原因",
+      header: t("audit.col_reason"),
       cell: ({ row }) => <span className="text-xs text-ink-2">{row.original.reason}</span>,
     },
     {
       accessorKey: "trace_id",
-      header: "Trace ID",
+      header: t("audit.col_trace"),
       cell: ({ row }) => (
         <span className="font-mono text-[11px] text-ink-muted">{row.original.trace_id}</span>
       ),
@@ -60,53 +72,50 @@ function buildAuditColumns(): readonly ColumnDef<AdminAuditRecordView, unknown>[
 }
 
 export function AuditLogsView({ logs }: AuditLogsViewProps) {
+  const t = useT(AUDIT_DICT) as AdminTranslator;
   const [selectedId, setSelectedId] = useState<string | null>(logs[0]?.audit_id ?? null);
-  const columns = useMemo(() => buildAuditColumns(), []);
+  const columns = useMemo(() => buildAuditColumns(t), [t]);
   const activeLog = useMemo(
     () => logs.find((item) => item.audit_id === selectedId) ?? logs[0] ?? null,
     [logs, selectedId],
   );
+  const activeIdLabel = activeLog?.audit_id ?? t("common.none");
 
   return (
     <div data-view="audit" className="min-w-0 space-y-5">
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>只追加不可变审计日志（Append-Only）</CardTitle>
-            <CardDescription>
-              用户主体统一采用服务端 HMAC-SHA256 伪名（sub_*）；本视图 strictly
-              只读，禁止任何修改或删除入口。
-            </CardDescription>
+            <CardTitle>{t("audit.title")}</CardTitle>
+            <CardDescription>{t("audit.description")}</CardDescription>
           </div>
-          <Badge variant="ok">APPEND-ONLY · 只读防篡改</Badge>
+          <Badge variant="ok">{t("audit.badge_readonly")}</Badge>
         </CardHeader>
         <CardContent className="space-y-4">
           <ResourceTable
             data={logs}
             columns={columns}
-            searchPlaceholder="按动作、subject_ref 或 Trace ID 筛选..."
-            emptyMessage="当前暂无审计日志记录。"
+            searchPlaceholder={t("audit.search_placeholder")}
+            emptyMessage={t("audit.empty")}
             onRowClick={(row) => setSelectedId(row.audit_id)}
           />
 
           <div className="space-y-3">
-            <div className="text-xs font-medium text-ink">
-              脱敏载荷快照检视（自动遮蔽 secret / token / cookie / *_enc / dek 等敏感键）
-            </div>
+            <div className="text-xs font-medium text-ink">{t("audit.snapshot_heading")}</div>
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
               <JsonViewer
-                title={`Before Summary · ${activeLog?.audit_id ?? "NONE"}`}
+                title={t("audit.before_title", { 编号: activeIdLabel })}
                 data={activeLog?.before_summary ?? null}
               />
               <JsonViewer
-                title={`After Summary · ${activeLog?.audit_id ?? "NONE"}`}
+                title={t("audit.after_title", { 编号: activeIdLabel })}
                 data={activeLog?.after_summary ?? null}
               />
             </div>
 
             {logs.length > 1 ? (
               <JsonViewer
-                title="完整脱敏审计流快照"
+                title={t("audit.stream_title")}
                 data={logs.map((entry) => ({
                   audit_id: entry.audit_id,
                   subject_ref: entry.subject_ref,

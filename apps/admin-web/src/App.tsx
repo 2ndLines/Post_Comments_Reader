@@ -1,4 +1,11 @@
 import {
+  type AdminTranslator,
+  getAdminRoleLabel,
+  getRuntimeFlagLabel,
+  translateAdminMessage,
+} from "@/i18n/labels.ts";
+import { ADMIN_ZH_CN_MESSAGES, type AdminMessageKey } from "@/i18n/zh-CN/index.ts";
+import {
   type AdminAuditRecordView,
   INITIAL_ADMIN_SESSION,
   SAMPLE_ACCOUNTS,
@@ -27,7 +34,15 @@ import { IncidentsView } from "@/views/incidents/IncidentsView.tsx";
 import { QuotaView } from "@/views/quota/QuotaView.tsx";
 import { RecommendedFeedView } from "@/views/recommended-feed/RecommendedFeedView.tsx";
 import type { AdminRole, RegionCode } from "@pcr/contracts";
-import { Badge, Button, RegionBadge, RoleSwitcher } from "@pcr/ui";
+import {
+  Badge,
+  Button,
+  LanguageSwitcher,
+  LocaleProvider,
+  RegionBadge,
+  RoleSwitcher,
+  useT,
+} from "@pcr/ui";
 import {
   Activity,
   AlertTriangle,
@@ -80,7 +95,9 @@ export function evaluateRoleSwitchGuard(input: RoleSwitchGuardInput): RoleSwitch
     return {
       allowed: false,
       errorCode: "ADMIN_RBAC_FORBIDDEN",
-      message: `ADMIN_RBAC_FORBIDDEN：当前账号未分配 ${input.targetRole} 角色`,
+      message: translateAdminMessage("app.guard_rbac_forbidden", {
+        角色: getAdminRoleLabel(input.targetRole),
+      }),
     };
   }
   if (input.targetRole === "viewer" || input.targetRole === input.currentRole) {
@@ -96,7 +113,7 @@ export function evaluateRoleSwitchGuard(input: RoleSwitchGuardInput): RoleSwitch
     return {
       allowed: false,
       errorCode: "ADMIN_REAUTH_REQUIRED",
-      message: "ADMIN_REAUTH_REQUIRED：切换高权限角色前请先完成 Passkey 重验",
+      message: translateAdminMessage("app.guard_reauth_required"),
     };
   }
   return { allowed: true };
@@ -104,21 +121,21 @@ export function evaluateRoleSwitchGuard(input: RoleSwitchGuardInput): RoleSwitch
 
 interface NavItem {
   readonly id: AdminNavDomain;
-  readonly label: string;
+  readonly labelKey: AdminMessageKey;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
-  { id: "dashboard", label: "运行总览与成本" },
-  { id: "accounts", label: "账号支持码查账" },
-  { id: "quota", label: "配额账本与补偿" },
-  { id: "recommended-feed", label: "公开推荐流策展" },
-  { id: "config-releases", label: "签名配置灰度发布" },
-  { id: "flags", label: "限时应急开关" },
-  { id: "alerts", label: "告警与通道升级" },
-  { id: "incidents", label: "故障事件闭环" },
-  { id: "cache-denylist", label: "公共缓存禁读下架" },
-  { id: "compliance", label: "合规与投诉队列" },
-  { id: "audit", label: "只追加审计日志" },
+  { id: "dashboard", labelKey: "nav.dashboard" },
+  { id: "accounts", labelKey: "nav.accounts" },
+  { id: "quota", labelKey: "nav.quota" },
+  { id: "recommended-feed", labelKey: "nav.recommended-feed" },
+  { id: "config-releases", labelKey: "nav.config-releases" },
+  { id: "flags", labelKey: "nav.flags" },
+  { id: "alerts", labelKey: "nav.alerts" },
+  { id: "incidents", labelKey: "nav.incidents" },
+  { id: "cache-denylist", labelKey: "nav.cache-denylist" },
+  { id: "compliance", labelKey: "nav.compliance" },
+  { id: "audit", labelKey: "nav.audit" },
 ];
 
 const REAUTH_WINDOW_SEC = 300;
@@ -154,6 +171,7 @@ function NavIcon({ id }: { readonly id: AdminNavDomain }) {
 }
 
 interface ActiveViewProps {
+  readonly t: AdminTranslator;
   readonly activeDomain: AdminNavDomain;
   readonly activeRole: AdminRole;
   readonly regionCode: RegionCode;
@@ -165,6 +183,7 @@ interface ActiveViewProps {
 }
 
 function ActiveDomainPanel({
+  t,
   activeDomain,
   activeRole,
   regionCode,
@@ -189,7 +208,7 @@ function ActiveDomainPanel({
           activeRole={activeRole}
           regionCode={regionCode}
           accounts={SAMPLE_ACCOUNTS}
-          onLookup={(req) => onRecordStatus(`已提交精确查账工单 ${req.ticket_ref_id}`)}
+          onLookup={(req) => onRecordStatus(t("app.status_lookup", { 工单号: req.ticket_ref_id }))}
         />
       );
     case "quota":
@@ -203,7 +222,7 @@ function ActiveDomainPanel({
           nowMs={nowMs}
           onRequestReauth={onRequestReauth}
           onSubmitCompensation={(p) =>
-            onRecordStatus(`已创建事件 ${p.incidentId} 批量补偿申请（${p.perAccountMc} mc）`)
+            onRecordStatus(t("app.status_comp", { 事件单: p.incidentId, 毫点: p.perAccountMc }))
           }
         />
       );
@@ -216,7 +235,7 @@ function ActiveDomainPanel({
           reauthValidUntilEpochMs={reauthValidUntilEpochMs}
           nowMs={nowMs}
           onRequestReauth={onRequestReauth}
-          onCurate={(p) => onRecordStatus(`已提交 PUBLIC 策展条目 ${p.postId}`)}
+          onCurate={(p) => onRecordStatus(t("app.status_curate", { 编号: p.postId }))}
         />
       );
     case "config-releases":
@@ -228,8 +247,10 @@ function ActiveDomainPanel({
           reauthValidUntilEpochMs={reauthValidUntilEpochMs}
           nowMs={nowMs}
           onRequestReauth={onRequestReauth}
-          onPublishCanary={(p) => onRecordStatus(`已推进灰度比例至 ${p.canaryPercent}%`)}
-          onRollback={(p) => onRecordStatus(`已触发一键回滚至 ${p.targetConfigVersion}`)}
+          onPublishCanary={(p) => onRecordStatus(t("app.status_canary", { 比例: p.canaryPercent }))}
+          onRollback={(p) =>
+            onRecordStatus(t("app.status_rollback", { 版本: p.targetConfigVersion }))
+          }
         />
       );
     case "flags":
@@ -243,7 +264,12 @@ function ActiveDomainPanel({
           nowMs={nowMs}
           onRequestReauth={onRequestReauth}
           onUpdateFlag={(p) =>
-            onRecordStatus(`已广播限时开关 ${p.flagKey}（ttl=${p.ttlHours} hours）`)
+            onRecordStatus(
+              t("app.status_flag", {
+                开关: getRuntimeFlagLabel(t, p.flagKey),
+                小时: p.ttlHours,
+              }),
+            )
           }
         />
       );
@@ -260,7 +286,9 @@ function ActiveDomainPanel({
           reauthValidUntilEpochMs={reauthValidUntilEpochMs}
           nowMs={nowMs}
           onRequestReauth={onRequestReauth}
-          onAddDenylist={(p) => onRecordStatus(`已同步禁读缓存 ${p.contentSha256.slice(0, 12)}...`)}
+          onAddDenylist={(p) =>
+            onRecordStatus(t("app.status_denylist", { 摘要: p.contentSha256.slice(0, 12) }))
+          }
         />
       );
     case "compliance":
@@ -294,7 +322,8 @@ function computeRemainingReauthSec(validUntilEpochMs: number | null, nowMs: numb
   return Math.ceil((validUntilEpochMs - nowMs) / 1000);
 }
 
-export function App() {
+function AdminAppShell() {
+  const t = useT(ADMIN_ZH_CN_MESSAGES);
   const [regionCode, setRegionCode] = useState<RegionCode>(INITIAL_ADMIN_SESSION.bound_region);
   const [activeRole, setActiveRole] = useState<AdminRole>(INITIAL_ADMIN_SESSION.active_role);
   const [activeDomain, setActiveDomain] = useState<AdminNavDomain>("dashboard");
@@ -325,7 +354,7 @@ export function App() {
     setReauthValidUntilEpochMs(currentMs + REAUTH_WINDOW_SEC * 1000);
     setStatusBanner({
       tone: "ok",
-      message: `Passkey 重验已刷新，有效期 ${REAUTH_WINDOW_SEC} sec。`,
+      message: t("app.status_reauth_refreshed", { 秒数: REAUTH_WINDOW_SEC }),
     });
   }
 
@@ -346,7 +375,7 @@ export function App() {
     setActiveRole(targetRole);
     setStatusBanner({
       tone: "ok",
-      message: `已切换活跃角色至 ${targetRole}（操作留痕已记录）。`,
+      message: t("app.status_role_switched", { 角色: getAdminRoleLabel(targetRole) }),
     });
   }
 
@@ -358,18 +387,18 @@ export function App() {
       <header className="admin-toolbar sticky top-0 z-30">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 lg:px-6">
           <div className="flex flex-wrap items-center gap-2.5">
-            <RegionBadge regionCode={regionCode} />
+            <RegionBadge regionCode={regionCode} localizedOnly />
             <h1 className="font-heading text-sm font-semibold tracking-tight text-ink">
-              PCR 收敛管理后台
+              {t("app.title")}
             </h1>
             <select
-              aria-label="切换隔离运营区域"
+              aria-label={t("app.region_select_label")}
               value={regionCode}
               onChange={(e) => setRegionCode(e.target.value as RegionCode)}
-              className="h-7 rounded-[8px] border border-rule-2 bg-surface px-2 font-mono text-[11px] text-ink"
+              className="h-7 rounded-[8px] border border-rule-2 bg-surface px-2 text-xs text-ink"
             >
-              <option value="CN-Region">CN-Region</option>
-              <option value="Global-Region">Global-Region</option>
+              <option value="CN-Region">{t("region.CN-Region")}</option>
+              <option value="Global-Region">{t("region.Global-Region")}</option>
             </select>
           </div>
 
@@ -377,21 +406,25 @@ export function App() {
             <RoleSwitcher
               activeRole={activeRole}
               assignedRoles={INITIAL_ADMIN_SESSION.assigned_roles}
+              localizedOnly
               onSelectRole={handleRoleSwitch}
             />
+            <LanguageSwitcher />
             <Badge variant={remainingReauthSec > 0 ? "ok" : "warn"} data-slot="reauth-countdown">
               <KeyRound className="size-3" aria-hidden="true" />
               <span>
-                {remainingReauthSec > 0 ? `重验有效 ${remainingReauthSec} sec` : "需 Passkey 重验"}
+                {remainingReauthSec > 0
+                  ? t("app.reauth_valid", { 秒数: remainingReauthSec })
+                  : t("app.reauth_required")}
               </span>
             </Badge>
             <Button size="sm" variant="outline" onClick={handleTriggerReauth}>
-              重验
+              {t("app.reauth_button")}
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              aria-label={darkMode ? "切换至浅色模式" : "切换至深色模式"}
+              aria-label={darkMode ? t("app.theme_light") : t("app.theme_dark")}
               onClick={() => setDarkMode((prev) => !prev)}
             >
               {darkMode ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
@@ -403,7 +436,7 @@ export function App() {
       <div className="mx-auto grid max-w-[1440px] grid-cols-1 gap-5 px-4 py-5 lg:grid-cols-[240px_minmax(0,1fr)] lg:px-6">
         <aside className="min-w-0 lg:sticky lg:top-16 lg:h-[calc(100svh-5rem)] lg:overflow-y-auto">
           <nav
-            aria-label="管理后台业务域导航"
+            aria-label={t("app.nav_label")}
             className="flex flex-row gap-1 overflow-x-auto rounded-[var(--radius-card)] border border-rule bg-surface p-2 lg:flex-col"
           >
             {NAV_ITEMS.map((item) => {
@@ -422,7 +455,7 @@ export function App() {
                   }`}
                 >
                   <NavIcon id={item.id} />
-                  <span>{item.label}</span>
+                  <span>{t(item.labelKey)}</span>
                 </button>
               );
             })}
@@ -443,6 +476,7 @@ export function App() {
           ) : null}
 
           <ActiveDomainPanel
+            t={t}
             activeDomain={activeDomain}
             activeRole={activeRole}
             regionCode={regionCode}
@@ -455,6 +489,14 @@ export function App() {
         </main>
       </div>
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <LocaleProvider messages={ADMIN_ZH_CN_MESSAGES}>
+      <AdminAppShell />
+    </LocaleProvider>
   );
 }
 

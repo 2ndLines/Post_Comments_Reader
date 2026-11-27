@@ -1,0 +1,21 @@
+export const INCIDENTS_ZH_CN = {
+  "incidents.title": "故障事件单与闭环追踪",
+  "incidents.description":
+    "串联应急开关隔离、签名配置回滚与事件关联批量补偿工单，点击任意行查看闭环明细。",
+  "incidents.badge_region": "区域 {区域}",
+  "incidents.search_placeholder": "按事件单编号或摘要筛选...",
+  "incidents.empty": "当前区域暂无故障事件单。",
+  "incidents.col_id": "事件单编号",
+  "incidents.col_severity": "级别",
+  "incidents.col_status": "处置状态",
+  "incidents.col_summary": "事件摘要",
+  "incidents.col_links": "关联发布 / 开关",
+  "incidents.links_summary": "{发布} · 开关 {数量} 项",
+  "incidents.drawer_title": "事件单 {编号}",
+  "incidents.drawer_subtitle": "应急开关、配置回滚与批量补偿关联视图",
+  "incidents.drawer_summary": "事件摘要",
+  "incidents.drawer_flags": "关联限时应急开关",
+  "incidents.drawer_no_flags": "无关联开关",
+  "incidents.drawer_release": "关联配置发布包",
+  "incidents.drawer_no_release": "无关联配置发布",
+} as const satisfies Record<string, string>;

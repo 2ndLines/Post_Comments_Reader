@@ -1,3 +1,6 @@
+import { type AdminTranslator, getDenylistReasonLabel, getRegionLabel } from "@/i18n/labels.ts";
+import { CACHE_DENYLIST_ZH_CN } from "@/i18n/zh-CN/cache-denylist.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import type {
   AdminRole,
   PublicCacheDenylistEntry,
@@ -13,6 +16,7 @@ import {
   CardTitle,
   ConfirmAction,
   ResourceTable,
+  useT,
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
@@ -23,6 +27,8 @@ const DENYLIST_REASONS: readonly PublicCacheDenylistReason[] = [
   "CORRUPTED_AUDIO",
   "LOUDNESS_OUT_OF_SPEC",
 ];
+
+const DENYLIST_DICT = { ...ADMIN_COMMON_ZH_CN, ...CACHE_DENYLIST_ZH_CN } as const;
 
 export interface CacheDenylistSubmitPayload {
   readonly contentSha256: string;
@@ -40,11 +46,13 @@ export interface CacheDenylistViewProps {
   readonly onAddDenylist: (payload: CacheDenylistSubmitPayload) => void;
 }
 
-function buildDenylistColumns(): readonly ColumnDef<PublicCacheDenylistEntry, unknown>[] {
+function buildDenylistColumns(
+  t: AdminTranslator,
+): readonly ColumnDef<PublicCacheDenylistEntry, unknown>[] {
   return [
     {
       accessorKey: "content_sha256",
-      header: "内容 SHA-256 摘要",
+      header: t("denylist.col_hash"),
       cell: ({ row }) => (
         <span className="font-mono text-xs text-ink">
           {row.original.content_sha256.slice(0, 20)}...
@@ -53,19 +61,23 @@ function buildDenylistColumns(): readonly ColumnDef<PublicCacheDenylistEntry, un
     },
     {
       accessorKey: "reason_code",
-      header: "下架原因码",
-      cell: ({ row }) => <Badge variant="destructive">{row.original.reason_code}</Badge>,
+      header: t("denylist.col_reason"),
+      cell: ({ row }) => (
+        <Badge variant="destructive">{getDenylistReasonLabel(t, row.original.reason_code)}</Badge>
+      ),
     },
     {
       accessorKey: "purge_sla_sec",
-      header: "生效时限（sec）",
+      header: t("denylist.col_sla"),
       cell: ({ row }) => (
-        <span className="font-mono tabular-nums">&lt;= {row.original.purge_sla_sec} sec</span>
+        <span className="font-mono tabular-nums">
+          {t("denylist.sla_value", { 秒数: row.original.purge_sla_sec })}
+        </span>
       ),
     },
     {
       accessorKey: "enforced_at_epoch_ms",
-      header: "生效时间戳（ms）",
+      header: t("denylist.col_enforced"),
       cell: ({ row }) => (
         <span className="font-mono text-[11px] tabular-nums text-ink-2">
           {row.original.enforced_at_epoch_ms}
@@ -84,6 +96,7 @@ export function CacheDenylistView({
   onRequestReauth,
   onAddDenylist,
 }: CacheDenylistViewProps) {
+  const t = useT(DENYLIST_DICT) as AdminTranslator;
   const [contentSha256, setContentSha256] = useState("a".repeat(64));
   const [reasonCode, setReasonCode] = useState<PublicCacheDenylistReason>("COMPLIANCE_TAKEDOWN");
 
@@ -92,7 +105,7 @@ export function CacheDenylistView({
     () => entries.filter((item) => item.region_code === regionCode),
     [entries, regionCode],
   );
-  const columns = useMemo(() => buildDenylistColumns(), []);
+  const columns = useMemo(() => buildDenylistColumns(t), [t]);
   const validHash = /^[0-9a-f]{64}$/.test(contentSha256.trim());
 
   return (
@@ -100,19 +113,17 @@ export function CacheDenylistView({
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>公共缓存下架禁读名单（Denylist）</CardTitle>
-            <CardDescription>
-              命中禁读名单的 PUBLIC 音频缓存须在 purge_sla_sec 内全区同步禁读并回收。
-            </CardDescription>
+            <CardTitle>{t("denylist.title")}</CardTitle>
+            <CardDescription>{t("denylist.description")}</CardDescription>
           </div>
-          <Badge variant="destructive">全区同步禁读</Badge>
+          <Badge variant="destructive">{t("denylist.badge_sync")}</Badge>
         </CardHeader>
         <CardContent>
           <ResourceTable
             data={regionalEntries}
             columns={columns}
-            searchPlaceholder="按内容 SHA-256 或原因码筛选..."
-            emptyMessage="当前区域暂无缓存下架记录。"
+            searchPlaceholder={t("denylist.search_placeholder")}
+            emptyMessage={t("denylist.empty")}
           />
         </CardContent>
       </Card>
@@ -120,12 +131,12 @@ export function CacheDenylistView({
       {canOperate ? (
         <Card>
           <CardHeader>
-            <CardTitle>新增公共缓存禁读条目</CardTitle>
+            <CardTitle>{t("denylist.add_title")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
               <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-                内容 SHA-256（64 位小写十六进制）
+                {t("denylist.field_hash")}
                 <input
                   type="text"
                   value={contentSha256}
@@ -134,15 +145,15 @@ export function CacheDenylistView({
                 />
               </label>
               <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-                下架原因码
+                {t("denylist.field_reason")}
                 <select
                   value={reasonCode}
                   onChange={(e) => setReasonCode(e.target.value as PublicCacheDenylistReason)}
-                  className="h-8 rounded-[8px] border border-rule-2 bg-paper px-2.5 font-mono text-xs text-ink"
+                  className="h-8 rounded-[8px] border border-rule-2 bg-paper px-2.5 text-xs text-ink"
                 >
                   {DENYLIST_REASONS.map((code) => (
                     <option key={code} value={code}>
-                      {code}
+                      {getDenylistReasonLabel(t, code)}
                     </option>
                   ))}
                 </select>
@@ -151,14 +162,19 @@ export function CacheDenylistView({
 
             {!validHash ? (
               <div className="rounded-lg border border-bad/25 bg-bad-soft px-3 py-2 text-xs text-bad">
-                请输入合法的 64 位小写十六进制 SHA-256 内容摘要。
+                {t("denylist.invalid_hash")}
               </div>
             ) : (
               <ConfirmAction
-                title="立即下架并禁读公共缓存"
-                description={`将在 ${regionCode} 立即封禁摘要 ${contentSha256.slice(0, 16)}...（${reasonCode}）。`}
-                confirmLabel="执行全区禁读"
+                title={t("denylist.confirm_title")}
+                description={t("denylist.confirm_description", {
+                  区域: getRegionLabel(regionCode),
+                  摘要: contentSha256.slice(0, 16),
+                  原因: getDenylistReasonLabel(t, reasonCode),
+                })}
+                confirmLabel={t("denylist.confirm_label")}
                 variant="destructive"
+                localizedOnly
                 reauthValidUntilEpochMs={reauthValidUntilEpochMs}
                 nowMs={nowMs}
                 {...(onRequestReauth ? { onRequestReauth } : {})}

@@ -1,3 +1,6 @@
+import { type AdminTranslator, getAdminRoleLabel, getRegionLabel } from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { DASHBOARD_ZH_CN } from "@/i18n/zh-CN/dashboard.ts";
 import { isFinancialVisible } from "@/lib/sample-admin-state.ts";
 import type { AdminComputeCostReport, AdminRole, RegionCode } from "@pcr/contracts";
 import {
@@ -8,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
   UsageBreakdown,
+  useT,
 } from "@pcr/ui";
 
 export interface DashboardViewProps {
@@ -23,53 +27,59 @@ interface KpiMetricItem {
   readonly variant: "ok" | "cool" | "warn";
 }
 
-function buildRegionKpis(regionCode: RegionCode): readonly KpiMetricItem[] {
+const DASHBOARD_DICT = { ...ADMIN_COMMON_ZH_CN, ...DASHBOARD_ZH_CN } as const;
+
+function buildRegionKpis(t: AdminTranslator, regionCode: RegionCode): readonly KpiMetricItem[] {
   const isCn = regionCode === "CN-Region";
   return [
     {
-      label: "公共缓存命中 P95 耗时",
-      value: isCn ? "182 ms" : "205 ms",
-      hint: "门禁基线 <= 300 ms",
+      label: t("dashboard.kpi_cache_hit_label"),
+      value: isCn ? t("dashboard.kpi_cache_hit_cn") : t("dashboard.kpi_cache_hit_global"),
+      hint: t("dashboard.kpi_cache_hit_hint"),
       variant: "ok",
     },
     {
-      label: "同语种冷启动 TTFA P95",
-      value: isCn ? "1,180 ms" : "1,240 ms",
-      hint: "门禁基线 <= 1,500 ms",
+      label: t("dashboard.kpi_ttfa_label"),
+      value: isCn ? t("dashboard.kpi_ttfa_cn") : t("dashboard.kpi_ttfa_global"),
+      hint: t("dashboard.kpi_ttfa_hint"),
       variant: "ok",
     },
     {
-      label: "语音对冲切换延迟 P95",
-      value: isCn ? "34 ms" : "38 ms",
-      hint: "门禁基线 <= 50 ms",
+      label: t("dashboard.kpi_hedge_label"),
+      value: isCn ? t("dashboard.kpi_hedge_cn") : t("dashboard.kpi_hedge_global"),
+      hint: t("dashboard.kpi_hedge_hint"),
       variant: "cool",
     },
     {
-      label: "待复核 Maker-Checker 工单",
-      value: isCn ? "1 项" : "0 项",
-      hint: "跨审批人复核队列",
+      label: t("dashboard.kpi_maker_checker_label"),
+      value: isCn ? t("dashboard.kpi_maker_checker_cn") : t("dashboard.kpi_maker_checker_global"),
+      hint: t("dashboard.kpi_maker_checker_hint"),
       variant: "warn",
     },
   ];
 }
 
 export function DashboardView({ activeRole, regionCode, costReport }: DashboardViewProps) {
+  const t = useT(DASHBOARD_DICT) as AdminTranslator;
   const financialVisible = isFinancialVisible(activeRole);
-  const kpis = buildRegionKpis(regionCode);
+  const regionLabel = getRegionLabel(regionCode);
+  const kpis = buildRegionKpis(t, regionCode);
 
   return (
     <div data-view="dashboard" className="min-w-0 space-y-5">
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>区域运行总览与 SLO 健康基线</CardTitle>
+            <CardTitle>{t("dashboard.title")}</CardTitle>
             <CardDescription>
-              当前隔离域 <span className="font-mono">{regionCode}</span> · 活跃角色{" "}
-              <span className="font-mono">{activeRole}</span> · 仅展示 SLO 延时与算力健康指标
+              {t("dashboard.description", {
+                区域: regionLabel,
+                角色: getAdminRoleLabel(activeRole),
+              })}
             </CardDescription>
           </div>
           <Badge variant={financialVisible ? "ok" : "outline"}>
-            {financialVisible ? "财务金额已解锁（owner）" : "技术运维视角（金额列隐藏）"}
+            {financialVisible ? t("dashboard.badge_owner") : t("dashboard.badge_non_owner")}
           </Badge>
         </CardHeader>
         <CardContent>
@@ -81,7 +91,7 @@ export function DashboardView({ activeRole, regionCode, costReport }: DashboardV
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-ink-muted">{item.label}</span>
-                  <Badge variant={item.variant}>{regionCode === "CN-Region" ? "CN" : "GL"}</Badge>
+                  <Badge variant={item.variant}>{regionLabel}</Badge>
                 </div>
                 <div className="mt-1.5 font-mono text-lg font-semibold tabular-nums text-ink">
                   {item.value}
@@ -97,6 +107,7 @@ export function DashboardView({ activeRole, regionCode, costReport }: DashboardV
         regionCode={regionCode}
         windowHours={costReport.window_hours}
         financialVisible={financialVisible}
+        localizedOnly
         llmInputTokensTotal={costReport.llm_input_tokens_total}
         llmOutputTokensTotal={costReport.llm_output_tokens_total}
         ttsPrimaryCharsTotal={costReport.tts_primary_chars_total}

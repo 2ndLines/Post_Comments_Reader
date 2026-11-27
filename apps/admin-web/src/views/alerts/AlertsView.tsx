@@ -1,3 +1,6 @@
+import { type AdminTranslator, getChannelStatusLabel, getSeverityLabel } from "@/i18n/labels.ts";
+import { ALERTS_ZH_CN } from "@/i18n/zh-CN/alerts.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import type { AdminAlertRecord } from "@/lib/sample-admin-state.ts";
 import type { RegionCode } from "@pcr/contracts";
 import {
@@ -8,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
   ResourceTable,
+  useT,
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo } from "react";
@@ -17,18 +21,20 @@ export interface AlertsViewProps {
   readonly alerts: readonly AdminAlertRecord[];
 }
 
-function buildAlertColumns(): readonly ColumnDef<AdminAlertRecord, unknown>[] {
+const ALERTS_DICT = { ...ADMIN_COMMON_ZH_CN, ...ALERTS_ZH_CN } as const;
+
+function buildAlertColumns(t: AdminTranslator): readonly ColumnDef<AdminAlertRecord, unknown>[] {
   return [
     {
       accessorKey: "alert_id",
-      header: "告警 ID",
+      header: t("alerts.col_id"),
       cell: ({ row }) => (
         <span className="font-mono text-xs text-ink">{row.original.alert_id}</span>
       ),
     },
     {
       accessorKey: "severity",
-      header: "级别",
+      header: t("alerts.col_severity"),
       cell: ({ row }) => (
         <Badge
           variant={
@@ -39,36 +45,39 @@ function buildAlertColumns(): readonly ColumnDef<AdminAlertRecord, unknown>[] {
                 : "cool"
           }
         >
-          {row.original.severity}
+          {getSeverityLabel(t, row.original.severity)}
         </Badge>
       ),
     },
     {
       accessorKey: "title",
-      header: "告警摘要",
+      header: t("alerts.col_title"),
       cell: ({ row }) => <span className="text-xs text-ink">{row.original.title}</span>,
     },
     {
       accessorKey: "channel_status",
-      header: "通道状态",
+      header: t("alerts.col_channel"),
       cell: ({ row }) => (
         <Badge variant={row.original.channel_status === "ACKED" ? "ok" : "warn"}>
-          {row.original.channel_status}
+          {getChannelStatusLabel(t, row.original.channel_status)}
         </Badge>
       ),
     },
     {
       accessorKey: "ack_sla_sec",
-      header: "响应时限 / 已耗时（sec）",
+      header: t("alerts.col_sla"),
       cell: ({ row }) => (
         <span className="font-mono tabular-nums text-xs text-ink-2">
-          {row.original.elapsed_sec} sec / {row.original.ack_sla_sec} sec
+          {t("alerts.sla_value", {
+            已耗时: row.original.elapsed_sec,
+            时限: row.original.ack_sla_sec,
+          })}
         </span>
       ),
     },
     {
       accessorKey: "escalation_target",
-      header: "升级接收组",
+      header: t("alerts.col_target"),
       cell: ({ row }) => (
         <span className="font-mono text-xs text-ink-2">{row.original.escalation_target}</span>
       ),
@@ -77,7 +86,8 @@ function buildAlertColumns(): readonly ColumnDef<AdminAlertRecord, unknown>[] {
 }
 
 export function AlertsView({ regionCode, alerts }: AlertsViewProps) {
-  const columns = useMemo(() => buildAlertColumns(), []);
+  const t = useT(ALERTS_DICT) as AdminTranslator;
+  const columns = useMemo(() => buildAlertColumns(t), [t]);
   const regionalAlerts = useMemo(
     () => alerts.filter((item) => item.region_code === regionCode),
     [alerts, regionCode],
@@ -88,19 +98,17 @@ export function AlertsView({ regionCode, alerts }: AlertsViewProps) {
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>告警升级与通知通道状态</CardTitle>
-            <CardDescription>
-              按区域隔离展示活跃告警、响应 SLA（sec）与超时升级链路健康度。
-            </CardDescription>
+            <CardTitle>{t("alerts.title")}</CardTitle>
+            <CardDescription>{t("alerts.description")}</CardDescription>
           </div>
-          <Badge variant="ok">通知通道健康</Badge>
+          <Badge variant="ok">{t("alerts.badge_healthy")}</Badge>
         </CardHeader>
         <CardContent>
           <ResourceTable
             data={regionalAlerts}
             columns={columns}
-            searchPlaceholder="按告警标题或升级组筛选..."
-            emptyMessage="当前区域暂无活跃告警。"
+            searchPlaceholder={t("alerts.search_placeholder")}
+            emptyMessage={t("alerts.empty")}
           />
         </CardContent>
       </Card>

@@ -1,3 +1,11 @@
+import {
+  type AdminTranslator,
+  getAdminRoleLabel,
+  getRegionLabel,
+  getTargetLangLabel,
+} from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { RECOMMENDED_FEED_ZH_CN } from "@/i18n/zh-CN/recommended-feed.ts";
 import type {
   AdminRole,
   RecommendedFeedItem,
@@ -13,9 +21,12 @@ import {
   CardTitle,
   ConfirmAction,
   ResourceTable,
+  useT,
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
+
+const FEED_DICT = { ...ADMIN_COMMON_ZH_CN, ...RECOMMENDED_FEED_ZH_CN } as const;
 
 export interface RecommendedFeedCuratePayload {
   readonly postId: string;
@@ -38,38 +49,42 @@ export interface RecommendedFeedViewProps {
   readonly onCurate: (payload: RecommendedFeedCuratePayload) => void;
 }
 
-function buildFeedColumns(): readonly ColumnDef<RecommendedFeedItem, unknown>[] {
+function buildFeedColumns(t: AdminTranslator): readonly ColumnDef<RecommendedFeedItem, unknown>[] {
   return [
-    { accessorKey: "post_id", header: "公开内容 ID" },
-    { accessorKey: "title", header: "内容标题" },
-    { accessorKey: "source_domain", header: "来源域名" },
+    { accessorKey: "post_id", header: t("feed.col_post_id") },
+    { accessorKey: "title", header: t("feed.col_title") },
+    { accessorKey: "source_domain", header: t("feed.col_domain") },
     {
       accessorKey: "target_lang",
-      header: "目标语种",
-      cell: ({ row }) => <Badge variant="outline">{row.original.target_lang}</Badge>,
+      header: t("feed.col_lang"),
+      cell: ({ row }) => (
+        <Badge variant="outline">{getTargetLangLabel(t, row.original.target_lang)}</Badge>
+      ),
     },
     {
       accessorKey: "estimated_duration_sec",
-      header: "预估时长（sec）",
+      header: t("feed.col_duration"),
       cell: ({ row }) => (
-        <span className="font-mono tabular-nums">{row.original.estimated_duration_sec} sec</span>
+        <span className="font-mono tabular-nums">
+          {t("feed.duration_value", { 秒数: row.original.estimated_duration_sec })}
+        </span>
       ),
     },
     {
       accessorKey: "warmed_audio_ready",
-      header: "音频预热状态",
+      header: t("feed.col_warmup"),
       cell: ({ row }) => (
         <Badge variant={row.original.warmed_audio_ready ? "ok" : "warn"}>
-          {row.original.warmed_audio_ready ? "音频预热就绪" : "待预热"}
+          {row.original.warmed_audio_ready ? t("feed.warmup_ready") : t("feed.warmup_pending")}
         </Badge>
       ),
     },
     {
       accessorKey: "published",
-      header: "分发状态",
+      header: t("feed.col_status"),
       cell: ({ row }) => (
         <Badge variant={row.original.published ? "cool" : "secondary"}>
-          {row.original.published ? "已上架" : "草稿"}
+          {row.original.published ? t("feed.status_published") : t("feed.status_draft")}
         </Badge>
       ),
     },
@@ -85,6 +100,7 @@ export function RecommendedFeedView({
   onRequestReauth,
   onCurate,
 }: RecommendedFeedViewProps) {
+  const t = useT(FEED_DICT) as AdminTranslator;
   const [postId, setPostId] = useState("pub_post_2026_004");
   const [title, setTitle] = useState("居家声学吸音棉实测与房间混响时间对比");
   const [sourceDomain, setSourceDomain] = useState("community.example.cn");
@@ -96,7 +112,7 @@ export function RecommendedFeedView({
   const [triggerAudioWarmup, setTriggerAudioWarmup] = useState(true);
 
   const canOperate = activeRole === "ops" || activeRole === "owner";
-  const columns = useMemo(() => buildFeedColumns(), []);
+  const columns = useMemo(() => buildFeedColumns(t), [t]);
   const regionalItems = useMemo(
     () => items.filter((item) => item.region_code === regionCode),
     [items, regionCode],
@@ -107,41 +123,36 @@ export function RecommendedFeedView({
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>公开推荐流策展与音频预热</CardTitle>
-            <CardDescription>
-              严格限定于非登录公开内容（CacheDomain:{" "}
-              <span className="font-mono font-semibold">PUBLIC</span>
-              ），与私有用户数据物理隔离；卡片仅展示标题、来源域名、语种与时长。
-            </CardDescription>
+            <CardTitle>{t("feed.title")}</CardTitle>
+            <CardDescription>{t("feed.description")}</CardDescription>
           </div>
-          <Badge variant="cool">PUBLIC 隔离域</Badge>
+          <Badge variant="cool">{t("feed.badge_public")}</Badge>
         </CardHeader>
         <CardContent>
           <ResourceTable
             data={regionalItems}
             columns={columns}
-            searchPlaceholder="按内容标题或来源域名筛选..."
-            emptyMessage="当前区域暂无公开策展内容。"
+            searchPlaceholder={t("feed.search_placeholder")}
+            emptyMessage={t("feed.empty")}
           />
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader>
-          <CardTitle>新增公开策展条目并触发音频预热</CardTitle>
-          <CardDescription>仅写入 PUBLIC 共享缓存域，全流程只追加审计留痕。</CardDescription>
+          <CardTitle>{t("feed.form_title")}</CardTitle>
+          <CardDescription>{t("feed.form_description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {!canOperate ? (
             <div className="rounded-lg border border-warn/30 bg-warn-soft px-3.5 py-3 text-xs text-warn">
-              当前角色 <span className="font-mono font-semibold">{activeRole}</span>{" "}
-              仅可查看公开策展队列；切换至 ops 或 owner 角色后可执行上架与音频预热。
+              {t("feed.form_locked", { 角色: getAdminRoleLabel(activeRole) })}
             </div>
           ) : (
             <div className="space-y-4">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
                 <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-                  公开内容 ID
+                  {t("feed.field_post_id")}
                   <input
                     type="text"
                     value={postId}
@@ -150,7 +161,7 @@ export function RecommendedFeedView({
                   />
                 </label>
                 <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2 lg:col-span-2">
-                  内容标题
+                  {t("feed.field_title")}
                   <input
                     type="text"
                     value={title}
@@ -159,7 +170,7 @@ export function RecommendedFeedView({
                   />
                 </label>
                 <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-                  来源域名
+                  {t("feed.field_domain")}
                   <input
                     type="text"
                     value={sourceDomain}
@@ -168,19 +179,19 @@ export function RecommendedFeedView({
                   />
                 </label>
                 <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-                  目标语种
+                  {t("feed.field_lang")}
                   <select
                     value={targetLang}
                     onChange={(e) => setTargetLang(e.target.value as TargetLanguageCode)}
                     className="h-8 rounded-[8px] border border-rule-2 bg-paper px-2.5 text-xs text-ink"
                   >
-                    <option value="zh-CN">zh-CN</option>
-                    <option value="en-US">en-US</option>
-                    <option value="ja-JP">ja-JP</option>
+                    <option value="zh-CN">{t("lang.zh-CN")}</option>
+                    <option value="en-US">{t("lang.en-US")}</option>
+                    <option value="ja-JP">{t("lang.ja-JP")}</option>
                   </select>
                 </label>
                 <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ink-2">
-                  预估音频时长（sec）
+                  {t("feed.field_duration")}
                   <input
                     type="number"
                     min={15}
@@ -197,7 +208,7 @@ export function RecommendedFeedView({
                     checked={triggerAudioWarmup}
                     onChange={(e) => setTriggerAudioWarmup(e.target.checked)}
                   />
-                  <span>同步触发 PUBLIC 音频预热</span>
+                  <span>{t("feed.toggle_warmup")}</span>
                 </label>
                 <label className="flex items-center gap-2 self-end pb-1.5 text-xs text-ink">
                   <input
@@ -205,14 +216,18 @@ export function RecommendedFeedView({
                     checked={publish}
                     onChange={(e) => setPublish(e.target.checked)}
                   />
-                  <span>立即上架至公开列表</span>
+                  <span>{t("feed.toggle_publish")}</span>
                 </label>
               </div>
               <ConfirmAction
-                title="确认提交公开策展与音频预热"
-                description={`区域 ${regionCode} · 条目 ${postId} · 仅写入 PUBLIC 共享域。`}
-                confirmLabel="提交策展"
+                title={t("feed.confirm_title")}
+                description={t("feed.confirm_description", {
+                  区域: getRegionLabel(regionCode),
+                  编号: postId,
+                })}
+                confirmLabel={t("feed.confirm_label")}
                 variant="default"
+                localizedOnly
                 reauthValidUntilEpochMs={reauthValidUntilEpochMs}
                 nowMs={nowMs}
                 {...(onRequestReauth ? { onRequestReauth } : {})}
