@@ -146,6 +146,42 @@ public struct CanonicalUnit: Codable, Sendable, Equatable {
     self.cleanText = cleanText
     self.textSha256 = textSha256
   }
+
+  public init(
+    convergedV2UnitId unitId: String,
+    unitKind: UnitKind,
+    authorId: String,
+    isAnonymous: Bool,
+    parentId: String? = nil,
+    domConfidence: Double = 1.0,
+    lineageThreshold: Double = 0.85,
+    mediaOnlyType: MediaOnlyType = .none,
+    upvotes: Int = 0,
+    publishedOffsetHours: Double = 0.0,
+    rawText: String
+  ) {
+    let resolvedParent = domConfidence < lineageThreshold ? nil : parentId
+    let degraded = domConfidence < lineageThreshold
+    let cleaned = CanonicalSpecV2.cleanCanonicalText(rawText)
+    let hash = CanonicalSpecV2.computeUnitHashV2(
+      unitId: unitId,
+      authorId: authorId,
+      cleanText: cleaned
+    )
+    self.init(
+      verifiedUnitId: unitId,
+      unitKind: unitKind,
+      authorId: authorId,
+      isAnonymous: isAnonymous,
+      parentId: resolvedParent,
+      lineageDegraded: degraded,
+      mediaOnlyType: mediaOnlyType,
+      upvotes: upvotes,
+      publishedOffsetHours: publishedOffsetHours,
+      cleanText: cleaned,
+      textSha256: hash
+    )
+  }
 }
 
 public struct CanonicalPost: Codable, Sendable, Equatable {

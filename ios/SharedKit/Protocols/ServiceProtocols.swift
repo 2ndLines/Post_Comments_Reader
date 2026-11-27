@@ -147,6 +147,46 @@ public struct PlaybackTranscriptEntry: Sendable, Equatable, Identifiable {
   }
 }
 
+public struct StreamControlCursorSnapshot: Codable, Sendable, Equatable {
+  public let ephemeralTaskId: String?
+  public let lastAckUtteranceSeq: Int
+  public let controllerEpoch: Int
+  public let demandRevision: Int
+  public let isWindowPaused: Bool
+  public let remainingUtteranceCount: Int
+  public let remainingMc: Int
+  public let supportCode: String?
+
+  public init(
+    ephemeralTaskId: String?,
+    lastAckUtteranceSeq: Int,
+    controllerEpoch: Int = 1,
+    demandRevision: Int = 1,
+    isWindowPaused: Bool = false,
+    remainingUtteranceCount: Int = 0,
+    remainingMc: Int = 0,
+    supportCode: String? = nil
+  ) {
+    self.ephemeralTaskId = ephemeralTaskId
+    self.lastAckUtteranceSeq = max(0, lastAckUtteranceSeq)
+    self.controllerEpoch = max(1, controllerEpoch)
+    self.demandRevision = max(1, demandRevision)
+    self.isWindowPaused = isWindowPaused
+    self.remainingUtteranceCount = max(0, remainingUtteranceCount)
+    self.remainingMc = max(0, remainingMc)
+    self.supportCode = supportCode
+  }
+
+  public var convergedResumeCursor: ConvergedResumeCursor {
+    ConvergedResumeCursor(
+      ephemeralTaskId: ephemeralTaskId,
+      lastAckUtteranceSeq: lastAckUtteranceSeq,
+      controllerEpoch: controllerEpoch,
+      demandRevision: demandRevision
+    )
+  }
+}
+
 public protocol PlaybackControlling: Sendable {
   func currentState() async -> PlaybackSessionState
   func preparePlayback(postId: String) async
@@ -168,6 +208,9 @@ public protocol PlaybackControlling: Sendable {
   func currentPostSourceLang() async -> String?
   func currentElapsedMs() async -> Int?
   func startOfflineReading(postId: String) async throws
+  func currentStreamCursorSnapshot() async -> StreamControlCursorSnapshot?
+  func remainingMillicredits() async -> Int?
+  func activeSupportCode() async -> String?
 }
 
 extension PlaybackControlling {
@@ -189,4 +232,7 @@ extension PlaybackControlling {
   public func currentElapsedMs() async -> Int? { nil }
 
   public func startOfflineReading(postId: String) async throws {}
+  public func currentStreamCursorSnapshot() async -> StreamControlCursorSnapshot? { nil }
+  public func remainingMillicredits() async -> Int? { nil }
+  public func activeSupportCode() async -> String? { nil }
 }

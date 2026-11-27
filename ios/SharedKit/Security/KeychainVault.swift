@@ -10,9 +10,12 @@ public actor SystemKeychainVault: KeychainStoring {
     self.serviceIdentifier = serviceIdentifier
   }
 
-  public func saveSecret(_ data: Data, accountKey: String) throws(StorageSecurityError) {
-    try deleteSecret(accountKey: accountKey)
-    let query: [String: Any] = [
+  public nonisolated static func buildGenericPasswordSaveAttributes(
+    serviceIdentifier: String,
+    accountKey: String,
+    data: Data
+  ) -> [String: Any] {
+    [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: serviceIdentifier,
       kSecAttrAccount as String: accountKey,
@@ -20,6 +23,15 @@ public actor SystemKeychainVault: KeychainStoring {
       kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
       kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
     ]
+  }
+
+  public func saveSecret(_ data: Data, accountKey: String) throws(StorageSecurityError) {
+    try deleteSecret(accountKey: accountKey)
+    let query = Self.buildGenericPasswordSaveAttributes(
+      serviceIdentifier: serviceIdentifier,
+      accountKey: accountKey,
+      data: data
+    )
     let status = SecItemAdd(query as CFDictionary, nil)
     guard status == errSecSuccess else {
       throw .keychainOperationFailed(status: status)
