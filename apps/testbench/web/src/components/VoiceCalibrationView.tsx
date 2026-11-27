@@ -1,17 +1,18 @@
-import { Badge } from "@/components/ui/badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card.tsx";
 import type {
   TestbenchAppEnv,
   VoiceCalibrationReportDto,
   VoiceRecommendationDto,
 } from "@/lib/testbench-types.ts";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  ConfigDiffViewer,
+} from "@pcr/ui";
 
 interface VoiceCalibrationViewProps {
   readonly appEnv: TestbenchAppEnv;
@@ -118,15 +119,12 @@ export function VoiceCalibrationView({
             </table>
           </div>
 
-          <div className="min-w-0 rounded-lg border border-rule bg-paper p-3">
-            <div className="mb-2 flex items-center justify-between text-xs text-ink-muted">
-              <span className="font-mono font-medium text-ink">Unified YAML Diff Preview</span>
-              <span className="measured">SHA-256 {report.updated_yaml_sha256.slice(0, 12)}</span>
-            </div>
-            <pre className="max-h-72 overflow-x-auto font-mono text-[11px] leading-5 text-ink-2">
-              {report.diff_patch || "No changes relative to current voices YAML."}
-            </pre>
-          </div>
+          <ConfigDiffViewer
+            title="Unified YAML Diff Preview"
+            diffText={report.diff_patch}
+            checksumSha256={report.updated_yaml_sha256}
+            emptyMessage="No changes relative to current voices YAML."
+          />
         </div>
       </CardContent>
     </Card>

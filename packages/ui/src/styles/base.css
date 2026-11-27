@@ -21,6 +21,7 @@ body {
   transition: background-color var(--dur-short) var(--ease-apple), color var(--dur-short) var(--ease-apple);
 }
 
+/* Strictly scope placeholder styling to figure[data-slot] to avoid colliding with shadcn interactive [data-slot] elements */
 figure[data-slot] {
   background: linear-gradient(135deg, var(--color-paper-2), var(--color-paper-3));
 }

@@ -1,0 +1,35 @@
+{
+  "name": "@pcr/ui",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles/tokens.css": "./src/styles/tokens.css",
+    "./styles/base.css": "./src/styles/base.css"
+  },
+  "scripts": {
+    "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@pcr/contracts": "workspace:*",
+    "@tanstack/react-table": "^8.21.3",
+    "class-variance-authority": "^0.7.1",
+    "lucide-react": "^1.77.0",
+    "radix-ui": "^1.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.4",
+    "@pcr/tooling": "workspace:*",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}

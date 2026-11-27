@@ -3,8 +3,6 @@ import { EvidenceBadge } from "@/components/EvidenceBadge.tsx";
 import { GatesReportView } from "@/components/GatesReportView.tsx";
 import { JobTimeline } from "@/components/JobTimeline.tsx";
 import { VoiceCalibrationView } from "@/components/VoiceCalibrationView.tsx";
-import { Badge } from "@/components/ui/badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
 import {
   SAMPLE_ASR_REPORT,
   SAMPLE_CALIBRATION_REPORT,
@@ -28,6 +26,7 @@ import type {
   TestbenchAppEnv,
   VoiceCalibrationReportDto,
 } from "@/lib/testbench-types.ts";
+import { Badge, Button, RegionBadge } from "@pcr/ui";
 import { Activity, AudioWaveform, ShieldCheck, Sliders } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -210,6 +209,7 @@ export function App() {
             <h1 className="font-heading text-base font-semibold tracking-tight text-ink">
               PCR Converged Testbench
             </h1>
+            <RegionBadge regionCode={regionCode} compact />
             <Badge variant={appEnv === "local" ? "ok" : "warn"} data-app-env={appEnv}>
               {appEnv.toUpperCase()}
             </Badge>

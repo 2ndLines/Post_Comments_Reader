@@ -1,0 +1,90 @@
+:root {
+  color-scheme: light dark;
+  --space-xs: 8px;
+  --space-sm: 16px;
+  --space-md: 24px;
+  --space-lg: 32px;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.125rem;
+  --ease-apple: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-press: cubic-bezier(0.2, 0, 0, 1);
+  --dur-press: 90ms;
+  --dur-short: 220ms;
+
+  --color-paper: #FAF8F5;
+  --color-paper-2: #F2EFE9;
+  --color-paper-3: #E6E2DA;
+  --color-surface-elevated: #FFFFFF;
+  --color-ink: #18202C;
+  --color-ink-2: #334155;
+  --color-muted: #526071;
+  --color-rule: #DFDBD2;
+  --color-rule-2: #C8C3B8;
+
+  --color-accent: #0F6B4E;
+  --color-accent-hover: #0B563E;
+  --color-accent-ink: #FFFFFF;
+  --color-accent-soft: rgba(15, 107, 78, 0.12);
+  --color-focus: #0F6B4E;
+  --color-cool: #1D4ED8;
+  --color-cool-soft: rgba(29, 78, 216, 0.11);
+  --color-ok: #0F6B4E;
+  --color-ok-soft: rgba(15, 107, 78, 0.13);
+  --color-bad: #B91C1C;
+  --color-bad-soft: rgba(185, 28, 28, 0.11);
+  --color-warn: #9A4D00;
+  --color-warn-soft: rgba(154, 77, 0, 0.13);
+
+  --color-region-cn-bg: #991B1B;
+  --color-region-cn-fg: #FFFFFF;
+  --color-region-global-bg: #1D4ED8;
+  --color-region-global-fg: #FFFFFF;
+
+  --material-toolbar: rgba(250, 248, 245, 0.88);
+  --shadow-card: 0 1px 2px rgba(24, 32, 44, 0.05), 0 4px 12px rgba(24, 32, 44, 0.04);
+
+  --font-display: "New York", "Newsreader", Georgia, "PingFang SC", "Hiragino Sans GB", serif;
+  --font-body: "Geist Variable", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", system-ui, sans-serif;
+  --font-outlier: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --radius-card: 14px;
+  --radius-pill: 8px;
+}
+
+[data-mode="dark"],
+.dark {
+  color-scheme: dark;
+  --color-paper: #11161E;
+  --color-paper-2: #19202B;
+  --color-paper-3: #232D3B;
+  --color-surface-elevated: #161C26;
+  --color-ink: #F3F5F8;
+  --color-ink-2: #CBD5E1;
+  --color-muted: #94A3B8;
+  --color-rule: #263140;
+  --color-rule-2: #364458;
+
+  --color-accent: #34D399;
+  --color-accent-hover: #10B981;
+  --color-accent-ink: #062018;
+  --color-accent-soft: rgba(52, 211, 153, 0.18);
+  --color-focus: #34D399;
+  --color-cool: #60A5FA;
+  --color-cool-soft: rgba(96, 165, 250, 0.18);
+  --color-ok: #34D399;
+  --color-ok-soft: rgba(52, 211, 153, 0.18);
+  --color-bad: #F87171;
+  --color-bad-soft: rgba(248, 113, 113, 0.18);
+  --color-warn: #FBBF24;
+  --color-warn-soft: rgba(251, 191, 36, 0.18);
+
+  --color-region-cn-bg: #FCA5A5;
+  --color-region-cn-fg: #2D0606;
+  --color-region-global-bg: #93C5FD;
+  --color-region-global-fg: #0A1628;
+
+  --material-toolbar: rgba(17, 22, 30, 0.86);
+  --shadow-card: none;
+}

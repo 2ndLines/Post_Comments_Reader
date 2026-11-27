@@ -1,5 +1,5 @@
 {
-  "name": "@pcr/admin-web",
+  "name": "@pcr/admin-web-legacy",
   "version": "1.0.0",
   "private": true,
   "type": "module",

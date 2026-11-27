@@ -433,17 +433,17 @@ Post_Comments_Reader/
 - Consumes: `@pcr/contracts/admin`、`@pcr/ui`。
 - Produces: 模块化管理后台前端（单文件规模受控，遵循 `MISTAKE_LEDGER.md` 中 `SHADCN_HALLMARK_DATA_SLOT_COLLISION` 与 `GRID_1FR_TABLE_OVERFLOW` 防溢出规范；顶栏常驻不可隐藏的区域色条与角色切换器；保留公开推荐贴文策展与音频预热面板及语音对冲冗余成本展示）。
 
-- [ ] **Step 1：编写共享组件脱敏渲染、必填原因二次确认弹窗与深浅色对比度单测**
+- [x] **Step 1：编写共享组件脱敏渲染、必填原因二次确认弹窗与深浅色对比度单测**
   断言 `JsonViewer` 自动遮蔽敏感路径、`ConfirmAction` 未填原因或未过重验禁止提交、仅技术角色隐藏金额列。
-- [ ] **Step 2：运行前端测试确认失败**
+- [x] **Step 2：运行前端测试确认失败**
   Run: `pnpm --filter @pcr/ui test && pnpm --filter @pcr/admin-web test`
   Expected: FAIL。
-- [ ] **Step 3：构建 `packages/ui` 并按业务域模块化实现 `apps/admin-web` 视图**
+- [x] **Step 3：构建 `packages/ui` 并按业务域模块化实现 `apps/admin-web` 视图**
   迁移推荐流面板与成本指标面板，对接强类型生成客户端，清理旧 `admin-console/` 独立工程目录。
-- [ ] **Step 4：运行 `ui`、`admin-web`、`testbench-web` 全量测试与生产静态构建检查**
+- [x] **Step 4：运行 `ui`、`admin-web`、`testbench-web` 全量测试与生产静态构建检查**
   Run: `pnpm --filter @pcr/ui test && pnpm --filter @pcr/admin-web test && pnpm --filter @pcr/admin-web build && pnpm --filter @pcr/testbench-web build`
   Expected: PASS。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add packages/ui/ apps/admin-web/ apps/testbench/web/ admin-console/ Makefile
   git commit -m "refactor(admin-web): extract shared shadcn ui package and modularize admin console views"
