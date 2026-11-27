@@ -32,6 +32,7 @@ export interface ConfigDiffViewerProps {
   readonly diffText: string;
   readonly checksumSha256: string;
   readonly title?: string;
+  readonly localizedOnly?: boolean;
   readonly emptyMessage?: string;
   readonly maxHeightClass?: string;
   readonly className?: string;
@@ -40,13 +41,16 @@ export interface ConfigDiffViewerProps {
 export function ConfigDiffViewer({
   diffText,
   checksumSha256,
-  title = "Unified YAML Diff",
+  title,
+  localizedOnly = false,
   emptyMessage = "与当前基线配置相比无差异。",
   maxHeightClass = "max-h-72",
   className,
 }: ConfigDiffViewerProps) {
   const trimmed = diffText.trim();
   const lines = trimmed.length > 0 ? diffText.split(/\r?\n/) : [];
+  const effectiveTitle = title ?? (localizedOnly ? "统一配置差异预览" : "Unified YAML Diff");
+  const digestPrefix = localizedOnly ? "摘要哈希" : "SHA-256";
 
   return (
     <div
@@ -54,9 +58,9 @@ export function ConfigDiffViewer({
       className={cn("min-w-0 rounded-lg border border-rule bg-paper", className)}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule px-3 py-2 text-xs">
-        <span className="font-mono font-medium text-ink">{title}</span>
+        <span className="font-mono font-medium text-ink">{effectiveTitle}</span>
         <span className="font-mono text-[11px] tabular-nums text-ink-muted">
-          SHA-256 {checksumSha256.slice(0, 16)}
+          {digestPrefix} {checksumSha256.slice(0, 16)}
         </span>
       </div>
 

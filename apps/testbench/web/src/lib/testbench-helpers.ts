@@ -1,4 +1,5 @@
 import type { BadgeVariant } from "@/components/ui/badge.tsx";
+import { EVIDENCE_MODE_LABELS } from "@pcr/ui";
 import type {
   AsrDiffHunkDto,
   EvidenceLevel,
@@ -18,29 +19,29 @@ const EVIDENCE_META_MAP: Readonly<Record<EvidenceLevel, EvidenceBadgeMeta>> = {
   MOCK: {
     level: "MOCK",
     rank: 1,
-    label: "MOCK",
-    description: "Offline deterministic adapters without live provider network calls",
+    label: EVIDENCE_MODE_LABELS.MOCK,
+    description: "离线确定性模拟适配，不发起外部厂商网络调用",
     variant: "secondary",
   },
   REPLAY: {
     level: "REPLAY",
     rank: 2,
-    label: "REPLAY",
-    description: "Recorded provider fixtures replayed against converged pipeline",
+    label: EVIDENCE_MODE_LABELS.REPLAY,
+    description: "使用已录制厂商响应回放校验完整流水线",
     variant: "cool",
   },
   LIVE: {
     level: "LIVE",
     rank: 3,
-    label: "LIVE",
-    description: "Real staging upstream LLM/TTS endpoints under budget guard",
+    label: EVIDENCE_MODE_LABELS.LIVE,
+    description: "在三级预算保护下调用预发真实厂商接口",
     variant: "warn",
   },
   DEVICE: {
     level: "DEVICE",
     rank: 4,
-    label: "DEVICE",
-    description: "End-to-end iOS device / simulator acoustic playback verification",
+    label: EVIDENCE_MODE_LABELS.DEVICE,
+    description: "端到端苹果移动端真机与模拟器声学回放校验",
     variant: "ok",
   },
 };
@@ -131,6 +132,17 @@ export function formatCerPercent(cer: number): string {
   return `${(clamped * 100).toFixed(2)}%`;
 }
 
+export function formatMicrosAsUsdZh(amountMicros: number): string {
+  if (!Number.isFinite(amountMicros)) {
+    return "--";
+  }
+  const truncated = Math.trunc(amountMicros);
+  const sign = truncated < 0 ? "-" : "";
+  const abs = Math.abs(truncated);
+  const usd = abs / 1_000_000;
+  return `${sign}$${usd.toFixed(4)} 美元`;
+}
+
 export interface MicrosBudgetDisplay {
   readonly percent: number;
   readonly usedLabel: string;
@@ -145,8 +157,8 @@ export function formatMicrosRatio(usedMicros: number, capMicros: number): Micros
   const percent = safeCap > 0 ? Math.min(100, Math.round((safeUsed / safeCap) * 100)) : 100;
   return {
     percent,
-    usedLabel: `${safeUsed.toLocaleString("en-US")} micros`,
-    capLabel: `${safeCap.toLocaleString("en-US")} micros`,
-    remainingLabel: `${remaining.toLocaleString("en-US")} micros`,
+    usedLabel: formatMicrosAsUsdZh(safeUsed),
+    capLabel: formatMicrosAsUsdZh(safeCap),
+    remainingLabel: formatMicrosAsUsdZh(remaining),
   };
 }

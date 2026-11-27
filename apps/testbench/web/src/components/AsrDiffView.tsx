@@ -7,8 +7,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card.tsx";
+import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { formatCerPercent, summarizeAsrDiffHunks } from "@/lib/testbench-helpers.ts";
 import type { AsrBackcheckReportDto, AsrDiffHunkDto } from "@/lib/testbench-types.ts";
+import { useT } from "@pcr/ui";
 
 interface AsrDiffViewProps {
   readonly result: AsrBackcheckReportDto;
@@ -63,32 +65,37 @@ export function AsrDiffView({
   onActualChange,
   onRunBackcheck,
 }: AsrDiffViewProps) {
+  const t = useT(COMMON_ZH_CN);
   const summary = summarizeAsrDiffHunks(result.diff_hunks);
 
   return (
     <Card>
       <CardHeader>
         <div className="space-y-1">
-          <CardTitle>ASR Backcheck &amp; Character Error Rate (CER)</CardTitle>
+          <CardTitle>{t("asr.title")}</CardTitle>
           <CardDescription>
-            Engine <span className="font-mono">{result.engine_id}</span> · Latency{" "}
-            <span className="measured">{result.transcription_latency_ms} ms</span> · Ceiling{" "}
-            <span className="measured">{formatCerPercent(maxCer)}</span>
+            {t("asr.engine")} <span className="font-mono">{result.engine_id}</span> ·{" "}
+            {t("asr.latency")}{" "}
+            <span className="measured">
+              {result.transcription_latency_ms} {t("timeline.unit_ms")}
+            </span>{" "}
+            · {t("asr.ceiling")} <span className="measured">{formatCerPercent(maxCer)}</span>
           </CardDescription>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant={result.passed ? "ok" : "destructive"} className="measured">
-            CER {formatCerPercent(result.cer)} ({result.passed ? "PASS" : "FAIL"})
+            {t("asr.cer_label")} {formatCerPercent(result.cer)}（
+            {result.passed ? t("status.pass") : t("status.fail")}）
           </Badge>
           <Button size="sm" disabled={running} onClick={onRunBackcheck}>
-            {running ? "Running..." : "Run ASR Backcheck"}
+            {running ? t("asr.btn_running") : t("asr.btn_run")}
           </Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-ink-2">
-            Expected Script Text
+            {t("asr.expected_label")}
             <textarea
               rows={3}
               value={expectedText}
@@ -97,7 +104,7 @@ export function AsrDiffView({
             />
           </label>
           <label className="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-ink-2">
-            ASR Transcript Text
+            {t("asr.actual_label")}
             <textarea
               rows={3}
               value={actualText}
@@ -109,12 +116,24 @@ export function AsrDiffView({
 
         <div className="rounded-lg border border-rule bg-paper p-3">
           <div className="mb-2 flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
-            <span className="measured">Edits: {result.edit_distance}</span>
-            <span className="measured">Expected chars: {result.expected_chars}</span>
-            <span className="measured">Equal: {summary.equalChars}</span>
-            <span className="measured text-warn">Substituted: {summary.substituteChars}</span>
-            <span className="measured text-cool">Inserted: {summary.insertChars}</span>
-            <span className="measured text-bad">Deleted: {summary.deleteChars}</span>
+            <span className="measured">
+              {t("asr.edits")}：{result.edit_distance}
+            </span>
+            <span className="measured">
+              {t("asr.expected_chars")}：{result.expected_chars}
+            </span>
+            <span className="measured">
+              {t("asr.equal")}：{summary.equalChars}
+            </span>
+            <span className="measured text-warn">
+              {t("asr.substituted")}：{summary.substituteChars}
+            </span>
+            <span className="measured text-cool">
+              {t("asr.inserted")}：{summary.insertChars}
+            </span>
+            <span className="measured text-bad">
+              {t("asr.deleted")}：{summary.deleteChars}
+            </span>
           </div>
           <div className="font-mono text-sm leading-7 break-all">
             {result.diff_hunks.map((hunk, idx) => (

@@ -1,5 +1,6 @@
 import type { AdminRole } from "@pcr/contracts";
 import { KeyRound } from "lucide-react";
+import { ADMIN_ROLE_LABELS } from "../i18n/glossary.zh-CN.ts";
 import { cn } from "../lib/cn.ts";
 
 const ALL_ADMIN_ROLES: readonly AdminRole[] = ["viewer", "ops", "compliance", "owner"];
@@ -15,6 +16,7 @@ export interface RoleSwitcherProps {
   readonly activeRole: AdminRole;
   readonly assignedRoles: readonly AdminRole[];
   readonly onSelectRole: (targetRole: AdminRole) => void;
+  readonly localizedOnly?: boolean;
   readonly disabled?: boolean;
   readonly className?: string;
 }
@@ -23,14 +25,21 @@ function isElevationTarget(activeRole: AdminRole, role: AdminRole): boolean {
   return role !== activeRole && role !== "viewer";
 }
 
-function resolveRoleTitle(role: AdminRole, isAssigned: boolean, requiresReauth: boolean): string {
+function resolveRoleTitle(
+  role: AdminRole,
+  isAssigned: boolean,
+  requiresReauth: boolean,
+  localizedOnly: boolean,
+): string {
+  const roleDisplay = localizedOnly ? ADMIN_ROLE_LABELS[role] : role;
+  const authName = localizedOnly ? "通行密钥" : "Passkey";
   if (!isAssigned) {
-    return `当前账号未分配 ${role} 角色`;
+    return `当前账号未分配${roleDisplay}角色`;
   }
   if (requiresReauth) {
-    return `切换至 ${role} 角色需 Passkey 重验`;
+    return `切换至${roleDisplay}角色需${authName}重验`;
   }
-  return `当前或降权切换至 ${role}`;
+  return `当前或降权切换至${roleDisplay}`;
 }
 
 interface RoleOptionButtonProps {
@@ -38,6 +47,7 @@ interface RoleOptionButtonProps {
   readonly isActive: boolean;
   readonly isAssigned: boolean;
   readonly requiresReauth: boolean;
+  readonly localizedOnly: boolean;
   readonly disabled: boolean;
   readonly onSelect: (role: AdminRole) => void;
 }
@@ -47,6 +57,7 @@ function RoleOptionButton({
   isActive,
   isAssigned,
   requiresReauth,
+  localizedOnly,
   disabled,
   onSelect,
 }: RoleOptionButtonProps) {
@@ -62,7 +73,7 @@ function RoleOptionButton({
       data-requires-reauth={requiresReauth ? "true" : "false"}
       aria-pressed={isActive}
       disabled={buttonDisabled}
-      title={resolveRoleTitle(role, isAssigned, requiresReauth)}
+      title={resolveRoleTitle(role, isAssigned, requiresReauth, localizedOnly)}
       onClick={() => {
         if (!buttonDisabled && !isActive) {
           onSelect(role);
@@ -75,7 +86,7 @@ function RoleOptionButton({
           : "text-ink-2 hover:bg-surface hover:text-ink",
       )}
     >
-      <span>{ROLE_LABELS[role]}</span>
+      <span>{localizedOnly ? ADMIN_ROLE_LABELS[role] : ROLE_LABELS[role]}</span>
       {showReauthIcon ? (
         <KeyRound className="size-3 shrink-0 opacity-80" aria-hidden="true" />
       ) : null}
@@ -87,6 +98,7 @@ export function RoleSwitcher({
   activeRole,
   assignedRoles,
   onSelectRole,
+  localizedOnly = false,
   disabled = false,
   className,
 }: RoleSwitcherProps) {
@@ -106,6 +118,7 @@ export function RoleSwitcher({
           isActive={role === activeRole}
           isAssigned={assignedRoles.includes(role)}
           requiresReauth={isElevationTarget(activeRole, role)}
+          localizedOnly={localizedOnly}
           disabled={disabled}
           onSelect={onSelectRole}
         />

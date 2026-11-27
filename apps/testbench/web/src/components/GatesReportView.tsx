@@ -8,6 +8,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card.tsx";
+import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { formatMicrosRatio } from "@/lib/testbench-helpers.ts";
 import type {
   BudgetTierDto,
@@ -16,6 +17,7 @@ import type {
   GatesReportDto,
   MustFailCanaryDto,
 } from "@/lib/testbench-types.ts";
+import { REGION_LABELS, SUITE_LABELS, useT } from "@pcr/ui";
 
 interface GatesReportViewProps {
   readonly report: GatesReportDto;
@@ -26,6 +28,7 @@ interface GatesReportViewProps {
 }
 
 function BudgetBar({ label, tier }: { readonly label: string; readonly tier: BudgetTierDto }) {
+  const t = useT(COMMON_ZH_CN);
   const display = formatMicrosRatio(tier.used_micros, tier.cap_micros);
   return (
     <div className="space-y-1.5 rounded-lg border border-rule bg-paper p-3">
@@ -41,12 +44,16 @@ function BudgetBar({ label, tier }: { readonly label: string; readonly tier: Bud
           style={{ width: `${display.percent}%` }}
         />
       </div>
-      <div className="measured text-[11px] text-ink-muted">Remaining: {display.remainingLabel}</div>
+      <div className="measured text-[11px] text-ink-muted">
+        {t("gates.budget_remaining")}
+        {display.remainingLabel}
+      </div>
     </div>
   );
 }
 
 function GateRow({ gate }: { readonly gate: GateCheckDto }) {
+  const t = useT(COMMON_ZH_CN);
   return (
     <tr className="border-b border-rule last:border-b-0">
       <td className="px-3 py-2 font-mono text-xs text-ink">{gate.gate_id}</td>
@@ -55,23 +62,26 @@ function GateRow({ gate }: { readonly gate: GateCheckDto }) {
         {gate.metric_value} / {gate.threshold}
       </td>
       <td className="px-3 py-2 text-right">
-        <Badge variant={gate.passed ? "ok" : "destructive"}>{gate.passed ? "PASS" : "FAIL"}</Badge>
+        <Badge variant={gate.passed ? "ok" : "destructive"}>
+          {gate.passed ? t("status.pass") : t("status.fail")}
+        </Badge>
       </td>
     </tr>
   );
 }
 
 function CanaryRow({ canary }: { readonly canary: MustFailCanaryDto }) {
+  const t = useT(COMMON_ZH_CN);
   return (
     <tr className="border-b border-rule last:border-b-0">
       <td className="px-3 py-2 font-mono text-xs text-ink">{canary.fixture_id}</td>
       <td className="px-3 py-2 font-mono text-xs text-ink-2">{canary.expected_error_code}</td>
       <td className="px-3 py-2 font-mono text-xs text-ink-2">
-        {canary.observed_error_code ?? "NONE"}
+        {canary.observed_error_code ?? t("status.none")}
       </td>
       <td className="px-3 py-2 text-right">
         <Badge variant={canary.caught ? "ok" : "destructive"}>
-          {canary.caught ? "CAUGHT" : "MISSED"}
+          {canary.caught ? t("status.caught") : t("status.missed")}
         </Badge>
       </td>
     </tr>
@@ -85,6 +95,7 @@ export function GatesReportView({
   onSelectSuite,
   onRunGates,
 }: GatesReportViewProps) {
+  const t = useT(COMMON_ZH_CN);
   const catchPercent = Math.round(report.must_fail_catch_rate * 100);
   const attestationIssued = report.attestation_jws !== null;
 
@@ -93,35 +104,40 @@ export function GatesReportView({
       <Card>
         <CardHeader>
           <div className="space-y-1">
-            <CardTitle>Release Gates, Must-Fail Canaries &amp; Ed25519 JWS Attestation</CardTitle>
+            <CardTitle>{t("gates.title")}</CardTitle>
             <CardDescription>
-              Suite <span className="font-mono">{report.suite_id}</span> · Region{" "}
-              <span className="font-mono">{report.region}</span> · Report SHA-256{" "}
-              <span className="measured">{report.report_sha256.slice(0, 16)}</span> · Duration{" "}
-              <span className="measured">{report.duration_ms} ms</span>
+              {t("gates.suite")} <span className="font-mono">{SUITE_LABELS[report.suite_id]}</span>{" "}
+              · {t("gates.region")}{" "}
+              <span className="font-mono">{REGION_LABELS[report.region]}</span> ·{" "}
+              {t("gates.report_hash")}{" "}
+              <span className="measured">{report.report_sha256.slice(0, 16)}</span> ·{" "}
+              {t("gates.duration")}{" "}
+              <span className="measured">
+                {report.duration_ms} {t("timeline.unit_ms")}
+              </span>
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <EvidenceBadge level={report.evidence_level} />
             <select
-              aria-label="Gate Suite"
+              aria-label={t("gates.suite_select_label")}
               value={selectedSuite}
               onChange={(e) => onSelectSuite(e.target.value as GateSuiteName)}
               className="h-8 rounded-lg border border-rule-2 bg-surface px-2.5 text-xs text-ink"
             >
-              <option value="smoke">smoke</option>
-              <option value="nightly">nightly</option>
-              <option value="release">release</option>
+              <option value="smoke">{t("suite.smoke")}</option>
+              <option value="nightly">{t("suite.nightly")}</option>
+              <option value="release">{t("suite.release")}</option>
             </select>
             <Button size="sm" disabled={running} onClick={onRunGates}>
-              {running ? "Running Suite..." : "Run Gate Suite"}
+              {running ? t("gates.btn_running") : t("gates.btn_run")}
             </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <div className="text-[11px] text-ink-muted">Must-Fail Canary Rejection</div>
+              <div className="text-[11px] text-ink-muted">{t("gates.canary_card")}</div>
               <div className="mt-1 flex items-center justify-between">
                 <span className="measured text-lg font-semibold text-ink">
                   {report.must_fail_caught_count} / {report.must_fail_canary_count}
@@ -130,35 +146,35 @@ export function GatesReportView({
               </div>
             </div>
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <div className="text-[11px] text-ink-muted">Ed25519 JWS Attestation (EdDSA)</div>
+              <div className="text-[11px] text-ink-muted">{t("gates.attestation_card")}</div>
               <div className="mt-1 flex items-center justify-between">
                 <span className="measured text-xs font-medium text-ink">
                   {report.attestation_sha256
-                    ? `sha256:${report.attestation_sha256.slice(0, 14)}`
-                    : "Unsigned / Denied"}
+                    ? `${t("term.sha256")}：${report.attestation_sha256.slice(0, 14)}`
+                    : t("gates.unsigned")}
                 </span>
                 <Badge variant={attestationIssued ? "ok" : "secondary"}>
-                  {attestationIssued ? "SIGNED EdDSA" : "NO KEY"}
+                  {attestationIssued ? t("gates.signed") : t("gates.no_key")}
                 </Badge>
               </div>
             </div>
             <div className="rounded-lg border border-rule bg-paper p-3">
-              <div className="text-[11px] text-ink-muted">Suite Verdict</div>
+              <div className="text-[11px] text-ink-muted">{t("gates.verdict_card")}</div>
               <div className="mt-1 flex items-center justify-between">
                 <span className="measured text-xs font-medium text-ink">
-                  git:{report.git_sha.slice(0, 10)}
+                  {t("term.git_sha")}：{report.git_sha.slice(0, 10)}
                 </span>
                 <Badge variant={report.all_required_gates_passed ? "ok" : "destructive"}>
-                  {report.all_required_gates_passed ? "ALL GATES PASSED" : "GATE BLOCKED"}
+                  {report.all_required_gates_passed ? t("gates.all_passed") : t("gates.blocked")}
                 </Badge>
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-            <BudgetBar label="Run Budget Cap" tier={report.budget_snapshot.run} />
-            <BudgetBar label="Suite Budget Cap" tier={report.budget_snapshot.suite} />
-            <BudgetBar label="Daily Budget Cap" tier={report.budget_snapshot.day} />
+            <BudgetBar label={t("gates.budget_run")} tier={report.budget_snapshot.run} />
+            <BudgetBar label={t("gates.budget_suite")} tier={report.budget_snapshot.suite} />
+            <BudgetBar label={t("gates.budget_day")} tier={report.budget_snapshot.day} />
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -166,10 +182,10 @@ export function GatesReportView({
               <table className="w-full min-w-[420px] border-collapse text-left text-xs">
                 <thead className="bg-paper-2 text-[11px] text-ink-muted">
                   <tr>
-                    <th className="px-3 py-2 font-medium">Gate</th>
-                    <th className="px-3 py-2 font-medium">Detail</th>
-                    <th className="px-3 py-2 text-right font-medium">Metric / Limit</th>
-                    <th className="px-3 py-2 text-right font-medium">Status</th>
+                    <th className="px-3 py-2 font-medium">{t("gates.col_gate")}</th>
+                    <th className="px-3 py-2 font-medium">{t("gates.col_detail")}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t("gates.col_metric")}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t("gates.col_status")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -184,10 +200,10 @@ export function GatesReportView({
               <table className="w-full min-w-[420px] border-collapse text-left text-xs">
                 <thead className="bg-paper-2 text-[11px] text-ink-muted">
                   <tr>
-                    <th className="px-3 py-2 font-medium">Must-Fail Fixture</th>
-                    <th className="px-3 py-2 font-medium">Expected</th>
-                    <th className="px-3 py-2 font-medium">Observed</th>
-                    <th className="px-3 py-2 text-right font-medium">Result</th>
+                    <th className="px-3 py-2 font-medium">{t("gates.col_canary")}</th>
+                    <th className="px-3 py-2 font-medium">{t("gates.col_expected")}</th>
+                    <th className="px-3 py-2 font-medium">{t("gates.col_observed")}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t("gates.col_result")}</th>
                   </tr>
                 </thead>
                 <tbody>

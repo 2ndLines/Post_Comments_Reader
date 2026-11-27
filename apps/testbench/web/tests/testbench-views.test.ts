@@ -1,3 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { LocaleProvider, scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -7,6 +11,8 @@ import { EvidenceBadge } from "../src/components/EvidenceBadge.tsx";
 import { GatesReportView } from "../src/components/GatesReportView.tsx";
 import { JobTimeline } from "../src/components/JobTimeline.tsx";
 import { VoiceCalibrationView } from "../src/components/VoiceCalibrationView.tsx";
+import { ALL_TESTBENCH_ZH_CN_DICTIONARIES } from "../src/i18n/zh-CN/index.ts";
+import { TESTBENCH_ROUTE_TABLE, buildHashHref, parseHashRoute } from "../src/lib/router.ts";
 import {
   SAMPLE_ASR_REPORT,
   SAMPLE_CALIBRATION_REPORT,
@@ -22,6 +28,8 @@ import {
 } from "../src/lib/testbench-helpers.ts";
 import type { EvidenceLevel } from "../src/lib/testbench-types.ts";
 
+const WEB_SRC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
+
 const BANNED_UI_WORDS: readonly string[] = [
   "\u70b9\u8d5e\u6570",
   "\u6536\u85cf\u6570",
@@ -33,17 +41,34 @@ const BANNED_UI_WORDS: readonly string[] = [
   "\u53d1\u73b0\u70ed\u699c",
 ];
 
+function collectTsxFiles(dir: string): { readonly filePath: string; readonly content: string }[] {
+  const results: { readonly filePath: string; readonly content: string }[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectTsxFiles(full));
+    } else if (entry.name.endsWith(".tsx")) {
+      results.push({
+        filePath: path.relative(WEB_SRC_DIR, full),
+        content: fs.readFileSync(full, "utf8"),
+      });
+    }
+  }
+  return results;
+}
+
 describe("Testbench Web helper geometry, formatting, and badge semantics", () => {
-  it("maps all 4 evidence levels (MOCK, REPLAY, LIVE, DEVICE) with monotonic trust ranks", () => {
+  it("maps all 4 evidence levels (MOCK, REPLAY, LIVE, DEVICE) with monotonic trust ranks and Chinese labels", () => {
     const levels: readonly EvidenceLevel[] = ["MOCK", "REPLAY", "LIVE", "DEVICE"];
     const metas = levels.map((lvl) => getEvidenceBadgeMeta(lvl));
     expect(metas.map((m) => m.level)).toEqual(levels);
     expect(metas.map((m) => m.rank)).toEqual([1, 2, 3, 4]);
+    expect(metas.map((m) => m.label)).toEqual(["模拟", "回放", "真实厂商", "真机"]);
 
-    for (const lvl of levels) {
-      const html = renderToStaticMarkup(createElement(EvidenceBadge, { level: lvl }));
-      expect(html).toContain(lvl);
-      expect(html).toContain(`data-evidence-level="${lvl}"`);
+    for (const meta of metas) {
+      const html = renderToStaticMarkup(createElement(EvidenceBadge, { level: meta.level }));
+      expect(html).toContain(meta.label);
+      expect(html).toContain(`data-evidence-level="${meta.level}"`);
     }
   });
 
@@ -98,7 +123,7 @@ describe("Testbench Web helper geometry, formatting, and badge semantics", () =>
     expect(geometry.bars[2]?.isStoppedHook).toBe(true);
   });
 
-  it("summarizes ASR diff hunks and formats CER percentages and *_micros budgets accurately", () => {
+  it("summarizes ASR diff hunks and formats CER percentages and USD-converted budgets accurately", () => {
     const summary = summarizeAsrDiffHunks([
       { op: "equal", expected: "滤芯半年", actual: "滤芯半年" },
       { op: "substitute", expected: "无", actual: "不" },
@@ -114,88 +139,140 @@ describe("Testbench Web helper geometry, formatting, and badge semantics", () =>
 
     const ratio = formatMicrosRatio(250_000, 1_000_000);
     expect(ratio.percent).toBe(25);
-    expect(ratio.usedLabel).toBe("250,000 micros");
-    expect(ratio.capLabel).toBe("1,000,000 micros");
+    expect(ratio.usedLabel).toBe("$0.2500 美元");
+    expect(ratio.capLabel).toBe("$1.0000 美元");
   });
 });
 
-describe("Testbench Web converged views rendering & zero-vanity-metric redline", () => {
+describe("Testbench Web converged views rendering, 21-page hash routing & localization redlines", () => {
   it("renders JobTimeline, AsrDiffView, VoiceCalibrationView, GatesReportView, and App cleanly", () => {
     const timelineHtml = renderToStaticMarkup(
-      createElement(JobTimeline, { report: SAMPLE_INSPECT_REPORT }),
+      createElement(
+        LocaleProvider,
+        null,
+        createElement(JobTimeline, { report: SAMPLE_INSPECT_REPORT }),
+      ),
     );
-    expect(timelineHtml).toContain("canonicalize");
-    expect(timelineHtml).toContain("audio_postproc");
-    expect(timelineHtml).toContain("ms");
+    expect(timelineHtml).toContain("清洗与摘要");
+    expect(timelineHtml).toContain("音频后处理");
+    expect(timelineHtml).toContain("毫秒");
 
     const asrHtml = renderToStaticMarkup(
-      createElement(AsrDiffView, {
-        result: SAMPLE_ASR_REPORT,
-        expectedText: SAMPLE_ASR_REPORT.normalized_expected,
-        actualText: SAMPLE_ASR_REPORT.normalized_actual,
-        maxCer: SAMPLE_ASR_REPORT.max_cer,
-        running: false,
-        onExpectedChange: () => undefined,
-        onActualChange: () => undefined,
-        onRunBackcheck: () => undefined,
-      }),
+      createElement(
+        LocaleProvider,
+        null,
+        createElement(AsrDiffView, {
+          result: SAMPLE_ASR_REPORT,
+          expectedText: SAMPLE_ASR_REPORT.normalized_expected,
+          actualText: SAMPLE_ASR_REPORT.normalized_actual,
+          maxCer: SAMPLE_ASR_REPORT.max_cer,
+          running: false,
+          onExpectedChange: () => undefined,
+          onActualChange: () => undefined,
+          onRunBackcheck: () => undefined,
+        }),
+      ),
     );
-    expect(asrHtml).toContain("CER");
+    expect(asrHtml).toContain("字错率");
     expect(asrHtml).toContain('data-diff-op="substitute"');
     expect(asrHtml).toContain('data-diff-op="insert"');
 
     const calLocalHtml = renderToStaticMarkup(
-      createElement(VoiceCalibrationView, {
-        appEnv: "local",
-        report: { ...SAMPLE_CALIBRATION_REPORT, can_export_local: true },
-        running: false,
-        exporting: false,
-        exportStatus: null,
-        onRunCalibration: () => undefined,
-        onExportLocalYaml: () => undefined,
-      }),
+      createElement(
+        LocaleProvider,
+        null,
+        createElement(VoiceCalibrationView, {
+          appEnv: "local",
+          report: { ...SAMPLE_CALIBRATION_REPORT, can_export_local: true },
+          running: false,
+          exporting: false,
+          exportStatus: null,
+          onRunCalibration: () => undefined,
+          onExportLocalYaml: () => undefined,
+        }),
+      ),
     );
     expect(calLocalHtml).toContain("longxiaochun_v2");
     expect(calLocalHtml).toContain("voices/cn.yaml");
     expect(calLocalHtml).not.toContain('data-export-disabled="true"');
 
     const calStagingHtml = renderToStaticMarkup(
-      createElement(VoiceCalibrationView, {
-        appEnv: "staging",
-        report: SAMPLE_CALIBRATION_REPORT,
-        running: false,
-        exporting: false,
-        exportStatus: null,
-        onRunCalibration: () => undefined,
-        onExportLocalYaml: () => undefined,
-      }),
+      createElement(
+        LocaleProvider,
+        null,
+        createElement(VoiceCalibrationView, {
+          appEnv: "staging",
+          report: SAMPLE_CALIBRATION_REPORT,
+          running: false,
+          exporting: false,
+          exportStatus: null,
+          onRunCalibration: () => undefined,
+          onExportLocalYaml: () => undefined,
+        }),
+      ),
     );
-    expect(calStagingHtml).toContain("STAGING");
+    expect(calStagingHtml).toContain("预发门禁");
     expect(calStagingHtml).toContain('data-export-disabled="true"');
 
     const gatesHtml = renderToStaticMarkup(
-      createElement(GatesReportView, {
-        report: SAMPLE_GATES_REPORT,
-        running: false,
-        selectedSuite: "smoke",
-        onSelectSuite: () => undefined,
-        onRunGates: () => undefined,
-      }),
+      createElement(
+        LocaleProvider,
+        null,
+        createElement(GatesReportView, {
+          report: SAMPLE_GATES_REPORT,
+          running: false,
+          selectedSuite: "smoke",
+          onSelectSuite: () => undefined,
+          onRunGates: () => undefined,
+        }),
+      ),
     );
     expect(gatesHtml).toContain("4 / 4");
     expect(gatesHtml).toContain("100%");
-    expect(gatesHtml).toContain("EdDSA");
-    expect(gatesHtml).toContain("micros");
+    expect(gatesHtml).toContain("已签发签名证明");
+    expect(gatesHtml).toContain("美元");
 
     // Fail-Closed initial state before /healthz resolves must be staging
     const appHtml = renderToStaticMarkup(createElement(App));
     expect(appHtml).toContain('data-app-env="staging"');
+    expect(appHtml).toContain("简体中文");
+    expect(appHtml).toContain("中国大陆区");
     expect(SAMPLE_CALIBRATION_REPORT.can_export_local).toBe(false);
+
     const combined = [timelineHtml, asrHtml, calLocalHtml, calStagingHtml, gatesHtml, appHtml].join(
       "\n",
     );
     for (const banned of BANNED_UI_WORDS) {
       expect(combined).not.toContain(banned);
     }
+  });
+
+  it("supports hash routing and renders all 21 v1.3 pages cleanly", () => {
+    expect(TESTBENCH_ROUTE_TABLE).toHaveLength(21);
+    expect(parseHashRoute("#/runs/run_abc123")).toEqual({
+      pageId: "run-detail",
+      paramId: "run_abc123",
+    });
+    expect(buildHashHref("run-detail", "run_abc123")).toBe("#/runs/run_abc123");
+
+    for (const entry of TESTBENCH_ROUTE_TABLE) {
+      expect(parseHashRoute(`#${entry.hashPath}`).pageId).toBe(entry.pageId);
+      const html = renderToStaticMarkup(createElement(App, { initialPageId: entry.pageId }));
+      expect(html).toContain(`data-stub-page="${entry.pageId}"`);
+      expect(html).toContain('data-slot="language-switcher"');
+      expect(html).toContain('data-slot="testbench-role-switcher"');
+    }
+  });
+
+  it("enforces zero ASCII letters in all zh-CN dictionaries and all TSX JSX text/accessibility literals", () => {
+    for (const [dictName, dict] of Object.entries(ALL_TESTBENCH_ZH_CN_DICTIONARIES)) {
+      const dictViolations = validateLocaleDictionary(dict);
+      expect(dictViolations, `Dictionary "${dictName}" contains ASCII letters`).toEqual([]);
+    }
+
+    const tsxFiles = collectTsxFiles(WEB_SRC_DIR);
+    expect(tsxFiles.length).toBeGreaterThan(20);
+    const tsxViolations = scanTsxFilesForAsciiViolations(tsxFiles);
+    expect(tsxViolations).toEqual([]);
   });
 });

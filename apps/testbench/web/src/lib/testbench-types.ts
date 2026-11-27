@@ -2,6 +2,31 @@ export type TestbenchAppEnv = "local" | "staging";
 export type RegionCode = "CN-Region" | "Global-Region";
 export type EvidenceLevel = "MOCK" | "REPLAY" | "LIVE" | "DEVICE";
 export type GateSuiteName = "smoke" | "nightly" | "release";
+export type TestbenchRole = "tb-viewer" | "tb-dev" | "tb-reviewer" | "tb-approver";
+
+export type TestbenchPageId =
+  | "single-run"
+  | "run-detail"
+  | "run-history"
+  | "suites"
+  | "compare"
+  | "fixtures"
+  | "calibration"
+  | "gates"
+  | "attestations"
+  | "client-results"
+  | "failures"
+  | "waivers"
+  | "baselines"
+  | "recordings"
+  | "reviews"
+  | "thresholds"
+  | "reconciliation"
+  | "cost"
+  | "sample-packs"
+  | "qual"
+  | "audit";
+
 export type PipelineStage =
   | "canonicalize"
   | "rerank"

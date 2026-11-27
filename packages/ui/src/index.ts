@@ -48,3 +48,37 @@ export { RegionBadge, type RegionBadgeProps } from "./components/RegionBadge.tsx
 export { ResourceTable, type ResourceTableProps } from "./components/ResourceTable.tsx";
 export { RoleSwitcher, type RoleSwitcherProps } from "./components/RoleSwitcher.tsx";
 export { UsageBreakdown, type UsageBreakdownProps } from "./components/UsageBreakdown.tsx";
+export {
+  ADMIN_ROLE_LABELS,
+  EVIDENCE_MODE_LABELS,
+  GATE_FULL_NAMES,
+  LOCALE_LABELS,
+  REGION_LABELS,
+  SUITE_LABELS,
+  SUPPORTED_LOCALES,
+  TESTBENCH_ENV_LABELS,
+  TESTBENCH_ROLE_LABELS,
+  ZH_CN_GLOSSARY,
+  type GlossaryKey,
+  type SupportedLocale,
+} from "./i18n/glossary.zh-CN.ts";
+export {
+  LanguageSwitcher,
+  LocaleProvider,
+  formatTranslationTemplate,
+  useLocale,
+  useT,
+  type LanguageSwitcherProps,
+  type LocaleContextValue,
+  type LocaleProviderProps,
+  type TranslationParams,
+} from "./i18n/locale-context.tsx";
+export {
+  scanTsxFilesForAsciiViolations,
+  scanTsxSourceForAsciiViolations,
+  validateLocaleDictionary,
+  type DictionaryViolation,
+  type TsxLocalizationViolation,
+  type TsxSourceFileInput,
+  type ValidateDictionaryOptions,
+} from "./i18n/lint-helpers.ts";
