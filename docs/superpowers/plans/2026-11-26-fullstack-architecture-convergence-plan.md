@@ -242,17 +242,17 @@ Post_Comments_Reader/
   - `runEditorialPipeline(ctx: EditorialContext): Promise<VerifiedScriptPlan>`（主帖优先并发通道、128 位随机边界包裹、同语种禁正文输出 Schema、独立低温度精译与异构模型极性/实体/引流回检、在线确定性安全门禁、全云端故障时经合规门禁回退服务端确定性直读脚本）；
   - `LlmSubstrate.generateStructured<T>(req: LlmCallRequest): Promise<LlmCallResult<T>>`（按 `callerSource` 隔离熔断器，输出 `{ providerId, modelId, inputTokens, outputTokens, cachedInputTokens, latencyMs, failoverFrom }`）。
 
-- [ ] **Step 1：从既有 Python 编排服务全量测试套件提取等价黄金输入输出测试集写入 TypeScript 测试**
+- [x] **Step 1：从既有 Python 编排服务全量测试套件提取等价黄金输入输出测试集写入 TypeScript 测试**
   覆盖全零赞评论、无空格 CJK 文本熵计算、楼中楼低置信平铺、排序操纵注入、串场词投毒、翻译极性翻转、SSML 注入及主帖违规整帖拦截。
-- [ ] **Step 2：运行 `apps/server` 测试确认未实现前失败**
+- [x] **Step 2：运行 `apps/server` 测试确认未实现前失败**
   Run: `pnpm --filter @pcr/server test`
   Expected: FAIL。
-- [ ] **Step 3：在 `apps/server` 实现确定性采编预处理、重排算子、在线安全门禁与文本模型基座，并合并 `backend-bff` 核心路由至 `apps/server/src/entry/bff.ts`**
-  进程内直接调用编排管线，消除原跨容器 HTTP 序列化开销；更新 `scripts/lint-redlines.mjs` 强制校验模型层零用户身份引用；待全部集成测试通过后移除 `backend-orchestrator/`。
-- [ ] **Step 4：运行全量单测、静态红线与黑盒流式集成验证**
+- [x] **Step 3：在 `apps/server` 实现确定性采编预处理、重排算子、在线安全门禁与文本模型基座，并建立纯净 `apps/server/src/entry/bff.ts` 入口（历史 `backend-orchestrator/` 目录留待阶段三完成全链路切流后统一移除以保持主分支持续可测）**
+  进程内直接调用编排管线，消除原跨容器 HTTP 序列化开销；更新 `scripts/lint-redlines.mjs` 强制校验模型层零用户身份引用。
+- [x] **Step 4：运行全量单测、静态红线与黑盒流式集成验证**
   Run: `pnpm --filter @pcr/server test && make lint-redlines`
   Expected: PASS。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add apps/server/ scripts/ docker-compose.yml Makefile backend-orchestrator/
   git commit -m "feat(server): consolidate python orchestrator into unified typescript server"

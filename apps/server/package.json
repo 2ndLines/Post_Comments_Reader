@@ -1,0 +1,33 @@
+{
+  "name": "@pcr/server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./pipeline": "./src/pipeline.ts",
+    "./editorial": "./src/modules/editorial/index.ts",
+    "./llm-substrate": "./src/modules/llm-substrate/index.ts"
+  },
+  "scripts": {
+    "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "dev": "node --experimental-transform-types --no-warnings src/entry/bff.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.14.1",
+    "@pcr/canonical-spec": "workspace:*",
+    "@pcr/config-schema": "workspace:*",
+    "@pcr/contracts": "workspace:*",
+    "hono": "^4.7.10",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "1.9.4",
+    "@pcr/tooling": "workspace:*",
+    "@types/node": "^22.15.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.3"
+  }
+}

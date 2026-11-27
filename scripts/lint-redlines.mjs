@@ -122,6 +122,7 @@ if (!contractsOnly && gatesConfig) {
     ...walkFiles('ios'),
     ...walkFiles('backend-bff/src'),
     ...walkFiles('backend-orchestrator/src'),
+    ...walkFiles('apps/server/src'),
     ...walkFiles('admin-console/server/src'),
     ...walkFiles('admin-console/web/src'),
     ...walkFiles('tools/workbench/web/src')
@@ -174,11 +175,18 @@ if (!contractsOnly && gatesConfig) {
         }
       }
 
-      // Check ZDR identity isolation inside AI orchestrator
+      // Check ZDR identity isolation inside AI orchestrator and converged server editorial/LLM substrate
       if (rel.startsWith('backend-orchestrator/src/') && !line.trim().startsWith('#')) {
         if (/\buser_id\b/.test(line)) {
           errors.push(`[ZDR_UID_LEAK] ${rel}:${lineNo} AI Orchestrator must never reference real "user_id"`);
         }
+      }
+      if (
+        (rel.startsWith('apps/server/src/modules/editorial/') ||
+          rel.startsWith('apps/server/src/modules/llm-substrate/')) &&
+        /\b(?:userId|user_id)\b/.test(line)
+      ) {
+        errors.push(`[ZDR_UID_LEAK] ${rel}:${lineNo} Editorial/LLM substrate must never reference real "userId" or "user_id"`);
       }
 
       // Check UI platform vanity jargon in non-test source files
@@ -206,6 +214,7 @@ if (!contractsOnly && gatesConfig) {
     ...walkFiles('ios/Tests', /\.swift$/),
     ...walkFiles('backend-bff/tests', /\.(ts|tsx|js|mjs)$/),
     ...walkFiles('backend-orchestrator/tests', /\.py$/),
+    ...walkFiles('apps/server/tests', /\.(ts|tsx|js|mjs)$/),
     ...walkFiles('admin-console/server/tests', /\.(ts|tsx|js|mjs)$/),
     ...walkFiles('admin-console/web/tests', /\.(ts|tsx|js|mjs)$/),
     ...walkFiles('tools/workbench/web/tests', /\.(ts|tsx|js|mjs)$/),
