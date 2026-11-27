@@ -1,0 +1,67 @@
+export {
+  AdminDbPrivilegeError,
+  AdminLimitedDbGuard,
+  type AdminLimitedTxPort,
+} from "./admin-limited-db.ts";
+export {
+  type AdminAlertEvent,
+  AdminAlertNotifier,
+  type AdminAlertNotifierOptions,
+  type AlertChannelPort,
+  type AlertDeliveryMetrics,
+  type AlertDispatchFailure,
+  type AlertDispatchResult,
+  type AlertSeverity,
+  type DispatchAdminAlertInput,
+  InMemoryAlertChannel,
+} from "./alert-notifier.ts";
+export {
+  AdminAuditLogger,
+  type AdminAuditLoggerOptions,
+  type AppendAdminAuditInput,
+  type ListAdminAuditInput,
+  computeAuditSubjectRef,
+  sanitizeAuditText,
+} from "./audit-logger.ts";
+export {
+  type AdminAccountRecord,
+  AdminAuthError,
+  type AdminPasskeyCredential,
+  type AdminSessionRecord,
+  type ApprovalStatus,
+  type IssuedPasskeyChallenge,
+  type IssuedReauthToken,
+  type PasskeyAlgorithm,
+  PasskeyAuthService,
+  type PasskeyAuthServiceOptions,
+  type PasskeyChallengePurpose,
+  type PendingApprovalTicket,
+} from "./passkey-auth.ts";
+export {
+  ADMIN_ROUTE_PERMISSIONS,
+  type AdminAuthMode,
+  type AdminHttpMethod,
+  type AdminRoutePermissionRule,
+  DuplicateAdminPermissionRuleError,
+  type MountedRouteDescriptor,
+  type RouteAccessDecision,
+  UnregisteredAdminRouteError,
+  assertAllAdminRoutesRegistered,
+  buildPermissionRegistryMap,
+  canViewFinancialFields,
+  evaluateRouteAccess,
+  formatAdminRouteKey,
+} from "./permissions.ts";
+export {
+  type Argon2idCostParams,
+  type IssuedRecoveryCodesResult,
+  PRODUCTION_ARGON2ID_PARAMS,
+  RECOVERY_CODE_COUNT,
+  type RecoveryCodeConsumeResult,
+  type RecoveryCodeHashMetadata,
+  RecoveryCodeService,
+  type RecoveryCodeServiceOptions,
+  type StoredRecoveryCodeRecord,
+  hashRecoveryCodeArgon2id,
+  verifyRecoveryCodeArgon2id,
+} from "./recovery-codes.ts";

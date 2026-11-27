@@ -13,7 +13,9 @@
     "./erasure": "./src/modules/erasure/index.ts",
     "./quota": "./src/modules/quota/index.ts",
     "./tts-substrate": "./src/modules/tts-substrate/index.ts",
-    "./stream-coordinator": "./src/modules/stream-coordinator/index.ts"
+    "./stream-coordinator": "./src/modules/stream-coordinator/index.ts",
+    "./admin": "./src/modules/admin/index.ts",
+    "./admin-api": "./src/entry/admin-api.ts"
   },
   "scripts": {
     "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts drizzle.config.ts",
@@ -25,6 +27,7 @@
     "@aws-sdk/client-s3": "^3.1178.0",
     "@aws-sdk/s3-request-presigner": "^3.1178.0",
     "@hono/node-server": "^1.14.1",
+    "@noble/hashes": "^1.8.0",
     "@pcr/canonical-spec": "workspace:*",
     "@pcr/config-schema": "workspace:*",
     "@pcr/contracts": "workspace:*",

@@ -1,4 +1,4 @@
-import type { CacheDomain } from "@pcr/contracts";
+import type { CacheDomain, RegionCode } from "@pcr/contracts";
 import {
   type AdminAuditLogRecord,
   type AuditSubjectRecord,
@@ -8,6 +8,8 @@ import {
   PrivateCacheForbiddenError,
   type QuotaBalanceRecord,
   type QuotaLedgerRecord,
+  type SanitizedSessionRecord,
+  type SanitizedUserRecord,
   type ServerDatabasePort,
   type SessionRecord,
   type StreamSessionRecord,
@@ -119,6 +121,39 @@ class InMemoryTransaction implements DbTransactionPort {
     return found ? { ...found } : null;
   }
 
+  async findUserMetadataById(userId: string): Promise<SanitizedUserRecord | null> {
+    const found = this.#state.users.get(userId);
+    if (!found) {
+      return null;
+    }
+    return {
+      userId: found.userId,
+      homeRegion: found.homeRegion,
+      status: found.status,
+      supportCode: found.supportCode,
+      emailHash: found.emailHash,
+      createdAt: found.createdAt,
+      erasedAt: found.erasedAt,
+    };
+  }
+
+  async findUserMetadataBySupportCode(supportCode: string): Promise<SanitizedUserRecord | null> {
+    for (const found of this.#state.users.values()) {
+      if (found.supportCode === supportCode) {
+        return {
+          userId: found.userId,
+          homeRegion: found.homeRegion,
+          status: found.status,
+          supportCode: found.supportCode,
+          emailHash: found.emailHash,
+          createdAt: found.createdAt,
+          erasedAt: found.erasedAt,
+        };
+      }
+    }
+    return null;
+  }
+
   async markUserErased(userId: string, erasedAt: Date): Promise<UserRecord | null> {
     const existing = this.#state.users.get(userId);
     if (!existing) {
@@ -198,6 +233,21 @@ class InMemoryTransaction implements DbTransactionPort {
     return found ? { ...found } : null;
   }
 
+  async findSessionMetadataById(sessionId: string): Promise<SanitizedSessionRecord | null> {
+    const found = this.#state.sessions.get(sessionId);
+    if (!found) {
+      return null;
+    }
+    return {
+      sessionId: found.sessionId,
+      userId: found.userId,
+      refreshTokenHash: found.refreshTokenHash,
+      revokedAt: found.revokedAt,
+      expiresAt: found.expiresAt,
+      createdAt: found.createdAt,
+    };
+  }
+
   async findSessionByRefreshTokenHash(refreshTokenHash: string): Promise<SessionRecord | null> {
     for (const row of this.#state.sessions.values()) {
       if (row.refreshTokenHash === refreshTokenHash) {
@@ -264,6 +314,26 @@ class InMemoryTransaction implements DbTransactionPort {
     return { ...updated };
   }
 
+  async incrementQuotaBalanceAdjustment(
+    userId: string,
+    billingPeriodKey: string,
+    deltaMc: number,
+    updatedAt: Date,
+  ): Promise<QuotaBalanceRecord | null> {
+    const key = quotaBalanceKey(userId, billingPeriodKey);
+    const existing = this.#state.quotaBalances.get(key);
+    if (!existing) {
+      return null;
+    }
+    const updated: QuotaBalanceRecord = {
+      ...existing,
+      adjustmentMc: existing.adjustmentMc + deltaMc,
+      updatedAt,
+    };
+    this.#state.quotaBalances.set(key, updated);
+    return { ...updated };
+  }
+
   async insertVendorUsage(record: VendorUsageRecord): Promise<VendorUsageRecord> {
     if (this.#state.vendorUsage.has(record.usageId)) {
       throw new Error("UNIQUE_CONSTRAINT_VIOLATION:vendor_usage.usage_id");
@@ -295,6 +365,20 @@ class InMemoryTransaction implements DbTransactionPort {
       }
     }
     return matches.sort((a, b) => a.seq - b.seq || a.createdAt.getTime() - b.createdAt.getTime());
+  }
+
+  async listVendorUsageByRegionSince(
+    regionCode: RegionCode,
+    since: Date,
+  ): Promise<VendorUsageRecord[]> {
+    const sinceMs = since.getTime();
+    const matches: VendorUsageRecord[] = [];
+    for (const row of this.#state.vendorUsage.values()) {
+      if (row.regionCode === regionCode && row.createdAt.getTime() >= sinceMs) {
+        matches.push({ ...row });
+      }
+    }
+    return matches.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   }
 
   async insertQuotaLedgerEntry(record: QuotaLedgerRecord): Promise<QuotaLedgerRecord> {
@@ -488,6 +572,21 @@ class InMemoryTransaction implements DbTransactionPort {
     return { ...copy };
   }
 
+  async insertAuditSubjectIfAbsent(record: AuditSubjectRecord): Promise<AuditSubjectRecord> {
+    for (const existingRow of this.#state.auditSubjects.values()) {
+      if (existingRow.userId === record.userId) {
+        return { ...existingRow };
+      }
+    }
+    const refOwner = this.#state.auditSubjects.get(record.subjectRef);
+    if (refOwner && refOwner.userId !== record.userId) {
+      throw new Error("UNIQUE_CONSTRAINT_VIOLATION:audit_subjects.subject_ref");
+    }
+    const copy = { ...record };
+    this.#state.auditSubjects.set(record.subjectRef, copy);
+    return { ...copy };
+  }
+
   async findAuditSubjectByUserId(userId: string): Promise<AuditSubjectRecord | null> {
     for (const row of this.#state.auditSubjects.values()) {
       if (row.userId === userId) {
@@ -514,6 +613,13 @@ class InMemoryTransaction implements DbTransactionPort {
     const copy = { ...record };
     this.#state.adminAuditLog.set(record.auditId, copy);
     return { ...copy };
+  }
+
+  async listAdminAuditLogs(limit = 100): Promise<AdminAuditLogRecord[]> {
+    const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+    const all = Array.from(this.#state.adminAuditLog.values(), (row) => ({ ...row }));
+    all.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return all.slice(0, safeLimit);
   }
 
   async listAdminAuditLogsBySubjectRef(subjectRef: string): Promise<AdminAuditLogRecord[]> {

@@ -1,4 +1,13 @@
 export {
+  AdminProductionStartupConfigError,
+  type ComplianceRecordItem,
+  type CreateAdminApiOptions,
+  type StartAdminApiServerOptions,
+  createAdminApiApp,
+  startAdminApiServer,
+  validateAdminProductionStartupConfig,
+} from "./entry/admin-api.ts";
+export {
   type AppleIapGrantResult,
   type AppleIapWebhookHandler,
   type AuthVerifier,
@@ -15,6 +24,7 @@ export {
   startConvergedBffServer,
   validateProductionStartupConfig,
 } from "./entry/bff.ts";
+export * from "./modules/admin/index.ts";
 export * from "./modules/editorial/index.ts";
 export * from "./modules/erasure/index.ts";
 export * from "./modules/llm-substrate/index.ts";

@@ -6,7 +6,7 @@ import type {
   RegionCode,
   TierCode,
 } from "@pcr/contracts";
-import { and, asc, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { type NodePgDatabase, drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolConfig } from "pg";
 import {
@@ -34,6 +34,8 @@ import {
   PrivateCacheForbiddenError,
   type QuotaBalanceRecord,
   type QuotaLedgerRecord,
+  type SanitizedSessionRecord,
+  type SanitizedUserRecord,
   type ServerDatabasePort,
   type SessionRecord,
   type StreamSessionRecord,
@@ -185,6 +187,64 @@ class PostgresTransaction implements DbTransactionPort {
     return rows[0] ? mapUserRow(rows[0]) : null;
   }
 
+  async findUserMetadataById(userId: string): Promise<SanitizedUserRecord | null> {
+    const rows = await this.#tx
+      .select({
+        userId: users.userId,
+        homeRegion: users.homeRegion,
+        status: users.status,
+        supportCode: users.supportCode,
+        emailHash: users.emailHash,
+        createdAt: users.createdAt,
+        erasedAt: users.erasedAt,
+      })
+      .from(users)
+      .where(eq(users.userId, userId))
+      .limit(1);
+    const row = rows[0];
+    if (!row) {
+      return null;
+    }
+    return {
+      userId: row.userId,
+      homeRegion: row.homeRegion as RegionCode,
+      status: row.status as UserStatus,
+      supportCode: row.supportCode,
+      emailHash: row.emailHash,
+      createdAt: row.createdAt,
+      erasedAt: row.erasedAt,
+    };
+  }
+
+  async findUserMetadataBySupportCode(supportCode: string): Promise<SanitizedUserRecord | null> {
+    const rows = await this.#tx
+      .select({
+        userId: users.userId,
+        homeRegion: users.homeRegion,
+        status: users.status,
+        supportCode: users.supportCode,
+        emailHash: users.emailHash,
+        createdAt: users.createdAt,
+        erasedAt: users.erasedAt,
+      })
+      .from(users)
+      .where(eq(users.supportCode, supportCode))
+      .limit(1);
+    const row = rows[0];
+    if (!row) {
+      return null;
+    }
+    return {
+      userId: row.userId,
+      homeRegion: row.homeRegion as RegionCode,
+      status: row.status as UserStatus,
+      supportCode: row.supportCode,
+      emailHash: row.emailHash,
+      createdAt: row.createdAt,
+      erasedAt: row.erasedAt,
+    };
+  }
+
   async markUserErased(userId: string, erasedAt: Date): Promise<UserRecord | null> {
     const rows = await this.#tx
       .update(users)
@@ -263,6 +323,22 @@ class PostgresTransaction implements DbTransactionPort {
   async findSessionById(sessionId: string): Promise<SessionRecord | null> {
     const rows = await this.#tx
       .select()
+      .from(sessions)
+      .where(eq(sessions.sessionId, sessionId))
+      .limit(1);
+    return rows[0] ?? null;
+  }
+
+  async findSessionMetadataById(sessionId: string): Promise<SanitizedSessionRecord | null> {
+    const rows = await this.#tx
+      .select({
+        sessionId: sessions.sessionId,
+        userId: sessions.userId,
+        refreshTokenHash: sessions.refreshTokenHash,
+        revokedAt: sessions.revokedAt,
+        expiresAt: sessions.expiresAt,
+        createdAt: sessions.createdAt,
+      })
       .from(sessions)
       .where(eq(sessions.sessionId, sessionId))
       .limit(1);
@@ -351,6 +427,25 @@ class PostgresTransaction implements DbTransactionPort {
     return rows[0] ? mapQuotaBalanceRow(rows[0]) : null;
   }
 
+  async incrementQuotaBalanceAdjustment(
+    userId: string,
+    billingPeriodKey: string,
+    deltaMc: number,
+    updatedAt: Date,
+  ): Promise<QuotaBalanceRecord | null> {
+    const rows = await this.#tx
+      .update(quotaBalances)
+      .set({
+        adjustmentMc: sql`${quotaBalances.adjustmentMc} + ${deltaMc}`,
+        updatedAt,
+      })
+      .where(
+        and(eq(quotaBalances.userId, userId), eq(quotaBalances.billingPeriodKey, billingPeriodKey)),
+      )
+      .returning();
+    return rows[0] ? mapQuotaBalanceRow(rows[0]) : null;
+  }
+
   async insertVendorUsage(record: VendorUsageRecord): Promise<VendorUsageRecord> {
     const rows = await this.#tx.insert(vendorUsage).values(record).returning();
     const row = rows[0];
@@ -375,6 +470,18 @@ class PostgresTransaction implements DbTransactionPort {
       .from(vendorUsage)
       .where(eq(vendorUsage.ephemeralTaskId, ephemeralTaskId))
       .orderBy(asc(vendorUsage.seq), asc(vendorUsage.createdAt));
+    return rows.map(mapVendorUsageRow);
+  }
+
+  async listVendorUsageByRegionSince(
+    regionCode: RegionCode,
+    since: Date,
+  ): Promise<VendorUsageRecord[]> {
+    const rows = await this.#tx
+      .select()
+      .from(vendorUsage)
+      .where(and(eq(vendorUsage.regionCode, regionCode), gte(vendorUsage.createdAt, since)))
+      .orderBy(asc(vendorUsage.createdAt));
     return rows.map(mapVendorUsageRow);
   }
 
@@ -627,6 +734,22 @@ class PostgresTransaction implements DbTransactionPort {
     return row;
   }
 
+  async insertAuditSubjectIfAbsent(record: AuditSubjectRecord): Promise<AuditSubjectRecord> {
+    const inserted = await this.#tx
+      .insert(auditSubjects)
+      .values(record)
+      .onConflictDoNothing({ target: auditSubjects.userId })
+      .returning();
+    if (inserted[0]) {
+      return inserted[0];
+    }
+    const existing = await this.findAuditSubjectByUserId(record.userId);
+    if (!existing) {
+      throw new Error("DB_INSERT_FAILED:audit_subjects");
+    }
+    return existing;
+  }
+
   async findAuditSubjectByUserId(userId: string): Promise<AuditSubjectRecord | null> {
     const rows = await this.#tx
       .select()
@@ -651,6 +774,16 @@ class PostgresTransaction implements DbTransactionPort {
       throw new Error("DB_INSERT_FAILED:admin_audit_log");
     }
     return mapAdminAuditLogRow(row);
+  }
+
+  async listAdminAuditLogs(limit = 100): Promise<AdminAuditLogRecord[]> {
+    const safeLimit = Math.max(1, Math.min(500, Math.floor(limit)));
+    const rows = await this.#tx
+      .select()
+      .from(adminAuditLog)
+      .orderBy(desc(adminAuditLog.createdAt))
+      .limit(safeLimit);
+    return rows.map(mapAdminAuditLogRow);
   }
 
   async listAdminAuditLogsBySubjectRef(subjectRef: string): Promise<AdminAuditLogRecord[]> {

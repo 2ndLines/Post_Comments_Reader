@@ -404,17 +404,17 @@ Post_Comments_Reader/
   - 表驱动路由权限拦截器（未登记路由启动即失败；`compliance` 与 `owner` 职责分离，`owner` 无 `compliance` 角色时不可读国内机审拦截记录）；
   - `Passkey` 登录、角色显式切换（日常默认 `viewer`）、敏感写操作前校验近 $T_{\text{reauth\_sec}}$ 内重验记录、10 个 `argon2id` 哈希离线恢复码（仅限绑定新 `Passkey` 并触发全员告警）、可选双人审批配置开关 `require_maker_checker`。
 
-- [ ] **Step 1：编写权限矩阵遍历测试、重验超时阻断测试、补偿超限测试与数据库 `admin_limited` 越权读密文列失败测试**
+- [x] **Step 1：编写权限矩阵遍历测试、重验超时阻断测试、补偿超限测试与数据库 `admin_limited` 越权读密文列失败测试**
   完整覆盖 `1.4` 节 Review Focus 中的管理端安全边界断言。
-- [ ] **Step 2：运行测试确认失败**
+- [x] **Step 2：运行测试确认失败**
   Run: `pnpm --filter @pcr/server test tests/int/admin-rbac-and-passkey.int.test.ts`
   Expected: FAIL。
-- [ ] **Step 3：实现 `admin-api` 入口、Passkey 与恢复码认证、角色切换重验守卫、只追加审计中间件及独立通道告警器**
+- [x] **Step 3：实现 `admin-api` 入口、Passkey 与恢复码认证、角色切换重验守卫、只追加审计中间件及独立通道告警器**
   所有审计记录对用户标识统一写入 `HMAC` 假名引用，支持用户注销后脱钩而无需修改只追加审计表。
-- [ ] **Step 4：运行 `admin-api` 集成测试与类型检查**
+- [x] **Step 4：运行 `admin-api` 集成测试与类型检查**
   Run: `pnpm --filter @pcr/server typecheck && pnpm --filter @pcr/server test tests/int/admin-rbac-and-passkey.int.test.ts`
   Expected: PASS。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add apps/server/
   git commit -m "feat(admin-api): implement passkey multi-role reauth, column-restricted db role, and append-only audit"

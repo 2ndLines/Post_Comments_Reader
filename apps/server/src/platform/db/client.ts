@@ -25,6 +25,8 @@ export {
   PrivateCacheForbiddenError,
   type QuotaBalanceRecord,
   type QuotaLedgerRecord,
+  type SanitizedSessionRecord,
+  type SanitizedUserRecord,
   type ServerDatabasePort,
   SessionAuthError,
   type SessionRecord,

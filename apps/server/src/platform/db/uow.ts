@@ -22,6 +22,16 @@ export interface UserRecord {
   readonly erasedAt: Date | null;
 }
 
+export interface SanitizedUserRecord {
+  readonly userId: string;
+  readonly homeRegion: RegionCode;
+  readonly status: UserStatus;
+  readonly supportCode: string;
+  readonly emailHash: string | null;
+  readonly createdAt: Date;
+  readonly erasedAt: Date | null;
+}
+
 export interface UserKeyRecord {
   readonly userId: string;
   readonly accountScopeHash: string;
@@ -36,6 +46,15 @@ export interface SessionRecord {
   readonly userId: string;
   readonly refreshTokenHash: string;
   readonly sessionKeyEnc: string;
+  readonly revokedAt: Date | null;
+  readonly expiresAt: Date;
+  readonly createdAt: Date;
+}
+
+export interface SanitizedSessionRecord {
+  readonly sessionId: string;
+  readonly userId: string;
+  readonly refreshTokenHash: string;
   readonly revokedAt: Date | null;
   readonly expiresAt: Date;
   readonly createdAt: Date;
@@ -177,6 +196,8 @@ export class PrivateCacheForbiddenError extends Error {
 export interface DbTransactionPort {
   createUser(record: UserRecord): Promise<UserRecord>;
   findUserById(userId: string): Promise<UserRecord | null>;
+  findUserMetadataById(userId: string): Promise<SanitizedUserRecord | null>;
+  findUserMetadataBySupportCode(supportCode: string): Promise<SanitizedUserRecord | null>;
   markUserErased(userId: string, erasedAt: Date): Promise<UserRecord | null>;
 
   insertUserKeyIfAbsent(record: UserKeyRecord): Promise<UserKeyRecord>;
@@ -187,6 +208,7 @@ export interface DbTransactionPort {
 
   createSession(record: SessionRecord): Promise<SessionRecord>;
   findSessionById(sessionId: string): Promise<SessionRecord | null>;
+  findSessionMetadataById(sessionId: string): Promise<SanitizedSessionRecord | null>;
   findSessionByRefreshTokenHash(refreshTokenHash: string): Promise<SessionRecord | null>;
   revokeAllUserSessions(userId: string, revokedAt: Date): Promise<number>;
 
@@ -200,10 +222,17 @@ export interface DbTransactionPort {
     adjustmentMc: number,
     updatedAt: Date,
   ): Promise<QuotaBalanceRecord | null>;
+  incrementQuotaBalanceAdjustment(
+    userId: string,
+    billingPeriodKey: string,
+    deltaMc: number,
+    updatedAt: Date,
+  ): Promise<QuotaBalanceRecord | null>;
 
   insertVendorUsage(record: VendorUsageRecord): Promise<VendorUsageRecord>;
   findVendorUsageByIdempotencyKey(idempotencyKey: string): Promise<VendorUsageRecord | null>;
   listVendorUsageByTask(ephemeralTaskId: string): Promise<VendorUsageRecord[]>;
+  listVendorUsageByRegionSince(regionCode: RegionCode, since: Date): Promise<VendorUsageRecord[]>;
   insertQuotaLedgerEntry(record: QuotaLedgerRecord): Promise<QuotaLedgerRecord>;
   findQuotaLedgerByIdempotencyKey(idempotencyKey: string): Promise<QuotaLedgerRecord | null>;
   listQuotaLedgerEntries(userId: string, billingPeriodKey: string): Promise<QuotaLedgerRecord[]>;
@@ -230,10 +259,12 @@ export interface DbTransactionPort {
   listErasureReceiptsByAccountScopeHash(accountScopeHash: string): Promise<ErasureReceiptRecord[]>;
 
   upsertAuditSubject(record: AuditSubjectRecord): Promise<AuditSubjectRecord>;
+  insertAuditSubjectIfAbsent(record: AuditSubjectRecord): Promise<AuditSubjectRecord>;
   findAuditSubjectByUserId(userId: string): Promise<AuditSubjectRecord | null>;
   deleteAuditSubjectByUserId(userId: string): Promise<boolean>;
 
   appendAdminAuditLog(record: AdminAuditLogRecord): Promise<AdminAuditLogRecord>;
+  listAdminAuditLogs(limit?: number): Promise<AdminAuditLogRecord[]>;
   listAdminAuditLogsBySubjectRef(subjectRef: string): Promise<AdminAuditLogRecord[]>;
 }
 
