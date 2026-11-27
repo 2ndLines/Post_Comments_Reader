@@ -43,6 +43,7 @@ import {
   createProductionOrchestrationPort,
 } from "../ops-ports.ts";
 import {
+  type DualDomainCacheRepository,
   InMemoryRedisAdapter,
   PrivateCacheForbiddenError,
   type RedisClientPort,
@@ -184,6 +185,7 @@ export interface ConvergedBffOptions {
   readonly authVerifier?: AuthVerifier;
   readonly productionPort?: ProductionOrchestrationPort;
   readonly streamSession?: SlidingWindowStreamSession;
+  readonly cacheRepo?: DualDomainCacheRepository;
   readonly erasureService?: AccountErasureService;
   readonly appleIapWebhook?: AppleIapWebhookHandler;
   readonly onboardingSamples?: readonly OnboardingSampleItem[];
@@ -197,6 +199,7 @@ export interface ConvergedBffOptions {
 export interface StartServerOptions extends ConvergedBffOptions {
   readonly host?: string;
   readonly port?: number;
+  readonly onServerListening?: (info: { readonly host: string; readonly port: number }) => void;
 }
 
 const AppleIapPayloadSchema = z
@@ -356,7 +359,7 @@ function defaultOnboardingSamplesForRegion(regionCode: RegionCode): OnboardingSa
 
 function jsonError(
   c: Context,
-  status: 400 | 401 | 402 | 403 | 409 | 429 | 503,
+  status: 400 | 401 | 402 | 403 | 404 | 409 | 429 | 503,
   errorCode: ErrorCode,
   message: string,
 ): Response {
@@ -968,13 +971,87 @@ async function handleAppleIapWebhook(
   });
 }
 
+function detectAudioContentType(payload: Uint8Array): "audio/wav" | "audio/mp4" {
+  const isRiffWave =
+    payload.byteLength >= 12 &&
+    payload[0] === 0x52 &&
+    payload[1] === 0x49 &&
+    payload[2] === 0x46 &&
+    payload[3] === 0x46 &&
+    payload[8] === 0x57 &&
+    payload[9] === 0x41 &&
+    payload[10] === 0x56 &&
+    payload[11] === 0x45;
+  return isRiffWave ? "audio/wav" : "audio/mp4";
+}
+
+async function handleStreamAudioFetch(params: {
+  readonly c: Context;
+  readonly regionCode: RegionCode;
+  readonly authVerifier: AuthVerifier;
+  readonly cacheRepo: DualDomainCacheRepository | undefined;
+}): Promise<Response> {
+  const authOutcome = await authenticateSameRegion(
+    params.c,
+    params.authVerifier,
+    params.regionCode,
+  );
+  if ("errorResponse" in authOutcome) {
+    return authOutcome.errorResponse;
+  }
+  if (params.cacheRepo === undefined) {
+    return jsonError(
+      params.c,
+      503,
+      "SERVER_TTS_UNAVAILABLE_FALLBACK",
+      "Audio cache repository not configured",
+    );
+  }
+  const cacheKey = params.c.req.param("cacheKey") ?? "";
+  if (!cacheKey) {
+    return jsonError(params.c, 404, "RESOURCE_NOT_FOUND", "Audio slice key missing");
+  }
+  try {
+    const cached = await params.cacheRepo.get({
+      cacheKey,
+      requesterAccountScopeHash: authOutcome.client.accountScopeHash,
+    });
+    if (cached === null) {
+      return jsonError(params.c, 404, "RESOURCE_NOT_FOUND", "Audio slice not found");
+    }
+    const contentType = detectAudioContentType(cached.payload);
+    const cacheControl =
+      cached.record.cacheDomain === "PUBLIC" ? "public, max-age=300" : "private, no-store";
+    return new Response(Buffer.from(cached.payload), {
+      status: 200,
+      headers: {
+        "content-type": contentType,
+        "cache-control": cacheControl,
+      },
+    });
+  } catch (err) {
+    if (err instanceof PrivateCacheForbiddenError) {
+      return jsonError(
+        params.c,
+        403,
+        "PRIVATE_CACHE_FORBIDDEN",
+        "Private audio cache access forbidden",
+      );
+    }
+    throw err;
+  }
+}
+
 export function createLocalDevBffOptions(
   overrides: LocalDevAssemblyOverrides = {},
-): ConvergedBffOptions {
+): StartServerOptions {
   const assembly = createLocalDevGatewayAssembly(overrides);
   return {
     regionCode: assembly.regionCode,
     authVerifier: assembly.clientGatewayDeps.authVerifier,
+    productionPort: assembly.productionPort,
+    streamSession: assembly.streamSession,
+    cacheRepo: assembly.cacheRepo,
     erasureService: assembly.erasureService,
     appleIapWebhook: createHmacAppleIapWebhookHandler({
       sharedSecret: assembly.appleIapSecret,
@@ -982,6 +1059,9 @@ export function createLocalDevBffOptions(
     clientGateway: assembly.clientGatewayDeps,
     readyPromise: assembly.seedPromise,
     redis: assembly.redis,
+    onServerListening: ({ host, port }) => {
+      assembly.setBaseOrigin(`http://${host}:${port}`);
+    },
     ...(overrides.nowMs !== undefined ? { nowMs: overrides.nowMs } : {}),
   };
 }
@@ -1103,6 +1183,15 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
     }),
   );
 
+  app.get(CLIENT_ROUTE_BY_ID.stream_audio_fetch.path, (c) =>
+    handleStreamAudioFetch({
+      c,
+      regionCode,
+      authVerifier,
+      cacheRepo: options.cacheRepo,
+    }),
+  );
+
   app.post(WEBHOOK_ROUTE_BY_ID.apple_iap_webhook.path, (c) =>
     handleAppleIapWebhook(c, options.appleIapWebhook),
   );
@@ -1117,7 +1206,9 @@ export function startConvergedBffServer(
   const app = createConvergedBffApp(options);
   const hostname = options.host ?? process.env.PCR_BFF_HOST ?? "127.0.0.1";
   const port = options.port ?? Number.parseInt(process.env.PCR_BFF_PORT ?? "8787", 10);
-  return serve({ fetch: app.fetch, hostname, port });
+  return serve({ fetch: app.fetch, hostname, port }, (info) => {
+    options.onServerListening?.({ host: hostname, port: info.port });
+  });
 }
 
 function isDirectEntrypoint(): boolean {

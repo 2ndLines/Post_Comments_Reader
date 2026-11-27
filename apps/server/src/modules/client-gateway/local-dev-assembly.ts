@@ -1,5 +1,10 @@
 import crypto from "node:crypto";
-import { type RegionCode, RegionCodeSchema } from "@pcr/contracts";
+import { CLIENT_ROUTE_BY_ID, type RegionCode, RegionCodeSchema } from "@pcr/contracts";
+import {
+  type ProductionOrchestrationPort,
+  createProductionOrchestrationPort,
+} from "../../ops-ports.ts";
+import { ConvergedPipelineEngine } from "../../pipeline.ts";
 import { loadRegionConfigSet } from "../../platform/config/config-loader.ts";
 import { InMemoryServerDatabase } from "../../platform/db/in-memory-db.ts";
 import {
@@ -14,11 +19,15 @@ import {
   InMemoryObjectStorage,
 } from "../../platform/storage/dual-domain-object-store.ts";
 import { AccountErasureService } from "../erasure/account-erasure-service.ts";
+import { LlmCircuitBreaker } from "../llm-substrate/index.ts";
+import { QuotaService } from "../quota/index.ts";
+import { SlidingWindowStreamSession } from "../stream-coordinator/index.ts";
 import { ClientAccountService } from "./account-service.ts";
 import { InMemoryClientContentPort } from "./content-ports.ts";
 import { DebugPasswordLoginService, DebugPasswordStore } from "./debug-password-login.ts";
 import { buildSyntheticSampleCatalog, seedLocalDevAccounts } from "./dev-seed.ts";
 import { type EmailCodeDeliveryPort, EmailCodeService } from "./email-code-service.ts";
+import { LocalDevTtsSynthesizer, type LocalTtsMode } from "./local-tts-synthesizer.ts";
 import type { ClientGatewayRouteDeps } from "./routes.ts";
 import {
   type AppleIdentityVerifierPort,
@@ -37,6 +46,8 @@ export interface LocalDevAssemblyOverrides {
   readonly regionCode?: RegionCode;
   readonly env?: NodeJS.ProcessEnv;
   readonly nowMs?: () => number;
+  readonly baseOrigin?: string;
+  readonly localTtsMode?: LocalTtsMode;
   readonly emailCodeDelivery?: EmailCodeDeliveryPort;
   readonly appleIdentityVerifier?: AppleIdentityVerifierPort;
   readonly appleIapSecret?: string;
@@ -53,6 +64,9 @@ export interface LocalDevAssemblyResult {
   readonly redis: InMemoryRedisAdapter;
   readonly kms: EnvelopeEncryptionService;
   readonly cacheRepo: DualDomainCacheRepository;
+  readonly quotaService: QuotaService;
+  readonly productionPort: ProductionOrchestrationPort;
+  readonly streamSession: SlidingWindowStreamSession;
   readonly erasureService: AccountErasureService;
   readonly sessionAuth: SessionAuthService;
   readonly emailCodeService: EmailCodeService;
@@ -62,6 +76,7 @@ export interface LocalDevAssemblyResult {
   readonly clientGatewayDeps: ClientGatewayRouteDeps;
   readonly appleIapSecret: string;
   readonly seedPromise: Promise<void>;
+  readonly setBaseOrigin: (origin: string) => void;
 }
 
 function resolveRegion(explicit: RegionCode | undefined, env: NodeJS.ProcessEnv): RegionCode {
@@ -196,6 +211,55 @@ export function createLocalDevGatewayAssembly(
   });
 
   const contentPort = new InMemoryClientContentPort(buildSyntheticSampleCatalog());
+  let currentBaseOrigin = (overrides.baseOrigin ?? "http://127.0.0.1:8787").replace(/\/+$/, "");
+  const setBaseOrigin = (origin: string): void => {
+    const trimmed = origin.trim().replace(/\/+$/, "");
+    if (trimmed.length > 0) {
+      currentBaseOrigin = trimmed;
+    }
+  };
+
+  const quotaService = new QuotaService({
+    db,
+    vendorPricing: regionConfig.vendorPricing,
+    creditRates: regionConfig.creditRates,
+    quotasConfig: regionConfig.quotas,
+    priceVersion: `price-v${regionConfig.vendorPricing.schema_version}`,
+    rateVersion,
+    nowMs,
+  });
+  const circuitBreaker = new LlmCircuitBreaker({ cbFailThreshold: 3, cbCoolMs: 30_000, nowMs });
+  const pipelineEngine = new ConvergedPipelineEngine({
+    voicesConfig: regionConfig.voices,
+    cacheRepo,
+    circuitBreaker,
+    nowMs,
+  });
+  const productionPort = createProductionOrchestrationPort({
+    callerSource: "prod_client",
+    engine: pipelineEngine,
+  });
+  const localSynthesizer = new LocalDevTtsSynthesizer({
+    env,
+    ...(overrides.localTtsMode !== undefined ? { mode: overrides.localTtsMode } : {}),
+  });
+  const audioRouteTemplate = CLIENT_ROUTE_BY_ID.stream_audio_fetch.path;
+  const streamSession = new SlidingWindowStreamSession({
+    db,
+    cacheRepo,
+    quotaService,
+    voicesConfig: regionConfig.voices,
+    synthesizer: localSynthesizer,
+    regionCode,
+    windowAheadSec: regionConfig.runtime.window_ahead_sec,
+    maxAheadUtterances: regionConfig.runtime.ahead_max_utterances,
+    resumeTtlSec: regionConfig.runtime.resume_ttl_sec,
+    defaultAudioCodecProfile: "pcm_s16le_24k_mono",
+    resolveStreamUrl: async (record) =>
+      `${currentBaseOrigin}${audioRouteTemplate.replace(":cacheKey", encodeURIComponent(record.cacheKey))}`,
+    nowMs,
+  });
+
   const debugPasswordStore = new DebugPasswordStore();
   const debugPasswordLogin = cfg.enableDebugPasswordLogin
     ? new DebugPasswordLoginService(debugPasswordStore, sessionAuth)
@@ -222,6 +286,9 @@ export function createLocalDevGatewayAssembly(
     redis,
     kms,
     cacheRepo,
+    quotaService,
+    productionPort,
+    streamSession,
     erasureService,
     sessionAuth,
     emailCodeService,
@@ -231,5 +298,6 @@ export function createLocalDevGatewayAssembly(
     clientGatewayDeps,
     appleIapSecret: cfg.appleIapSecret,
     seedPromise,
+    setBaseOrigin,
   };
 }

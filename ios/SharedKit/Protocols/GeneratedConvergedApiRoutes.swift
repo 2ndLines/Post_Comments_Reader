@@ -53,6 +53,7 @@ public enum ConvergedApiRoute: String, CaseIterable, Sendable {
   case feedPostCanonical = "/v3/feed/posts/:postId/canonical"
   case onboardingSamples = "/v3/onboarding/samples"
   case streamsOrchestrate = "/v3/streams/orchestrate"
+  case streamAudioFetch = "/v3/streams/audio/:cacheKey"
 
   private static let methodsByRoute: [ConvergedApiRoute: String] = [
     .authEmailCodeSend: "POST",
@@ -69,6 +70,7 @@ public enum ConvergedApiRoute: String, CaseIterable, Sendable {
     .feedPostCanonical: "GET",
     .onboardingSamples: "GET",
     .streamsOrchestrate: "POST",
+    .streamAudioFetch: "GET",
   ]
 
   private static let hmacRoutes: Set<ConvergedApiRoute> = [

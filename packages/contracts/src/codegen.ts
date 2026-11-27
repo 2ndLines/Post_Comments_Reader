@@ -94,6 +94,9 @@ import {
   QuotaExhaustedHandoverEventSchema,
   ResumeCursorSchema,
   SessionMetaEventSchema,
+  SessionOpenedEventSchema,
+  StreamCompleteEventSchema,
+  StreamErrorEventSchema,
   StreamEventUnionSchema,
   UtteranceReadyEventSchema,
   VideoChapterDescriptorSchema,
@@ -152,6 +155,7 @@ const COMPONENT_SCHEMA_ENTRIES: readonly (readonly [string, AnyZodSchema])[] = [
   ["OrchestrateStreamRequest", OrchestrateStreamRequestSchema],
   ["AudioDescriptor", AudioDescriptorSchema],
   ["OverrideRejectedReason", OverrideRejectedReasonSchema],
+  ["SessionOpenedEvent", SessionOpenedEventSchema],
   ["SessionMetaEvent", SessionMetaEventSchema],
   ["ChapterOpenEvent", ChapterOpenEventSchema],
   ["UtteranceReadyEvent", UtteranceReadyEventSchema],
@@ -160,6 +164,8 @@ const COMPONENT_SCHEMA_ENTRIES: readonly (readonly [string, AnyZodSchema])[] = [
   ["MeteringCheckpointEvent", MeteringCheckpointEventSchema],
   ["HandoverUnit", HandoverUnitSchema],
   ["QuotaExhaustedHandoverEvent", QuotaExhaustedHandoverEventSchema],
+  ["StreamCompleteEvent", StreamCompleteEventSchema],
+  ["StreamErrorEvent", StreamErrorEventSchema],
   ["StreamEvent", StreamEventUnionSchema],
   ["OnboardingSampleItem", OnboardingSampleItemSchema],
   ["OnboardingSamplesResponse", OnboardingSamplesResponseSchema],
@@ -243,6 +249,9 @@ function toOpenApiPath(routePath: string): string {
 function resolveResponseMediaType(route: ApiRouteSpec, schemaName: string): OpenApiSchemaObject {
   if (route.responseContentType === "text/event-stream") {
     return { "text/event-stream": { schema: schemaRef(schemaName) } };
+  }
+  if (route.responseContentType === "application/octet-stream") {
+    return { "application/octet-stream": { schema: { type: "string", format: "binary" } } };
   }
   return jsonContent(schemaName);
 }

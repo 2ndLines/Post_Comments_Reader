@@ -834,6 +834,55 @@
         }
       }
     },
+    "/v3/streams/audio/{cacheKey}": {
+      "get": {
+        "operationId": "stream_audio_fetch",
+        "summary": "Fetch region-bound verified audio slice bytes for active playback",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v3/webhooks/apple-iap": {
       "post": {
         "operationId": "apple_iap_webhook",
@@ -7244,6 +7293,62 @@
           "SOURCE_LANG_TIER3_UNSUPPORTED_FOR_AUDIO"
         ]
       },
+      "SessionOpenedEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "const": "session_opened"
+          },
+          "ephemeral_task_id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "controller_epoch": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "demand_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "support_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "region_code": {
+            "$ref": "#/components/schemas/RegionCode"
+          },
+          "detected_source_lang": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 16
+          },
+          "effective_target_lang": {
+            "$ref": "#/components/schemas/TargetLanguageCode"
+          },
+          "need_translation": {
+            "type": "boolean"
+          },
+          "effective_cache_domain": {
+            "$ref": "#/components/schemas/CacheDomain"
+          }
+        },
+        "required": [
+          "event",
+          "ephemeral_task_id",
+          "controller_epoch",
+          "demand_revision",
+          "support_code",
+          "region_code",
+          "detected_source_lang",
+          "effective_target_lang",
+          "need_translation",
+          "effective_cache_domain"
+        ]
+      },
       "SessionMetaEvent": {
         "type": "object",
         "additionalProperties": false,
@@ -7592,8 +7697,92 @@
           "handover_units"
         ]
       },
+      "StreamCompleteEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "const": "stream_complete"
+          },
+          "ephemeral_task_id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64
+          },
+          "controller_epoch": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "demand_revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "resume_cursor": {
+            "$ref": "#/components/schemas/ResumeCursor"
+          },
+          "support_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "emitted_utterance_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "event",
+          "ephemeral_task_id",
+          "controller_epoch",
+          "demand_revision",
+          "resume_cursor",
+          "support_code",
+          "emitted_utterance_count"
+        ]
+      },
+      "StreamErrorEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "const": "stream_error"
+          },
+          "error_code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "support_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "controller_epoch": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "demand_revision": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "event",
+          "error_code",
+          "message",
+          "support_code",
+          "controller_epoch",
+          "demand_revision"
+        ]
+      },
       "StreamEvent": {
         "oneOf": [
+          {
+            "$ref": "#/components/schemas/SessionOpenedEvent"
+          },
           {
             "$ref": "#/components/schemas/SessionMetaEvent"
           },
@@ -7611,6 +7800,12 @@
           },
           {
             "$ref": "#/components/schemas/QuotaExhaustedHandoverEvent"
+          },
+          {
+            "$ref": "#/components/schemas/StreamCompleteEvent"
+          },
+          {
+            "$ref": "#/components/schemas/StreamErrorEvent"
           }
         ],
         "discriminator": {

@@ -19,6 +19,7 @@ import {
   type WindowPausedEvent,
 } from "@pcr/contracts";
 import {
+  type CacheIndexRecord,
   PrivateCacheForbiddenError,
   type ServerDatabasePort,
   type StreamSessionRecord,
@@ -106,6 +107,11 @@ export interface UtteranceSynthesizerPort {
   synthesize(input: UtteranceSynthesizeInput): Promise<UtteranceSynthesizeOutput>;
 }
 
+export type StreamSliceUrlResolver = (
+  record: CacheIndexRecord,
+  requesterAccountScopeHash: string | null,
+) => Promise<string>;
+
 export interface SlidingWindowStreamCoordinatorDeps {
   readonly db: ServerDatabasePort;
   readonly cacheRepo: DualDomainCacheRepository;
@@ -118,6 +124,7 @@ export interface SlidingWindowStreamCoordinatorDeps {
   readonly resumeTtlSec: number;
   readonly defaultAudioCodecProfile?: string;
   readonly providerModelMap?: Readonly<Record<string, string>>;
+  readonly resolveStreamUrl?: StreamSliceUrlResolver;
   readonly nowMs?: () => number;
 }
 
@@ -511,6 +518,7 @@ export class SlidingWindowStreamCoordinator {
   readonly #resumeTtlSec: number;
   readonly #defaultAudioCodecProfile: string;
   readonly #providerModelMap: Readonly<Record<string, string>>;
+  readonly #resolveStreamUrl: StreamSliceUrlResolver | undefined;
   readonly #nowMs: () => number;
   readonly #activeControllers = new Map<string, AbortController>();
 
@@ -526,6 +534,7 @@ export class SlidingWindowStreamCoordinator {
     this.#resumeTtlSec = Math.max(60, deps.resumeTtlSec);
     this.#defaultAudioCodecProfile = deps.defaultAudioCodecProfile ?? DEFAULT_AUDIO_CODEC_PROFILE;
     this.#providerModelMap = { ...DEFAULT_PROVIDER_MODELS, ...(deps.providerModelMap ?? {}) };
+    this.#resolveStreamUrl = deps.resolveStreamUrl;
     this.#nowMs = deps.nowMs ?? (() => Date.now());
   }
 
@@ -893,10 +902,11 @@ export class SlidingWindowStreamCoordinator {
       },
     );
 
-    const streamUrl = await this.#cacheRepo.getPresignedObjectUrl(
-      cacheResult.record,
-      req.effectiveCacheDomain === "PRIVATE" ? req.accountScopeHash : null,
-    );
+    const requesterScopeHash = req.effectiveCacheDomain === "PRIVATE" ? req.accountScopeHash : null;
+    const streamUrl =
+      this.#resolveStreamUrl !== undefined
+        ? await this.#resolveStreamUrl(cacheResult.record, requesterScopeHash)
+        : await this.#cacheRepo.getPresignedObjectUrl(cacheResult.record, requesterScopeHash);
     const resolvedProviderId = cacheResult.record.providerId;
     const resolvedModelId =
       synthOutput !== null

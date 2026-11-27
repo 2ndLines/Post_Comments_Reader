@@ -51,7 +51,10 @@ export interface ApiRouteSpec {
   readonly debugOnly?: boolean;
   readonly requestSchema?: AnyZodSchema;
   readonly responseSchema: AnyZodSchema;
-  readonly responseContentType?: "application/json" | "text/event-stream";
+  readonly responseContentType?:
+    | "application/json"
+    | "text/event-stream"
+    | "application/octet-stream";
 }
 
 export const GenericJsonPayloadSchema = z.object({});
@@ -390,6 +393,16 @@ export const CLIENT_API_ROUTES = [
     requestSchema: OrchestrateStreamRequestSchema,
     responseSchema: StreamEventUnionSchema,
     responseContentType: "text/event-stream",
+  },
+  {
+    id: "stream_audio_fetch",
+    method: "GET",
+    path: "/v3/streams/audio/:cacheKey",
+    summary: "Fetch region-bound verified audio slice bytes for active playback",
+    auth: "bearer",
+    hmacRequired: false,
+    responseSchema: GenericJsonPayloadSchema,
+    responseContentType: "application/octet-stream",
   },
 ] as const satisfies readonly ApiRouteSpec[];
 

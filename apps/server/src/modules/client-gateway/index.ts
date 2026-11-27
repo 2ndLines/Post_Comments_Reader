@@ -31,6 +31,13 @@ export {
   createLocalDevGatewayAssembly,
 } from "./local-dev-assembly.ts";
 export {
+  LocalDevTtsSynthesizer,
+  type LocalDevTtsSynthesizerOptions,
+  type LocalTtsMode,
+  buildToneWavBuffer,
+  resolveLocalTtsMode,
+} from "./local-tts-synthesizer.ts";
+export {
   type ClientGatewayRouteDeps,
   authenticateSameRegion,
   extractBearerToken,

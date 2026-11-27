@@ -125,6 +125,49 @@ describe("@pcr/contracts Zod schema invariants", () => {
     };
     expect(StreamEventSchema.safeParse(validUtterance).success).toBe(true);
 
+    expect(
+      StreamEventSchema.safeParse({
+        event: "session_opened",
+        ephemeral_task_id: "tsk_abc12345",
+        controller_epoch: 1,
+        demand_revision: 1,
+        support_code: "SUP-1234-ABC",
+        region_code: "Global-Region",
+        detected_source_lang: "en-US",
+        effective_target_lang: "zh-CN",
+        need_translation: true,
+        effective_cache_domain: "PUBLIC",
+      }).success,
+    ).toBe(true);
+
+    expect(
+      StreamEventSchema.safeParse({
+        event: "stream_complete",
+        ephemeral_task_id: "tsk_abc12345",
+        controller_epoch: 1,
+        demand_revision: 1,
+        resume_cursor: {
+          ephemeral_task_id: "tsk_abc12345",
+          last_ack_utterance_seq: 3,
+          controller_epoch: 1,
+          demand_revision: 1,
+        },
+        support_code: "SUP-1234-ABC",
+        emitted_utterance_count: 3,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      StreamEventSchema.safeParse({
+        event: "stream_error",
+        error_code: "SERVER_TTS_UNAVAILABLE_FALLBACK",
+        message: "Stream orchestration failed",
+        support_code: "SUP-1234-ABC",
+        controller_epoch: 1,
+        demand_revision: 1,
+      }).success,
+    ).toBe(true);
+
     const leakedVerbatim = {
       ...validUtterance,
       translated_tts_text: "Leaked verbatim text",
@@ -387,7 +430,7 @@ describe("@pcr/contracts codegen synchronization", () => {
       seenMethodPaths.add(mp);
     }
 
-    expect(CLIENT_API_ROUTES.length).toBe(14);
+    expect(CLIENT_API_ROUTES.length).toBe(15);
     assertPrefixGroup(CLIENT_API_ROUTES, ["/v3/"]);
     assertPrefixGroup(WEBHOOK_API_ROUTES, ["/v3/webhooks/"]);
     expect(ADMIN_API_ROUTES.length).toBe(26);
@@ -418,6 +461,7 @@ describe("@pcr/contracts codegen synchronization", () => {
     };
     expect(parsedOpenApi.openapi).toBe("3.1.0");
     expect(Object.keys(parsedOpenApi.paths)).toContain("/v3/streams/orchestrate");
+    expect(Object.keys(parsedOpenApi.paths)).toContain("/v3/streams/audio/{cacheKey}");
     expect(Object.keys(parsedOpenApi.paths)).not.toContain("/admin/v2/auth/passkey");
     expect(Object.keys(parsedOpenApi.paths)).not.toContain("/testbench/v1/runs");
     for (const route of ALL_CONTRACT_ROUTES) {

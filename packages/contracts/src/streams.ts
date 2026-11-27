@@ -4,9 +4,11 @@ import {
   DensityTierSchema,
   EarconCueSchema,
   EmotionTagSchema,
+  ErrorCodeSchema,
   MediaOnlyTypeSchema,
   PerPostOverrideSchema,
   PlaybackStyleSchema,
+  RegionCodeSchema,
   Sha256HexSchema,
   TargetLanguageCodeSchema,
   UnitKindSchema,
@@ -200,13 +202,57 @@ export const QuotaExhaustedHandoverEventSchema = z
   .strict();
 export type QuotaExhaustedHandoverEvent = z.infer<typeof QuotaExhaustedHandoverEventSchema>;
 
+export const SessionOpenedEventSchema = z
+  .object({
+    event: z.literal("session_opened"),
+    ephemeral_task_id: z.string().min(8).max(64),
+    controller_epoch: z.number().int().min(1),
+    demand_revision: z.number().int().min(1),
+    support_code: z.string().min(1).max(64),
+    region_code: RegionCodeSchema,
+    detected_source_lang: z.string().min(2).max(16),
+    effective_target_lang: TargetLanguageCodeSchema,
+    need_translation: z.boolean(),
+    effective_cache_domain: CacheDomainSchema,
+  })
+  .strict();
+export type SessionOpenedEvent = z.infer<typeof SessionOpenedEventSchema>;
+
+export const StreamCompleteEventSchema = z
+  .object({
+    event: z.literal("stream_complete"),
+    ephemeral_task_id: z.string().min(8).max(64),
+    controller_epoch: z.number().int().min(1),
+    demand_revision: z.number().int().min(1),
+    resume_cursor: ResumeCursorSchema,
+    support_code: z.string().min(1).max(64),
+    emitted_utterance_count: z.number().int().min(0),
+  })
+  .strict();
+export type StreamCompleteEvent = z.infer<typeof StreamCompleteEventSchema>;
+
+export const StreamErrorEventSchema = z
+  .object({
+    event: z.literal("stream_error"),
+    error_code: ErrorCodeSchema,
+    message: z.string().min(1).max(500),
+    support_code: z.string().min(1).max(64),
+    controller_epoch: z.number().int().min(1),
+    demand_revision: z.number().int().min(1),
+  })
+  .strict();
+export type StreamErrorEvent = z.infer<typeof StreamErrorEventSchema>;
+
 export const StreamEventUnionSchema = z.discriminatedUnion("event", [
+  SessionOpenedEventSchema,
   SessionMetaEventSchema,
   ChapterOpenEventSchema,
   UtteranceReadyEventSchema,
   WindowPausedEventSchema,
   MeteringCheckpointEventSchema,
   QuotaExhaustedHandoverEventSchema,
+  StreamCompleteEventSchema,
+  StreamErrorEventSchema,
 ]);
 
 function validateUtteranceInvariants(event: UtteranceReadyEvent, ctx: z.RefinementCtx): void {
