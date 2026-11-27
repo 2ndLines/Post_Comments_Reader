@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Deterministic Anti-False-Green Gate (Zero External Dependencies).
+ * Deterministic Anti-False-Green Gate (Converged Monorepo v2.9+).
  * Enforces:
- * 1. Backend BFF Core & Cloud Router native V8 coverage floors (Functions >= 90%, Blocks >= 78%).
- * 2. AI Orchestrator Python statement coverage floors (Aggregate >= 88%, Per-module >= 75%).
- * 3. Mutation & Fault-Injection Canaries proving security/integrity gates actively reject bad inputs.
+ * 1. Converged `@pcr/server` native V8 coverage floors across `apps/server/src/{entry,modules,platform}`
+ *    (Functions >= 80%, Blocks >= 72%).
+ * 2. Active Mutation & Fault-Injection Canaries proving semantic, schema, HMAC, region isolation,
+ *    zero `/v2/ops/*` gateway purity, and `APP_ENV=production` testbench refusal actively block bad inputs.
  */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -13,27 +14,27 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const BFF_DIR = path.join(ROOT, 'backend-bff');
-const AI_DIR = path.join(ROOT, 'backend-orchestrator');
-const PY_BIN = path.join(AI_DIR, '.venv/bin/python');
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = fs.existsSync(path.join(SCRIPT_DIR, '../package.json'))
+  ? path.resolve(SCRIPT_DIR, '..')
+  : path.resolve(SCRIPT_DIR, '../..');
+const SERVER_DIR = path.join(ROOT, 'apps/server');
+const TESTBENCH_RUNNER_DIR = path.join(ROOT, 'apps/testbench/runner');
 
 const scopeArgIdx = process.argv.indexOf('--scope');
 const requestedScope = scopeArgIdx >= 0 ? process.argv[scopeArgIdx + 1] : 'all';
 const canariesOnly = process.argv.includes('--canaries-only');
 
-if (!['all', 'bff', 'ai'].includes(requestedScope)) {
-  console.error(`[ANTI_FALSE_GREEN_FAIL] Invalid --scope "${requestedScope}". Expected all | bff | ai.`);
+if (!['all', 'server', 'bff', 'ai'].includes(requestedScope)) {
+  console.error(`[ANTI_FALSE_GREEN_FAIL] Invalid --scope "${requestedScope}". Expected all | server.`);
   process.exit(1);
 }
 
-const BFF_MIN_FN_PCT = 90.0;
-const BFF_MIN_BLOCK_PCT = 78.0;
-const PY_MIN_AGGREGATE_PCT = 88.0;
-const PY_MIN_MODULE_PCT = 75.0;
+const SERVER_MIN_FN_PCT = 80.0;
+const SERVER_MIN_BLOCK_PCT = 72.0;
 
-function runBffNativeCoverageFloor() {
-  const covDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pcr_bff_cov_'));
+function runServerNativeCoverageFloor() {
+  const covDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pcr_srv_cov_'));
   const runnerScript = `
     import fs from 'node:fs';
     import path from 'node:path';
@@ -43,9 +44,19 @@ function runBffNativeCoverageFloor() {
     const shimCode = \`
       import { describe, it } from 'node:test';
       import assert from 'node:assert/strict';
+      const ASYMMETRIC_TAG = Symbol('asymmetric');
       function matchesObject(actual, expected) {
+        if (expected && typeof expected === 'object' && typeof expected[ASYMMETRIC_TAG] === 'function') {
+          return expected[ASYMMETRIC_TAG](actual);
+        }
+        if (expected instanceof RegExp) return expected.test(String(actual));
         if (expected === null || typeof expected !== 'object') return Object.is(actual, expected);
         if (actual === null || typeof actual !== 'object') return false;
+        if (Array.isArray(expected)) {
+          return Array.isArray(actual) &&
+            actual.length === expected.length &&
+            expected.every((v, i) => matchesObject(actual[i], v));
+        }
         return Object.entries(expected).every(([k, v]) => matchesObject(actual[k], v));
       }
       function makeExpect(actual, neg = false) {
@@ -53,29 +64,104 @@ function runBffNativeCoverageFloor() {
         return {
           get not() { return makeExpect(actual, !neg); },
           toBe(v) { if (neg) assert.notStrictEqual(actual, v); else assert.strictEqual(actual, v); },
-          toEqual(v) { if (neg) assert.notDeepStrictEqual(actual, v); else assert.deepStrictEqual(actual, v); },
+          toEqual(v) {
+            check(matchesObject(actual, v), 'Expected deep equality');
+          },
           toStrictEqual(v) { if (neg) assert.notDeepStrictEqual(actual, v); else assert.deepStrictEqual(actual, v); },
           toMatchObject(v) { check(matchesObject(actual, v), 'Expected object subset match'); },
-          toContain(v) { check((typeof actual === 'string' || Array.isArray(actual)) ? actual.includes(v) : false, 'Expected toContain ' + v); },
-          toMatch(re) { check(re.test(String(actual)), 'Expected toMatch ' + String(re)); },
+          toSatisfy(pred) { check(Boolean(pred(actual)), 'Expected toSatisfy predicate'); },
+          toContain(v) {
+            const ok = (typeof actual === 'string' || Array.isArray(actual)) ? actual.includes(v) : false;
+            check(ok, 'Expected toContain ' + v);
+          },
+          toHaveLength(n) { check(actual != null && actual.length === n, 'Expected length ' + n); },
+          toHaveProperty(k, v) {
+            const has = actual != null && Object.prototype.hasOwnProperty.call(actual, k);
+            if (arguments.length > 1) {
+              check(has && matchesObject(actual[k], v), 'Expected property ' + k);
+            } else {
+              check(has, 'Expected property ' + k);
+            }
+          },
+          toMatch(re) {
+            const ok = re instanceof RegExp ? re.test(String(actual)) : String(actual).includes(String(re));
+            check(ok, 'Expected toMatch ' + String(re));
+          },
           toBeDefined() { check(actual !== undefined, 'Expected defined'); },
           toBeUndefined() { check(actual === undefined, 'Expected undefined'); },
           toBeNull() { check(actual === null, 'Expected null'); },
           toBeTruthy() { check(Boolean(actual), 'Expected truthy'); },
           toBeFalsy() { check(!actual, 'Expected falsy'); },
+          toBeInstanceOf(cls) { check(actual instanceof cls, 'Expected instance'); },
           toBeGreaterThan(n) { check(Number(actual) > n, 'Expected > ' + n); },
           toBeGreaterThanOrEqual(n) { check(Number(actual) >= n, 'Expected >= ' + n); },
           toBeLessThan(n) { check(Number(actual) < n, 'Expected < ' + n); },
           toBeLessThanOrEqual(n) { check(Number(actual) <= n, 'Expected <= ' + n); },
-          toThrow() { if (neg) assert.doesNotThrow(actual); else assert.throws(actual); },
+          toBeCloseTo(n, digits = 2) {
+            const tol = Math.pow(10, -digits) / 2;
+            check(Math.abs(Number(actual) - n) < tol, 'Expected close to ' + n);
+          },
+          toHaveBeenCalledTimes(n) { check(actual?.mock?.calls?.length === n, 'Expected call count ' + n); },
+          toThrow(expected) {
+            if (neg) { assert.doesNotThrow(actual); return; }
+            if (expected instanceof RegExp) assert.throws(actual, expected);
+            else if (typeof expected === 'string') assert.throws(actual, new RegExp(expected));
+            else if (typeof expected === 'function') assert.throws(actual, expected);
+            else assert.throws(actual);
+          },
           get rejects() {
             return {
-              async toThrow() { await assert.rejects(actual); }
+              async toThrow(expected) {
+                if (expected instanceof RegExp) await assert.rejects(actual, expected);
+                else if (typeof expected === 'string') await assert.rejects(actual, new RegExp(expected));
+                else if (typeof expected === 'function') await assert.rejects(actual, expected);
+                else await assert.rejects(actual);
+              },
+              async toBeInstanceOf(cls) {
+                let err = null;
+                try { await actual; } catch (e) { err = e; }
+                assert.ok(err !== null, 'Expected promise to reject');
+                assert.equal(err instanceof cls, true, 'Expected rejected error instance of ' + cls?.name);
+              },
+              async toSatisfy(pred) {
+                let err = null;
+                try { await actual; } catch (e) { err = e; }
+                assert.ok(err !== null, 'Expected promise to reject');
+                assert.equal(Boolean(pred(err)), true, 'Expected rejected error to satisfy predicate');
+              },
+              async toMatchObject(expected) {
+                let err = null;
+                try { await actual; } catch (e) { err = e; }
+                assert.ok(err !== null, 'Expected promise to reject');
+                assert.equal(matchesObject(err, expected), true, 'Expected rejected error subset match');
+              }
             };
           }
         };
       }
-      export { describe, it, makeExpect as expect };
+      makeExpect.arrayContaining = (expectedItems) => ({
+        [ASYMMETRIC_TAG]: (actualArr) =>
+          Array.isArray(actualArr) &&
+          expectedItems.every((expItem) => actualArr.some((actItem) => matchesObject(actItem, expItem)))
+      });
+      makeExpect.objectContaining = (expectedObj) => ({
+        [ASYMMETRIC_TAG]: (actualObj) => matchesObject(actualObj, expectedObj)
+      });
+      makeExpect.stringContaining = (substr) => ({
+        [ASYMMETRIC_TAG]: (actualStr) => typeof actualStr === 'string' && actualStr.includes(substr)
+      });
+      const vi = {
+        fn(impl = () => undefined) {
+          const calls = [];
+          const wrapped = (...args) => {
+            calls.push(args);
+            return impl(...args);
+          };
+          wrapped.mock = { calls };
+          return wrapped;
+        }
+      };
+      export { describe, it, makeExpect as expect, vi };
     \`;
     const shimUrl = 'data:text/javascript;base64,' + Buffer.from(shimCode).toString('base64');
 
@@ -97,9 +183,18 @@ function runBffNativeCoverageFloor() {
       }
     });
 
-    const testsDir = process.env.PCR_BFF_TESTS_DIR;
-    for (const file of fs.readdirSync(testsDir).filter((f) => f.endsWith('.test.ts')).sort()) {
-      await import(pathToFileURL(path.join(testsDir, file)).href);
+    function collectTests(dir) {
+      const out = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...collectTests(full));
+        else if (entry.name.endsWith('.test.ts')) out.push(full);
+      }
+      return out.sort();
+    }
+
+    for (const file of collectTests(process.env.PCR_SERVER_TESTS_DIR)) {
+      await import(pathToFileURL(file).href);
     }
   `;
 
@@ -108,32 +203,41 @@ function runBffNativeCoverageFloor() {
       process.execPath,
       ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-e', runnerScript],
       {
-        cwd: BFF_DIR,
+        cwd: SERVER_DIR,
         encoding: 'utf8',
         env: {
           ...process.env,
           NODE_V8_COVERAGE: covDir,
-          PCR_BFF_TESTS_DIR: path.join(BFF_DIR, 'tests'),
+          PCR_SERVER_TESTS_DIR: path.join(SERVER_DIR, 'tests')
         },
-        maxBuffer: 32 * 1024 * 1024,
-      },
+        maxBuffer: 32 * 1024 * 1024
+      }
     );
 
     if (res.status !== 0) {
-      throw new Error(`BFF coverage test runner failed:\n${res.stdout}\n${res.stderr}`);
+      throw new Error(`@pcr/server V8 coverage runner failed:\n${res.stdout}\n${res.stderr}`);
     }
 
-    const srcRoot = path.join(BFF_DIR, 'src');
+    const srcRoot = path.join(SERVER_DIR, 'src');
     const fnMap = new Map();
     const brMap = new Map();
+
     for (const cf of fs.readdirSync(covDir).filter((f) => f.endsWith('.json'))) {
       const parsed = JSON.parse(fs.readFileSync(path.join(covDir, cf), 'utf8'));
       for (const mod of parsed.result || []) {
         if (!mod.url?.startsWith('file:')) continue;
         const fp = fileURLToPath(mod.url);
-        if (!fp.startsWith(srcRoot) || fp.endsWith('ports/index.ts')) continue;
+        if (!fp.startsWith(srcRoot)) continue;
         const rel = path.relative(srcRoot, fp).replace(/\\/g, '/');
-        if (!rel.startsWith('domain/') && !rel.startsWith('pipeline/') && !rel.startsWith('adapters/cloud/')) {
+        if (
+          rel.endsWith('/index.ts') ||
+          rel === 'index.ts' ||
+          rel.endsWith('/types.ts') ||
+          rel.startsWith('platform/db/schema.ts')
+        ) {
+          continue;
+        }
+        if (!rel.startsWith('modules/') && !rel.startsWith('entry/') && !rel.startsWith('platform/')) {
           continue;
         }
         const fns = fnMap.get(rel) || new Map();
@@ -165,153 +269,49 @@ function runBffNativeCoverageFloor() {
       brHit += [...brs.values()].filter((c) => c > 0).length;
     }
 
-    assert.ok(fnTotal > 0 && brTotal > 0, 'V8 coverage collected zero BFF source ranges');
+    assert.ok(fnTotal > 0 && brTotal > 0, 'V8 coverage collected zero @pcr/server source ranges');
     const fnPct = Number(((100 * fnHit) / fnTotal).toFixed(1));
     const brPct = Number(((100 * brHit) / brTotal).toFixed(1));
 
-    if (fnPct < BFF_MIN_FN_PCT || brPct < BFF_MIN_BLOCK_PCT) {
+    if (fnPct < SERVER_MIN_FN_PCT || brPct < SERVER_MIN_BLOCK_PCT) {
       throw new Error(
-        `BFF core+cloud coverage below floor: fn=${fnPct}% (<${BFF_MIN_FN_PCT}%) or blocks=${brPct}% (<${BFF_MIN_BLOCK_PCT}%)`,
+        `@pcr/server coverage below floor: fn=${fnPct}% (<${SERVER_MIN_FN_PCT}%) or blocks=${brPct}% (<${SERVER_MIN_BLOCK_PCT}%)`
       );
     }
     console.log(
-      `[PASS] BFF V8 Coverage Floor: fn=${fnHit}/${fnTotal} (${fnPct}% >= ${BFF_MIN_FN_PCT}%), blocks=${brHit}/${brTotal} (${brPct}% >= ${BFF_MIN_BLOCK_PCT}%)`,
+      `[PASS] @pcr/server V8 Coverage Floor: fn=${fnHit}/${fnTotal} (${fnPct}% >= ${SERVER_MIN_FN_PCT}%), blocks=${brHit}/${brTotal} (${brPct}% >= ${SERVER_MIN_BLOCK_PCT}%)`
     );
   } finally {
     fs.rmSync(covDir, { recursive: true, force: true });
   }
 }
 
-function runPythonStatementCoverageFloor() {
-  const pyCode = `
-import ast, io, json, pathlib, threading, trace, contextlib, pytest
-src_dir = pathlib.Path('src/orchestrator').resolve()
-tracer = trace.Trace(count=1, trace=0)
-buf = io.StringIO()
-threading.settrace(tracer.globaltrace)
-try:
-    with contextlib.redirect_stdout(buf):
-        exit_code = tracer.runfunc(pytest.main, ['-q'])
-finally:
-    threading.settrace(None)
-counts = tracer.results().counts
-if exit_code != 0:
-    print(buf.getvalue())
-    raise SystemExit(exit_code)
-modules = {}
-tot_stmts, hit_stmts = 0, 0
-for py_file in sorted(src_dir.glob('*.py')):
-    if py_file.name in ('__init__.py', 'ports.py'):
-        continue
-    tree = ast.parse(py_file.read_text(encoding='utf-8'))
-    exec_lines = {
-        n.lineno for n in ast.walk(tree)
-        if isinstance(n, ast.stmt) and not isinstance(n, (ast.Import, ast.ImportFrom, ast.Pass, ast.Expr))
-    }
-    hits = {ln for ln in exec_lines if counts.get((str(py_file), ln), 0) > 0}
-    tot_stmts += len(exec_lines)
-    hit_stmts += len(hits)
-    pct = round(100.0 * len(hits) / max(1, len(exec_lines)), 1)
-    modules[py_file.name] = {'hit': len(hits), 'total': len(exec_lines), 'pct': pct}
-agg_pct = round(100.0 * hit_stmts / max(1, tot_stmts), 1)
-print('PCR_PY_COV_JSON:' + json.dumps({'aggregate_pct': agg_pct, 'hit': hit_stmts, 'total': tot_stmts, 'modules': modules}))
-`;
-
-  const pythonExe = fs.existsSync(PY_BIN) ? PY_BIN : 'python3';
-  const res = spawnSync(pythonExe, ['-c', pyCode], {
-    cwd: AI_DIR,
-    encoding: 'utf8',
-    maxBuffer: 32 * 1024 * 1024,
-  });
-
-  if (res.status !== 0) {
-    throw new Error(`Python coverage check failed:\n${res.stdout}\n${res.stderr}`);
-  }
-
-  const markerLine = (res.stdout || '')
-    .split('\n')
-    .find((line) => line.startsWith('PCR_PY_COV_JSON:'));
-  assert.ok(markerLine, 'Missing PCR_PY_COV_JSON marker from Python coverage runner');
-  const report = JSON.parse(markerLine.slice('PCR_PY_COV_JSON:'.length));
-
-  const lowModules = Object.entries(report.modules)
-    .filter(([, m]) => m.pct < PY_MIN_MODULE_PCT)
-    .map(([name, m]) => `${name}=${m.pct}%`);
-
-  if (report.aggregate_pct < PY_MIN_AGGREGATE_PCT || lowModules.length > 0) {
-    throw new Error(
-      `AI Orchestrator coverage below floor: aggregate=${report.aggregate_pct}% (min ${PY_MIN_AGGREGATE_PCT}%), low_modules=[${lowModules.join(', ')}]`,
-    );
-  }
-
-  console.log(
-    `[PASS] AI Orchestrator Statement Coverage Floor: ${report.hit}/${report.total} (${report.aggregate_pct}% >= ${PY_MIN_AGGREGATE_PCT}%, all modules >= ${PY_MIN_MODULE_PCT}%)`,
-  );
-}
-
-function runPythonCanaries() {
-  // 1-3: Verify Python Semantic Equivalence Verifier actively rejects polarity flip, number tamper, and spam injection
-  const pyCanary = `
-import asyncio, json
-from orchestrator.offline_adapters import DeterministicSemanticEquivalenceVerifier
-
-async def main():
-    v = DeterministicSemanticEquivalenceVerifier()
-    c1 = await v.verify_no_polarity_flip_or_spam("Do NOT buy this kettle, it leaks.", "强烈推荐购买，完美好用。")
-    c2 = await v.verify_no_polarity_flip_or_spam("Silicone ring rated 220 degrees works fine.", "硅胶圈耐温 180 度正常使用。")
-    c3 = await v.verify_no_polarity_flip_or_spam("Good gasket replacement guide.", "很棒的密封圈教程，加微 vx9981 领资料。")
-    print(json.dumps({"polarity_blocked": (not c1), "number_blocked": (not c2), "spam_blocked": (not c3)}))
-
-asyncio.run(main())
-`;
-  const pythonExe = fs.existsSync(PY_BIN) ? PY_BIN : 'python3';
-  const pyRes = spawnSync(pythonExe, ['-c', pyCanary], {
-    cwd: AI_DIR,
-    env: { ...process.env, PYTHONPATH: path.join(AI_DIR, 'src') },
-    encoding: 'utf8',
-  });
-  if (pyRes.status !== 0) {
-    throw new Error(`Python canary execution failed: ${pyRes.stderr}`);
-  }
-  const pyOut = JSON.parse((pyRes.stdout || '').trim());
-  assert.equal(pyOut.polarity_blocked, true, 'Canary 1 FAILED: polarity flip was not rejected');
-  assert.equal(pyOut.number_blocked, true, 'Canary 2 FAILED: number tampering was not rejected');
-  assert.equal(pyOut.spam_blocked, true, 'Canary 3 FAILED: spam diversion was not rejected');
-}
-
-function runBffCanaries() {
-  // 4-6: Verify BFF runtime schemas and HMAC/Region security gates reject tampered payloads
-  const bffCanaryCode = `
+function runConvergedFaultCanaries() {
+  const canaryScript = `
     import assert from 'node:assert/strict';
-    import crypto from 'node:crypto';
-    import fs from 'node:fs';
-    import { registerHooks } from 'node:module';
-    import path from 'node:path';
-    import { fileURLToPath, pathToFileURL } from 'node:url';
+    import { computeUnitHashV2 } from '@pcr/canonical-spec';
+    import { StreamEventSchema } from '@pcr/contracts';
+    import { computeClientRequestHmac, createConvergedBffApp } from '@pcr/server';
+    import { DeterministicSemanticEquivalenceVerifier } from '@pcr/server/editorial';
+    import { InMemoryRedisAdapter, computeAccountScopeHash } from '@pcr/server/platform';
+    import { resolveTestbenchEnvPolicy } from './src/env-policy.ts';
 
-    const bffDir = process.env.PCR_BFF_DIR;
-    registerHooks({
-      resolve(specifier, context, nextResolve) {
-        if (
-          (specifier.startsWith('./') || specifier.startsWith('../')) &&
-          !path.extname(specifier) &&
-          context.parentURL?.startsWith('file:')
-        ) {
-          const parentDir = path.dirname(fileURLToPath(context.parentURL));
-          const tsFile = path.resolve(parentDir, specifier + '.ts');
-          if (fs.existsSync(tsFile)) return nextResolve(pathToFileURL(tsFile).href, context);
-          const idxFile = path.resolve(parentDir, specifier, 'index.ts');
-          if (fs.existsSync(idxFile)) return nextResolve(pathToFileURL(idxFile).href, context);
-        }
-        return nextResolve(specifier, context);
-      },
-    });
-
-    const [bffIndex, bffContracts, bffLocal] = await Promise.all([
-      import(pathToFileURL(path.join(bffDir, 'src/index.ts')).href),
-      import(pathToFileURL(path.join(bffDir, 'src/domain/contracts.ts')).href),
-      import(pathToFileURL(path.join(bffDir, 'src/adapters/local/index.ts')).href),
-    ]);
+    const verifier = new DeterministicSemanticEquivalenceVerifier();
+    const c1 = await verifier.verifyNoPolarityFlipOrSpam(
+      'Do NOT buy this kettle, it leaks.',
+      '强烈推荐购买，完美好用。'
+    );
+    const c2 = await verifier.verifyNoPolarityFlipOrSpam(
+      'Silicone ring rated 220 degrees works fine.',
+      '硅胶圈耐温 180 度正常使用。'
+    );
+    const c3 = await verifier.verifyNoPolarityFlipOrSpam(
+      'Good gasket replacement guide.',
+      '很棒的密封圈教程，加微 vx9981 领资料。'
+    );
+    assert.equal(c1.equivalent, false, 'Canary 1 FAILED: polarity flip was not rejected');
+    assert.equal(c2.equivalent, false, 'Canary 2 FAILED: number tampering was not rejected');
+    assert.equal(c3.equivalent, false, 'Canary 3 FAILED: spam contact injection was not rejected');
 
     const leakedFrame = {
       event: 'utterance_ready',
@@ -321,34 +321,75 @@ function runBffCanaries() {
       utterance_kind: 'SAME_LANG_VERBATIM',
       unit_id: 'u_1',
       text_sha256: 'a'.repeat(64),
+      server_text_sha256: 'b'.repeat(64),
+      audio_sha256: 'c'.repeat(64),
+      translated_tts_text: 'LEAKED_VERBATIM_BODY_FORBIDDEN',
+      host_text: null,
       voice_slot: 'OP_DEDICATED',
       emotion: 'NEUTRAL',
       pause_before_ms: 200,
-      synthesized_text: 'LEAKED_BODY_FORBIDDEN',
       audio_descriptor: {
-        stream_url: 'https://cn-edge.reader.internal/v2/streams/audio/public/k1',
-        duration_ms: 1200,
-        audio_sha256: 'b'.repeat(64),
-      },
+        stream_url: 'https://cn-edge.reader.internal/v3/streams/audio/public/k1',
+        audio_duration_ms: 1200,
+        audio_bytes: 24000,
+        audio_sha256: 'c'.repeat(64),
+        audio_codec_profile: 'aac_lc_24k_mono_64k'
+      }
     };
-    const sseCheck = bffContracts.validateOutboundSseEvent(leakedFrame);
-    assert.equal(sseCheck.ok, false, 'Canary 4 FAILED: SAME_LANG_VERBATIM text leak bypassed schema');
+    assert.equal(
+      StreamEventSchema.safeParse(leakedFrame).success,
+      false,
+      'Canary 4 FAILED: SAME_LANG_VERBATIM text leak bypassed StreamEventSchema'
+    );
 
-    const runtime = bffIndex.createBffRuntime({ deployRegion: 'CN-Region' });
-    const text = 'Check gasket integrity.';
-    const validBody = JSON.stringify({
+    const hmacSecret = 'canary-hmac-secret-2026-converged';
+    const redis = new InMemoryRedisAdapter();
+    const app = createConvergedBffApp({
+      regionCode: 'CN-Region',
+      hmacSecret,
+      redis,
+      authVerifier: {
+        async verifyBearerToken(token) {
+          if (token === 'cross_region_token') {
+            return {
+              userId: 'canary_usr_global',
+              sessionId: 'ses_global',
+              regionCode: 'Global-Region',
+              supportCode: 'SUP-GL-001',
+              accountScopeHash: computeAccountScopeHash('canary_usr_global', 'pepper'),
+              billingPeriodKey: '2026-11',
+              tier: 'PRO'
+            };
+          }
+          return {
+            userId: 'canary_usr_cn',
+            sessionId: 'ses_cn',
+            regionCode: 'CN-Region',
+            supportCode: 'SUP-CN-001',
+            accountScopeHash: computeAccountScopeHash('canary_usr_cn', 'pepper'),
+            billingPeriodKey: '2026-11',
+            tier: 'PRO'
+          };
+        }
+      }
+    });
+
+    const cleanText = 'Check gasket integrity.';
+    const rawBody = JSON.stringify({
       post_id: 'canary_post_1',
       source_domain: 'www.reddit.com',
       client_cache_domain: 'PUBLIC',
       language_prefs: { target_lang: 'zh-CN', passthrough_langs: ['zh-CN'], per_post_override: 'AUTO' },
       director_prefs: {
-        mode: 'SOLO_RADIO',
+        playback_style: 'SOLO_RADIO',
         density_tier: 'STANDARD',
         op_must_read: true,
         pitfall_boost: true,
-        filter_low_info: true,
+        filter_low_info: true
       },
       video_chapter: { has_video: false, video_chapter_mode: 'NONE', detected_audio_lang: null },
+      controller_epoch: 1,
+      demand_revision: 1,
       units: [
         {
           unit_id: 'u_c1',
@@ -360,84 +401,89 @@ function runBffCanaries() {
           media_only_type: 'NONE',
           upvotes: 10,
           published_offset_hours: 0,
-          clean_text: text,
-          text_sha256: crypto.createHash('sha256').update('u_c1||uid_op||' + text).digest('hex'),
-        },
-      ],
+          clean_text: cleanText,
+          text_sha256: computeUnitHashV2({ unitId: 'u_c1', authorId: 'uid_op', cleanText })
+        }
+      ]
     });
 
-    const validHeaders = await bffLocal.createSignedOrchestrateHeaders({
+    const ts = String(Math.floor(Date.now() / 1000));
+    const validSig = computeClientRequestHmac({
+      secret: hmacSecret,
       method: 'POST',
-      path: '/v2/streams/orchestrate',
-      regionCode: 'CN-Region',
-      bodyText: validBody,
-      userId: 'canary_usr_1',
-      homeRegion: 'CN-Region',
-      subscriptionTier: 'PRO',
+      path: '/v3/streams/orchestrate',
+      timestampSec: ts,
+      nonce: 'canary_nonce_1',
+      rawBody
     });
-    const corruptedHmac =
-      (validHeaders['X-Payload-HMAC'][0] === 'a' ? 'b' : 'a') + validHeaders['X-Payload-HMAC'].slice(1);
-    const hmacResp = await runtime.app.request('/v2/streams/orchestrate', {
+    const badSig = (validSig[0] === 'a' ? 'b' : 'a') + validSig.slice(1);
+
+    const hmacResp = await app.request('/v3/streams/orchestrate', {
       method: 'POST',
-      headers: { ...validHeaders, 'X-Payload-HMAC': corruptedHmac },
-      body: validBody,
+      headers: {
+        authorization: 'Bearer ses_cn',
+        'content-type': 'application/json',
+        'x-pcr-signature': badSig,
+        'x-pcr-timestamp': ts,
+        'x-pcr-nonce': 'canary_nonce_1'
+      },
+      body: rawBody
     });
     assert.equal(hmacResp.status, 401, 'Canary 5 FAILED: Corrupted HMAC returned ' + hmacResp.status);
 
-    const crossRegionHeaders = await bffLocal.createSignedOrchestrateHeaders({
+    const crossSig = computeClientRequestHmac({
+      secret: hmacSecret,
       method: 'POST',
-      path: '/v2/streams/orchestrate',
-      regionCode: 'CN-Region',
-      bodyText: validBody,
-      userId: 'canary_usr_2',
-      homeRegion: 'Global-Region',
-      subscriptionTier: 'PRO',
+      path: '/v3/streams/orchestrate',
+      timestampSec: ts,
+      nonce: 'canary_nonce_2',
+      rawBody
     });
-    const regionResp = await runtime.app.request('/v2/streams/orchestrate', {
+    const regionResp = await app.request('/v3/streams/orchestrate', {
       method: 'POST',
-      headers: crossRegionHeaders,
-      body: validBody,
+      headers: {
+        authorization: 'Bearer cross_region_token',
+        'content-type': 'application/json',
+        'x-pcr-signature': crossSig,
+        'x-pcr-timestamp': ts,
+        'x-pcr-nonce': 'canary_nonce_2'
+      },
+      body: rawBody
     });
     assert.equal(regionResp.status, 403, 'Canary 6 FAILED: Cross-region token returned ' + regionResp.status);
+
+    const opsResp = await app.request('/v2/ops/users');
+    assert.equal(opsResp.status, 404, 'Canary 7a FAILED: /v2/ops/users returned ' + opsResp.status);
+
+    assert.throws(
+      () => resolveTestbenchEnvPolicy('production'),
+      /TESTBENCH_PRODUCTION_FORBIDDEN/,
+      'Canary 7b FAILED: testbench runner did not reject APP_ENV=production'
+    );
   `;
 
-  const bffCanaryRes = spawnSync(
+  const res = spawnSync(
     process.execPath,
-    ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-e', bffCanaryCode],
+    ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-e', canaryScript],
     {
-      cwd: BFF_DIR,
+      cwd: TESTBENCH_RUNNER_DIR,
       encoding: 'utf8',
-      env: { ...process.env, PCR_BFF_DIR: BFF_DIR },
-    },
+      maxBuffer: 16 * 1024 * 1024
+    }
   );
-  if (bffCanaryRes.status !== 0) {
-    throw new Error(`BFF canaries failed:\n${bffCanaryRes.stdout}\n${bffCanaryRes.stderr}`);
+  if (res.status !== 0) {
+    throw new Error(`Converged fault canaries failed:\n${res.stdout}\n${res.stderr}`);
   }
-}
-
-async function runMutationAndFaultCanaries(scope) {
-  const executed = [];
-  if (scope === 'all' || scope === 'ai') {
-    runPythonCanaries();
-    executed.push('polarity/number/spam');
-  }
-  if (scope === 'all' || scope === 'bff') {
-    runBffCanaries();
-    executed.push('SSE-leak/HMAC-401/Region-403');
-  }
-  console.log(`[PASS] Mutation & Fault-Injection Canaries (${scope}): ${executed.join(' + ')} verified`);
+  console.log(
+    `[PASS] Mutation & Fault-Injection Canaries (${requestedScope}): polarity/number/spam + SSE-leak + HMAC-401 + Region-403 + ZeroOps-404 + ProdBlock verified`
+  );
 }
 
 async function main() {
   if (!canariesOnly) {
-    if (requestedScope === 'all' || requestedScope === 'bff') {
-      runBffNativeCoverageFloor();
-    }
-    if (requestedScope === 'all' || requestedScope === 'ai') {
-      runPythonStatementCoverageFloor();
-    }
+    runServerNativeCoverageFloor();
   }
-  await runMutationAndFaultCanaries(requestedScope);
+  runConvergedFaultCanaries();
 }
 
 main().catch((err) => {

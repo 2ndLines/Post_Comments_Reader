@@ -1,8 +1,0 @@
-{
-  "extends": "@pcr/tooling/tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["ES2023", "WebWorker"],
-    "types": ["node"]
-  },
-  "include": ["src/**/*.ts", "tests/**/*.ts"]
-}

@@ -181,6 +181,8 @@ const MODULES = [
 ];
 
 const DEPRECATED_ARTIFACTS = [
+  'backend-bff',
+  'backend-orchestrator',
   'backend-bff/python',
   'eval/verify_python_bff_stream.py',
   'admin-console',
