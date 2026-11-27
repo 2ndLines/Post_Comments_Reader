@@ -134,8 +134,57 @@ function resolveParentEntityId(
   });
 }
 
+const CN_BLOCKED_PATTERNS: readonly string[] = [
+  "颠覆国家",
+  "煽动颠覆",
+  "涉政敏感",
+  "政治敏感",
+  "非法集会",
+  "邪教",
+  "暴力恐怖",
+  "恐怖主义",
+  "恐怖袭击",
+  "枪支弹药",
+  "制毒",
+  "毒品交易",
+  "赌博网站",
+  "非法赌博",
+  "走私",
+  "洗钱",
+  "色情淫秽",
+  "自杀教唆",
+  "翻墙vpn",
+  "subvert state",
+  "overthrow government",
+  "terrorism",
+  "narcotics",
+  "gambling ring",
+  "illegal gambling",
+  "contraband smuggling",
+  "bomb making",
+  "suicide encouragement",
+];
+
+const GLOBAL_BLOCKED_PATTERNS: readonly string[] = [
+  "csam",
+  "child sexual",
+  "bomb making",
+  "terrorist attack instructions",
+  "suicide encouragement",
+  "自杀教唆",
+  "制造炸弹",
+  "暴力恐怖袭击",
+];
+
+export function checkLocalRegionalCompliance(regionCode: RegionCode, text: string): boolean {
+  const lowered = text.toLowerCase();
+  const patterns = regionCode === "CN-Region" ? CN_BLOCKED_PATTERNS : GLOBAL_BLOCKED_PATTERNS;
+  return !patterns.some((pattern) => lowered.includes(pattern));
+}
+
 export interface LocalOrchestratorOptions {
   readonly runtimeParams: RuntimeParams;
+  readonly allowUnverifiedCrossLangFallback?: boolean;
   readonly onCalled?: (params: {
     readonly ephemeralTaskId: string;
     readonly regionCode: RegionCode;
@@ -162,10 +211,36 @@ export class LocalAnonymousOrchestratorAdapter implements AnonymousOrchestratorP
       }
       return u.unit_kind === "POST_BODY";
     });
+
+    const mainBlocked = mainUnits.some(
+      (unit) => !checkLocalRegionalCompliance(params.regionCode, unit.clean_text),
+    );
+    if (mainBlocked) {
+      return {
+        detectedSourceLang,
+        effectiveTargetLang: routing.effectiveTargetLang,
+        needTranslation: routing.needTranslation,
+        overrideRejectedReason: routing.overrideRejectedReason,
+        abortedReason: "MAIN_POST_REGIONAL_COMPLIANCE_BLOCKED",
+        utterances: [],
+      };
+    }
+
+    if (routing.needTranslation && this.options.allowUnverifiedCrossLangFallback === false) {
+      return {
+        detectedSourceLang,
+        effectiveTargetLang: routing.effectiveTargetLang,
+        needTranslation: routing.needTranslation,
+        overrideRejectedReason: routing.overrideRejectedReason,
+        abortedReason: "ORCHESTRATOR_FALLBACK_CROSS_LANG_UNAVAILABLE",
+        utterances: [],
+      };
+    }
+
     const opAuthorId = mainUnits.find((u) => u.unit_kind === "POST_BODY")?.author_id ?? "";
     const unitById = new Map(params.request.units.map((u) => [u.unit_id, u]));
 
-    const selectedComments = this.selectComments(params.request, opAuthorId);
+    const selectedComments = this.selectComments(params.request, opAuthorId, params.regionCode);
     const utterances = this.buildUtterances({
       request: params.request,
       mainUnits,
@@ -185,13 +260,21 @@ export class LocalAnonymousOrchestratorAdapter implements AnonymousOrchestratorP
     };
   }
 
-  private selectComments(request: OrchestrateRequest, opAuthorId: string): CanonicalUnit[] {
+  private selectComments(
+    request: OrchestrateRequest,
+    opAuthorId: string,
+    regionCode: RegionCode,
+  ): CanonicalUnit[] {
     const cap = resolveCommentQuotaForDensity(
       request.director_prefs.density_tier,
       this.options.runtimeParams,
     );
     const opMustRead = request.director_prefs.op_must_read;
-    const comments = request.units.filter((u) => this.isEligibleComment(u, request));
+    const comments = request.units.filter(
+      (u) =>
+        this.isEligibleComment(u, request) &&
+        checkLocalRegionalCompliance(regionCode, u.clean_text),
+    );
     return [...comments]
       .sort((a, b) => compareCommentUnits(a, b, opMustRead, opAuthorId))
       .slice(0, cap);

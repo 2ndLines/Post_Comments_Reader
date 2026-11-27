@@ -87,10 +87,13 @@ export interface BffAppConfig {
   readonly llmGateway?: StandardLlmGatewayPort;
   readonly storeKitBillingConfig?: Partial<StoreKitBillingRuntimeConfig>;
   readonly enableOpsRoutes?: boolean;
+  readonly exposeDevVerificationCode?: boolean;
+  readonly strictProductionFallback?: boolean;
   readonly publicWhitelistDomains?: ReadonlySet<string>;
   readonly runtimeParamsOverrides?: RuntimeParamsOverrides;
   readonly authSecrets?: Record<RegionCode, string>;
   readonly hmacSecrets?: Record<RegionCode, string>;
+  readonly privateUrlSigningSecret?: string;
   readonly nowEpochMs?: () => number;
   readonly orchestrator?: AnonymousOrchestratorPort;
   readonly primaryTtsProvider?: TtsProviderPort;
@@ -219,12 +222,82 @@ async function* yieldLocalFallbackChunks(
   yield { kind: "plan_completed" };
 }
 
-function buildResilientOrchestratorAdapter(params: {
+function buildUnavailableOrchestratorPlan(
+  request: OrchestrateRequest,
+): Awaited<ReturnType<AnonymousOrchestratorPort["planAndVerify"]>> {
+  return {
+    detectedSourceLang: request.language_prefs.target_lang,
+    effectiveTargetLang: request.language_prefs.target_lang,
+    needTranslation: false,
+    overrideRejectedReason: null,
+    abortedReason: "ORCHESTRATOR_UNAVAILABLE",
+    utterances: [],
+  };
+}
+
+function buildStrictProductionOrchestratorAdapter(params: {
   readonly orchestratorUrl: string | undefined;
-  readonly runtimeParams: RuntimeParams;
   readonly fetchImpl: typeof fetch | undefined;
   readonly onCalled: BffAppConfig["onOrchestratorCalled"];
 }): AnonymousOrchestratorPort {
+  if (!params.orchestratorUrl) {
+    return {
+      async planAndVerify(callParams) {
+        params.onCalled?.(callParams);
+        return buildUnavailableOrchestratorPlan(callParams.request);
+      },
+      async *streamPlanAndVerify(callParams) {
+        params.onCalled?.(callParams);
+        yield* yieldLocalFallbackChunks(buildUnavailableOrchestratorPlan(callParams.request));
+      },
+    };
+  }
+  const bridge = new HttpBridgeOrchestratorAdapter({
+    baseUrl: params.orchestratorUrl,
+    ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
+  });
+  return {
+    async planAndVerify(callParams) {
+      params.onCalled?.(callParams);
+      try {
+        return await bridge.planAndVerify(callParams);
+      } catch {
+        return buildUnavailableOrchestratorPlan(callParams.request);
+      }
+    },
+    async *streamPlanAndVerify(callParams): AsyncIterable<OrchestratorStreamEventChunk> {
+      params.onCalled?.(callParams);
+      let yieldedAny = false;
+      try {
+        for await (const chunk of bridge.streamPlanAndVerify(callParams)) {
+          yieldedAny = true;
+          yield chunk;
+        }
+        return;
+      } catch (err) {
+        if (yieldedAny) {
+          throw err;
+        }
+      }
+      yield* yieldLocalFallbackChunks(buildUnavailableOrchestratorPlan(callParams.request));
+    },
+  };
+}
+
+function buildResilientOrchestratorAdapter(params: {
+  readonly orchestratorUrl: string | undefined;
+  readonly runtimeParams: RuntimeParams;
+  readonly strictProductionFallback: boolean;
+  readonly fetchImpl: typeof fetch | undefined;
+  readonly onCalled: BffAppConfig["onOrchestratorCalled"];
+}): AnonymousOrchestratorPort {
+  if (params.strictProductionFallback) {
+    return buildStrictProductionOrchestratorAdapter({
+      orchestratorUrl: params.orchestratorUrl,
+      fetchImpl: params.fetchImpl,
+      onCalled: params.onCalled,
+    });
+  }
   if (!params.orchestratorUrl) {
     return new LocalAnonymousOrchestratorAdapter({
       runtimeParams: params.runtimeParams,
@@ -233,6 +306,7 @@ function buildResilientOrchestratorAdapter(params: {
   }
   const localFallback = new LocalAnonymousOrchestratorAdapter({
     runtimeParams: params.runtimeParams,
+    allowUnverifiedCrossLangFallback: false,
   });
   const bridge = new HttpBridgeOrchestratorAdapter({
     baseUrl: params.orchestratorUrl,
@@ -290,12 +364,28 @@ async function verifyGatewayBearerRequest(
       nowEpochMs: deps.nowEpochMs(),
     });
   }
-  return deps.authTokenPort.verifyBearerToken(
+  const verified = await deps.authTokenPort.verifyBearerToken(
     c.req.header("Authorization"),
     deps.deployRegion,
     traceId,
     deps.nowEpochMs(),
   );
+  if (!verified.ok) {
+    return verified;
+  }
+  const regionHeader = (c.req.header("X-Region-Code") ?? "").trim();
+  if (regionHeader.length > 0 && regionHeader !== deps.deployRegion) {
+    return {
+      ok: false as const,
+      error: {
+        status: 403 as const,
+        error_code: "HOME_REGION_MISMATCH",
+        message: "X-Region-Code does not match this regional gateway.",
+        trace_id: traceId,
+      },
+    };
+  }
+  return verified;
 }
 
 async function handleGetAccountMe(
@@ -540,6 +630,7 @@ function createPersistentBundleIfConfigured(params: {
     params.config.dataDir,
     params.observability,
     params.nowEpochMs,
+    params.config.privateUrlSigningSecret,
   );
   const userStore = new PersistentUserStore(
     params.config.dataDir,
@@ -700,8 +791,23 @@ function registerCoreGatewayRoutes(params: {
   const { app } = params;
   const storeKitConfig = resolveStoreKitBillingConfig(params.storeKitBillingConfig);
 
-  app.get("/v2/onboarding/samples", (c) =>
-    c.json({
+  app.get("/v2/onboarding/samples", async (c) => {
+    const traceId = extractSanitizedTraceId(c.req.header("X-Trace-ID"));
+    const authRes = await verifyGatewayBearerRequest(c, params, traceId);
+    if (!authRes.ok) {
+      return sendBffError(c, authRes.error);
+    }
+    const storedUser =
+      params.persistentBundle?.userStore.getUserRecord(authRes.value.userId) ?? null;
+    if (storedUser?.erased || params.quotaLedger.isAccountErased(authRes.value.userId)) {
+      return sendBffError(c, {
+        status: 401,
+        error_code: "ACCOUNT_ERASED",
+        message: "Account has been erased.",
+        trace_id: traceId,
+      });
+    }
+    return c.json({
       samples: [
         {
           post_id: "sample_bifl_espresso_01",
@@ -709,8 +815,8 @@ function registerCoreGatewayRoutes(params: {
           manifest_url: `${params.edgeOriginUrl}/pub-samples/espresso_v26.json`,
         },
       ],
-    }),
-  );
+    });
+  });
 
   app.get("/v2/bootstrap/auth-config", (c) => {
     const requestedRegion = params.dynamicRegionRouting
@@ -948,11 +1054,15 @@ function buildStreamServiceForRuntime(params: {
 }): StreamOrchestrationService {
   const { config, deployRegion, runtimeParams, persistentBundle, observability, nowEpochMs } =
     params;
+  const strictProductionFallback =
+    config.strictProductionFallback ??
+    (process.env.NODE_ENV?.trim().toLowerCase() ?? "") === "production";
   const orchestrator =
     config.orchestrator ??
     buildResilientOrchestratorAdapter({
       orchestratorUrl: persistentBundle?.orchestratorUrl ?? config.orchestratorUrl,
       runtimeParams,
+      strictProductionFallback,
       fetchImpl: config.fetchImpl,
       onCalled: config.onOrchestratorCalled,
     });
@@ -1000,6 +1110,9 @@ function buildStreamServiceForRuntime(params: {
     ...(params.persistentBundle
       ? {
           onStreamSynthesizedPost: (payload) => {
+            if (payload.cacheDomain === "PRIVATE") {
+              return;
+            }
             params.persistentBundle?.userWorkspaceStore.recordSynthesizedPost({
               accountId: payload.accountId,
               postId: payload.postId,
@@ -1051,8 +1164,10 @@ function mountPersistentOpsIfConfigured(params: {
   readonly verificationDeliveryConfig: Partial<VerificationDeliveryRuntimeConfig> | undefined;
   readonly verificationDeliveryRouter: VerificationDeliveryRouterPort | undefined;
   readonly llmGateway: StandardLlmGatewayPort | undefined;
+  readonly warmupTtsProvider: TtsProviderPort | undefined;
   readonly storeKitBillingConfig: Partial<StoreKitBillingRuntimeConfig> | undefined;
   readonly enableOpsRoutes: boolean | undefined;
+  readonly exposeDevVerificationCode: boolean | undefined;
   readonly fetchImpl: typeof fetch | undefined;
 }): void {
   if (!params.bundle) {
@@ -1075,6 +1190,7 @@ function mountPersistentOpsIfConfigured(params: {
     ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
   });
 
+  const optionalOpsProps = buildOptionalOpsRouteProps(params);
   registerWorkbenchV3OpsRoutes(params.app, {
     userStore: params.bundle.userStore,
     userWorkspaceStore: params.bundle.userWorkspaceStore,
@@ -1093,6 +1209,22 @@ function mountPersistentOpsIfConfigured(params: {
     verificationConfigStore: params.bundle.verificationConfigStore,
     recommendedFeedStore: params.bundle.recommendedFeedStore,
     providerHubStore: params.bundle.providerHubStore,
+    ...optionalOpsProps,
+  });
+}
+
+function buildOptionalOpsRouteProps(params: {
+  readonly oidcAuthConfig: Partial<OidcAuthRuntimeConfig> | undefined;
+  readonly verificationDeliveryConfig: Partial<VerificationDeliveryRuntimeConfig> | undefined;
+  readonly verificationDeliveryRouter: VerificationDeliveryRouterPort | undefined;
+  readonly llmGateway: StandardLlmGatewayPort | undefined;
+  readonly warmupTtsProvider: TtsProviderPort | undefined;
+  readonly storeKitBillingConfig: Partial<StoreKitBillingRuntimeConfig> | undefined;
+  readonly enableOpsRoutes: boolean | undefined;
+  readonly exposeDevVerificationCode: boolean | undefined;
+  readonly fetchImpl: typeof fetch | undefined;
+}) {
+  return {
     ...(params.oidcAuthConfig ? { oidcConfig: params.oidcAuthConfig } : {}),
     ...(params.verificationDeliveryConfig
       ? { verificationDeliveryConfig: params.verificationDeliveryConfig }
@@ -1101,12 +1233,16 @@ function mountPersistentOpsIfConfigured(params: {
       ? { verificationDeliveryRouter: params.verificationDeliveryRouter }
       : {}),
     ...(params.llmGateway ? { llmGateway: params.llmGateway } : {}),
+    ...(params.warmupTtsProvider ? { warmupTtsProvider: params.warmupTtsProvider } : {}),
     ...(params.storeKitBillingConfig
       ? { storeKitBillingConfig: params.storeKitBillingConfig }
       : {}),
     ...(params.enableOpsRoutes !== undefined ? { enableOpsRoutes: params.enableOpsRoutes } : {}),
+    ...(params.exposeDevVerificationCode !== undefined
+      ? { exposeDevVerificationCode: params.exposeDevVerificationCode }
+      : {}),
     ...(params.fetchImpl ? { fetchImpl: params.fetchImpl } : {}),
-  });
+  };
 }
 
 export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRuntime {
@@ -1138,7 +1274,8 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
   const quotaLedger =
     persistentBundle?.quotaLedger ?? new InMemoryQuotaLedger(runtimeParams, nowEpochMs);
   const audioCache =
-    persistentBundle?.audioCache ?? new InMemoryDualDomainAudioCache(observability);
+    persistentBundle?.audioCache ??
+    new InMemoryDualDomainAudioCache(observability, config.privateUrlSigningSecret);
 
   const pendingBackgroundTasks = new Set<Promise<void>>();
   const trackBackgroundTask = (task: Promise<void>) => {
@@ -1201,8 +1338,10 @@ export function createBffRuntime(configInput?: RegionCode | BffAppConfig): BffRu
     verificationDeliveryConfig: config.verificationDeliveryConfig,
     verificationDeliveryRouter: config.verificationDeliveryRouter,
     llmGateway: config.llmGateway,
+    warmupTtsProvider: config.primaryTtsProvider,
     storeKitBillingConfig: config.storeKitBillingConfig,
     enableOpsRoutes: config.enableOpsRoutes,
+    exposeDevVerificationCode: config.exposeDevVerificationCode,
     fetchImpl: config.fetchImpl,
   });
 

@@ -17,7 +17,12 @@ export {
   DiskBackedDualDomainAudioCache,
   type PublicAudioCacheStats,
 } from "./disk-dual-domain-cache";
-export { InMemoryDualDomainAudioCache, computePublicAudioCacheKey } from "./dual-domain-cache";
+export {
+  DEFAULT_PRIVATE_URL_SIGNING_SECRET,
+  InMemoryDualDomainAudioCache,
+  PUBLIC_AUDIO_CACHE_KEY_VERSION,
+  computePublicAudioCacheKey,
+} from "./dual-domain-cache";
 export { HttpBridgeOrchestratorAdapter } from "./http-orchestrator-bridge";
 export {
   AppleSignInRequestSchema,

@@ -15,11 +15,21 @@ servers:
 paths:
   /v2/onboarding/samples:
     get:
-      summary: Fetch pre-generated static onboarding sample posts (Zero Login Required per App Store Guideline 5.1.1v)
-      security: []
+      summary: Fetch pre-generated static onboarding sample posts (Mandatory Region-Bound Bearer Auth per SDD v2.7+, Zero Quota Debit)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: X-Trace-ID
+          in: header
+          required: false
+          schema: { type: string, minLength: 8, maxLength: 64 }
+        - name: X-Region-Code
+          in: header
+          required: false
+          schema: { type: string, enum: [CN-Region, Global-Region] }
       responses:
         '200':
-          description: Static public sample manifests
+          description: Static public sample manifests (zero quota debit)
           content:
             application/json:
               schema:
@@ -37,6 +47,16 @@ paths:
                         post_id: { type: string }
                         title: { type: string }
                         manifest_url: { type: string, format: uri }
+        '401':
+          description: Missing, expired, or invalid Bearer token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
+        '403':
+          description: Cross-region token or region header mismatch
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiError' }
 
   /v2/streams/orchestrate:
     post:

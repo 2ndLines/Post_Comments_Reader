@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSignedOrchestrateHeaders } from "../src/adapters/local/auth-hmac";
+import { createSignedOrchestrateHeaders, signTestAuthToken } from "../src/adapters/local/auth-hmac";
 import { resolveEffectiveCacheDomain } from "../src/domain/contracts";
 import { DEFAULT_RUNTIME_PARAMS } from "../src/domain/runtime-params";
 import { createBffApp } from "../src/index";
@@ -43,9 +43,35 @@ const basePayload = {
 };
 
 describe("Regional BFF Contract & Security Gates", () => {
-  it("serves onboarding samples without authentication", async () => {
+  it("requires Bearer auth and matching home_region for onboarding samples", async () => {
     const app = createBffApp("Global-Region");
-    const res = await app.request("http://localhost/v2/onboarding/samples");
+    const unauthRes = await app.request("http://localhost/v2/onboarding/samples");
+    expect(unauthRes.status).toBe(401);
+
+    const cnToken = await signTestAuthToken({
+      userId: "usr_contract_cn_sample",
+      homeRegion: "CN-Region",
+      subscriptionTier: "FREE",
+    });
+    const crossRes = await app.request("http://localhost/v2/onboarding/samples", {
+      headers: {
+        Authorization: `Bearer ${cnToken}`,
+        "X-Region-Code": "CN-Region",
+      },
+    });
+    expect(crossRes.status).toBe(403);
+
+    const globalToken = await signTestAuthToken({
+      userId: "usr_contract_global_sample",
+      homeRegion: "Global-Region",
+      subscriptionTier: "FREE",
+    });
+    const res = await app.request("http://localhost/v2/onboarding/samples", {
+      headers: {
+        Authorization: `Bearer ${globalToken}`,
+        "X-Region-Code": "Global-Region",
+      },
+    });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       samples: Array<{ post_id: string; title: string; manifest_url: string }>;

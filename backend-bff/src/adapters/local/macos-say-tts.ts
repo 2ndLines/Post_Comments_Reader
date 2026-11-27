@@ -259,6 +259,13 @@ export class MacOsSayTtsAdapter implements TtsProviderPort {
     return pickVoiceForSlotAndLang(probed.voices, targetLang, voiceSlot);
   }
 
+  public async resolveVoiceId(params: {
+    readonly targetLang: string;
+    readonly voiceSlot: string;
+  }): Promise<string> {
+    return this.resolveVoiceName(params.targetLang, params.voiceSlot);
+  }
+
   public async synthesizeUtterance(params: {
     readonly ephemeralTaskId: string;
     readonly text: string;
@@ -352,6 +359,13 @@ export class DeterministicWavTtsProvider implements TtsProviderPort {
 
   constructor(name = "deterministic-wav-fallback") {
     this.providerName = name;
+  }
+
+  public resolveVoiceId(params: {
+    readonly targetLang: string;
+    readonly voiceSlot: string;
+  }): string {
+    return `pcm_${params.voiceSlot.toLowerCase()}`;
   }
 
   public async synthesizeUtterance(params: {

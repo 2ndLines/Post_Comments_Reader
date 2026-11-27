@@ -9,7 +9,11 @@ import {
   extractSanitizedTraceId,
   verifySignedGatewayRequest,
 } from "../../pipeline/security-gate";
-import type { StandardLlmGatewayPort, VerificationDeliveryRouterPort } from "../../ports";
+import type {
+  StandardLlmGatewayPort,
+  TtsProviderPort,
+  VerificationDeliveryRouterPort,
+} from "../../ports";
 import { HttpStandardLlmGateway } from "../cloud/standard-llm-client";
 import {
   RegionalVerificationDeliveryRouter,
@@ -109,13 +113,22 @@ export interface OpsRoutesDeps {
   readonly recommendedFeedStore?: PersistentRecommendedFeedStore;
   readonly providerHubStore?: PersistentProviderHubStore;
   readonly llmGateway?: StandardLlmGatewayPort;
+  readonly warmupTtsProvider?: TtsProviderPort;
   readonly enableOpsRoutes?: boolean;
+  readonly exposeDevVerificationCode?: boolean;
   readonly fetchImpl?: typeof fetch;
+}
+
+function isProductionNodeEnv(env: Record<string, string | undefined>): boolean {
+  return (env.NODE_ENV?.trim().toLowerCase() ?? "") === "production";
 }
 
 export function resolveOpsRoutesEnabledFromEnv(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
+  if (isProductionNodeEnv(env)) {
+    return false;
+  }
   const explicit = env.PCR_ENABLE_OPS_ROUTES?.trim().toLowerCase();
   if (explicit === "0" || explicit === "false") {
     return false;
@@ -123,7 +136,7 @@ export function resolveOpsRoutesEnabledFromEnv(
   if (explicit === "1" || explicit === "true") {
     return true;
   }
-  return (env.NODE_ENV?.trim().toLowerCase() ?? "") !== "production";
+  return true;
 }
 
 function normalizeHeadersMap(rawHeaders: Headers): Map<string, string | undefined> {
@@ -614,8 +627,15 @@ function registerUserWorkspaceRoutes(
   });
 }
 
-function shouldExposeDevVerificationCode(): boolean {
-  return process.env.NODE_ENV !== "production" && process.env.PCR_DEV_EXPOSE_EMAIL_CODE !== "0";
+function shouldExposeDevVerificationCode(deps: OpsRoutesDeps): boolean {
+  if (isProductionNodeEnv(process.env)) {
+    return false;
+  }
+  if (deps.exposeDevVerificationCode !== undefined) {
+    return deps.exposeDevVerificationCode;
+  }
+  const raw = process.env.PCR_DEV_EXPOSE_EMAIL_CODE?.trim().toLowerCase();
+  return raw !== "0" && raw !== "false";
 }
 
 function resolveActiveDeliveryRouter(
@@ -683,7 +703,7 @@ async function handleSendEmailCodeRequest(
     emailStore.rollbackChallenge(issued.value.destination, issued.value.outcome.issued_at_epoch_ms);
     return respondBffError(c, dispatched.error);
   }
-  const showCode = shouldExposeDevVerificationCode() && dispatched.value.isDryRunMock;
+  const showCode = shouldExposeDevVerificationCode(deps) && dispatched.value.isDryRunMock;
   return c.json(
     {
       ...issued.value.outcome,
@@ -743,7 +763,7 @@ async function handleSendPhoneCodeRequest(
     phoneStore.rollbackChallenge(issued.value.destination, issued.value.outcome.issued_at_epoch_ms);
     return respondBffError(c, dispatched.error);
   }
-  const showCode = shouldExposeDevVerificationCode() && dispatched.value.isDryRunMock;
+  const showCode = shouldExposeDevVerificationCode(deps) && dispatched.value.isDryRunMock;
   return c.json(
     {
       ...issued.value.outcome,
@@ -1615,6 +1635,36 @@ function registerBillingVerificationRoute(app: Hono, deps: OpsRoutesDeps): void 
   });
 }
 
+function registerOptionalOpsSubModules(
+  app: Hono,
+  deps: OpsRoutesDeps,
+  fetchImpl: typeof fetch,
+): void {
+  if (deps.recommendedFeedStore) {
+    registerRecommendedFeedOpsRoutes(app, {
+      feedStore: deps.recommendedFeedStore,
+      diskAudioCache: deps.diskAudioCache,
+      runtimeParams: deps.runtimeParams ?? mergeRuntimeParams(),
+      fetchImpl,
+      llmGateway: deps.llmGateway ?? new HttpStandardLlmGateway(deps.orchestratorUrl, fetchImpl),
+      orchestratorUrl: deps.orchestratorUrl,
+      ttsVendorStore: deps.ttsVendorStore,
+      routingPolicyStore: deps.routingPolicyStore,
+      ...(deps.warmupTtsProvider ? { warmupTtsProvider: deps.warmupTtsProvider } : {}),
+      nowEpochMs: deps.securityDeps.nowEpochMs,
+    });
+  }
+  if (deps.providerHubStore) {
+    registerProviderHubOpsRoutes(app, {
+      providerHubStore: deps.providerHubStore,
+      ttsVendorStore: deps.ttsVendorStore,
+      scriptSynthesis: deps.scriptSynthesis,
+      orchestratorUrl: deps.orchestratorUrl,
+      fetchImpl,
+    });
+  }
+}
+
 export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): void {
   const fetchImpl = deps.fetchImpl ?? fetch;
   const emailStore = deps.emailChallengeStore ?? new EmailCodeChallengeStore();
@@ -1637,7 +1687,9 @@ export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): vo
   registerAuthAndUserRoutes(app, deps, authCtx);
   registerBillingVerificationRoute(app, deps);
 
-  const opsEnabled = deps.enableOpsRoutes ?? resolveOpsRoutesEnabledFromEnv();
+  const opsEnabled = isProductionNodeEnv(process.env)
+    ? false
+    : (deps.enableOpsRoutes ?? resolveOpsRoutesEnabledFromEnv());
   if (!opsEnabled) {
     return;
   }
@@ -1648,28 +1700,7 @@ export function registerWorkbenchV3OpsRoutes(app: Hono, deps: OpsRoutesDeps): vo
   registerRoutingAndCacheOpsRoutes(app, deps);
   registerReportCrudRoutes(app, deps, fetchImpl);
   registerTestingSuiteRoutes(app, deps);
-  if (deps.recommendedFeedStore) {
-    registerRecommendedFeedOpsRoutes(app, {
-      feedStore: deps.recommendedFeedStore,
-      diskAudioCache: deps.diskAudioCache,
-      runtimeParams: deps.runtimeParams ?? mergeRuntimeParams(),
-      fetchImpl,
-      llmGateway: deps.llmGateway ?? new HttpStandardLlmGateway(deps.orchestratorUrl, fetchImpl),
-      orchestratorUrl: deps.orchestratorUrl,
-      ttsVendorStore: deps.ttsVendorStore,
-      routingPolicyStore: deps.routingPolicyStore,
-      nowEpochMs: deps.securityDeps.nowEpochMs,
-    });
-  }
-  if (deps.providerHubStore) {
-    registerProviderHubOpsRoutes(app, {
-      providerHubStore: deps.providerHubStore,
-      ttsVendorStore: deps.ttsVendorStore,
-      scriptSynthesis: deps.scriptSynthesis,
-      orchestratorUrl: deps.orchestratorUrl,
-      fetchImpl,
-    });
-  }
+  registerOptionalOpsSubModules(app, deps, fetchImpl);
 
   app.all("/v2/ops/orchestrator/*", (c) =>
     forwardOrchestratorProxyRequest(c, deps.orchestratorUrl, fetchImpl),

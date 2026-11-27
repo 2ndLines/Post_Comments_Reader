@@ -57,22 +57,38 @@ function parseAudiencesCsv(rawValue: string | undefined): readonly string[] {
     .filter((part) => part.length > 0);
 }
 
+function isProductionNodeEnv(env: Record<string, string | undefined>): boolean {
+  return (env.NODE_ENV?.trim().toLowerCase() ?? "") === "production";
+}
+
+function resolveEnforceOidcSignature(
+  overrides: Partial<OidcAuthRuntimeConfig> | undefined,
+  env: Record<string, string | undefined>,
+): boolean {
+  if (isProductionNodeEnv(env)) {
+    return true;
+  }
+  if (overrides?.enforceOidcSignature !== undefined) {
+    return overrides.enforceOidcSignature;
+  }
+  const raw = env.PCR_OIDC_JWKS_VERIFY?.trim().toLowerCase();
+  return raw === "1" || raw === "true";
+}
+
 export function resolveOidcAuthRuntimeConfig(
   overrides?: Partial<OidcAuthRuntimeConfig>,
+  env: Record<string, string | undefined> = process.env,
 ): OidcAuthRuntimeConfig {
-  const xClientSecret = overrides?.xClientSecret ?? process.env.PCR_X_CLIENT_SECRET;
+  const xClientSecret = overrides?.xClientSecret ?? env.PCR_X_CLIENT_SECRET;
   return {
-    enforceOidcSignature:
-      overrides?.enforceOidcSignature ?? process.env.PCR_OIDC_JWKS_VERIFY === "1",
+    enforceOidcSignature: resolveEnforceOidcSignature(overrides, env),
     appleJwksUrl: overrides?.appleJwksUrl ?? "https://appleid.apple.com/auth/keys",
-    appleAudiences: overrides?.appleAudiences ?? parseAudiencesCsv(process.env.PCR_APPLE_AUDIENCES),
+    appleAudiences: overrides?.appleAudiences ?? parseAudiencesCsv(env.PCR_APPLE_AUDIENCES),
     googleJwksUrl: overrides?.googleJwksUrl ?? "https://www.googleapis.com/oauth2/v3/certs",
-    googleAudiences:
-      overrides?.googleAudiences ?? parseAudiencesCsv(process.env.PCR_GOOGLE_AUDIENCES),
+    googleAudiences: overrides?.googleAudiences ?? parseAudiencesCsv(env.PCR_GOOGLE_AUDIENCES),
     xTokenUrl: overrides?.xTokenUrl ?? "https://api.x.com/2/oauth2/token",
     xUserInfoUrl: overrides?.xUserInfoUrl ?? "https://api.x.com/2/users/me",
-    xClientId:
-      overrides?.xClientId ?? (process.env.PCR_X_CLIENT_ID?.trim() || "pcr-ios-global-local"),
+    xClientId: overrides?.xClientId ?? (env.PCR_X_CLIENT_ID?.trim() || "pcr-ios-global-local"),
     ...(xClientSecret ? { xClientSecret } : {}),
     jwksCacheTtlMs: overrides?.jwksCacheTtlMs ?? 3_600_000,
   };

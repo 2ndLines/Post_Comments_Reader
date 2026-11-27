@@ -1,18 +1,43 @@
+import crypto from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  DEFAULT_PRIVATE_URL_SIGNING_SECRET,
+  DEFAULT_REGION_AUTH_SECRETS,
+  DEFAULT_REGION_HMAC_SECRETS,
+  resolveOidcAuthRuntimeConfig,
+  resolveStoreKitBillingConfig,
+} from "./adapters/local";
+import { resolveOpsRoutesEnabledFromEnv } from "./adapters/local/ops-routes";
+import type { RegionCode } from "./domain/contracts";
 import { type BffAppConfig, type BffRuntime, createBffRuntime } from "./index";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_BFF_DATA_DIR = path.resolve(THIS_DIR, "../.runtime-data");
+const MIN_PRODUCTION_SECRET_CHARS = 16;
+
+export interface ValidatedServerConfig {
+  readonly isProduction: boolean;
+  readonly deployRegion: RegionCode;
+  readonly dynamicRegionRouting: boolean;
+  readonly enableOpsRoutes: boolean;
+  readonly enforceOidcSignature: boolean;
+  readonly enforceStoreKitJwsSignature: boolean;
+  readonly exposeDevVerificationCode: boolean;
+  readonly authSecrets: Record<RegionCode, string>;
+  readonly hmacSecrets: Record<RegionCode, string>;
+  readonly privateUrlSigningSecret: string;
+}
 
 export interface BffServerOptions {
   readonly host?: string;
   readonly port?: number;
   readonly dataDir?: string;
   readonly orchestratorUrl?: string;
+  readonly env?: NodeJS.ProcessEnv;
   readonly appConfigOverrides?: Omit<
     BffAppConfig,
     "dataDir" | "orchestratorUrl" | "dynamicRegionRouting" | "useRequestOriginForStreamUrls"
@@ -187,25 +212,298 @@ function applyLocalCorsHeaders(req: http.IncomingMessage, res: http.ServerRespon
   return false;
 }
 
-export function createBffServer(options: BffServerOptions = {}): RunningBffServer {
-  const host = options.host ?? process.env.PCR_BFF_HOST ?? "127.0.0.1";
-  const configuredPort = options.port ?? Number.parseInt(process.env.PCR_BFF_PORT ?? "8787", 10);
-  const listenPort = Number.isFinite(configuredPort) && configuredPort >= 0 ? configuredPort : 8787;
-  const dataDir = options.dataDir ?? process.env.PCR_BFF_DATA_DIR ?? DEFAULT_BFF_DATA_DIR;
-  const orchestratorUrl =
-    options.orchestratorUrl ?? process.env.PCR_ORCHESTRATOR_URL ?? "http://127.0.0.1:8788";
-  const envRegionRaw = process.env.PCR_DEPLOY_REGION?.trim();
-  const envDeployRegion =
-    envRegionRaw === "CN-Region" || envRegionRaw === "Global-Region" ? envRegionRaw : undefined;
+function isTruthyEnvFlag(raw: string | undefined): boolean {
+  const normalized = raw?.trim().toLowerCase();
+  return normalized === "1" || normalized === "true";
+}
 
-  const runtime = createBffRuntime({
-    ...(envDeployRegion ? { deployRegion: envDeployRegion } : {}),
-    ...options.appConfigOverrides,
-    dynamicRegionRouting: true,
-    useRequestOriginForStreamUrls: true,
-    dataDir,
-    orchestratorUrl,
+function isFalsyEnvFlag(raw: string | undefined): boolean {
+  const normalized = raw?.trim().toLowerCase();
+  return normalized === "0" || normalized === "false";
+}
+
+function resolveDeployRegionFromEnv(env: NodeJS.ProcessEnv, isProduction: boolean): RegionCode {
+  const raw = env.PCR_DEPLOY_REGION?.trim();
+  if (!raw) {
+    return "Global-Region";
+  }
+  if (raw === "CN-Region" || raw === "Global-Region") {
+    return raw;
+  }
+  if (isProduction) {
+    throw new Error(
+      `PRODUCTION_CONFIG_ERROR: Invalid PCR_DEPLOY_REGION "${raw}" (expected CN-Region or Global-Region).`,
+    );
+  }
+  return "Global-Region";
+}
+
+function assertProductionSafeToggles(env: NodeJS.ProcessEnv): void {
+  if (isTruthyEnvFlag(env.PCR_ENABLE_OPS_ROUTES)) {
+    throw new Error(
+      "PRODUCTION_CONFIG_ERROR: PCR_ENABLE_OPS_ROUTES must not be enabled when NODE_ENV=production.",
+    );
+  }
+  if (isFalsyEnvFlag(env.PCR_OIDC_JWKS_VERIFY)) {
+    throw new Error(
+      "PRODUCTION_CONFIG_ERROR: PCR_OIDC_JWKS_VERIFY cannot be disabled when NODE_ENV=production.",
+    );
+  }
+  if (isTruthyEnvFlag(env.PCR_DEV_EXPOSE_EMAIL_CODE)) {
+    throw new Error(
+      "PRODUCTION_CONFIG_ERROR: PCR_DEV_EXPOSE_EMAIL_CODE must not be enabled when NODE_ENV=production.",
+    );
+  }
+  if (isFalsyEnvFlag(env.PCR_STOREKIT_JWS_VERIFY)) {
+    throw new Error(
+      "PRODUCTION_CONFIG_ERROR: PCR_STOREKIT_JWS_VERIFY cannot be disabled when NODE_ENV=production.",
+    );
+  }
+}
+
+function assertValidProductionSecret(
+  envVarName: string,
+  rawSecret: string | undefined,
+  forbiddenDefaults: readonly string[],
+): string {
+  const trimmed = rawSecret?.trim() ?? "";
+  if (trimmed.length < MIN_PRODUCTION_SECRET_CHARS) {
+    throw new Error(
+      `PRODUCTION_CONFIG_ERROR: Missing or too-short required secret ${envVarName} (min ${MIN_PRODUCTION_SECRET_CHARS} chars).`,
+    );
+  }
+  if (forbiddenDefaults.includes(trimmed)) {
+    throw new Error(
+      `PRODUCTION_CONFIG_ERROR: ${envVarName} must not use a development default secret in production.`,
+    );
+  }
+  return trimmed;
+}
+
+function resolveRegionSecretValue(params: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly region: RegionCode;
+  readonly activeRegion: RegionCode;
+  readonly prefix: "PCR_AUTH_SECRET" | "PCR_HMAC_SECRET";
+}): string | undefined {
+  const scopedKey =
+    params.region === "CN-Region" ? `${params.prefix}_CN` : `${params.prefix}_GLOBAL`;
+  const scopedVal = params.env[scopedKey]?.trim();
+  if (scopedVal) {
+    return scopedVal;
+  }
+  if (params.region === params.activeRegion) {
+    return params.env[params.prefix]?.trim();
+  }
+  return undefined;
+}
+
+function resolveProductionRegionalSecretMap(params: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly activeRegion: RegionCode;
+  readonly prefix: "PCR_AUTH_SECRET" | "PCR_HMAC_SECRET";
+  readonly forbiddenDefaults: readonly string[];
+}): Record<RegionCode, string> {
+  const resolveFor = (region: RegionCode): string => {
+    const raw = resolveRegionSecretValue({
+      env: params.env,
+      region,
+      activeRegion: params.activeRegion,
+      prefix: params.prefix,
+    });
+    const envName = region === "CN-Region" ? `${params.prefix}_CN` : `${params.prefix}_GLOBAL`;
+    if (region === params.activeRegion) {
+      return assertValidProductionSecret(envName, raw, params.forbiddenDefaults);
+    }
+    if (raw) {
+      return assertValidProductionSecret(envName, raw, params.forbiddenDefaults);
+    }
+    return crypto.randomBytes(32).toString("hex");
+  };
+  return {
+    "CN-Region": resolveFor("CN-Region"),
+    "Global-Region": resolveFor("Global-Region"),
+  };
+}
+
+function resolveDevRegionalSecretMap(params: {
+  readonly env: NodeJS.ProcessEnv;
+  readonly activeRegion: RegionCode;
+  readonly prefix: "PCR_AUTH_SECRET" | "PCR_HMAC_SECRET";
+  readonly defaults: Record<RegionCode, string>;
+}): Record<RegionCode, string> {
+  const cnVal = resolveRegionSecretValue({
+    env: params.env,
+    region: "CN-Region",
+    activeRegion: params.activeRegion,
+    prefix: params.prefix,
   });
+  const globalVal = resolveRegionSecretValue({
+    env: params.env,
+    region: "Global-Region",
+    activeRegion: params.activeRegion,
+    prefix: params.prefix,
+  });
+  return {
+    "CN-Region": cnVal || params.defaults["CN-Region"],
+    "Global-Region": globalVal || params.defaults["Global-Region"],
+  };
+}
+
+export function validateProductionStartupEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): ValidatedServerConfig {
+  const isProduction = (env.NODE_ENV?.trim().toLowerCase() ?? "") === "production";
+  const deployRegion = resolveDeployRegionFromEnv(env, isProduction);
+  const authDefaults = Object.values(DEFAULT_REGION_AUTH_SECRETS);
+  const hmacDefaults = Object.values(DEFAULT_REGION_HMAC_SECRETS);
+
+  if (isProduction) {
+    assertProductionSafeToggles(env);
+    const authSecrets = resolveProductionRegionalSecretMap({
+      env,
+      activeRegion: deployRegion,
+      prefix: "PCR_AUTH_SECRET",
+      forbiddenDefaults: authDefaults,
+    });
+    const hmacSecrets = resolveProductionRegionalSecretMap({
+      env,
+      activeRegion: deployRegion,
+      prefix: "PCR_HMAC_SECRET",
+      forbiddenDefaults: hmacDefaults,
+    });
+    const privateUrlSigningSecret = assertValidProductionSecret(
+      "PCR_PRIVATE_URL_SIGNING_SECRET",
+      env.PCR_PRIVATE_URL_SIGNING_SECRET ?? env.PCR_PRIVATE_CACHE_SECRET,
+      [DEFAULT_PRIVATE_URL_SIGNING_SECRET],
+    );
+    return {
+      isProduction: true,
+      deployRegion,
+      dynamicRegionRouting: false,
+      enableOpsRoutes: false,
+      enforceOidcSignature: true,
+      enforceStoreKitJwsSignature: true,
+      exposeDevVerificationCode: false,
+      authSecrets,
+      hmacSecrets,
+      privateUrlSigningSecret,
+    };
+  }
+
+  const oidcCfg = resolveOidcAuthRuntimeConfig(undefined, env);
+  const storeKitCfg = resolveStoreKitBillingConfig(undefined, env);
+  return {
+    isProduction: false,
+    deployRegion,
+    dynamicRegionRouting: true,
+    enableOpsRoutes: resolveOpsRoutesEnabledFromEnv(env),
+    enforceOidcSignature: oidcCfg.enforceOidcSignature,
+    enforceStoreKitJwsSignature: storeKitCfg.enforceJwsSignature,
+    exposeDevVerificationCode: !isFalsyEnvFlag(env.PCR_DEV_EXPOSE_EMAIL_CODE),
+    authSecrets: resolveDevRegionalSecretMap({
+      env,
+      activeRegion: deployRegion,
+      prefix: "PCR_AUTH_SECRET",
+      defaults: DEFAULT_REGION_AUTH_SECRETS,
+    }),
+    hmacSecrets: resolveDevRegionalSecretMap({
+      env,
+      activeRegion: deployRegion,
+      prefix: "PCR_HMAC_SECRET",
+      defaults: DEFAULT_REGION_HMAC_SECRETS,
+    }),
+    privateUrlSigningSecret:
+      env.PCR_PRIVATE_URL_SIGNING_SECRET?.trim() || DEFAULT_PRIVATE_URL_SIGNING_SECRET,
+  };
+}
+
+function resolveLockedProductionToggles(
+  validated: ValidatedServerConfig,
+  overrides: BffServerOptions["appConfigOverrides"],
+): Pick<
+  BffAppConfig,
+  | "strictProductionFallback"
+  | "exposeDevVerificationCode"
+  | "enableOpsRoutes"
+  | "oidcAuthConfig"
+  | "storeKitBillingConfig"
+> {
+  if (validated.isProduction) {
+    return {
+      strictProductionFallback: true,
+      exposeDevVerificationCode: false,
+      enableOpsRoutes: false,
+      oidcAuthConfig: {
+        ...overrides?.oidcAuthConfig,
+        enforceOidcSignature: true,
+      },
+      storeKitBillingConfig: {
+        ...overrides?.storeKitBillingConfig,
+        enforceJwsSignature: true,
+      },
+    };
+  }
+  return {
+    strictProductionFallback: overrides?.strictProductionFallback ?? false,
+    exposeDevVerificationCode:
+      overrides?.exposeDevVerificationCode ?? validated.exposeDevVerificationCode,
+    enableOpsRoutes: overrides?.enableOpsRoutes ?? validated.enableOpsRoutes,
+    oidcAuthConfig: {
+      ...overrides?.oidcAuthConfig,
+      enforceOidcSignature:
+        overrides?.oidcAuthConfig?.enforceOidcSignature ?? validated.enforceOidcSignature,
+    },
+    storeKitBillingConfig: {
+      ...overrides?.storeKitBillingConfig,
+      enforceJwsSignature:
+        overrides?.storeKitBillingConfig?.enforceJwsSignature ??
+        validated.enforceStoreKitJwsSignature,
+    },
+  };
+}
+
+function buildRuntimeConfigForServer(params: {
+  readonly validated: ValidatedServerConfig;
+  readonly options: BffServerOptions;
+  readonly dataDir: string;
+  readonly orchestratorUrl: string;
+}): BffAppConfig {
+  const { validated, options } = params;
+  const overrides = options.appConfigOverrides;
+  const lockedToggles = resolveLockedProductionToggles(validated, overrides);
+  return {
+    deployRegion: validated.deployRegion,
+    authSecrets: validated.authSecrets,
+    hmacSecrets: validated.hmacSecrets,
+    privateUrlSigningSecret: validated.privateUrlSigningSecret,
+    ...overrides,
+    ...lockedToggles,
+    dynamicRegionRouting: validated.dynamicRegionRouting,
+    useRequestOriginForStreamUrls: true,
+    dataDir: params.dataDir,
+    orchestratorUrl: params.orchestratorUrl,
+  };
+}
+
+export function createBffServer(options: BffServerOptions = {}): RunningBffServer {
+  const env = options.env ?? process.env;
+  const validated = validateProductionStartupEnv(env);
+  const host = options.host ?? env.PCR_BFF_HOST ?? "127.0.0.1";
+  const configuredPort = options.port ?? Number.parseInt(env.PCR_BFF_PORT ?? "8787", 10);
+  const listenPort = Number.isFinite(configuredPort) && configuredPort >= 0 ? configuredPort : 8787;
+  const dataDir = options.dataDir ?? env.PCR_BFF_DATA_DIR ?? DEFAULT_BFF_DATA_DIR;
+  const orchestratorUrl =
+    options.orchestratorUrl ?? env.PCR_ORCHESTRATOR_URL ?? "http://127.0.0.1:8788";
+
+  const runtime = createBffRuntime(
+    buildRuntimeConfigForServer({
+      validated,
+      options,
+      dataDir,
+      orchestratorUrl,
+    }),
+  );
 
   let boundPort = listenPort;
 

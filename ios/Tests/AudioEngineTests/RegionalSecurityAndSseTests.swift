@@ -113,7 +113,8 @@ struct RegionalSecurityAndSseTests {
     )
   }
 
-  @Test func `Onboarding sample loader fetches without auth and rejects tampered manifest`()
+  @Test
+  func `Onboarding samples require Bearer and home region auth and reject tampered manifest`()
     async throws
   {
     let unit = CanonicalUnit(
@@ -122,7 +123,7 @@ struct RegionalSecurityAndSseTests {
       authorId: "op_sample",
       isAnonymous: false,
       parentId: nil,
-      rawText: "免登预置样帖正文内容"
+      rawText: "登录后预置样帖正文内容"
     )
     let samplePost = CanonicalPost(
       postId: "sample_01",
@@ -175,19 +176,45 @@ struct RegionalSecurityAndSseTests {
       ]
     )
 
+    let unauthLoader = OnboardingSampleLoader(
+      router: RegionalEndpointRouter(homeRegion: .globalRegion),
+      transport: transport,
+      accessTokenProvider: StaticAccessTokenProvider(token: "")
+    )
+    await #expect(
+      throws: AudioEngineError.httpError(
+        statusCode: 401,
+        errorCode: "INVALID_AUTH_TOKEN",
+        message: "Bearer token is required for onboarding samples.",
+        traceId: ""
+      )
+    ) {
+      _ = try await unauthLoader.fetchSampleList()
+    }
+
     let loader = OnboardingSampleLoader(
       router: RegionalEndpointRouter(homeRegion: .globalRegion),
-      transport: transport
+      transport: transport,
+      accessTokenProvider: StaticAccessTokenProvider(token: "tok_onboard_global_v27")
     )
-    let samples = try await loader.fetchSampleList()
+    await #expect(
+      throws: AudioEngineError.regionBindingMismatch(
+        expected: .globalRegion,
+        actual: .cnRegion
+      )
+    ) {
+      _ = try await loader.fetchSampleList(tokenRegion: .cnRegion)
+    }
+
+    let samples = try await loader.fetchSampleList(tokenRegion: .globalRegion)
     #expect(samples.count == 1)
     #expect(samples[0].postId == "sample_01")
     let recorded = await transport.recordedRequests
-    #expect(
-      recorded.allSatisfy {
-        !$0.headers.keys.contains("Authorization") && !$0.headers.keys.contains("X-Payload-HMAC")
-      }
+    let sampleListRequest = try #require(
+      recorded.first(where: { $0.url.path.hasSuffix("/v2/onboarding/samples") })
     )
+    #expect(sampleListRequest.headers["Authorization"] == "Bearer tok_onboard_global_v27")
+    #expect(sampleListRequest.headers["X-Region-Code"] == "Global-Region")
 
     let loaded = try await loader.loadAndVerifyManifest(from: samples[0].manifestUrl)
     #expect(loaded.post.postId == "sample_01")

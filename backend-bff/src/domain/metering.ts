@@ -22,6 +22,32 @@ export interface PlannedHandoverCandidate {
   readonly synthesizedText: string;
 }
 
+export const PUBLIC_AUDIO_CACHE_KEY_VERSION = "pub_aud_v25";
+
+export function computePublicAudioCacheKey(params: {
+  readonly ttsCleanText: string;
+  readonly targetLang: string;
+  readonly providerId?: string;
+  readonly providerVoiceId: string;
+  readonly emotion: string;
+  readonly regionWatermarkProfile: string;
+}): string {
+  const providerPrefix = params.providerId?.trim();
+  const voiceIdentity =
+    providerPrefix && providerPrefix.length > 0
+      ? `${providerPrefix}:${params.providerVoiceId}`
+      : params.providerVoiceId;
+  const canonical = [
+    PUBLIC_AUDIO_CACHE_KEY_VERSION,
+    params.ttsCleanText,
+    params.targetLang,
+    voiceIdentity,
+    params.emotion,
+    params.regionWatermarkProfile,
+  ].join("|");
+  return `${PUBLIC_AUDIO_CACHE_KEY_VERSION}_${sha256HexSync(canonical)}`;
+}
+
 export function computeAccountScopeHash(userId: string): string {
   return sha256HexSync(`scope_v26||${userId}`);
 }

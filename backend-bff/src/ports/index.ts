@@ -27,6 +27,7 @@ import type {
   CacheDomain,
   EmotionTag,
   OrchestrateRequest,
+  QuotaExhaustedHandoverEvent,
   RegionCode,
   Result,
   StreamEventUnion,
@@ -130,6 +131,10 @@ export interface TtsSynthesisChunk {
 
 export interface TtsProviderPort {
   readonly providerName: string;
+  resolveVoiceId?(params: {
+    readonly targetLang: string;
+    readonly voiceSlot: string;
+  }): Promise<string> | string;
   synthesizeUtterance(params: {
     readonly ephemeralTaskId: string;
     readonly text: string;
@@ -273,6 +278,8 @@ export interface ResumeSessionRecord {
     readonly event: StreamEventUnion;
   }[];
   readonly completed: boolean;
+  readonly cloud_synthesis_terminal?: boolean;
+  readonly handover_event?: QuotaExhaustedHandoverEvent | null;
   readonly effectiveTargetLang?: TargetLanguageCode;
   readonly needTranslation?: boolean;
   readonly openChapterId?: string | null;

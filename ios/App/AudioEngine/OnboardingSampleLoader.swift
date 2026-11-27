@@ -41,24 +41,52 @@ private struct WireOnboardingSampleManifest: Decodable {
   }
 }
 
-/// Fetches unauthenticated static onboarding samples (App Store Guideline 5.1.1v)
-/// and verifies unit SHA-256 integrity before playback.
+/// Fetches static onboarding samples with mandatory Bearer token and home_region binding (SDD v2.7+)
+/// and verifies unit SHA-256 integrity before playback (zero quota debit).
 public actor OnboardingSampleLoader {
   private let router: RegionalEndpointRouter
   private let transport: any StreamingHttpTransport
+  private let accessTokenProvider: any AccessTokenProviding
   private let decoder = JSONDecoder()
 
-  public init(router: RegionalEndpointRouter, transport: any StreamingHttpTransport) {
+  public init(
+    router: RegionalEndpointRouter,
+    transport: any StreamingHttpTransport,
+    accessTokenProvider: any AccessTokenProviding
+  ) {
     self.router = router
     self.transport = transport
+    self.accessTokenProvider = accessTokenProvider
   }
 
-  public func fetchSampleList() async throws -> [OnboardingSampleEntry] {
+  public func fetchSampleList(tokenRegion: RegionCode? = nil) async throws
+    -> [OnboardingSampleEntry]
+  {
+    if let tokenRegion, tokenRegion != router.homeRegion {
+      throw AudioEngineError.regionBindingMismatch(
+        expected: router.homeRegion,
+        actual: tokenRegion
+      )
+    }
+    let token = await accessTokenProvider.currentAccessToken()
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !token.isEmpty else {
+      throw AudioEngineError.httpError(
+        statusCode: 401,
+        errorCode: "INVALID_AUTH_TOKEN",
+        message: "Bearer token is required for onboarding samples.",
+        traceId: ""
+      )
+    }
     let url = router.onboardingSamplesURL()
     let (status, data) = try await transport.fetchData(
       url: url,
       method: "GET",
-      headers: ["Accept": "application/json"],
+      headers: [
+        "Accept": "application/json",
+        "Authorization": "Bearer \(token)",
+        "X-Region-Code": router.homeRegion.rawValue,
+      ],
       body: nil
     )
     guard status == 200 else {

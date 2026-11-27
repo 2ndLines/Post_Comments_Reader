@@ -100,12 +100,14 @@ export function resolveStoreKitBillingConfig(
     [plusProductId]: "PLUS",
     [proProductId]: "PRO",
   };
-  const enforceFromEnv = env.PCR_STOREKIT_JWS_VERIFY === "1" || env.NODE_ENV === "production";
+  const isProd = (env.NODE_ENV?.trim().toLowerCase() ?? "") === "production";
+  const rawVerify = env.PCR_STOREKIT_JWS_VERIFY?.trim().toLowerCase();
+  const enforceFromEnv = isProd || rawVerify === "1" || rawVerify === "true";
   const pinnedPem = overrides?.pinnedPublicKeyPem ?? env.PCR_STOREKIT_PUBLIC_KEY_PEM?.trim();
   return {
     expectedBundleIds:
       overrides?.expectedBundleIds ?? parseCsvSet(env.PCR_APPLE_BUNDLE_IDS, ["com.pcr.app"]),
-    enforceJwsSignature: overrides?.enforceJwsSignature ?? enforceFromEnv,
+    enforceJwsSignature: isProd ? true : (overrides?.enforceJwsSignature ?? enforceFromEnv),
     ...(pinnedPem ? { pinnedPublicKeyPem: pinnedPem } : {}),
     productTierMap: overrides?.productTierMap ?? defaultProductMap,
   };
@@ -498,12 +500,32 @@ export async function processAppleBillingVerification(params: {
     };
   }
 
-  const upgradeRes = params.quotaLedger.applyTierUpgrade(params.userId, tx.tier);
+  const grantRes = params.quotaLedger.grantSubscriptionPeriodQuota({
+    userId: params.userId,
+    tier: tx.tier,
+    grantKey: `storekit:${tx.transactionId}`,
+    billingPeriodKey: `sub:${tx.tier}:${tx.transactionId}`,
+    periodExpiresAtMs: tx.expiresAtEpochMs,
+  });
+  if (grantRes.idempotentReplay) {
+    return {
+      ok: true,
+      value: {
+        upgraded: true,
+        idempotent_replay: true,
+        tier: tx.tier,
+        remaining_quota_ms: grantRes.remainingQuotaMs,
+        monthly_quota_ms: resolveMonthlyQuotaMsForTier(tx.tier, params.runtimeParams),
+        transaction_id: tx.transactionId,
+        product_id: tx.productId,
+      },
+    };
+  }
   const patchRes = await params.userStore.updateUser(
     params.userId,
     {
       subscription_tier: tx.tier,
-      set_remaining_quota_ms: upgradeRes.remainingQuotaMs,
+      set_remaining_quota_ms: grantRes.remainingQuotaMs,
     },
     params.traceId,
   );
@@ -527,7 +549,7 @@ export async function processAppleBillingVerification(params: {
       upgraded: true,
       idempotent_replay: false,
       tier: tx.tier,
-      remaining_quota_ms: upgradeRes.remainingQuotaMs,
+      remaining_quota_ms: grantRes.remainingQuotaMs,
       monthly_quota_ms: resolveMonthlyQuotaMsForTier(tx.tier, params.runtimeParams),
       transaction_id: tx.transactionId,
       product_id: tx.productId,

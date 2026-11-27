@@ -5,7 +5,14 @@ export class InMemoryResumeSessionStore implements ResumeSessionPort {
   private readonly sessions = new Map<string, ResumeSessionRecord>();
 
   public async saveSession(record: ResumeSessionRecord): Promise<void> {
-    this.sessions.set(record.ephemeralTaskId, record);
+    const normalized: ResumeSessionRecord = record.cloud_synthesis_terminal
+      ? {
+          ...record,
+          cloud_synthesis_terminal: true,
+          pendingItems: [],
+        }
+      : record;
+    this.sessions.set(record.ephemeralTaskId, normalized);
   }
 
   public async getSessionForResume(

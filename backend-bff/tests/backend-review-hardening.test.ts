@@ -480,7 +480,7 @@ describe("Backend Code-Review Security, Reliability, and Spec Hardening", () => 
         accountId: "usr_ws_1",
         postId: "post_oldest",
         sourceDomain: "example.com",
-        cacheDomain: "PRIVATE",
+        cacheDomain: "PUBLIC",
         lines: [
           {
             line_seq: 1,

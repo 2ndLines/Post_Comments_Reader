@@ -6,14 +6,14 @@ import { resolveOpsRoutesEnabledFromEnv } from "../src/adapters/local/ops-routes
 import { createBffApp } from "../src/index";
 
 describe("Production /v2/ops/* Route Isolation", () => {
-  it("resolves env toggle with production default-closed and explicit override support", () => {
+  it("resolves env toggle with production fail-closed and non-production override support", () => {
     expect(resolveOpsRoutesEnabledFromEnv({})).toBe(true);
     expect(resolveOpsRoutesEnabledFromEnv({ NODE_ENV: "production" })).toBe(false);
     expect(resolveOpsRoutesEnabledFromEnv({ PCR_ENABLE_OPS_ROUTES: "0" })).toBe(false);
     expect(resolveOpsRoutesEnabledFromEnv({ PCR_ENABLE_OPS_ROUTES: "false" })).toBe(false);
     expect(
       resolveOpsRoutesEnabledFromEnv({ NODE_ENV: "production", PCR_ENABLE_OPS_ROUTES: "1" }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("physically omits /v2/ops/* routes while preserving client auth and bootstrap endpoints", async () => {

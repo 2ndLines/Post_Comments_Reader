@@ -10,14 +10,19 @@ import { sha256HexSync } from "../../domain/sha256";
 import type { BillingReceiptRecord, QuotaCheckOutcome, QuotaLedgerPort } from "../../ports";
 import { readJsonFileOrNullSync, writeSecureJsonFileSync } from "./json-file-store";
 
+const MAX_APPLIED_GRANT_KEYS = 64;
+
 interface PersistedAccountQuotaState {
   remaining_quota_ms: number;
   daily_date_key: string;
   daily_calls_used: number;
+  billing_period_key: string;
+  paid_period_expires_at_ms: number | null;
+  applied_grant_keys: string[];
 }
 
 interface PersistedQuotaFileShape {
-  readonly version: 1;
+  readonly version: 2;
   readonly accounts: Record<string, PersistedAccountQuotaState>;
   readonly receipts: Record<string, BillingReceiptRecord>;
   readonly erased_account_hashes?: readonly string[];
@@ -25,6 +30,19 @@ interface PersistedQuotaFileShape {
 
 function getUtcDateKey(epochMs: number): string {
   return new Date(epochMs).toISOString().slice(0, 10);
+}
+
+function getUtcBillingMonthKey(epochMs: number): string {
+  return new Date(epochMs).toISOString().slice(0, 7);
+}
+
+function appendGrantKey(keys: string[], grantKey: string): void {
+  if (!keys.includes(grantKey)) {
+    keys.push(grantKey);
+    if (keys.length > MAX_APPLIED_GRANT_KEYS) {
+      keys.splice(0, keys.length - MAX_APPLIED_GRANT_KEYS);
+    }
+  }
 }
 
 function isRecordObject(val: unknown): val is Record<string, unknown> {
@@ -76,7 +94,11 @@ function parseReceiptEntry(raw: unknown): BillingReceiptRecord | null {
   };
 }
 
-function parseAccountEntry(raw: unknown, todayKey: string): PersistedAccountQuotaState | null {
+function parseAccountEntry(
+  raw: unknown,
+  todayKey: string,
+  monthKey: string,
+): PersistedAccountQuotaState | null {
   if (!isRecordObject(raw)) {
     return null;
   }
@@ -86,10 +108,28 @@ function parseAccountEntry(raw: unknown, todayKey: string): PersistedAccountQuot
   if (remMs === null || !Number.isFinite(remMs)) {
     return null;
   }
+  const legacyMonthKey = /^\d{4}-\d{2}/.test(dateKey) ? dateKey.slice(0, 7) : monthKey;
+  const billingPeriodKey =
+    typeof raw.billing_period_key === "string" && raw.billing_period_key.trim().length > 0
+      ? raw.billing_period_key.trim()
+      : legacyMonthKey;
+  const paidExpiresAtMs =
+    typeof raw.paid_period_expires_at_ms === "number" &&
+    Number.isFinite(raw.paid_period_expires_at_ms)
+      ? raw.paid_period_expires_at_ms
+      : null;
+  const appliedGrantKeys = Array.isArray(raw.applied_grant_keys)
+    ? raw.applied_grant_keys
+        .filter((k): k is string => typeof k === "string" && k.length > 0)
+        .slice(-MAX_APPLIED_GRANT_KEYS)
+    : [];
   return {
     remaining_quota_ms: Math.max(0, Math.round(remMs)),
     daily_date_key: dateKey,
     daily_calls_used: Math.max(0, Math.round(callsUsed)),
+    billing_period_key: billingPeriodKey,
+    paid_period_expires_at_ms: paidExpiresAtMs,
+    applied_grant_keys: appliedGrantKeys,
   };
 }
 
@@ -108,12 +148,12 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
     this.loadFromDisk();
   }
 
-  private loadAccountsSection(rawAccounts: unknown, todayKey: string): void {
+  private loadAccountsSection(rawAccounts: unknown, todayKey: string, monthKey: string): void {
     if (!isRecordObject(rawAccounts)) {
       return;
     }
     for (const [userId, rawState] of Object.entries(rawAccounts)) {
-      const entry = parseAccountEntry(rawState, todayKey);
+      const entry = parseAccountEntry(rawState, todayKey, monthKey);
       if (entry) {
         this.accounts.set(userId, entry);
       }
@@ -138,8 +178,10 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
       this.flushToDisk();
       return;
     }
-    const todayKey = getUtcDateKey(this.nowEpochMs());
-    this.loadAccountsSection(parsed.accounts, todayKey);
+    const nowMs = this.nowEpochMs();
+    const todayKey = getUtcDateKey(nowMs);
+    const monthKey = getUtcBillingMonthKey(nowMs);
+    this.loadAccountsSection(parsed.accounts, todayKey, monthKey);
     this.loadReceiptsSection(parsed.receipts);
     if (Array.isArray(parsed.erased_account_hashes)) {
       for (const h of parsed.erased_account_hashes) {
@@ -153,14 +195,17 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
   private flushToDisk(): void {
     const accountsObj: Record<string, PersistedAccountQuotaState> = {};
     for (const [userId, state] of this.accounts.entries()) {
-      accountsObj[userId] = { ...state };
+      accountsObj[userId] = {
+        ...state,
+        applied_grant_keys: [...state.applied_grant_keys],
+      };
     }
     const receiptsObj: Record<string, BillingReceiptRecord> = {};
     for (const [receiptKey, receipt] of this.receipts.entries()) {
       receiptsObj[receiptKey] = receipt;
     }
     const payload: PersistedQuotaFileShape = {
-      version: 1,
+      version: 2,
       accounts: accountsObj,
       receipts: receiptsObj,
       ...(this.erasedAccountHashes.size > 0
@@ -170,27 +215,66 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
     writeSecureJsonFileSync(this.filePath, payload);
   }
 
+  private refreshBillingPeriodIfNeeded(
+    state: PersistedAccountQuotaState,
+    tier: SubscriptionTier,
+    nowMs: number,
+  ): boolean {
+    if (state.billing_period_key.startsWith("sub:") && tier !== "FREE") {
+      return false;
+    }
+    if (state.paid_period_expires_at_ms !== null) {
+      if (nowMs < state.paid_period_expires_at_ms) {
+        return false;
+      }
+      if (tier !== "FREE") {
+        return false;
+      }
+      state.paid_period_expires_at_ms = null;
+    }
+    const currentMonthKey = getUtcBillingMonthKey(nowMs);
+    if (state.billing_period_key === currentMonthKey) {
+      return false;
+    }
+    const grantKey = `calendar:${tier}:${currentMonthKey}`;
+    state.billing_period_key = currentMonthKey;
+    if (!state.applied_grant_keys.includes(grantKey)) {
+      state.remaining_quota_ms = resolveMonthlyQuotaMsForTier(tier, this.runtimeParams);
+      appendGrantKey(state.applied_grant_keys, grantKey);
+    }
+    return true;
+  }
+
   private ensureAccount(
     userId: string,
     tier: SubscriptionTier,
   ): { readonly state: PersistedAccountQuotaState; readonly dirty: boolean } {
-    const todayKey = getUtcDateKey(this.nowEpochMs());
+    const nowMs = this.nowEpochMs();
+    const todayKey = getUtcDateKey(nowMs);
+    const monthKey = getUtcBillingMonthKey(nowMs);
     const existing = this.accounts.get(userId);
     if (!existing) {
       const created: PersistedAccountQuotaState = {
         remaining_quota_ms: resolveMonthlyQuotaMsForTier(tier, this.runtimeParams),
         daily_date_key: todayKey,
         daily_calls_used: 0,
+        billing_period_key: monthKey,
+        paid_period_expires_at_ms: null,
+        applied_grant_keys: [`calendar:${tier}:${monthKey}`],
       };
       this.accounts.set(userId, created);
       return { state: created, dirty: true };
     }
+    let dirty = false;
     if (existing.daily_date_key !== todayKey) {
       existing.daily_date_key = todayKey;
       existing.daily_calls_used = 0;
-      return { state: existing, dirty: true };
+      dirty = true;
     }
-    return { state: existing, dirty: false };
+    if (this.refreshBillingPeriodIfNeeded(existing, tier, nowMs)) {
+      dirty = true;
+    }
+    return { state: existing, dirty };
   }
 
   public ensureAccountInitialized(userId: string, tier: SubscriptionTier): void {
@@ -337,6 +421,42 @@ export class PersistentQuotaLedger implements QuotaLedgerPort {
     const { state } = this.ensureAccount(userId, tier);
     state.remaining_quota_ms = Math.max(0, Math.round(remainingQuotaMs));
     this.flushToDisk();
+  }
+
+  public grantSubscriptionPeriodQuota(params: {
+    readonly userId: string;
+    readonly tier: SubscriptionTier;
+    readonly grantKey: string;
+    readonly billingPeriodKey: string;
+    readonly periodExpiresAtMs: number | null;
+  }): {
+    readonly remainingQuotaMs: number;
+    readonly idempotentReplay: boolean;
+    readonly billingPeriodKey: string;
+  } {
+    this.erasedAccountHashes.delete(sha256HexSync(params.userId));
+    const { state } = this.ensureAccount(params.userId, params.tier);
+    if (state.applied_grant_keys.includes(params.grantKey)) {
+      return {
+        remainingQuotaMs: state.remaining_quota_ms,
+        idempotentReplay: true,
+        billingPeriodKey: state.billing_period_key,
+      };
+    }
+    const tierQuotaMs = resolveMonthlyQuotaMsForTier(params.tier, this.runtimeParams);
+    const isNewPeriod = state.billing_period_key !== params.billingPeriodKey;
+    state.remaining_quota_ms = isNewPeriod
+      ? tierQuotaMs
+      : Math.max(state.remaining_quota_ms, tierQuotaMs);
+    state.billing_period_key = params.billingPeriodKey;
+    state.paid_period_expires_at_ms = params.periodExpiresAtMs;
+    appendGrantKey(state.applied_grant_keys, params.grantKey);
+    this.flushToDisk();
+    return {
+      remainingQuotaMs: state.remaining_quota_ms,
+      idempotentReplay: false,
+      billingPeriodKey: state.billing_period_key,
+    };
   }
 
   public applyTierUpgrade(userId: string, newTier: SubscriptionTier): { remainingQuotaMs: number } {

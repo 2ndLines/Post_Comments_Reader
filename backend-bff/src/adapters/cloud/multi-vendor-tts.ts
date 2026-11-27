@@ -1037,6 +1037,18 @@ export class HttpNeuralTtsAdapter implements TtsProviderPort {
     this.wsFactory = wsFactory;
   }
 
+  public resolveVoiceId(params: {
+    readonly targetLang: string;
+    readonly voiceSlot: string;
+  }): string {
+    return resolveVendorVoiceId(
+      this.config.voiceMap,
+      params.voiceSlot,
+      params.targetLang,
+      this.config.protocol,
+    );
+  }
+
   public async synthesizeUtterance(params: {
     readonly ephemeralTaskId: string;
     readonly text: string;

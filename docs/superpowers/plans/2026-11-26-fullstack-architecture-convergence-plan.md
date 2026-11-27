@@ -207,17 +207,17 @@ Post_Comments_Reader/
   - `validateProductionStartupEnv(env: NodeJS.ProcessEnv): ValidatedServerConfig`（当 `NODE_ENV === "production"` 且开启调试开关、关闭 `OIDC` 验签或缺失区域主密钥时直接抛出启动阻断异常）；
   - 私有域音频禁入明文工作区、配额耗尽终态锁死防续传重入、免费与付费账期跨月自动幂等重置、暖缓存 `startUnitId` 精确裁剪（保留 `session_meta` 与所属 `chapter_open`）、公共音频缓存键前置绑定真实 `providerId` 与 `resolvedVoiceId`、样帖接口强制 `Bearer` 与 `homeRegion` 鉴权对齐。
 
-- [ ] **Step 1：针对每项 P0/P1 缺陷编写复现失败测试**
+- [x] **Step 1：针对每项 P0/P1 缺陷编写复现失败测试**
   在 `security-fail-closed.test.ts` 与 `stream-consistency-fixes.test.ts` 中分别构造：① 生产模式关闭 OIDC 验签启动；② `PRIVATE` 会话完成后扫描工作区目录；③ `quota_exhausted_handover` 后携带 `resume_cursor` 重连；④ 编排远端异常触发降级时的合规门禁核验；⑤ 暖缓存携带 `start_unit_id` 跳播；⑥ 更换槽位绑定音色后的缓存重新合成。
-- [ ] **Step 2：运行新增测试确认全部复现失败**
+- [x] **Step 2：运行新增测试确认全部复现失败**
   Run: `pnpm --filter @pcr/backend-bff test tests/security-fail-closed.test.ts tests/stream-consistency-fixes.test.ts`
   Expected: FAIL。
-- [ ] **Step 3：逐项修复启动自检、工作区隔离、续传终态锁、账期刷新、跳播裁剪与真实音色缓存键**
+- [x] **Step 3：逐项修复启动自检、工作区隔离、续传终态锁、账期刷新、跳播裁剪与真实音色缓存键**
   遵循 `MISTAKE_LEDGER.md` 中 `CACHE_HIT_VOICE_META_FALLBACK` 与 `WAV_STREAM_HEADER_OVERFLOW` 预防措施，将复杂分支拆分为独立纯函数。
-- [ ] **Step 4：运行全量 BFF 单测、反门禁失效覆盖率检查与红线扫描**
+- [x] **Step 4：运行全量 BFF 单测、反门禁失效覆盖率检查与红线扫描**
   Run: `make lint-bff && make test-bff && make verify-anti-false-green`
   Expected: PASS。
-- [ ] **Step 5：提交本地 Git 记录**
+- [x] **Step 5：提交本地 Git 记录**
   ```bash
   git add backend-bff/ docker-compose.yml
   git commit -m "fix(backend): resolve P0/P1 fail-closed startup, private cache isolation, and stream resume defects"

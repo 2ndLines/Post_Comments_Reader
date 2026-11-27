@@ -1,5 +1,5 @@
 import type { Result } from "../../domain/contracts";
-import { sha256HexSync } from "../../domain/sha256";
+import { PUBLIC_AUDIO_CACHE_KEY_VERSION, computePublicAudioCacheKey } from "../../domain/metering";
 import type {
   DualDomainAudioCachePort,
   ObservabilityPort,
@@ -11,22 +11,8 @@ import { signHmacSha256Hex, verifyHmacSha256Hex } from "./auth-hmac";
 
 const encoder = new TextEncoder();
 
-export function computePublicAudioCacheKey(params: {
-  readonly ttsCleanText: string;
-  readonly targetLang: string;
-  readonly providerVoiceId: string;
-  readonly emotion: string;
-  readonly regionWatermarkProfile: string;
-}): string {
-  const canonical = [
-    params.ttsCleanText,
-    params.targetLang,
-    params.providerVoiceId,
-    params.emotion,
-    params.regionWatermarkProfile,
-  ].join("|");
-  return `pub_aud_v24_${sha256HexSync(canonical)}`;
-}
+export { PUBLIC_AUDIO_CACHE_KEY_VERSION, computePublicAudioCacheKey };
+export const DEFAULT_PRIVATE_URL_SIGNING_SECRET = "pcr_private_slice_url_secret_v26";
 
 interface PublicCacheEntry {
   readonly chunk: TtsSynthesisChunk;
@@ -77,7 +63,7 @@ export class InMemoryDualDomainAudioCache implements DualDomainAudioCachePort {
 
   constructor(
     private readonly observability: ObservabilityPort,
-    private readonly privateUrlSigningSecret = "pcr_private_slice_url_secret_v26",
+    private readonly privateUrlSigningSecret = DEFAULT_PRIVATE_URL_SIGNING_SECRET,
   ) {
     this.urlSigningKeyPromise = importUrlSigningKey(privateUrlSigningSecret);
   }

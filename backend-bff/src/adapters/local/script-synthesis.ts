@@ -460,7 +460,8 @@ export class ScriptSynthesisService {
     const cacheKey = computePublicAudioCacheKey({
       ttsCleanText: params.cleanText,
       targetLang: params.targetLang,
-      providerVoiceId: `${params.executor.providerId}:${targetVoiceUsed}`,
+      providerId: params.executor.providerId,
+      providerVoiceId: targetVoiceUsed,
       emotion: params.emotion,
       regionWatermarkProfile: resolveRegionWatermarkProfile(params.regionCode),
     });

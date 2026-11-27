@@ -451,6 +451,18 @@ export class PersistentUserWorkspaceStore {
     this.flushToDisk();
   }
 
+  private sanitizePrivatePostRecordOnLoad(accountId: string, post: UserPostRecord): UserPostRecord {
+    if (post.cache_domain !== "PRIVATE" || post.audio_slices.length === 0) {
+      return post;
+    }
+    this.removeAudioSlicesFromDisk(accountId, post.audio_slices);
+    return {
+      ...post,
+      audio_slices: [],
+      status: deriveStatusForPost(post.parsed_units.length, post.script_lines.length, 0),
+    };
+  }
+
   private loadAccountPostsFromDisk(
     accountId: string,
     rawPosts: readonly unknown[],
@@ -467,10 +479,92 @@ export class PersistentUserWorkspaceStore {
         this.removeAudioSlicesFromDisk(accountId, checked.data.audio_slices);
         continue;
       }
-      validPosts.push(checked.data);
+      validPosts.push(this.sanitizePrivatePostRecordOnLoad(accountId, checked.data));
     }
     validPosts.sort((a, b) => b.updated_at_ms - a.updated_at_ms);
     this.postsByAccount.set(accountId, validPosts.slice(0, MAX_POSTS_PER_USER));
+  }
+
+  private purgeDiskLegacyPrivateSlicesForAccount(
+    accountId: string,
+    rawPosts: readonly unknown[],
+  ): { readonly purgedPosts: number; readonly removedAudioFiles: number } {
+    let purgedPosts = 0;
+    let removedAudioFiles = 0;
+    for (const rawItem of rawPosts) {
+      const checked = UserPostRecordSchema.safeParse(this.backfillExpiresAtMs(rawItem));
+      if (!checked.success || checked.data.cache_domain !== "PRIVATE") {
+        continue;
+      }
+      if (checked.data.audio_slices.length === 0) {
+        continue;
+      }
+      this.removeAudioSlicesFromDisk(accountId, checked.data.audio_slices);
+      purgedPosts += 1;
+      removedAudioFiles += checked.data.audio_slices.length;
+    }
+    return { purgedPosts, removedAudioFiles };
+  }
+
+  private purgeDiskLegacyPrivateSlices(): {
+    readonly purgedPosts: number;
+    readonly removedAudioFiles: number;
+  } {
+    const parsed = readJsonFileOrNullSync(this.filePath);
+    if (!isPlainRecord(parsed) || !isPlainRecord(parsed.workspaces)) {
+      return { purgedPosts: 0, removedAudioFiles: 0 };
+    }
+    let purgedPosts = 0;
+    let removedAudioFiles = 0;
+    for (const [accountId, rawPosts] of Object.entries(parsed.workspaces)) {
+      if (!Array.isArray(rawPosts)) {
+        continue;
+      }
+      const res = this.purgeDiskLegacyPrivateSlicesForAccount(accountId, rawPosts);
+      purgedPosts += res.purgedPosts;
+      removedAudioFiles += res.removedAudioFiles;
+    }
+    return { purgedPosts, removedAudioFiles };
+  }
+
+  public purgeLegacyPrivateAudioSlices(): {
+    readonly purged_posts: number;
+    readonly removed_audio_files: number;
+  } {
+    let purgedPosts = 0;
+    let removedAudioFiles = 0;
+    for (const [accountId, posts] of this.postsByAccount.entries()) {
+      const updatedPosts = posts.map((post) => {
+        if (post.cache_domain !== "PRIVATE" || post.audio_slices.length === 0) {
+          return post;
+        }
+        purgedPosts += 1;
+        removedAudioFiles += post.audio_slices.length;
+        return this.sanitizePrivatePostRecordOnLoad(accountId, post);
+      });
+      this.postsByAccount.set(accountId, updatedPosts);
+    }
+    const diskPurged = this.purgeDiskLegacyPrivateSlices();
+    purgedPosts += diskPurged.purgedPosts;
+    removedAudioFiles += diskPurged.removedAudioFiles;
+    if (purgedPosts > 0) {
+      this.flushToDisk();
+    }
+    return { purged_posts: purgedPosts, removed_audio_files: removedAudioFiles };
+  }
+
+  private retainOrPurgeSlicesForDomain(
+    accountId: string,
+    cacheDomain: CacheDomain,
+    existingSlices: readonly UserPostAudioSlice[],
+  ): UserPostAudioSlice[] {
+    if (cacheDomain === "PRIVATE") {
+      if (existingSlices.length > 0) {
+        this.removeAudioSlicesFromDisk(accountId, existingSlices);
+      }
+      return [];
+    }
+    return [...existingSlices];
   }
 
   private backfillExpiresAtMs(rawItem: unknown): unknown {
@@ -640,10 +734,21 @@ export class PersistentUserWorkspaceStore {
     const cacheDomain = input.cache_domain ?? duplicate?.cache_domain ?? fallbackCacheDomain;
 
     if (duplicate) {
+      const audioSlices = this.retainOrPurgeSlicesForDomain(
+        accountId,
+        cacheDomain,
+        duplicate.audio_slices,
+      );
       const updated: UserPostRecord = {
         ...duplicate,
         title,
         cache_domain: cacheDomain,
+        status: deriveStatusForPost(
+          duplicate.parsed_units.length,
+          duplicate.script_lines.length,
+          audioSlices.length,
+        ),
+        audio_slices: audioSlices,
         updated_at_ms: nowMs,
         expires_at_ms: computePostExpiresAtMs(nowMs, this.retentionHours),
       };
@@ -772,7 +877,11 @@ export class PersistentUserWorkspaceStore {
     };
 
     const scriptLines = duplicate?.script_lines ?? [];
-    const audioSlices = duplicate?.audio_slices ?? [];
+    const audioSlices = this.retainOrPurgeSlicesForDomain(
+      accountId,
+      cacheDomain,
+      duplicate?.audio_slices ?? [],
+    );
     const record: UserPostRecord = {
       post_id: duplicate?.post_id ?? `upost_${nowMs}_${crypto.randomBytes(3).toString("hex")}`,
       source_url: normalizedUrl,
@@ -826,7 +935,11 @@ export class PersistentUserWorkspaceStore {
       "workbench.local";
     const title = input.title?.trim() || existing?.title || postId;
     const cacheDomain = input.cache_domain ?? existing?.cache_domain ?? fallbackCacheDomain;
-    const audioSlices = existing?.audio_slices ?? [];
+    const audioSlices = this.retainOrPurgeSlicesForDomain(
+      accountId,
+      cacheDomain,
+      existing?.audio_slices ?? [],
+    );
     const parsedUnits = existing?.parsed_units ?? [];
     const parsedSummary = existing?.parsed_summary ?? null;
 
@@ -899,12 +1012,10 @@ export class PersistentUserWorkspaceStore {
     const existingList = this.postsByAccount.get(params.accountId) ?? [];
     const existing = existingList.find((p) => p.post_id === params.postId);
 
-    const { persistedSlices, writtenKeys } = this.writePersistedAudioSlices(
-      params.accountId,
-      params.postId,
-      nowMs,
-      params.slices,
-    );
+    const { persistedSlices, writtenKeys } =
+      params.cacheDomain === "PRIVATE"
+        ? { persistedSlices: [] as UserPostAudioSlice[], writtenKeys: new Set<string>() }
+        : this.writePersistedAudioSlices(params.accountId, params.postId, nowMs, params.slices);
 
     if (existing && existing.audio_slices.length > 0) {
       const obsoleteSlices = existing.audio_slices.filter(
@@ -969,6 +1080,9 @@ export class PersistentUserWorkspaceStore {
     const posts = this.postsByAccount.get(accountId) ?? [];
     let matchedMime: string | null = null;
     for (const post of posts) {
+      if (post.cache_domain === "PRIVATE") {
+        continue;
+      }
       const hit = post.audio_slices.find((s) => s.audio_file_key === audioFileKey);
       if (hit) {
         matchedMime = hit.mime_type;

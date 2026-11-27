@@ -3,8 +3,8 @@ import {
   type BffError,
   type CacheDomain,
   type ChapterOpenEvent,
-  type EmotionTag,
   type OrchestrateRequest,
+  type QuotaExhaustedHandoverEvent,
   type RegionCode,
   type Result,
   type StreamEventUnion,
@@ -19,9 +19,10 @@ import {
   type PlannedHandoverCandidate,
   buildQuotaExhaustedHandoverEvent,
   computeBillingReceiptKeyHex,
+  computePublicAudioCacheKey,
 } from "../domain/metering";
 import type { RuntimeParams } from "../domain/runtime-params";
-import { bytesToHex, sha256HexSync } from "../domain/sha256";
+import { bytesToHex } from "../domain/sha256";
 import { clampPauseMs, sanitizeTtsInputText } from "../domain/tts-sanitizer";
 import {
   type ScriptCommentNode,
@@ -300,6 +301,8 @@ interface UtteranceLoopState {
   openChapterId: string | null;
   chapterIndex: number;
   completedWithoutFallback: boolean;
+  cloudSynthesisTerminal: boolean;
+  handoverEvent: QuotaExhaustedHandoverEvent | null;
   /** Items are skipped (not synthesized) until one belongs to this unit; null once reached. */
   skipUntilUnitId: string | null;
   /** Items passed over before the start unit, synthesized after the rest to fill the gap. */
@@ -338,6 +341,156 @@ export function resolveStartUnitId(request: OrchestrateRequest): string | null {
     return null;
   }
   return request.units.some((u) => u.unit_id === startUnitId) ? startUnitId : null;
+}
+
+function isUtteranceReadyEvent(
+  ev: StreamEventUnion,
+): ev is Extract<StreamEventUnion, { readonly event: "utterance_ready" }> {
+  return ev.event === "utterance_ready";
+}
+
+function isUtteranceForUnit(ev: StreamEventUnion, unitId: string): boolean {
+  if (!isUtteranceReadyEvent(ev) || ev.utterance_kind === "HOST_TRANSITION") {
+    return false;
+  }
+  return ev.unit_id === unitId;
+}
+
+function areUtterancesInAscendingSeq(events: readonly StreamEventUnion[]): boolean {
+  let prevSeq = 0;
+  for (const ev of events) {
+    if (!isUtteranceReadyEvent(ev)) {
+      continue;
+    }
+    if (ev.utterance_seq < prevSeq) {
+      return false;
+    }
+    prevSeq = ev.utterance_seq;
+  }
+  return true;
+}
+
+interface PartitionedCachedEvents {
+  readonly opening: StreamEventUnion[];
+  readonly chapterById: Map<string, ChapterOpenEvent>;
+  readonly utterances: Extract<StreamEventUnion, { readonly event: "utterance_ready" }>[];
+  readonly lastCheckpoint: StreamEventUnion | null;
+}
+
+function partitionCachedEvents(events: readonly StreamEventUnion[]): PartitionedCachedEvents {
+  const opening: StreamEventUnion[] = [];
+  const chapterById = new Map<string, ChapterOpenEvent>();
+  const utterances: Extract<StreamEventUnion, { readonly event: "utterance_ready" }>[] = [];
+  let lastCheckpoint: StreamEventUnion | null = null;
+
+  for (const ev of events) {
+    if (ev.event === "session_meta" || ev.event === "video_chapter_directive") {
+      opening.push(ev);
+    } else if (ev.event === "chapter_open") {
+      chapterById.set(ev.chapter_id, ev);
+    } else if (isUtteranceReadyEvent(ev)) {
+      utterances.push(ev);
+    } else if (ev.event === "metering_checkpoint") {
+      lastCheckpoint = ev;
+    }
+  }
+  return { opening, chapterById, utterances, lastCheckpoint };
+}
+
+function rebuildOrderedCachedEvents(parts: PartitionedCachedEvents): StreamEventUnion[] {
+  const sortedUtterances = [...parts.utterances].sort((a, b) => a.utterance_seq - b.utterance_seq);
+  const ordered: StreamEventUnion[] = [...parts.opening];
+  let openChapterId: string | null = null;
+  for (const utt of sortedUtterances) {
+    if (utt.chapter_id !== openChapterId) {
+      const chEv = parts.chapterById.get(utt.chapter_id);
+      if (chEv) {
+        ordered.push(chEv);
+      }
+      openChapterId = utt.chapter_id;
+    }
+    ordered.push(utt);
+  }
+  if (parts.lastCheckpoint) {
+    ordered.push(parts.lastCheckpoint);
+  }
+  return ordered;
+}
+
+function canonicalizeCachedEventsInPlanOrder(
+  events: readonly StreamEventUnion[],
+): StreamEventUnion[] {
+  if (areUtterancesInAscendingSeq(events)) {
+    return [...events];
+  }
+  return rebuildOrderedCachedEvents(partitionCachedEvents(events));
+}
+
+function findMatchingChapterOpen(
+  prefixEvents: readonly StreamEventUnion[],
+  chapterId: string,
+): ChapterOpenEvent | null {
+  let lastAny: ChapterOpenEvent | null = null;
+  for (const ev of prefixEvents) {
+    if (ev.event !== "chapter_open") {
+      continue;
+    }
+    lastAny = ev;
+    if (ev.chapter_id === chapterId) {
+      return ev;
+    }
+  }
+  return lastAny;
+}
+
+export function sliceCachedEventsForStartUnit(
+  events: readonly StreamEventUnion[],
+  startUnitId: string | null,
+): StreamEventUnion[] {
+  const canonical = canonicalizeCachedEventsInPlanOrder(events);
+  if (!startUnitId) {
+    return canonical;
+  }
+  const targetIdx = canonical.findIndex((ev) => isUtteranceForUnit(ev, startUnitId));
+  if (targetIdx < 0) {
+    return canonical;
+  }
+  const targetEvent = canonical[targetIdx];
+  if (!targetEvent || !isUtteranceReadyEvent(targetEvent)) {
+    return canonical;
+  }
+  const prefix = canonical.slice(0, targetIdx);
+  const opening = prefix.filter(
+    (ev) => ev.event === "session_meta" || ev.event === "video_chapter_directive",
+  );
+  const targetChapter = findMatchingChapterOpen(prefix, targetEvent.chapter_id);
+  return [...opening, ...(targetChapter ? [targetChapter] : []), ...canonical.slice(targetIdx)];
+}
+
+function mapPlannedToHandoverCandidates(
+  items: readonly PlannedVoiceUtterance[],
+): PlannedHandoverCandidate[] {
+  return items.map((rem) => ({
+    unitId: rem.unitId,
+    utteranceKind: rem.utteranceKind,
+    textSha256: rem.textSha256,
+    synthesizedText: rem.synthesizedText,
+  }));
+}
+
+function resolveLastEmittedUtteranceSeq(
+  sessionEvents: readonly {
+    readonly afterUtteranceSeq: number;
+    readonly event: StreamEventUnion;
+  }[],
+): number {
+  let maxSeq = 0;
+  for (const entry of sessionEvents) {
+    if (entry.event.event === "utterance_ready" && entry.event.utterance_seq > maxSeq) {
+      maxSeq = entry.event.utterance_seq;
+    }
+  }
+  return maxSeq;
 }
 
 /** True when the item lies before the requested start unit and must not be synthesized. */
@@ -599,8 +752,29 @@ function buildUtteranceReadyEvent(
 export class StreamOrchestrationService {
   /** Streams still running per session, so a resume can wait for the one it replaces. */
   private readonly activeRuns = new Map<string, Promise<void>>();
+  /** Serializes concurrent resume entry setup per session so two resumes cannot race. */
+  private readonly resumeInitLocks = new Map<string, Promise<void>>();
 
   constructor(private readonly deps: StreamSessionDeps) {}
+
+  private async withResumeInitLock<T>(ephemeralTaskId: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.resumeInitLocks.get(ephemeralTaskId) ?? Promise.resolve();
+    let releaseCurrent = (): void => undefined;
+    const current = new Promise<void>((resolve) => {
+      releaseCurrent = resolve;
+    });
+    const chained = previous.then(() => current);
+    this.resumeInitLocks.set(ephemeralTaskId, chained);
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      releaseCurrent();
+      if (this.resumeInitLocks.get(ephemeralTaskId) === chained) {
+        this.resumeInitLocks.delete(ephemeralTaskId);
+      }
+    }
+  }
 
   private async trackRun(ephemeralTaskId: string, run: () => Promise<void>): Promise<void> {
     const running = run();
@@ -712,6 +886,24 @@ export class StreamOrchestrationService {
     effectiveOriginUrl: string,
     request: OrchestrateRequest,
   ): Promise<Result<Response, BffError>> {
+    return this.withResumeInitLock(ephemeralTaskId, () =>
+      this.executeSerializedResumeSession(
+        context,
+        ephemeralTaskId,
+        lastAckSeq,
+        effectiveOriginUrl,
+        request,
+      ),
+    );
+  }
+
+  private async executeSerializedResumeSession(
+    context: VerifiedGatewayContext,
+    ephemeralTaskId: string,
+    lastAckSeq: number,
+    effectiveOriginUrl: string,
+    request: OrchestrateRequest,
+  ): Promise<Result<Response, BffError>> {
     await this.awaitPreviousRun(ephemeralTaskId);
     const found = await this.deps.resumeSessions.getSessionForResume(
       ephemeralTaskId,
@@ -719,38 +911,10 @@ export class StreamOrchestrationService {
       this.deps.nowEpochMs(),
     );
     if (!found.ok) {
-      if (found.error === "PRIVATE_CACHE_FORBIDDEN") {
-        this.deps.observability.incrementCounter("private_cache_cross_access_total");
-        return {
-          ok: false,
-          error: {
-            status: 403,
-            error_code: "PRIVATE_CACHE_FORBIDDEN",
-            message: "Cross-account access to private session is strictly prohibited.",
-            trace_id: context.traceId,
-          },
-        };
-      }
-      return {
-        ok: false,
-        error: {
-          status: 410,
-          error_code: "RESUME_SESSION_EXPIRED",
-          message: "Resume session has expired or been erased.",
-          trace_id: context.traceId,
-        },
-      };
+      return this.mapResumeLookupError(found.error, context.traceId);
     }
 
-    const remainingEvents = found.value.sessionEvents
-      .filter((entry) => entry.afterUtteranceSeq > lastAckSeq)
-      .map((entry) => entry.event);
-    const pendingItems = rotatePendingToStartUnit(
-      found.value.pendingItems ?? [],
-      request.start_unit_id,
-      request.units.map((u) => u.unit_id),
-    );
-
+    const session = found.value;
     this.deps.observability.emitLog({
       timestamp_ms: this.deps.nowEpochMs(),
       trace_id: context.traceId,
@@ -758,22 +922,101 @@ export class StreamOrchestrationService {
       ephemeral_task_id: ephemeralTaskId,
       event_type: "stream_resumed",
       status_code: 200,
-      effective_cache_domain: found.value.cacheDomain,
+      effective_cache_domain: session.cacheDomain,
     });
+
+    const remainingEvents = session.sessionEvents
+      .filter((entry) => entry.afterUtteranceSeq > lastAckSeq)
+      .map((entry) => entry.event);
+
+    if (session.cloud_synthesis_terminal) {
+      const hasHandover = remainingEvents.some((ev) => ev.event === "quota_exhausted_handover");
+      const terminalEvents =
+        session.handover_event && !hasHandover
+          ? [...remainingEvents, session.handover_event]
+          : remainingEvents;
+      return { ok: true, value: this.buildStaticSseResponse(terminalEvents) };
+    }
+    const pendingItems = rotatePendingToStartUnit(
+      session.pendingItems ?? [],
+      request.start_unit_id,
+      request.units.map((u) => u.unit_id),
+    );
 
     if (pendingItems.length === 0) {
       return { ok: true, value: this.buildStaticSseResponse(remainingEvents) };
     }
+
+    const remainingQuotaMs = await this.deps.quotaLedger.getRemainingQuotaMs(
+      context.principal.userId,
+      context.principal.subscriptionTier,
+    );
+    if (remainingQuotaMs <= 0) {
+      return this.lockExhaustedSessionOnResume(session, remainingEvents, pendingItems);
+    }
+
     return {
       ok: true,
       value: this.buildResumeContinuationStream(
         context,
-        found.value,
+        session,
         remainingEvents,
         pendingItems,
         effectiveOriginUrl,
       ),
     };
+  }
+
+  private mapResumeLookupError(
+    error: "PRIVATE_CACHE_FORBIDDEN" | "RESUME_SESSION_EXPIRED",
+    traceId: string,
+  ): Result<never, BffError> {
+    if (error === "PRIVATE_CACHE_FORBIDDEN") {
+      this.deps.observability.incrementCounter("private_cache_cross_access_total");
+      return {
+        ok: false,
+        error: {
+          status: 403,
+          error_code: "PRIVATE_CACHE_FORBIDDEN",
+          message: "Cross-account access to private session is strictly prohibited.",
+          trace_id: traceId,
+        },
+      };
+    }
+    return {
+      ok: false,
+      error: {
+        status: 410,
+        error_code: "RESUME_SESSION_EXPIRED",
+        message: "Resume session has expired or been erased.",
+        trace_id: traceId,
+      },
+    };
+  }
+
+  private async lockExhaustedSessionOnResume(
+    session: ResumeSessionRecord,
+    remainingEvents: readonly StreamEventUnion[],
+    pendingItems: readonly PlannedVoiceUtterance[],
+  ): Promise<Result<Response, BffError>> {
+    const completedSeq = resolveLastEmittedUtteranceSeq(session.sessionEvents);
+    const handover = buildQuotaExhaustedHandoverEvent(
+      completedSeq,
+      mapPlannedToHandoverCandidates(pendingItems),
+    );
+    const updatedEvents = [
+      ...session.sessionEvents,
+      { afterUtteranceSeq: completedSeq, event: handover },
+    ];
+    await this.deps.resumeSessions.saveSession({
+      ...session,
+      sessionEvents: updatedEvents,
+      cloud_synthesis_terminal: true,
+      handover_event: handover,
+      pendingItems: [],
+      completed: false,
+    });
+    return { ok: true, value: this.buildStaticSseResponse([...remainingEvents, handover]) };
   }
 
   private buildResumeContinuationStream(
@@ -874,8 +1117,13 @@ export class StreamOrchestrationService {
       openChapterId: loopRes.openChapterId,
       chapterIndex: loopRes.chapterIndex,
       billedDurationMsSoFar: loopRes.billedDurationMs,
-      pendingItems: loopRes.remainingItems,
-      completed: loopRes.completedWithoutFallback && !params.isCancelled(),
+      cloud_synthesis_terminal: loopRes.cloudSynthesisTerminal,
+      handover_event: loopRes.handoverEvent,
+      pendingItems: loopRes.cloudSynthesisTerminal ? [] : loopRes.remainingItems,
+      completed:
+        !loopRes.cloudSynthesisTerminal &&
+        loopRes.completedWithoutFallback &&
+        !params.isCancelled(),
     });
 
     if (!params.isCancelled()) {
@@ -903,7 +1151,7 @@ export class StreamOrchestrationService {
       if (!alive) {
         continue;
       }
-      return this.buildRelistenResponse(context, receipt);
+      return this.buildRelistenResponse(context, receipt, resolveStartUnitId(request));
     }
     return null;
   }
@@ -936,6 +1184,7 @@ export class StreamOrchestrationService {
   private async buildRelistenResponse(
     context: VerifiedGatewayContext,
     receipt: BillingReceiptRecord,
+    startUnitId: string | null,
   ): Promise<Response> {
     const startMs = this.deps.nowEpochMs();
     const remainingQuotaMs = await this.deps.quotaLedger.getRemainingQuotaMs(
@@ -943,7 +1192,8 @@ export class StreamOrchestrationService {
       context.principal.subscriptionTier,
     );
 
-    const replayEvents: StreamEventUnion[] = receipt.cachedEvents.map((ev) =>
+    const slicedEvents = sliceCachedEventsForStartUnit(receipt.cachedEvents, startUnitId);
+    const replayEvents: StreamEventUnion[] = slicedEvents.map((ev) =>
       ev.event === "metering_checkpoint"
         ? {
             event: "metering_checkpoint",
@@ -1024,11 +1274,23 @@ export class StreamOrchestrationService {
     const ephemeralTaskId = `tsk_${randomHex(12)}`;
 
     // ZDR identity decoupling: NEVER pass userId or deviceId to orchestrator
-    const plan = await this.deps.orchestrator.planAndVerify({
-      ephemeralTaskId,
-      regionCode: context.regionCode,
-      request,
-    });
+    let plan: OrchestratorSessionPlan;
+    try {
+      plan = await this.deps.orchestrator.planAndVerify({
+        ephemeralTaskId,
+        regionCode: context.regionCode,
+        request,
+      });
+    } catch {
+      return {
+        ok: false,
+        error: this.buildOrchestratorUnavailableError(
+          context,
+          ephemeralTaskId,
+          effectiveCacheDomain,
+        ),
+      };
+    }
 
     if (plan.abortedReason) {
       return {
@@ -1098,6 +1360,29 @@ export class StreamOrchestrationService {
     };
   }
 
+  private buildOrchestratorUnavailableError(
+    context: VerifiedGatewayContext,
+    ephemeralTaskId: string,
+    effectiveCacheDomain: CacheDomain,
+  ): BffError {
+    this.deps.observability.emitLog({
+      timestamp_ms: this.deps.nowEpochMs(),
+      trace_id: context.traceId,
+      region_code: context.regionCode,
+      ephemeral_task_id: ephemeralTaskId,
+      event_type: "stream_orchestrator_unavailable",
+      status_code: 503,
+      effective_cache_domain: effectiveCacheDomain,
+      error_code: "ORCHESTRATOR_UNAVAILABLE",
+    });
+    return {
+      status: 503,
+      error_code: "ORCHESTRATOR_UNAVAILABLE",
+      message: "Backend AI Orchestrator is unavailable.",
+      trace_id: context.traceId,
+    };
+  }
+
   private buildComplianceAbortError(
     context: VerifiedGatewayContext,
     ephemeralTaskId: string,
@@ -1105,22 +1390,30 @@ export class StreamOrchestrationService {
     effectiveCacheDomain: CacheDomain,
     reason: string,
   ): BffError {
+    const isDegradedUnavailable =
+      reason === "ORCHESTRATOR_UNAVAILABLE" ||
+      reason === "ORCHESTRATOR_FALLBACK_CROSS_LANG_UNAVAILABLE";
+    const status = isDegradedUnavailable ? 503 : 403;
     this.deps.observability.emitLog({
       timestamp_ms: this.deps.nowEpochMs(),
       trace_id: context.traceId,
       region_code: context.regionCode,
       ephemeral_task_id: ephemeralTaskId,
-      event_type: "stream_compliance_aborted",
-      status_code: 403,
+      event_type: isDegradedUnavailable
+        ? "stream_orchestrator_degraded"
+        : "stream_compliance_aborted",
+      status_code: status,
       detected_source_lang: plan.detectedSourceLang,
       effective_target_lang: plan.effectiveTargetLang,
       effective_cache_domain: effectiveCacheDomain,
       error_code: reason,
     });
     return {
-      status: 403,
+      status,
       error_code: reason,
-      message: "Main post blocked by regional compliance policy.",
+      message: isDegradedUnavailable
+        ? "Orchestrator fallback cannot verify requested content safely."
+        : "Main post blocked by regional compliance policy.",
       trace_id: context.traceId,
     };
   }
@@ -1140,7 +1433,21 @@ export class StreamOrchestrationService {
       request,
     })[Symbol.asyncIterator]();
 
-    const { meta, firstAfterMeta } = await readFastTrackHead(iterator);
+    let head: Awaited<ReturnType<typeof readFastTrackHead>>;
+    try {
+      head = await readFastTrackHead(iterator);
+    } catch {
+      await iterator.return?.().catch(() => undefined);
+      return {
+        ok: false,
+        error: this.buildOrchestratorUnavailableError(
+          context,
+          ephemeralTaskId,
+          effectiveCacheDomain,
+        ),
+      };
+    }
+    const { meta, firstAfterMeta } = head;
     if (firstAfterMeta?.kind === "post_aborted") {
       await iterator.return?.().catch(() => undefined);
       const abortedPlan = buildPlanFromSessionMeta(meta, firstAfterMeta.reason);
@@ -1233,6 +1540,8 @@ export class StreamOrchestrationService {
       openChapterId: null,
       chapterIndex: 0,
       completedWithoutFallback: true,
+      cloudSynthesisTerminal: false,
+      handoverEvent: null,
       skipUntilUnitId: resolveStartUnitId(params.request),
       skippedItems: [],
     };
@@ -1240,12 +1549,17 @@ export class StreamOrchestrationService {
     let pendingItems: PlannedVoiceUtterance[] = [];
     try {
       const phase1 = await this.runFastTrackPhase1(params, state, pushEvent);
-      pendingItems = [...phase1.drainedRemainingItems];
+      pendingItems = state.cloudSynthesisTerminal ? [] : [...phase1.drainedRemainingItems];
       if (!phase1.stopped && !params.isCancelled()) {
         const phase2 = await this.runFastTrackPhase2(params, phase1, state, pushEvent);
-        pendingItems = phase2.pendingItems;
+        pendingItems = state.cloudSynthesisTerminal ? [] : phase2.pendingItems;
       }
-      pendingItems.push(...(await this.fillSkippedGap(params, state, pushEvent)));
+      if (!state.cloudSynthesisTerminal) {
+        pendingItems.push(...(await this.fillSkippedGap(params, state, pushEvent)));
+      }
+      if (state.cloudSynthesisTerminal) {
+        pendingItems = [];
+      }
 
       if (this.deps.onStreamSynthesizedPost && state.persistedSlices.length > 0) {
         this.deps.onStreamSynthesizedPost({
@@ -1267,6 +1581,8 @@ export class StreamOrchestrationService {
         publicCacheKeys: state.publicCacheKeys,
         utteranceIds: state.utteranceIds,
         pendingItems,
+        cloudSynthesisTerminal: state.cloudSynthesisTerminal,
+        handoverEvent: state.handoverEvent,
         billedDurationMsSoFar: state.billedDurationMs,
         openChapterId: state.openChapterId,
         chapterIndex: state.chapterIndex,
@@ -1492,6 +1808,8 @@ export class StreamOrchestrationService {
       publicCacheKeys: loopResult.publicCacheKeys,
       utteranceIds: loopResult.utteranceIds,
       pendingItems: loopResult.remainingItems,
+      cloudSynthesisTerminal: loopResult.cloudSynthesisTerminal,
+      handoverEvent: loopResult.handoverEvent,
       billedDurationMsSoFar: loopResult.billedDurationMs,
       openChapterId: loopResult.openChapterId,
       chapterIndex: loopResult.chapterIndex,
@@ -1562,6 +1880,8 @@ export class StreamOrchestrationService {
     readonly utteranceIds: string[];
     readonly persistedSlices: StreamPersistedUtteranceSlice[];
     readonly completedWithoutFallback: boolean;
+    readonly cloudSynthesisTerminal: boolean;
+    readonly handoverEvent: QuotaExhaustedHandoverEvent | null;
     readonly processedCount: number;
     /** Items not synthesized yet, in the order a resume continues with them. */
     readonly remainingItems: PlannedVoiceUtterance[];
@@ -1578,18 +1898,26 @@ export class StreamOrchestrationService {
       openChapterId: params.initialOpenChapterId ?? null,
       chapterIndex: params.initialChapterIndex ?? 0,
       completedWithoutFallback: true,
+      cloudSynthesisTerminal: false,
+      handoverEvent: null,
       skipUntilUnitId: params.startUnitId ?? null,
       skippedItems: [],
     };
 
     const processedCount = await this.executeUtteranceItemsWithState(params, state, pushEvent);
-    const unfilled = await this.fillSkippedGap(params, state, pushEvent);
+    const unfilled = state.cloudSynthesisTerminal
+      ? []
+      : await this.fillSkippedGap(params, state, pushEvent);
     return {
-      remainingItems: [...params.plannedItems.slice(processedCount), ...unfilled],
+      remainingItems: state.cloudSynthesisTerminal
+        ? []
+        : [...params.plannedItems.slice(processedCount), ...unfilled],
       publicCacheKeys: state.publicCacheKeys,
       utteranceIds: state.utteranceIds,
       persistedSlices: state.persistedSlices,
       completedWithoutFallback: state.completedWithoutFallback,
+      cloudSynthesisTerminal: state.cloudSynthesisTerminal,
+      handoverEvent: state.handoverEvent,
       processedCount,
       billedDurationMs: state.billedDurationMs,
       openChapterId: state.openChapterId,
@@ -1746,8 +2074,8 @@ export class StreamOrchestrationService {
       pause_before_ms: item.pauseBeforeMs,
       display_text: item.synthesizedText,
       chapter_title: item.chapterTitle,
-      voice_used: item.voiceSlot,
-      provider_used: params.sessionTtsGateway.primaryProviderName,
+      voice_used: synthResult.value.voiceUsed,
+      provider_used: synthResult.value.providerUsed,
       mime_type: sniffAudioMimeType(synthResult.value.chunk.audioBytes),
       duration_ms: synthResult.value.chunk.durationMs,
       audio_bytes: synthResult.value.chunk.audioBytes,
@@ -1763,18 +2091,21 @@ export class StreamOrchestrationService {
       );
     }
 
-    const exhausted = await this.deductAndEmitCheckpoint({
+    const handover = await this.deductAndEmitCheckpoint({
       userId: params.context.principal.userId,
       item,
       chunkDurationMs: synthResult.value.chunk.durationMs,
       billedSoFarMs: state.billedDurationMs,
-      remainingPlanned,
+      remainingPlanned: [...remainingPlanned, ...state.skippedItems],
       pushEvent,
       ...(resolveRemainingOnExhausted ? { resolveRemainingOnExhausted } : {}),
     });
     state.billedDurationMs += synthResult.value.chunk.durationMs;
-    if (exhausted) {
+    if (handover) {
       state.completedWithoutFallback = false;
+      state.cloudSynthesisTerminal = true;
+      state.handoverEvent = handover;
+      state.skippedItems = [];
       return "STOP_DONE";
     }
     return "CONTINUE";
@@ -1811,7 +2142,7 @@ export class StreamOrchestrationService {
     readonly remainingPlanned: readonly PlannedVoiceUtterance[];
     readonly pushEvent: (afterUtteranceSeq: number, event: StreamEventUnion) => boolean;
     readonly resolveRemainingOnExhausted?: () => Promise<readonly PlannedVoiceUtterance[]>;
-  }): Promise<boolean> {
+  }): Promise<QuotaExhaustedHandoverEvent | null> {
     const deduction = await this.deps.quotaLedger.deductSynthesizedDurationMs(
       params.userId,
       params.chunkDurationMs,
@@ -1823,21 +2154,16 @@ export class StreamOrchestrationService {
     });
 
     if (deduction.remainingQuotaMs > 0) {
-      return false;
+      return null;
     }
 
     const resolvedRemaining = params.resolveRemainingOnExhausted
       ? await params.resolveRemainingOnExhausted()
       : params.remainingPlanned;
-    const remainingItems: PlannedHandoverCandidate[] = resolvedRemaining.map((rem) => ({
-      unitId: rem.unitId,
-      utteranceKind: rem.utteranceKind,
-      textSha256: rem.textSha256,
-      synthesizedText: rem.synthesizedText,
-    }));
+    const remainingItems = mapPlannedToHandoverCandidates(resolvedRemaining);
     const handover = buildQuotaExhaustedHandoverEvent(params.item.utteranceSeq, remainingItems);
     params.pushEvent(params.item.utteranceSeq, handover);
-    return true;
+    return handover;
   }
 
   private async obtainOrSynthesizeSlice(params: {
@@ -1857,6 +2183,8 @@ export class StreamOrchestrationService {
         readonly streamUrl: string;
         readonly publicCacheKey: string | null;
         readonly cacheHit: boolean;
+        readonly voiceUsed: string;
+        readonly providerUsed: string;
       },
       "SERVER_TTS_UNAVAILABLE_FALLBACK"
     >
@@ -1899,6 +2227,8 @@ export class StreamOrchestrationService {
         streamUrl: `${params.effectiveOriginUrl}${stored.streamUrlPath}`,
         publicCacheKey: null,
         cacheHit: false,
+        voiceUsed: ttsOutcome.value.voiceUsed,
+        providerUsed: ttsOutcome.value.providerUsed,
       },
     };
   }
@@ -1920,30 +2250,51 @@ export class StreamOrchestrationService {
         readonly streamUrl: string;
         readonly publicCacheKey: string;
         readonly cacheHit: boolean;
+        readonly voiceUsed: string;
+        readonly providerUsed: string;
       },
       "SERVER_TTS_UNAVAILABLE_FALLBACK"
     >
   > {
     const watermarkProfile = resolveRegionWatermarkProfile(params.regionCode);
-    const cacheKey = `pub_aud_v24_${sha256HexSync(
-      [cleanTtsText, params.targetLang, item.voiceSlot, item.emotion, watermarkProfile].join("|"),
-    )}`;
+    const targetVoice = await params.sessionTtsGateway.resolveTargetVoiceIdentity({
+      targetLang: params.targetLang,
+      voiceSlot: item.voiceSlot,
+    });
+    const cacheKey = computePublicAudioCacheKey({
+      ttsCleanText: cleanTtsText,
+      targetLang: params.targetLang,
+      providerId: targetVoice.providerId,
+      providerVoiceId: targetVoice.resolvedVoiceId,
+      emotion: item.emotion,
+      regionWatermarkProfile: watermarkProfile,
+    });
 
     this.deps.observability.incrementCounter("public_cache_requests_total");
+    const originMeta = {
+      voiceUsed: targetVoice.resolvedVoiceId,
+      providerUsed: targetVoice.providerId,
+    };
     try {
-      const resolved = await this.deps.audioCache.getOrSynthesizePublicSlice(cacheKey, async () => {
-        const ttsOutcome = await params.sessionTtsGateway.synthesize({
-          ephemeralTaskId: params.ephemeralTaskId,
-          text: cleanTtsText,
-          targetLang: params.targetLang,
-          voiceSlot: item.voiceSlot,
-          emotion: item.emotion,
-        });
-        if (!ttsOutcome.ok) {
-          throw new Error(ttsOutcome.error);
-        }
-        return ttsOutcome.value.chunk;
-      });
+      const resolved = await this.deps.audioCache.getOrSynthesizePublicSlice(
+        cacheKey,
+        async () => {
+          const ttsOutcome = await params.sessionTtsGateway.synthesize({
+            ephemeralTaskId: params.ephemeralTaskId,
+            text: cleanTtsText,
+            targetLang: params.targetLang,
+            voiceSlot: item.voiceSlot,
+            emotion: item.emotion,
+          });
+          if (!ttsOutcome.ok) {
+            throw new Error(ttsOutcome.error);
+          }
+          originMeta.voiceUsed = ttsOutcome.value.voiceUsed;
+          originMeta.providerUsed = ttsOutcome.value.providerUsed;
+          return ttsOutcome.value.chunk;
+        },
+        originMeta,
+      );
 
       if (resolved.cacheHit) {
         this.deps.observability.incrementCounter("public_cache_hits_total");
@@ -1957,6 +2308,14 @@ export class StreamOrchestrationService {
         this.deps.trackBackgroundTask(archiveTask);
       }
 
+      const persistedMeta = this.deps.audioCache.getPublicSliceMeta?.(cacheKey);
+      const voiceUsed = resolved.cacheHit
+        ? (persistedMeta?.voiceUsed ?? targetVoice.resolvedVoiceId)
+        : originMeta.voiceUsed;
+      const providerUsed = resolved.cacheHit
+        ? (persistedMeta?.providerUsed ?? targetVoice.providerId)
+        : originMeta.providerUsed;
+
       return {
         ok: true,
         value: {
@@ -1964,6 +2323,8 @@ export class StreamOrchestrationService {
           streamUrl: `${params.effectiveOriginUrl}/v2/streams/audio/public/${cacheKey}`,
           publicCacheKey: cacheKey,
           cacheHit: resolved.cacheHit,
+          voiceUsed,
+          providerUsed,
         },
       };
     } catch {
@@ -1997,6 +2358,8 @@ export class StreamOrchestrationService {
     readonly publicCacheKeys: readonly string[];
     readonly utteranceIds: readonly string[];
     readonly pendingItems: readonly PlannedVoiceUtterance[];
+    readonly cloudSynthesisTerminal: boolean;
+    readonly handoverEvent: QuotaExhaustedHandoverEvent | null;
     readonly billedDurationMsSoFar: number;
     readonly openChapterId: string | null;
     readonly chapterIndex: number;
@@ -2014,18 +2377,20 @@ export class StreamOrchestrationService {
       cacheDomain: params.effectiveCacheDomain,
       expiresAtEpochMs: nowMs + ttlMs,
       sessionEvents: params.recordedEvents,
-      completed: params.saveReceipt,
+      completed: params.saveReceipt && !params.cloudSynthesisTerminal,
+      cloud_synthesis_terminal: params.cloudSynthesisTerminal,
+      handover_event: params.handoverEvent,
       effectiveTargetLang: params.plan.effectiveTargetLang,
       needTranslation: params.plan.needTranslation,
       openChapterId: params.openChapterId,
       chapterIndex: params.chapterIndex,
       billedDurationMsSoFar: params.billedDurationMsSoFar,
-      pendingItems: params.pendingItems,
+      pendingItems: params.cloudSynthesisTerminal ? [] : params.pendingItems,
       sessionDerivedKeyBytes: params.sessionDerivedKeyBytes,
     };
     await this.deps.resumeSessions.saveSession(resumeRecord);
 
-    if (params.saveReceipt && params.utteranceIds.length > 0) {
+    if (params.saveReceipt && !params.cloudSynthesisTerminal && params.utteranceIds.length > 0) {
       const receiptKey = computeBillingReceiptKeyHex({
         userId: params.context.principal.userId,
         orchestrateRequest: params.request,
@@ -2038,7 +2403,9 @@ export class StreamOrchestrationService {
         ephemeralTaskId: params.ephemeralTaskId,
         publicCacheKeys: params.publicCacheKeys,
         utteranceIds: params.utteranceIds,
-        cachedEvents: params.recordedEvents.map((e) => e.event),
+        cachedEvents: canonicalizeCachedEventsInPlanOrder(
+          params.recordedEvents.map((e) => e.event),
+        ),
         createdAtEpochMs: nowMs,
       });
     }

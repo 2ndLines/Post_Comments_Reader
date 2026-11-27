@@ -8,10 +8,16 @@ interface AccountLedgerState {
   remainingQuotaMs: number;
   dailyDateKey: string;
   dailyCallsUsed: number;
+  billingPeriodKey: string;
+  appliedGrantKeys: string[];
 }
 
 function getUtcDateKey(epochMs: number): string {
   return new Date(epochMs).toISOString().slice(0, 10);
+}
+
+function getUtcBillingMonthKey(epochMs: number): string {
+  return new Date(epochMs).toISOString().slice(0, 7);
 }
 
 export class InMemoryQuotaLedger implements QuotaLedgerPort {
@@ -25,13 +31,17 @@ export class InMemoryQuotaLedger implements QuotaLedgerPort {
   ) {}
 
   private ensureAccount(userId: string, tier: SubscriptionTier): AccountLedgerState {
-    const today = getUtcDateKey(this.nowEpochMs());
+    const nowMs = this.nowEpochMs();
+    const today = getUtcDateKey(nowMs);
+    const monthKey = getUtcBillingMonthKey(nowMs);
     const existing = this.accounts.get(userId);
     if (!existing) {
       const created: AccountLedgerState = {
         remainingQuotaMs: resolveMonthlyQuotaMsForTier(tier, this.runtimeParams),
         dailyDateKey: today,
         dailyCallsUsed: 0,
+        billingPeriodKey: monthKey,
+        appliedGrantKeys: [`calendar:${tier}:${monthKey}`],
       };
       this.accounts.set(userId, created);
       return created;
@@ -39,6 +49,15 @@ export class InMemoryQuotaLedger implements QuotaLedgerPort {
     if (existing.dailyDateKey !== today) {
       existing.dailyDateKey = today;
       existing.dailyCallsUsed = 0;
+    }
+    const isManagedPaidSub = existing.billingPeriodKey.startsWith("sub:") && tier !== "FREE";
+    if (!isManagedPaidSub && existing.billingPeriodKey !== monthKey) {
+      const grantKey = `calendar:${tier}:${monthKey}`;
+      existing.billingPeriodKey = monthKey;
+      if (!existing.appliedGrantKeys.includes(grantKey)) {
+        existing.remainingQuotaMs = resolveMonthlyQuotaMsForTier(tier, this.runtimeParams);
+        existing.appliedGrantKeys.push(grantKey);
+      }
     }
     return existing;
   }

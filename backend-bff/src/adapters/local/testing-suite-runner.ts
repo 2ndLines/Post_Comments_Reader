@@ -766,14 +766,16 @@ async function executeQualityAndSingleflightStage(params: {
   const coldKey = computePublicAudioCacheKey({
     ttsCleanText: `baseline_cold_warm_probe_${stageSuiteTag}`,
     targetLang: "zh-CN",
-    providerVoiceId: `${params.vendorSummary.tts_vendor_id}:stella`,
+    providerId: params.vendorSummary.tts_vendor_id,
+    providerVoiceId: "stella",
     emotion: "NEUTRAL",
     regionWatermarkProfile: `${params.regionCode}:baseline_v4`,
   });
   const sfKey = computePublicAudioCacheKey({
     ttsCleanText: `baseline_singleflight_4way_${stageSuiteTag}`,
     targetLang: "zh-CN",
-    providerVoiceId: `${params.vendorSummary.tts_vendor_id}:stella`,
+    providerId: params.vendorSummary.tts_vendor_id,
+    providerVoiceId: "stella",
     emotion: "EMPHATIC",
     regionWatermarkProfile: `${params.regionCode}:baseline_v4`,
   });

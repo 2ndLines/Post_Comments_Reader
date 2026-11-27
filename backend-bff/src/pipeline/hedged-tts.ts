@@ -13,6 +13,13 @@ export interface HedgedSynthesisOutcome {
   readonly route: "PRIMARY" | "SECONDARY_HEDGED" | "SECONDARY_CIRCUIT_OPEN";
   readonly hedgedTriggered: boolean;
   readonly switchLatencyMs: number;
+  readonly providerUsed: string;
+  readonly voiceUsed: string;
+}
+
+export interface ResolvedTargetVoiceIdentity {
+  readonly providerId: string;
+  readonly resolvedVoiceId: string;
 }
 
 export interface TtsSynthesizeInput {
@@ -56,6 +63,32 @@ export class HedgedTtsGateway {
 
   public get primaryProviderName(): string {
     return this.primary.providerName;
+  }
+
+  public async resolveTargetVoiceIdentity(params: {
+    readonly targetLang: string;
+    readonly voiceSlot: string;
+  }): Promise<ResolvedTargetVoiceIdentity> {
+    const primaryOpen = this.isCircuitOpen(this.primaryCircuit, this.nowEpochMs());
+    const activeProvider = primaryOpen ? this.secondary : this.primary;
+    return this.resolveProviderVoiceIdentity(activeProvider, params);
+  }
+
+  private async resolveProviderVoiceIdentity(
+    provider: TtsProviderPort,
+    params: { readonly targetLang: string; readonly voiceSlot: string },
+  ): Promise<ResolvedTargetVoiceIdentity> {
+    const resolvedVoiceId = provider.resolveVoiceId
+      ? await provider.resolveVoiceId(params)
+      : params.voiceSlot;
+    const providerId =
+      typeof provider.providerName === "string" && provider.providerName.trim().length > 0
+        ? provider.providerName.trim()
+        : "unknown-tts-provider";
+    return {
+      providerId,
+      resolvedVoiceId,
+    };
   }
 
   public async synthesize(
@@ -147,6 +180,10 @@ export class HedgedTtsGateway {
       this.observability.incrementCounter("hedged_failover_switches_total");
       this.observability.recordHistogram("hedged_failover_switch_ms", switchLatencyMs);
       this.updateFailoverRate();
+      const voiceIdentity = await this.resolveProviderVoiceIdentity(this.secondary, {
+        targetLang: input.targetLang,
+        voiceSlot: input.voiceSlot,
+      });
       return {
         ok: true,
         value: {
@@ -154,6 +191,8 @@ export class HedgedTtsGateway {
           route,
           hedgedTriggered: true,
           switchLatencyMs,
+          providerUsed: voiceIdentity.providerId,
+          voiceUsed: voiceIdentity.resolvedVoiceId,
         },
       };
     }
@@ -205,6 +244,10 @@ export class HedgedTtsGateway {
       if (raceOutcome.kind === "PRIMARY" && raceOutcome.res.ok && raceOutcome.res.chunk) {
         secondaryController.abort();
         this.updateFailoverRate();
+        const voiceIdentity = await this.resolveProviderVoiceIdentity(this.primary, {
+          targetLang: input.targetLang,
+          voiceSlot: input.voiceSlot,
+        });
         return {
           ok: true,
           value: {
@@ -212,6 +255,8 @@ export class HedgedTtsGateway {
             route: "PRIMARY",
             hedgedTriggered: secondaryPromise !== null,
             switchLatencyMs: 0,
+            providerUsed: voiceIdentity.providerId,
+            voiceUsed: voiceIdentity.resolvedVoiceId,
           },
         };
       }
@@ -229,7 +274,7 @@ export class HedgedTtsGateway {
       const secondaryRes = secondaryPromise
         ? await secondaryPromise
         : { ok: false, completedAtMs: this.nowEpochMs() };
-      return this.resolveSecondaryResult(secondaryRes, failureAtMs);
+      return this.resolveSecondaryResult(secondaryRes, failureAtMs, input);
     } finally {
       if (hedgeTimer !== undefined) {
         clearTimeout(hedgeTimer);
@@ -240,10 +285,11 @@ export class HedgedTtsGateway {
     }
   }
 
-  private resolveSecondaryResult(
+  private async resolveSecondaryResult(
     secondaryRes: AttemptResult,
     primaryFailureAtMs: number,
-  ): Result<HedgedSynthesisOutcome, "SERVER_TTS_UNAVAILABLE_FALLBACK"> {
+    input: TtsSynthesizeInput,
+  ): Promise<Result<HedgedSynthesisOutcome, "SERVER_TTS_UNAVAILABLE_FALLBACK">> {
     if (!secondaryRes.ok || !secondaryRes.chunk) {
       return this.failAllRoutes();
     }
@@ -252,6 +298,10 @@ export class HedgedTtsGateway {
     this.observability.incrementCounter("hedged_failover_switches_total");
     this.observability.recordHistogram("hedged_failover_switch_ms", switchLatencyMs);
     this.updateFailoverRate();
+    const voiceIdentity = await this.resolveProviderVoiceIdentity(this.secondary, {
+      targetLang: input.targetLang,
+      voiceSlot: input.voiceSlot,
+    });
     return {
       ok: true,
       value: {
@@ -259,6 +309,8 @@ export class HedgedTtsGateway {
         route: "SECONDARY_HEDGED",
         hedgedTriggered: true,
         switchLatencyMs,
+        providerUsed: voiceIdentity.providerId,
+        voiceUsed: voiceIdentity.resolvedVoiceId,
       },
     };
   }

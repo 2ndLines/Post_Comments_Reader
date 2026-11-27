@@ -6,6 +6,7 @@ export interface MockTtsProviderOptions {
   readonly latencyMs?: number;
   readonly fixedDurationMs?: number;
   readonly failWith5xx?: boolean;
+  readonly voiceMap?: Readonly<Record<string, string>>;
   readonly onCalled?: (params: {
     readonly ephemeralTaskId: string;
     readonly text: string;
@@ -24,6 +25,7 @@ export class MockTtsProvider implements TtsProviderPort {
   private readonly latencyMs: number;
   private readonly fixedDurationMs: number | undefined;
   private readonly failWith5xx: boolean;
+  private readonly voiceMap: Readonly<Record<string, string>> | undefined;
   private readonly onCalled: MockTtsProviderOptions["onCalled"];
 
   constructor(options: MockTtsProviderOptions = {}) {
@@ -31,7 +33,23 @@ export class MockTtsProvider implements TtsProviderPort {
     this.latencyMs = options.latencyMs ?? 2;
     this.fixedDurationMs = options.fixedDurationMs;
     this.failWith5xx = options.failWith5xx ?? false;
+    this.voiceMap = options.voiceMap;
     this.onCalled = options.onCalled;
+  }
+
+  public resolveVoiceId(params: {
+    readonly targetLang: string;
+    readonly voiceSlot: string;
+  }): string {
+    const langScoped = this.voiceMap?.[`${params.targetLang}:${params.voiceSlot}`]?.trim();
+    if (langScoped) {
+      return langScoped;
+    }
+    const slotScoped = this.voiceMap?.[params.voiceSlot]?.trim();
+    if (slotScoped) {
+      return slotScoped;
+    }
+    return params.voiceSlot;
   }
 
   public async synthesizeUtterance(params: {
@@ -63,7 +81,11 @@ export class MockTtsProvider implements TtsProviderPort {
       throw new Error(`${this.providerName}: upstream 503 TTS synthesis failure`);
     }
 
-    const descriptor = `${this.providerName}|${params.targetLang}|${params.voiceSlot}|${params.emotion}|${params.text}`;
+    const resolvedVoice = this.resolveVoiceId({
+      targetLang: params.targetLang,
+      voiceSlot: params.voiceSlot,
+    });
+    const descriptor = `${this.providerName}|${params.targetLang}|${resolvedVoice}|${params.emotion}|${params.text}`;
     const hashHex = sha256HexSync(descriptor);
     const audioBytes = encoder.encode(`PCR_PCM_V26:${hashHex}:${params.text.slice(0, 24)}`);
     const audioSha256 = sha256HexSync(new TextDecoder().decode(audioBytes));

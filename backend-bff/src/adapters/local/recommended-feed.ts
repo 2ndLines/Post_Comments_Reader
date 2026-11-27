@@ -1350,7 +1350,7 @@ function resolveFeedVoiceSlot(
   return picked;
 }
 
-function resolveWarmupUnitProvider(params: {
+async function resolveWarmupUnitProvider(params: {
   readonly explicitProvider?: TtsProviderPort;
   readonly cloudVendors?: readonly CloudTtsVendorConfig[];
   readonly region: RegionCode;
@@ -1359,24 +1359,34 @@ function resolveWarmupUnitProvider(params: {
   readonly usdToCnyRate?: number;
   readonly fetchImpl?: typeof fetch;
   readonly fallbackProvider: TtsProviderPort;
-}): {
+}): Promise<{
   readonly provider: TtsProviderPort;
-  readonly cacheVoiceId: string;
+  readonly providerId: string;
   readonly voiceUsed: string;
-} {
+}> {
   if (params.explicitProvider) {
+    const voiceUsed =
+      (await params.explicitProvider.resolveVoiceId?.({
+        voiceSlot: params.voiceSlot,
+        targetLang: params.unitLang,
+      })) ?? params.voiceSlot;
     return {
       provider: params.explicitProvider,
-      cacheVoiceId: params.voiceSlot,
-      voiceUsed: params.voiceSlot,
+      providerId: params.explicitProvider.providerName,
+      voiceUsed,
     };
   }
   const cloudVendors = params.cloudVendors ?? [];
   if (cloudVendors.length === 0) {
+    const voiceUsed =
+      (await params.fallbackProvider.resolveVoiceId?.({
+        voiceSlot: params.voiceSlot,
+        targetLang: params.unitLang,
+      })) ?? params.voiceSlot;
     return {
       provider: params.fallbackProvider,
-      cacheVoiceId: params.voiceSlot,
-      voiceUsed: params.voiceSlot,
+      providerId: params.fallbackProvider.providerName,
+      voiceUsed,
     };
   }
   const router = new SessionTtsIntelligentRouter(cloudVendors, params.fetchImpl ?? fetch);
@@ -1389,10 +1399,15 @@ function resolveWarmupUnitProvider(params: {
   });
   const matchedCloud = cloudVendors.find((v) => v.id === route.explanation.selectedProviderId);
   if (!matchedCloud) {
+    const voiceUsed =
+      (await params.fallbackProvider.resolveVoiceId?.({
+        voiceSlot: params.voiceSlot,
+        targetLang: params.unitLang,
+      })) ?? params.voiceSlot;
     return {
       provider: params.fallbackProvider,
-      cacheVoiceId: params.voiceSlot,
-      voiceUsed: params.voiceSlot,
+      providerId: params.fallbackProvider.providerName,
+      voiceUsed,
     };
   }
   const voiceUsed = resolveVendorVoiceId(
@@ -1403,7 +1418,7 @@ function resolveWarmupUnitProvider(params: {
   );
   return {
     provider: route.primary,
-    cacheVoiceId: `${matchedCloud.id}:${voiceUsed}`,
+    providerId: route.primary.providerName,
     voiceUsed,
   };
 }
@@ -1468,7 +1483,7 @@ async function synthesizeWarmupUnitSlice(params: {
   readonly targetLoudnessLufs: number;
   readonly maxTruePeakDbtp: number;
 }): Promise<RecommendedWarmupSlice> {
-  const routed = resolveWarmupUnitProvider({
+  const routed = await resolveWarmupUnitProvider({
     ...(params.ttsProvider ? { explicitProvider: params.ttsProvider } : {}),
     ...(params.cloudVendors ? { cloudVendors: params.cloudVendors } : {}),
     region: params.record.region,
@@ -1481,7 +1496,8 @@ async function synthesizeWarmupUnitSlice(params: {
   const cacheKey = computePublicAudioCacheKey({
     ttsCleanText: params.snippetText,
     targetLang: params.unitLang,
-    providerVoiceId: routed.cacheVoiceId,
+    providerId: routed.providerId,
+    providerVoiceId: routed.voiceUsed,
     emotion: "NEUTRAL",
     regionWatermarkProfile: params.watermarkProfile,
   });

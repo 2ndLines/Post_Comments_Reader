@@ -408,7 +408,40 @@ server.serve_forever()
 
 function assertGatewaySecurityChecks({ globalApp, cnApp, bffContracts, bffLocal, sampleFixture }) {
   return (async () => {
-    const samplesRes = await globalApp.request('http://localhost/v2/onboarding/samples');
+    const anonSamplesRes = await globalApp.request('http://localhost/v2/onboarding/samples');
+    assertCondition(
+      anonSamplesRes.status === 401,
+      `Unauthenticated GET /v2/onboarding/samples expected 401, got ${anonSamplesRes.status}`
+    );
+
+    const cnSamplesToken = await bffLocal.signTestAuthToken({
+      userId: 'eval_sec_onboarding_cn_user',
+      homeRegion: 'CN-Region',
+      subscriptionTier: 'FREE'
+    });
+    const crossRegionSamplesRes = await globalApp.request('http://localhost/v2/onboarding/samples', {
+      headers: {
+        Authorization: `Bearer ${cnSamplesToken}`,
+        'X-Region-Code': 'Global-Region'
+      }
+    });
+    assertCondition(
+      crossRegionSamplesRes.status === 403,
+      `Cross-region GET /v2/onboarding/samples expected 403, got ${crossRegionSamplesRes.status}`
+    );
+
+    const globalSamplesToken = await bffLocal.signTestAuthToken({
+      userId: 'eval_sec_onboarding_global_user',
+      homeRegion: 'Global-Region',
+      subscriptionTier: 'FREE'
+    });
+    const samplesRes = await globalApp.request('http://localhost/v2/onboarding/samples', {
+      headers: {
+        Authorization: `Bearer ${globalSamplesToken}`,
+        'X-Region-Code': 'Global-Region',
+        'X-Trace-ID': 'trace_eval_samples_01'
+      }
+    });
     assertCondition(samplesRes.status === 200, `GET /v2/onboarding/samples expected 200, got ${samplesRes.status}`);
     const samplesBody = await samplesRes.json();
     assertCondition(Array.isArray(samplesBody.samples) && samplesBody.samples.length > 0, 'Empty onboarding samples');

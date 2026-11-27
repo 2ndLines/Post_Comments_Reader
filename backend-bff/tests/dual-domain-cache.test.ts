@@ -174,20 +174,23 @@ describe("Dual-Domain Audio Cache Physical Isolation & Encryption", () => {
     expect(expiredSliceRes.status).toBe(404);
   });
 
-  it("shares PUBLIC cache via pub_aud_v24_ content addressing and asynchronously runs -16 LUFS archive slow track", async () => {
+  it("shares PUBLIC cache via pub_aud_v25_ content addressing and asynchronously runs -16 LUFS archive slow track", async () => {
     const runtime = createBffRuntime({ deployRegion: "Global-Region" });
 
     const key = computePublicAudioCacheKey({
       ttsCleanText: "公开内容共享切片",
       targetLang: "zh-CN",
-      providerVoiceId: "OP_DEDICATED",
+      providerId: "vendor-a",
+      providerVoiceId: "alloy",
       emotion: "NEUTRAL",
       regionWatermarkProfile: "Global-Region:disclosure",
     });
-    expect(key.startsWith("pub_aud_v24_")).toBe(true);
-    expect(key.length).toBe("pub_aud_v24_".length + 64);
-    expect(key.slice("pub_aud_v24_".length)).toBe(
-      sha256HexSync("公开内容共享切片|zh-CN|OP_DEDICATED|NEUTRAL|Global-Region:disclosure"),
+    expect(key.startsWith("pub_aud_v25_")).toBe(true);
+    expect(key.length).toBe("pub_aud_v25_".length + 64);
+    expect(key.slice("pub_aud_v25_".length)).toBe(
+      sha256HexSync(
+        "pub_aud_v25|公开内容共享切片|zh-CN|vendor-a:alloy|NEUTRAL|Global-Region:disclosure",
+      ),
     );
 
     const publicPayload = {
@@ -272,7 +275,7 @@ describe("Dual-Domain Audio Cache Physical Isolation & Encryption", () => {
     const uttB = eventsB.find((e) => e.event === "utterance_ready") as {
       audio_descriptor: { stream_url: string };
     };
-    expect(uttB.audio_descriptor.stream_url).toContain("pub_aud_v24_");
+    expect(uttB.audio_descriptor.stream_url).toContain("pub_aud_v25_");
     expect(runtime.observability.getGauge("pal_public_cache_hit_ratio")).toBeGreaterThan(0);
     expect(runtime.observability.getCounter("private_cache_cross_access_total")).toBe(0);
   });
