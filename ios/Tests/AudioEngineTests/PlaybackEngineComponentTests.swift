@@ -61,7 +61,7 @@ private actor StubAudioTransport: AudioDataTransport {
   func downloadAudio(url: URL) async throws -> Data { Data() }
 }
 
-struct PlaybackEngineIntegrationTests {
+struct PlaybackEngineComponentTests {
   @Test
   func dynamicHmacSignerReflectsUpdatedSessionKey() async {
     let keyProvider = DynamicTestKeyProvider(key: "secret_v1")

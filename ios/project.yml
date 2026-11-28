@@ -311,6 +311,25 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.FeaturesTests
         GENERATE_INFOPLIST_FILE: YES
 
+  # StoreKitTest's own SDK headers use APIs deprecated in iOS 18, so importing the
+  # framework cannot build under SWIFT_TREAT_WARNINGS_AS_ERRORS. Keep it in a tiny
+  # dedicated target so FeaturesTests retains warnings-as-errors.
+  StoreKitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/StoreKitTests
+      - path: Config/PCRProducts.storekit
+        buildPhase: resources
+    dependencies:
+      - target: SharedKit
+      - target: PostCommentsReaderCN
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.StoreKitTests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
+
   PostCommentsReaderUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -338,12 +357,16 @@ schemes:
         IngestKitTests: [test]
         AudioEngineTests: [test]
         FeaturesTests: [test]
+        StoreKitTests: [test]
     test:
       targets:
         - SharedKitTests
         - IngestKitTests
         - AudioEngineTests
         - FeaturesTests
+        - StoreKitTests
+    run:
+      storeKitConfiguration: Config/PCRProducts.storekit
 
   PostCommentsReaderIntl:
     build:
