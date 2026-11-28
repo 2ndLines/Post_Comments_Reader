@@ -6,6 +6,12 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--dir", "prototype/ios-app", "dev"],
       "port": 5182
+    },
+    {
+      "name": "bff-local",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@pcr/server", "dev:local"],
+      "port": 8787
     }
   ]
 }
