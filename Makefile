@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui test dev-bff dev-admin-api dev-admin-web verify-anti-false-green harness-verify clean
+.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
@@ -22,6 +22,8 @@ help:
 	@echo "  make generate-ios            - Generate Xcode project from ios/project.yml via XcodeGen"
 	@echo "  make test-ios                - Build and run dual-bundle iOS unit tests + CN binary scan on Simulator"
 	@echo "  make test-ios-ui             - Build and run iOS XCUITest UI automation suite on Simulator"
+	@echo "  make coverage-server         - Per-file @pcr/server V8 coverage report (apps/server/coverage/index.html)"
+	@echo "  make coverage-ios            - iOS CN unit-test line coverage report via xccov (ios/build/coverage)"
 	@echo "  make test                    - Run all workspace unit/integration tests and iOS simulator tests"
 	@echo "  make harness-verify          - Full deterministic verification gate for Agents & CI (--suite all)"
 
@@ -124,6 +126,22 @@ test-ios-ui: generate-ios
 		-derivedDataPath DerivedData \
 		CODE_SIGNING_ALLOWED=NO \
 		-quiet
+
+coverage-server:
+	@pnpm --filter @pcr/server run test:coverage
+
+coverage-ios: generate-ios
+	@rm -rf ios/build/coverage && mkdir -p ios/build/coverage
+	@cd ios && xcodebuild test \
+		-project PostCommentsReader.xcodeproj \
+		-scheme PostCommentsReaderCN \
+		-destination "platform=iOS Simulator,name=$(IOS_SIM_NAME)" \
+		-derivedDataPath DerivedData \
+		-enableCodeCoverage YES \
+		-resultBundlePath build/coverage/cn.xcresult \
+		CODE_SIGNING_ALLOWED=NO \
+		-quiet
+	@xcrun xccov view --report --only-targets ios/build/coverage/cn.xcresult | tee ios/build/coverage/summary.txt
 
 test: test-packages test-server test-admin test-testbench test-ios
 
