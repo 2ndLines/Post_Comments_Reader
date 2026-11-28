@@ -1,0 +1,34 @@
+# 知识层
+
+## 目的
+
+在正确的时机给代理正确的上下文：项目约定、架构决策、领域规则和历史教训。知识层决定代理能做多好的上限，约束和验证只能拦住错误。
+
+## 应对的失败
+
+F2 缺少知识；F10 低效（读取过多无关内容）。
+
+## 资产
+
+| id | 说明 | 状态 |
+|---|---|---|
+| `knowledge.agents-root` | 根 `AGENTS.md`：事实源优先级、红线、命名、编排、测试纪律 | active |
+| `knowledge.agents-modules` | 各模块 `AGENTS.md`（server、admin-web、testbench、ios、ShareExtension、eval） | active |
+| `knowledge.skill-worker-tdd-loop` | 开发代理的 TDD 与提交前防御清单 | active |
+| `knowledge.skill-verifier-audit` | 审查代理的验收与证据标准 | active |
+| `knowledge.skills-other` | `.agents/skills/`、`.claude/skills/` 中的其他技能（PRD、设计、动画等） | active |
+| `knowledge.canonical-spec` | 跨端清洗与指纹算法规格 | active |
+| `knowledge.design-docs` | `docs/sdd.md`、`docs/backend_system_design.md`、`docs/arch/0*.md` | active |
+| `knowledge.ai-dev-playbook` | `docs/arch/ai-dev-playbook.md`，与本规范重叠，含失效路径 | unreconciled |
+
+阅读路由见 [README](../README.md) 的"阅读路由"。
+
+## 缺口
+
+- `knowledge.ai-dev-playbook` 待用户决定去留（`B-GOV-04`）。
+- 本层多数条目只读过开头（`evidence: inferred`），需通读确认后更新（`B-GOV-05`）。
+
+## 归属与变更
+
+- 根 `AGENTS.md` §2 红线归用户；其余条款按 [META R5](../../../.claude/rules/harness/META.md)。
+- 新增规则前先检查能否下沉（[META R3](../../../.claude/rules/harness/META.md)）；已由脚本强制的规则，在文档中精简为一行"由某脚本保证"。
