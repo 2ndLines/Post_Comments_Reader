@@ -135,9 +135,14 @@ actor BffSessionStore: AccessTokenProviding, HmacSigningKeyProviding {
     try? await saveSession(updated)
   }
 
+  func invalidateCache() {
+    cachedSession = nil
+    hasLoadedFromKeychain = false
+  }
+
   func clearSession() async {
     cachedSession = nil
-    hasLoadedFromKeychain = true
+    hasLoadedFromKeychain = false
     try? await keychain.deleteSecret(accountKey: Self.sessionAccountKey)
   }
 

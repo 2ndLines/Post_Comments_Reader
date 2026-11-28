@@ -134,6 +134,8 @@ targets:
       - path: App/AppShell
         excludes:
           - "GoogleService-Info.plist"
+      - path: App/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ShareExtension/UI
     dependencies:
       - target: SharedKit
@@ -174,6 +176,8 @@ targets:
       - path: App/AudioEngine
       - path: App/Features
       - path: App/AppShell
+      - path: App/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ShareExtension/UI
     dependencies:
       - target: SharedKit

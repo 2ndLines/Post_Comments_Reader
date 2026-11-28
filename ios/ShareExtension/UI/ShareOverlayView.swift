@@ -3,7 +3,6 @@ import SwiftUI
 /// Light sheet shown over the system share sheet; system colours only, no web content.
 struct ShareOverlayView: View {
   let state: ShareOverlayState
-  let onOpenApp: () -> Void
   var onDismiss: () -> Void = {}
 
   var body: some View {
@@ -22,17 +21,11 @@ struct ShareOverlayView: View {
       }
       .padding(.top, 8)
       if state != .checking {
-        VStack(spacing: 8) {
-          Button(action: onOpenApp) {
-            Text(state.openButtonTitle).fontWeight(.semibold).frame(
-              maxWidth: .infinity, minHeight: 44)
-          }
-          .buttonStyle(.borderedProminent).clipShape(Capsule())
-          Button(action: onDismiss) {
-            Text(state.dismissButtonTitle).frame(maxWidth: .infinity, minHeight: 44)
-          }
-          .buttonStyle(.plain).foregroundStyle(.secondary)
+        Button(action: onDismiss) {
+          Text(state.dismissButtonTitle).fontWeight(.semibold).frame(
+            maxWidth: .infinity, minHeight: 44)
         }
+        .buttonStyle(.borderedProminent).clipShape(Capsule())
       }
     }
     .padding(.horizontal, 20).padding(.bottom, 30).padding(.top, 8)
@@ -44,6 +37,7 @@ struct ShareOverlayView: View {
   private var tint: Color {
     switch state {
     case .received: return .green
+    case .alreadyQueued: return .blue
     case .needsAppAuthorization: return .indigo
     case .needsSignIn: return .red
     case .checking: return .secondary

@@ -68,15 +68,60 @@ actor PersistentPlaybackQueue: PlaybackQueueManaging {
   }
 
   func insertNext(postId: String) async {
+    await preparePostForInsertion(postId)
+    orderedPostIds.removeAll { $0 == postId }
+    orderedPostIds.insert(postId, at: 0)
+    await persistState()
+    await emit()
+  }
+
+  func insertAsCurrentAndShift(postId: String, currentPostId: String? = nil) async {
+    await preparePostForInsertion(postId)
+    let activeId = await resolveCurrentPostId(currentPostId)
+    if let activeId, activeId == postId, orderedPostIds.contains(postId) {
+      await persistState()
+      await emit()
+      return
+    }
+    orderedPostIds.removeAll { $0 == postId }
+    if let activeId, let currentIndex = orderedPostIds.firstIndex(of: activeId) {
+      orderedPostIds.insert(postId, at: currentIndex)
+    } else {
+      orderedPostIds.insert(postId, at: 0)
+    }
+    await persistState()
+    await emit()
+  }
+
+  func insertAfterCurrent(postId: String, currentPostId: String? = nil) async {
+    await preparePostForInsertion(postId)
+    let activeId = await resolveCurrentPostId(currentPostId)
+    if let activeId, activeId == postId, orderedPostIds.contains(postId) {
+      await persistState()
+      await emit()
+      return
+    }
+    orderedPostIds.removeAll { $0 == postId }
+    if let activeId, let currentIndex = orderedPostIds.firstIndex(of: activeId) {
+      orderedPostIds.insert(postId, at: currentIndex + 1)
+    } else {
+      orderedPostIds.insert(postId, at: 0)
+    }
+    await persistState()
+    await emit()
+  }
+
+  private func preparePostForInsertion(_ postId: String) async {
     await loadPersistedStateIfNeeded()
     removedPostIds.remove(postId)
     if let card = await library.card(forPostId: postId) {
       cachedCards[postId] = card
     }
-    orderedPostIds.removeAll { $0 == postId }
-    orderedPostIds.insert(postId, at: 0)
-    await persistState()
-    await emit()
+  }
+
+  private func resolveCurrentPostId(_ explicit: String?) async -> String? {
+    if let explicit, !explicit.isEmpty { return explicit }
+    return await localStateStore?.loadCurrentPlayback()?.postId
   }
 
   func removeFromQueue(postId: String) async {

@@ -2,7 +2,7 @@ import SwiftUI
 import VisionKit
 
 struct ScannerRepresentable: UIViewControllerRepresentable {
-  let onCode: (String) -> Void
+  let onCode: (String) -> Bool
 
   func makeUIViewController(context: Context) -> DataScannerViewController {
     let scanner = DataScannerViewController(
@@ -16,16 +16,16 @@ struct ScannerRepresentable: UIViewControllerRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
 
   final class Coordinator: NSObject, DataScannerViewControllerDelegate {
-    let onCode: (String) -> Void
-    init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
+    let onCode: (String) -> Bool
+    init(onCode: @escaping (String) -> Bool) { self.onCode = onCode }
 
     func dataScanner(
       _ scanner: DataScannerViewController, didAdd items: [RecognizedItem],
       allItems: [RecognizedItem]
     ) {
       for case .barcode(let code) in items {
-        if let payload = code.payloadStringValue {
-          onCode(payload)
+        if let payload = code.payloadStringValue, onCode(payload) {
+          scanner.stopScanning()
           return
         }
       }

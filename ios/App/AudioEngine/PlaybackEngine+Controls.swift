@@ -154,11 +154,9 @@ extension PlaybackEngine {
     await seek(toMilliseconds: targetMs)
   }
 
-  public func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {
+  public func handleRemotePreviousChapter() async {
     await refreshTransport()
-    let target = timeline.previousOrRewindTarget(
-      prevGuardMs: Int(prevGuardSec * 1000.0), rewindStepMs: Int(rewindStepSec * 1000.0))
-    await seek(toMilliseconds: target.targetMs)
+    await seek(toMilliseconds: timeline.previousChapterStartMs)
   }
 
   public func transcriptEntries(forPostId postId: String) async -> [PlaybackTranscriptEntry] {

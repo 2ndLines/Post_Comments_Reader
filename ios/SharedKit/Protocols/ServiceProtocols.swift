@@ -199,7 +199,7 @@ public protocol PlaybackControlling: Sendable {
   func setPlaybackRate(_ rate: Double) async
   func seek(toMilliseconds positionMs: Int) async
   func handleRemoteNextChapter() async
-  func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async
+  func handleRemotePreviousChapter() async
   func addBookmarkAtCurrentPosition(nowEpochMs: Int64) async throws
   func setLockScreenPrivacyEnabled(_ isEnabled: Bool) async
   func transcriptEntries(forPostId postId: String) async -> [PlaybackTranscriptEntry]
@@ -230,6 +230,13 @@ extension PlaybackControlling {
   public func currentPostSourceDomain() async -> String? { nil }
   public func currentPostSourceLang() async -> String? { nil }
   public func currentElapsedMs() async -> Int? { nil }
+
+  public func handleRemotePreviousChapter() async {}
+
+  /// Legacy compatibility shim; routes directly to `handleRemotePreviousChapter()`.
+  public func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {
+    await handleRemotePreviousChapter()
+  }
 
   public func startOfflineReading(postId: String) async throws {}
   public func currentStreamCursorSnapshot() async -> StreamControlCursorSnapshot? { nil }

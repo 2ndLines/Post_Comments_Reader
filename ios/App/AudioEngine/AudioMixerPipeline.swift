@@ -113,7 +113,8 @@ public actor AudioMixerPipeline {
   }
 
   public func setPlaybackRate(_ rate: Double) async {
-    await renderBackend.setPlaybackRate(rate)
+    let clamped = rate.isFinite ? min(2.0, max(0.75, rate)) : 1.0
+    await renderBackend.setPlaybackRate(clamped)
   }
 
   public func renderNativeTrackChapter(

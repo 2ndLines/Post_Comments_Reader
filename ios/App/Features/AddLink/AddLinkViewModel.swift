@@ -1,11 +1,18 @@
 import Foundation
 import SharedKit
 
+enum AddLinkConfirmAction: Equatable, Sendable {
+  case playNow
+  case playNext
+  case appendToPlaylist
+}
+
 @MainActor
 final class AddLinkViewModel: ObservableObject {
   enum Phase: Equatable {
     case idle
     case invalid(String)
+    case duplicate(String)
     case capturing(PostCaptureEntry)
     case awaitingUser(String)
     case failed(String)
@@ -24,14 +31,20 @@ final class AddLinkViewModel: ObservableObject {
   private let capturer: any PostCapturing
   private let queue: any PlaybackQueueManaging
   private let clipboard: any ClipboardReading
+  private let currentPlayingPostIdProvider: @Sendable () async -> String?
   private var watchTask: Task<Void, Never>?
+  private var lastSubmittedURL: URL?
 
   init(
-    capturer: any PostCapturing, queue: any PlaybackQueueManaging, clipboard: any ClipboardReading
+    capturer: any PostCapturing,
+    queue: any PlaybackQueueManaging,
+    clipboard: any ClipboardReading,
+    currentPlayingPostId: @escaping @Sendable () async -> String? = { nil }
   ) {
     self.capturer = capturer
     self.queue = queue
     self.clipboard = clipboard
+    self.currentPlayingPostIdProvider = currentPlayingPostId
   }
 
   deinit { watchTask?.cancel() }
@@ -50,21 +63,46 @@ final class AddLinkViewModel: ObservableObject {
   }
 
   func submit(url: URL, origin: LinkOrigin) async {
+    lastSubmittedURL = url
+    if await isUrlInQueue(url) {
+      phase = .duplicate(AddLinkCopy.alreadyInPlaylist)
+      return
+    }
     do {
       let entry = try await capturer.submitLink(url, origin: origin)
-      phase = Self.phase(for: entry)
+      await applyEntry(entry)
       watch(entryId: entry.id)
     } catch {
       phase = .invalid(Self.message(for: error))
     }
   }
 
-  /// 加入播放列表 queues the post; 立即播放 also asks the app to start it.
-  func confirmAdd(playNow: Bool = false) async {
-    guard case .ready(_, let postId) = phase else { return }
-    await queue.appendToQueue(postId: postId)
-    if playNow { await onPlayNow(postId) }
+  @discardableResult
+  func confirmAdd(action: AddLinkConfirmAction = .appendToPlaylist) async -> Bool {
+    guard case .ready(_, let postId) = phase else { return false }
+    if await isPostInQueue(postId: postId, url: lastSubmittedURL) {
+      phase = .duplicate(AddLinkCopy.alreadyInPlaylist)
+      return false
+    }
+    switch action {
+    case .playNow:
+      let currentId = await currentPlayingPostIdProvider()
+      await queue.insertAsCurrentAndShift(postId: postId, currentPostId: currentId)
+      await onPlayNow(postId)
+    case .playNext:
+      let currentId = await currentPlayingPostIdProvider()
+      await queue.insertAfterCurrent(postId: postId, currentPostId: currentId)
+    case .appendToPlaylist:
+      await queue.appendToQueue(postId: postId)
+    }
     reset()
+    return true
+  }
+
+  /// Compatibility wrapper for callers using boolean `playNow`.
+  @discardableResult
+  func confirmAdd(playNow: Bool) async -> Bool {
+    await confirmAdd(action: playNow ? .playNow : .appendToPlaylist)
   }
 
   var isChecking: Bool {
@@ -80,21 +118,24 @@ final class AddLinkViewModel: ObservableObject {
     }
   }
 
-  /// Non-error status prompt (e.g. awaiting site login or foreground capture).
+  /// Non-error status prompt (e.g. awaiting site login, foreground capture, or duplicate notice).
   var statusNotice: String? {
-    if case .awaitingUser(let text) = phase { return text }
-    return nil
+    switch phase {
+    case .awaitingUser(let text), .duplicate(let text): return text
+    default: return nil
+    }
   }
 
   func reset() {
     watchTask?.cancel()
+    lastSubmittedURL = nil
     input = ""
     phase = .idle
   }
 
   private func clearFailureOnEdit() {
     switch phase {
-    case .invalid, .failed, .awaitingUser:
+    case .invalid, .failed, .awaitingUser, .duplicate:
       phase = .idle
     default:
       break
@@ -107,10 +148,54 @@ final class AddLinkViewModel: ObservableObject {
     watchTask = Task { [weak self] in
       for await entries in updates {
         guard let self, let entry = entries.first(where: { $0.id == entryId }) else { continue }
-        self.phase = Self.phase(for: entry)
+        await self.applyEntry(entry)
         if entry.status.isTerminal { return }
       }
     }
+  }
+
+  private func applyEntry(_ entry: PostCaptureEntry) async {
+    if case .ready(let postId) = entry.status,
+      await isPostInQueue(postId: postId, url: lastSubmittedURL)
+    {
+      phase = .duplicate(AddLinkCopy.alreadyInPlaylist)
+      return
+    }
+    phase = Self.phase(for: entry)
+  }
+
+  private func isUrlInQueue(_ url: URL) async -> Bool {
+    let target = Self.normalizedURLKey(url)
+    let items = await queue.queue()
+    return items.contains { item in
+      guard let sourceUrl = item.sourceUrl else { return false }
+      return Self.normalizedURLKey(sourceUrl) == target
+    }
+  }
+
+  private func isPostInQueue(postId: String, url: URL?) async -> Bool {
+    let items = await queue.queue()
+    if items.contains(where: { $0.postId == postId }) { return true }
+    guard let url else { return false }
+    let target = Self.normalizedURLKey(url)
+    return items.contains { item in
+      guard let sourceUrl = item.sourceUrl else { return false }
+      return Self.normalizedURLKey(sourceUrl) == target
+    }
+  }
+
+  private static func normalizedURLKey(_ url: URL) -> String {
+    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+      return url.absoluteString.lowercased()
+    }
+    components.scheme = components.scheme?.lowercased()
+    components.host = components.host?.lowercased()
+    if components.path == "/" {
+      components.path = ""
+    } else if components.path.hasSuffix("/") {
+      components.path.removeLast()
+    }
+    return components.string ?? url.absoluteString.lowercased()
   }
 
   static func parse(_ text: String) -> URL? {

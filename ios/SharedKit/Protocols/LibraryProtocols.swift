@@ -87,6 +87,31 @@ public protocol PlaybackQueueManaging: Sendable {
   func moveInQueue(postId: String, toIndex: Int) async
 }
 
+extension PlaybackQueueManaging {
+  /// Inserts `postId` at the current playing position (or index 0 when nothing is playing),
+  /// shifting `currentPostId` immediately after it so its breakpoint can resume next.
+  public func insertAsCurrentAndShift(postId: String, currentPostId: String? = nil) async {
+    await insertNext(postId: postId)
+    guard let currentPostId, currentPostId != postId else { return }
+    let items = await queue()
+    guard let currentIndex = items.firstIndex(where: { $0.postId == currentPostId }),
+      currentIndex > 1
+    else { return }
+    await moveInQueue(postId: postId, toIndex: currentIndex - 1)
+  }
+
+  /// Inserts `postId` immediately after `currentPostId`, or at index 0 when nothing is playing.
+  public func insertAfterCurrent(postId: String, currentPostId: String? = nil) async {
+    await insertNext(postId: postId)
+    guard let currentPostId, currentPostId != postId else { return }
+    let items = await queue()
+    guard let currentIndex = items.firstIndex(where: { $0.postId == currentPostId }) else {
+      return
+    }
+    await moveInQueue(postId: postId, toIndex: currentIndex)
+  }
+}
+
 public enum AppNoticeKind: String, Codable, Sendable, Equatable {
   case siteLoginExpired = "SITE_LOGIN_EXPIRED"
   case postReady = "POST_READY"

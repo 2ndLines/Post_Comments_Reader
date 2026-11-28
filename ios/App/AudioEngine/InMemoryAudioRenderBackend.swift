@@ -50,7 +50,7 @@ public actor InMemoryAudioRenderBackend: AudioRenderBackend {
   }
 
   public func setPlaybackRate(_ rate: Double) {
-    playbackRate = rate
+    playbackRate = rate.isFinite ? min(2.0, max(0.75, rate)) : 1.0
   }
 
   public func pause() {

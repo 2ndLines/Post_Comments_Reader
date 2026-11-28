@@ -4,6 +4,7 @@ import Foundation
 enum ShareOverlayState: Equatable, CaseIterable {
   case checking
   case received
+  case alreadyQueued
   case needsAppAuthorization
   case needsSignIn
 
@@ -11,6 +12,7 @@ enum ShareOverlayState: Equatable, CaseIterable {
     switch self {
     case .checking: return String(localized: "正在处理")
     case .received: return String(localized: "已加入收听队列")
+    case .alreadyQueued: return String(localized: "已在播放列表中")
     case .needsAppAuthorization: return String(localized: "已加入队列")
     case .needsSignIn: return String(localized: "请先登录")
     }
@@ -20,16 +22,9 @@ enum ShareOverlayState: Equatable, CaseIterable {
     switch self {
     case .checking: return String(localized: "正在检查链接")
     case .received: return String(localized: "内容已保存，可以随时收听。")
-    case .needsAppAuthorization: return String(localized: "这个网站需要登录，请在 App 中完成登录后收听。")
-    case .needsSignIn: return String(localized: "登录后才能把帖子加入收听队列。")
-    }
-  }
-
-  var openButtonTitle: String {
-    switch self {
-    case .needsSignIn: return String(localized: "打开 App 登录")
-    case .needsAppAuthorization: return String(localized: "打开 App")
-    default: return String(localized: "立即收听")
+    case .alreadyQueued: return String(localized: "该链接已在你的播放列表中。")
+    case .needsAppAuthorization: return String(localized: "这个网站需要登录，打开 App 后自动开始。")
+    case .needsSignIn: return String(localized: "请先打开 App 登录，登录后会自动加入播放列表。")
     }
   }
 
@@ -41,6 +36,7 @@ enum ShareOverlayState: Equatable, CaseIterable {
     switch self {
     case .checking: return "hourglass"
     case .received: return "checkmark"
+    case .alreadyQueued: return "text.badge.checkmark"
     case .needsAppAuthorization: return "key"
     case .needsSignIn: return "exclamationmark.shield"
     }
@@ -49,6 +45,7 @@ enum ShareOverlayState: Equatable, CaseIterable {
 
 enum ShareGrabOutcome: Equatable {
   case accepted
+  case alreadyQueued
   case needsAuthorization
   case failed
 }
@@ -74,6 +71,7 @@ enum ShareOverlayPolicy {
   static func state(after outcome: ShareGrabOutcome) -> ShareOverlayState {
     switch outcome {
     case .accepted: return .received
+    case .alreadyQueued: return .alreadyQueued
     case .needsAuthorization, .failed: return .needsAppAuthorization
     }
   }

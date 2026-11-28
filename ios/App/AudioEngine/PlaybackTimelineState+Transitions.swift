@@ -57,17 +57,10 @@ extension PlaybackTimelineTracker {
     return chapters.indices.contains(next) ? chapters[next].startMs : nil
   }
 
-  /// SDD §7.2: within `prevGuardMs` of the chapter start go to the previous chapter's start,
-  /// otherwise rewind `rewindStepMs` without leaving the current chapter.
-  func previousOrRewindTarget(prevGuardMs: Int, rewindStepMs: Int)
-    -> (targetMs: Int, switchedChapter: Bool)
-  {
-    let chapterStartMs = activeChapter?.startMs ?? 0
-    if chapterElapsedMs <= prevGuardMs {
-      let previous = max(0, currentChapterIndex - 1)
-      let targetMs = chapters.indices.contains(previous) ? chapters[previous].startMs : 0
-      return (targetMs, true)
-    }
-    return (max(chapterStartMs, positionMs - rewindStepMs), false)
+  /// Start of the previous chapter, or 0 ms when already in the first chapter.
+  var previousChapterStartMs: Int {
+    guard currentChapterIndex > 0 else { return 0 }
+    let previous = currentChapterIndex - 1
+    return chapters.indices.contains(previous) ? chapters[previous].startMs : 0
   }
 }

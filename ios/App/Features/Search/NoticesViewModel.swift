@@ -2,6 +2,14 @@ import Combine
 import Foundation
 import SharedKit
 
+enum NoticeDestination: Equatable, Sendable {
+  case post(postId: String)
+  case siteLogin(domain: String)
+  case subscription
+  case complaints
+  case dataExport
+}
+
 @MainActor
 final class NoticesViewModel: ObservableObject {
   @Published private(set) var notices: [AppNotice] = []
@@ -25,5 +33,19 @@ final class NoticesViewModel: ObservableObject {
   func markRead(_ notice: AppNotice) async {
     await provider.markRead(noticeId: notice.id)
     await refresh()
+  }
+
+  static func destination(
+    for notice: AppNotice,
+    matchedPostId: String? = nil
+  ) -> NoticeDestination {
+    switch notice.kind {
+    case .postReady:
+      return .post(postId: matchedPostId ?? notice.relatedDomain ?? "")
+    case .siteLoginExpired:
+      return .siteLogin(domain: notice.relatedDomain ?? "")
+    case .quotaLow, .quotaExhausted:
+      return .subscription
+    }
   }
 }

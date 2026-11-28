@@ -26,6 +26,8 @@ private struct ProductionFeatureServices {
   let notices: AppNoticeStore
   let profileSync: BffAccountProfileSync
   let inboxBootstrap: InboxKeyBootstrap
+  let siteSessions: KeychainSiteSessionManager
+  let freshInstallCleaner: FreshInstallKeychainCleaner
   let diagnostics: ProductionDiagnosticsBundle
   let sessionStore: BffSessionStore
 }
@@ -44,8 +46,7 @@ extension AppServiceContainer {
   }
 
   private static func makeFeatureServices(
-    storage: ProductionStorageBundle,
-    network: ProductionNetworkBundle,
+    storage: ProductionStorageBundle, network: ProductionNetworkBundle,
     epochMsProvider: @escaping @Sendable () -> Int64
   ) -> ProductionFeatureServices {
     let library = BffPostLibrary(
@@ -64,25 +65,22 @@ extension AppServiceContainer {
         epochMsProvider: epochMsProvider))
     let sharedContainer = FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")
+    let siteSessions = KeychainSiteSessionManager(keychain: storage.keychain)
+    let eraseLocalState = makeLocalStateEraser(
+      storage: storage, library: library, queue: queue, notices: notices,
+      sharedContainer: sharedContainer)
+    let auth = BffAccountAuthenticator(
+      config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+      signer: network.signer, postStore: storage.postStore, epochMsProvider: epochMsProvider,
+      networkMonitor: playback.networkMonitor, diagnostics: diagnostics.store,
+      siteSessions: siteSessions, onEraseLocalState: eraseLocalState)
+    let cleaner = FreshInstallKeychainCleaner(
+      keychain: storage.keychain, sessionStore: network.sessionStore, siteSessions: siteSessions,
+      postStore: storage.postStore, onEraseLocalStorage: eraseLocalState)
     return ProductionFeatureServices(
-      authenticator: BffAccountAuthenticator(
-        config: network.config, transport: network.transport, sessionStore: network.sessionStore,
-        signer: network.signer, postStore: storage.postStore, epochMsProvider: epochMsProvider,
-        networkMonitor: playback.networkMonitor, diagnostics: diagnostics.store,
-        onEraseLocalState: {
-          await storage.userStateStore?.shredAllUserState()
-          try? await storage.bookmarkStore?.deleteAllBookmarks()
-          await library.resetInMemoryState()
-          await queue.resetInMemoryState()
-          await notices.resetInMemoryState()
-        }),
-      library: library, queue: queue, playback: playback,
-      quota: BffQuotaGateService(
-        config: network.config, transport: network.transport, sessionStore: network.sessionStore,
-        playbackController: playback.engine, postStore: storage.postStore,
-        audioCache: storage.audioCache,
-        languagePrefsProvider: { await playback.engine.currentLanguagePreferences() },
-        notices: notices),
+      authenticator: auth, library: library, queue: queue, playback: playback,
+      quota: makeQuotaService(
+        storage: storage, network: network, playback: playback, notices: notices),
       capturer: makeCaptureService(
         sharedContainer: sharedContainer, storage: storage, library: library, notices: notices),
       notices: notices,
@@ -91,8 +89,33 @@ extension AppServiceContainer {
         playbackEngine: playback.engine),
       inboxBootstrap: InboxKeyBootstrap(
         keychain: storage.keychain, sharedContainerDirectory: sharedContainer),
-      diagnostics: diagnostics, sessionStore: network.sessionStore
-    )
+      siteSessions: siteSessions, freshInstallCleaner: cleaner, diagnostics: diagnostics,
+      sessionStore: network.sessionStore)
+  }
+
+  private static func makeQuotaService(
+    storage: ProductionStorageBundle, network: ProductionNetworkBundle,
+    playback: ProductionPlaybackBundle, notices: AppNoticeStore
+  ) -> BffQuotaGateService {
+    BffQuotaGateService(
+      config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+      playbackController: playback.engine, postStore: storage.postStore,
+      audioCache: storage.audioCache,
+      languagePrefsProvider: { await playback.engine.currentLanguagePreferences() },
+      notices: notices)
+  }
+
+  private static func makeLocalStateEraser(
+    storage: ProductionStorageBundle, library: BffPostLibrary, queue: PersistentPlaybackQueue,
+    notices: AppNoticeStore, sharedContainer: URL?
+  ) -> @Sendable () async -> Void {
+    {
+      _ = await storage.accounting.clearLocalData()
+      await library.resetInMemoryState()
+      await queue.resetInMemoryState()
+      await notices.resetInMemoryState()
+      FileSignInMarker(directory: sharedContainer).write(isSignedIn: false)
+    }
   }
 
   private static func buildProductionContainer(
@@ -107,7 +130,7 @@ extension AppServiceContainer {
       playbackSeeker: services.playback.engine, playbackStarter: starter,
       quotaReserver: services.quota, quotaGate: services.quota, capturer: services.capturer,
       notices: services.notices,
-      siteSessions: KeychainSiteSessionManager(keychain: storage.keychain),
+      siteSessions: services.siteSessions,
       makeBrowserEngine: { WKBrowserEngine() }, epochMsProvider: epochMsProvider,
       favoriteStatus: { await services.library.isFavorite(postId: $0) },
       onAppLaunch: {
@@ -137,19 +160,14 @@ extension AppServiceContainer {
         await services.diagnostics.store.exportSanitizedSummary(region: $0, check: $1)
       },
       clearDiagnosticEvents: { await services.diagnostics.store.clear() },
-      activateLocalUserState: {
-        await performActivateLocalUserState(storage: storage, services: services)
-      },
-      deactivateLocalUserState: {
-        await performDeactivateLocalUserState(storage: storage, services: services)
-      },
+      activateLocalUserState: { await performActivateLocalUserState(storage, services) },
+      deactivateLocalUserState: { await performDeactivateLocalUserState(storage, services) },
       persistLocalUserPreferences: { await storage.userStateStore?.saveUserPreferences($0) }
     )
   }
 
   private static func performAppLaunch(
-    storage: ProductionStorageBundle,
-    services: ProductionFeatureServices,
+    storage: ProductionStorageBundle, services: ProductionFeatureServices,
     starter: ControllerBackedPlayback
   ) async {
     await storage.accounting.setOnDidClearLocalData {
@@ -157,6 +175,7 @@ extension AppServiceContainer {
       await services.queue.resetInMemoryState()
       await services.notices.resetInMemoryState()
     }
+    _ = await services.freshInstallCleaner.cleanIfFreshInstall()
     await services.playback.networkMonitor.startMonitoring()
     services.diagnostics.metricKit.start()
     await services.playback.remoteRouter.setRestartHandler {
@@ -167,7 +186,7 @@ extension AppServiceContainer {
   }
 
   private static func performActivateLocalUserState(
-    storage: ProductionStorageBundle, services: ProductionFeatureServices
+    _ storage: ProductionStorageBundle, _ services: ProductionFeatureServices
   ) async -> ActivatedLocalUserState {
     let accountId = await services.sessionStore.currentAccountId()
     await storage.userStateStore?.activateAccount(accountId: accountId)
@@ -176,12 +195,11 @@ extension AppServiceContainer {
     await services.notices.reloadForActiveAccount()
     return ActivatedLocalUserState(
       preferences: await storage.userStateStore?.loadUserPreferences(),
-      currentPlayback: await storage.userStateStore?.loadCurrentPlayback()
-    )
+      currentPlayback: await storage.userStateStore?.loadCurrentPlayback())
   }
 
   private static func performDeactivateLocalUserState(
-    storage: ProductionStorageBundle, services: ProductionFeatureServices
+    _ storage: ProductionStorageBundle, _ services: ProductionFeatureServices
   ) async {
     await storage.userStateStore?.deactivateAccount()
     await services.library.resetInMemoryState()
@@ -208,16 +226,12 @@ extension AppServiceContainer {
   }
 
   private static func makePlaybackEngine(
-    storage: ProductionStorageBundle,
-    network: ProductionNetworkBundle,
-    library: BffPostLibrary
+    storage: ProductionStorageBundle, network: ProductionNetworkBundle, library: BffPostLibrary
   ) -> ProductionPlaybackBundle {
     let router = network.config.makeRouter(for: network.config.defaultRegion)
     let sseClient = SseStreamingOrchestrationClient(
       router: router, signer: network.signer, transport: network.transport,
-      postStore: storage.postStore,
-      regionProvider: { await network.sessionStore.currentRegion() }
-    )
+      postStore: storage.postStore, regionProvider: { await network.sessionStore.currentRegion() })
     let integrityGate = IntegrityAssertionGate(
       postStore: storage.postStore, audioCache: storage.audioCache)
     let audioTransport = network.config.makeAudioDataTransport(
@@ -226,8 +240,7 @@ extension AppServiceContainer {
       renderBackend: AVAudioEngineRenderBackend(), audioTransport: audioTransport)
     let localReading = LocalReadingCoordinator(
       postStore: storage.postStore, integrityGate: integrityGate,
-      speechSynthesizer: SystemLocalSpeechSynthesizer(),
-      textTranslator: SystemLocalTextTranslator()
+      speechSynthesizer: SystemLocalSpeechSynthesizer(), textTranslator: SystemLocalTextTranslator()
     )
     let networkMonitor = SystemNetworkStatusMonitor()
     let engine = PlaybackEngine(
@@ -235,10 +248,10 @@ extension AppServiceContainer {
       audioCache: storage.audioCache, mixer: mixer, localReading: localReading,
       privacyGuard: LockScreenPrivacyGuard(), bookmarkStore: storage.bookmarkStore,
       positionStore: storage.userStateStore, networkMonitor: networkMonitor,
-      remotePostLoader: { postId in try await library.loadOrFetchCanonicalPost(postId: postId) }
-    )
-    let remoteRouter = RemoteCommandRouter(engine: engine)
+      remotePostLoader: { try await library.loadOrFetchCanonicalPost(postId: $0) })
     return ProductionPlaybackBundle(
-      engine: engine, networkMonitor: networkMonitor, remoteRouter: remoteRouter)
+      engine: engine, networkMonitor: networkMonitor,
+      remoteRouter: RemoteCommandRouter(engine: engine)
+    )
   }
 }

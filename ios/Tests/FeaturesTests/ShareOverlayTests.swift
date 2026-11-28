@@ -1,7 +1,10 @@
 import Darwin
 import Foundation
+import ShareExtensionCore
+import SharedKit
 import SwiftUI
 import Testing
+import UIKit
 
 @testable import PostCommentsReader
 
@@ -10,13 +13,15 @@ struct ShareOverlayTests {
     let plan = ShareOverlayPolicy.plan(isSignedIn: false)
     #expect(!plan.shouldProcessLink)
     #expect(plan.initialState == .needsSignIn)
-    #expect(plan.initialState.openButtonTitle == "打开 App 登录")
+    #expect(plan.initialState.message.contains("请先打开 App 登录，登录后会自动加入播放列表"))
+    #expect(plan.initialState.dismissButtonTitle == "取消")
   }
 
   @Test func `Signed in processes and maps outcomes`() {
     let plan = ShareOverlayPolicy.plan(isSignedIn: true)
     #expect(plan.shouldProcessLink)
     #expect(ShareOverlayPolicy.state(after: .accepted) == .received)
+    #expect(ShareOverlayPolicy.state(after: .alreadyQueued) == .alreadyQueued)
     #expect(ShareOverlayPolicy.state(after: .needsAuthorization) == .needsAppAuthorization)
     #expect(ShareOverlayPolicy.state(after: .failed) == .needsAppAuthorization)
   }
@@ -39,6 +44,110 @@ struct ShareOverlayTests {
       #expect(!state.message.contains("http"))
       #expect(!state.message.isEmpty)
     }
+  }
+
+  @MainActor
+  @Test func `ShareOverlay has no open host app button`() throws {
+    let root = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("ShareExtension")
+    let filesToScan = [
+      root.appendingPathComponent("UI/ShareOverlayView.swift"),
+      root.appendingPathComponent("UI/ShareOverlayModel.swift"),
+      root.appendingPathComponent("ShareExtensionEntrypoint.swift"),
+    ]
+    for fileURL in filesToScan {
+      let source = try String(contentsOf: fileURL, encoding: .utf8)
+      for banned in ["一键唤起", "立即收听", "openButtonTitle", "onOpenApp", "extensionContext.open"] {
+        #expect(!source.contains(banned), "\(fileURL.lastPathComponent) contains \(banned)")
+      }
+    }
+    #expect(ShareOverlayState.needsAppAuthorization.message.contains("打开 App 后自动开始"))
+    #expect(ShareOverlayState.needsSignIn.message.contains("请先打开 App 登录，登录后会自动加入播放列表"))
+    for state in ShareOverlayState.allCases {
+      let host = UIHostingController(rootView: ShareOverlayView(state: state, onDismiss: {}))
+      host.loadViewIfNeeded()
+      host.view.layoutIfNeeded()
+      let buttonCount = Self.countUIButtons(in: host.view)
+      #expect(buttonCount <= 1)
+    }
+  }
+
+  @Test func `Already queued URL shows duplicate prompt without requeue`() throws {
+    let inboxDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("pcr_queued_index_\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: inboxDir) }
+
+    let index = SharedQueuedURLIndex(directory: inboxDir)
+    let firstURL = try #require(URL(string: "https://www.reddit.com/r/swift/comments/abc123/test"))
+    let canonicalDuplicate = try #require(
+      URL(string: "https://WWW.REDDIT.COM/r/swift/comments/abc123/test/#top"))
+    let secondURL = try #require(URL(string: "https://news.ycombinator.com/item?id=42"))
+
+    #expect(!index.contains(firstURL))
+    index.recordInboxURL(firstURL)
+    #expect(index.contains(firstURL))
+    #expect(index.contains(canonicalDuplicate))
+    #expect(!index.contains(secondURL))
+
+    let duplicateState = ShareOverlayPolicy.state(after: .alreadyQueued)
+    #expect(duplicateState == .alreadyQueued)
+    #expect(duplicateState.title == "已在播放列表中")
+    #expect(duplicateState.message == "该链接已在你的播放列表中。")
+
+    index.syncPlaylistURLs([secondURL], clearInbox: true)
+    #expect(!index.contains(firstURL))
+    #expect(index.contains(secondURL))
+  }
+
+  @MainActor
+  @Test func `Pending share intent survives app restart and drops on abandoned login`() async throws
+  {
+    let dir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("pcr_pending_intent_\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let url = try #require(URL(string: "https://example.com/posts/cold-start"))
+    // Simulate ShareExtension process persisting intent while signed out.
+    SharedPendingShareIntentStorage(directory: dir).save(url: url, receivedAtEpochMs: 1_000)
+
+    // Simulate cold start of Main App in a new store instance.
+    let processedBox = PendingIntentBox()
+    let storeAfterRestart = AppGroupPendingShareIntentStore(directory: dir)
+    let coordinator = ShareIntentCoordinator(
+      store: storeAfterRestart,
+      epochMsProvider: { 2_000 },
+      process: { receivedURL in await processedBox.append(receivedURL) }
+    )
+    await coordinator.phaseDidChange(.signedOut)
+    #expect(await processedBox.urls.isEmpty)
+    #expect(SharedPendingShareIntentStorage(directory: dir).load()?.url == url)
+
+    // Completing sign-in processes once and deletes the persisted file.
+    await coordinator.phaseDidChange(
+      .signedIn(AccountSummary(displayName: "u", homeRegion: .cnRegion, tier: .free)))
+    #expect(await processedBox.urls == [url])
+    #expect(SharedPendingShareIntentStorage(directory: dir).load() == nil)
+
+    // Second cold start / sign-in must not replay consumed intent.
+    let replayStore = AppGroupPendingShareIntentStore(directory: dir)
+    #expect(await replayStore.resolveAfterSignIn(nowEpochMs: 3_000) == nil)
+
+    // Abandoned login deletes persisted intent so subsequent sign-in does not queue it.
+    let abandonedURL = try #require(URL(string: "https://example.com/posts/abandoned"))
+    SharedPendingShareIntentStorage(directory: dir).save(
+      url: abandonedURL, receivedAtEpochMs: 4_000)
+    let abandonBox = PendingIntentBox()
+    let abandonCoordinator = ShareIntentCoordinator(
+      store: AppGroupPendingShareIntentStore(directory: dir),
+      epochMsProvider: { 5_000 },
+      process: { receivedURL in await abandonBox.append(receivedURL) }
+    )
+    await abandonCoordinator.signInAbandoned()
+    #expect(SharedPendingShareIntentStorage(directory: dir).load() == nil)
+    await abandonCoordinator.phaseDidChange(
+      .signedIn(AccountSummary(displayName: "u", homeRegion: .cnRegion, tier: .free)))
+    #expect(await abandonBox.urls.isEmpty)
   }
 
   /// Extension sources must not pull in a web engine, OCR or SQLite, and the overlay must not touch Keychain.
@@ -69,12 +178,17 @@ struct ShareOverlayTests {
     let budgetBytes: UInt64 = 15 * 1_024 * 1_024
     let before = Self.footprintBytes()
     for state in ShareOverlayState.allCases {
-      let host = UIHostingController(rootView: ShareOverlayView(state: state, onOpenApp: {}))
+      let host = UIHostingController(rootView: ShareOverlayView(state: state))
       host.loadViewIfNeeded()
       host.view.layoutIfNeeded()
     }
     let after = Self.footprintBytes()
     #expect((after > before ? after - before : 0) < budgetBytes)
+  }
+
+  private static func countUIButtons(in view: UIView) -> Int {
+    let selfCount = view is UIButton ? 1 : 0
+    return selfCount + view.subviews.reduce(0) { $0 + countUIButtons(in: $1) }
   }
 
   private static func footprintBytes() -> UInt64 {
@@ -88,4 +202,9 @@ struct ShareOverlayTests {
     }
     return result == KERN_SUCCESS ? UInt64(info.phys_footprint) : 0
   }
+}
+
+private actor PendingIntentBox {
+  private(set) var urls: [URL] = []
+  func append(_ url: URL) { urls.append(url) }
 }

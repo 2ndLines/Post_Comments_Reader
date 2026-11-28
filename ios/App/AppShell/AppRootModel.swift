@@ -1,4 +1,5 @@
 import Combine
+import ShareExtensionCore
 import SharedKit
 import SwiftUI
 
@@ -19,6 +20,8 @@ final class AppRootModel: ObservableObject {
   let siteGated: SiteGatedCaptureCoordinator
   @Published var sheet: RootSheet?
   @Published var cover: RootCover?
+  @Published var pendingSettingsSection: SettingsSection?
+  @Published private(set) var activeNoticeDestination: NoticeDestination?
 
   let authenticator: any AccountAuthenticating
   let library: any PostLibraryProviding
@@ -76,7 +79,7 @@ final class AppRootModel: ObservableObject {
       capturer: services.capturer, queue: services.queue, clipboard: SystemClipboard())
     self.addLink = addLinkModel
     shareIntents = ShareIntentCoordinator(
-      store: InMemoryPendingShareIntentStore(), epochMsProvider: services.epochMsProvider,
+      store: AppGroupPendingShareIntentStore(), epochMsProvider: services.epochMsProvider,
       process: { url in await addLinkModel.submit(url: url, origin: .shareHandoff) }
     )
     signIn = SignInViewModel(
@@ -174,6 +177,67 @@ final class AppRootModel: ObservableObject {
     await syncRemoteProfileOnly()
     await onSignedInRefresh()
     await playlist.refresh()
+    syncSharedQueuedURLIndex(clearInbox: true)
+  }
+
+  func handleNoticeTap(_ notice: AppNotice) async {
+    let matchedPostId = notice.kind == .postReady ? await resolvePostId(for: notice) : nil
+    let destination = NoticesViewModel.destination(for: notice, matchedPostId: matchedPostId)
+    await navigate(to: destination)
+  }
+
+  func navigate(to destination: NoticeDestination) async {
+    activeNoticeDestination = destination
+    sheet = nil
+    switch destination {
+    case .post(let postId):
+      if let card = await library.card(forPostId: postId) {
+        await home.playNow(card)
+      } else if !postId.isEmpty {
+        await playbackStarter.startPlayback(postId: postId)
+        sheet = .nowPlaying
+      }
+    case .siteLogin(let domain):
+      if !domain.isEmpty, let url = URL(string: "https://\(domain)/") {
+        await browser.open(.siteLogin(domain: domain, url: url))
+      } else {
+        pendingSettingsSection = .security
+        cover = .settings
+      }
+    case .subscription:
+      openSettingsSection(.subscription)
+    case .complaints:
+      openSettingsSection(.help)
+    case .dataExport:
+      openSettingsSection(.account)
+    }
+  }
+
+  private func openSettingsSection(_ section: SettingsSection) {
+    pendingSettingsSection = section
+    cover = .settings
+  }
+
+  func handleDidEnterBackground() async {
+    if phase?.isSignedIn != true, !signIn.isCountingDown, !signIn.isBusy {
+      await abandonSignIn()
+    }
+  }
+
+  func abandonSignIn() async { await shareIntents.signInAbandoned() }
+
+  private func resolvePostId(for notice: AppNotice) async -> String? {
+    let candidates = home.posts + playlist.items
+    if let domain = notice.relatedDomain, !domain.isEmpty {
+      if let byId = candidates.first(where: { $0.postId == domain }) { return byId.postId }
+      if let directCard = await library.card(forPostId: domain) { return directCard.postId }
+      if let byDomain = candidates.first(where: { $0.sourceDomain == domain }) {
+        return byDomain.postId
+      }
+      let all = await library.posts(in: .recommended) + library.posts(in: .favorites)
+      if let fromLib = all.first(where: { $0.sourceDomain == domain }) { return fromLib.postId }
+    }
+    return candidates.first(where: { !$0.isSample })?.postId ?? candidates.first?.postId
   }
 
   func handleIncomingURL(_ url: URL) async {

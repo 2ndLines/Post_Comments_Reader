@@ -31,7 +31,15 @@ public final class ShareExtensionEntrypoint: UIViewController {
       guard let self else { return }
       let sharedURL = await Self.extractFirstSharedURL(from: items)
       self.pendingSharedURL = sharedURL
-      guard plan.shouldProcessLink else { return }
+      guard plan.shouldProcessLink else {
+        if let sharedURL {
+          SharedPendingShareIntentStorage(directory: containerURL).save(
+            url: sharedURL,
+            receivedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1_000)
+          )
+        }
+        return
+      }
       let nextState = await Self.processSignedInShare(url: sharedURL, containerURL: containerURL)
       self.updateOverlay(state: nextState)
     }
@@ -61,51 +69,34 @@ public final class ShareExtensionEntrypoint: UIViewController {
   private func makeOverlayView(state: ShareOverlayState) -> ShareOverlayView {
     ShareOverlayView(
       state: state,
-      onOpenApp: { [weak self] in self?.openMainAppAndDismiss() },
       onDismiss: { [weak self] in self?.dismissExtension() }
     )
-  }
-
-  private func openMainAppAndDismiss() {
-    let deepLink = Self.makeMainAppURL(pendingURL: pendingSharedURL, state: overlayState)
-    guard let deepLink, let extensionContext else {
-      dismissExtension()
-      return
-    }
-    extensionContext.open(deepLink) { [weak self] _ in
-      Task { @MainActor in self?.dismissExtension() }
-    }
   }
 
   private func dismissExtension() {
     extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
   }
 
-  static func makeMainAppURL(pendingURL: URL?, state: ShareOverlayState) -> URL? {
-    var components = URLComponents()
-    components.scheme = "pcr"
-    components.host = state == .needsSignIn ? "share" : "open"
-    if state == .needsSignIn, let pendingURL {
-      components.queryItems = [URLQueryItem(name: "url", value: pendingURL.absoluteString)]
-    }
-    return components.url
-  }
-
-  private static func processSignedInShare(url: URL?, containerURL: URL?) async
+  static func processSignedInShare(url: URL?, containerURL: URL?) async
     -> ShareOverlayState
   {
     guard let url, let containerURL else {
       return ShareOverlayPolicy.state(after: .failed)
     }
-    let publicKeyURL = containerURL.appendingPathComponent(Self.publicKeyFileName)
     let inboxDirectory = containerURL.appendingPathComponent(
       Self.inboxFolderName, isDirectory: true)
+    let queuedIndex = SharedQueuedURLIndex(directory: inboxDirectory)
+    if queuedIndex.contains(url) {
+      return ShareOverlayPolicy.state(after: .alreadyQueued)
+    }
+    let publicKeyURL = containerURL.appendingPathComponent(Self.publicKeyFileName)
     let coordinator = ShareExtensionGrabCoordinator(
       publicKeyProvider: FileInboxPublicKeyProvider(publicKeyURL: publicKeyURL),
       inboxDirectory: inboxDirectory
     )
     do {
       let coreOutcome = try await coordinator.processSharedURL(url)
+      queuedIndex.recordInboxURL(url)
       switch coreOutcome {
       case .deliveredPublicPost:
         return ShareOverlayPolicy.state(after: .accepted)

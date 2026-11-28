@@ -9,8 +9,11 @@ struct HelpPage: View {
   static var faq: [(question: String, answer: String)] {
     [
       (
-        String(appLocalized: "为什么提示本月合成时长已用完？"),
-        String(appLocalized: "云端合成按实际生成的音频时长计，倍速播放不额外计时，本地缓存里的复听也不计时。用完后可以升级方案，或者改用本机语音朗读。")
+        String(appLocalized: "为什么提示本期额度已用完？"),
+        String(
+          appLocalized:
+            "云端生成节目、翻译和语音合成共用本期统一额度，倍速播放不额外消耗额度，复听已缓存内容、样帖与本机语音朗读均不消耗额度。额度用完后可以升级方案，或改用本机语音朗读。"
+        )
       ),
       (
         String(appLocalized: "站点登录信息会上传吗？"),
@@ -26,7 +29,7 @@ struct HelpPage: View {
       ),
       (
         String(appLocalized: "怎么删除我的数据？"),
-        String(appLocalized: "在设置的“账号”里选择注销账号，会删除云端账号、时长记录和本机全部数据，无法恢复。只想清理本机内容，可以到“存储空间”。")
+        String(appLocalized: "在设置的“账号”里选择注销账号，会删除云端账号、额度记录和本机全部数据，无法恢复。只想清理本机内容，可以到“存储空间”。")
       ),
     ]
   }

@@ -28,7 +28,10 @@ struct AppRootView: View {
     }
     .onChange(of: scenePhase) { _, newPhase in
       Task {
-        if newPhase == .background { await model.browser.handleDidEnterBackground() }
+        if newPhase == .background {
+          await model.browser.handleDidEnterBackground()
+          await model.handleDidEnterBackground()
+        }
         if newPhase != .inactive {
           await model.siteGated.foregroundScreenChanged(isActive: newPhase == .active)
         }
@@ -44,7 +47,11 @@ struct AppRootView: View {
 
   private var mainInterface: some View {
     HomeView(
-      model: model.home, onAdd: { model.sheet = .addLink }, onSettings: { model.cover = .settings },
+      model: model.home, onAdd: { model.sheet = .addLink },
+      onSettings: {
+        model.pendingSettingsSection = nil
+        model.cover = .settings
+      },
       onSearch: { model.sheet = .search }, onNotices: { model.sheet = .notices },
       isMiniPlayerVisible: model.nowPlaying.activePostId != nil
     )
@@ -62,7 +69,7 @@ struct AppRootView: View {
     .fullScreenCover(item: coverBinding) { cover in
       switch cover {
       case .settings:
-        SettingsView(model: model.settings, onClose: { model.cover = nil }).id(language)
+        settingsCoverView.id(language)
       case .browser:
         InAppBrowserView(model: model.browser).id(language)
       case .nowPlaying:
@@ -72,6 +79,14 @@ struct AppRootView: View {
     .onAppear { AppearanceOverride.apply(model.settings.preferredColorScheme) }
     .onChange(of: model.settings.preferredColorScheme) { _, scheme in
       AppearanceOverride.apply(scheme)
+    }
+  }
+
+  @ViewBuilder private var settingsCoverView: some View {
+    if let section = model.pendingSettingsSection {
+      SettingsSectionCoverView(section: section, model: model.settings)
+    } else {
+      SettingsView(model: model.settings, onClose: { model.cover = nil })
     }
   }
 
@@ -89,6 +104,7 @@ struct AppRootView: View {
         } else if model.browser.isOpen {
           Task { await model.browser.close() }
         } else {
+          model.pendingSettingsSection = nil
           model.cover = nil
         }
       })
@@ -123,8 +139,27 @@ struct AppRootView: View {
         onPlay: { card in Task { await model.home.playNow(card) } },
         onMore: { card in Task { await model.home.openActions(for: card) } },
         onClose: close)
-    case .notices: NoticesSheet(model: model.notices, onClose: close)
+    case .notices:
+      NoticesSheet(
+        model: model.notices,
+        onClose: close,
+        onSelectNotice: { notice in Task { await model.handleNoticeTap(notice) } }
+      )
     case .addLink: AddLinkView(model: model.addLink, onClose: close)
+    }
+  }
+}
+
+private struct SettingsSectionCoverView: View {
+  let section: SettingsSection
+  @ObservedObject var model: SettingsViewModel
+
+  var body: some View {
+    NavigationStack {
+      SettingsPages.page(for: section, model: model)
+    }
+    .sheet(item: $model.activeDocument) { document in
+      SettingsDocumentSheet(document: document) { model.activeDocument = nil }
     }
   }
 }

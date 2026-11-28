@@ -1,4 +1,5 @@
 import Combine
+import ShareExtensionCore
 import SharedKit
 import SwiftUI
 
@@ -6,6 +7,7 @@ extension AppRootModel {
   func wireCallbacks(services: AppServiceContainer, addLinkModel: AddLinkViewModel) {
     wirePlaybackCallbacks(services: services)
     wireSettingsCallbacks(services: services)
+    configureNotificationDispatcher(services: services)
     addLinkModel.onPlayNow = { [weak self] postId in
       guard let self else { return }
       if let restart = services.restartPlaybackWithPreferences {
@@ -15,6 +17,19 @@ extension AppRootModel {
       }
       self.sheet = .nowPlaying
     }
+  }
+
+  private func configureNotificationDispatcher(services: AppServiceContainer) {
+    guard let noticeStore = services.notices as? AppNoticeStore else { return }
+    let dispatcher = SystemLocalNotificationDispatcher(
+      preferenceReader: { [weak self] in
+        await MainActor.run {
+          guard let self else { return NotificationCategoryPreferences() }
+          return NotificationCategoryPreferences(from: self.settings.preferences)
+        }
+      }
+    )
+    Task { await noticeStore.setNotificationDispatcher(dispatcher) }
   }
 
   private func wirePlaybackCallbacks(services: AppServiceContainer) {
@@ -91,6 +106,7 @@ extension AppRootModel {
         guard let self else { return }
         await self.home.load()
         await self.playlist.refresh()
+        self.syncSharedQueuedURLIndex(clearInbox: false)
       }
     }
   }
@@ -132,6 +148,7 @@ extension AppRootModel {
   }
 
   func apply(_ next: AuthPhase) async {
+    let wasSignedIn = phase?.isSignedIn == true
     setPhase(next)
     if case .signedIn(let summary) = next {
       OnboardingState.hasCompleted = true
@@ -143,20 +160,41 @@ extension AppRootModel {
     if !next.isSignedIn {
       sheet = nil
       cover = nil
+      pendingSettingsSection = nil
     }
     FileSignInMarker(
       directory: FileManager.default.containerURL(
         forSecurityApplicationGroupIdentifier: "group.com.pcr.shared")
     ).write(isSignedIn: next.isSignedIn)
-    await shareIntents.phaseDidChange(next)
     if next.isSignedIn {
       await restoreLocalUserStateOnSignIn()
+      await shareIntents.phaseDidChange(next)
       await syncRemoteAccountAndPosts()
       await home.load()
     } else {
+      await shareIntents.phaseDidChange(next)
+      if wasSignedIn { await shareIntents.signInAbandoned() }
+      clearSharedQueuedURLIndex()
       await nowPlaying.restoreLastPlayback(nil)
       await deactivateLocalUserState()
     }
+  }
+
+  func syncSharedQueuedURLIndex(clearInbox: Bool) {
+    guard let inboxDir = Self.sharedInboxDirectory() else { return }
+    let urls = playlist.items.compactMap(\.sourceUrl)
+    SharedQueuedURLIndex(directory: inboxDir).syncPlaylistURLs(urls, clearInbox: clearInbox)
+  }
+
+  private func clearSharedQueuedURLIndex() {
+    guard let inboxDir = Self.sharedInboxDirectory() else { return }
+    SharedQueuedURLIndex(directory: inboxDir).clearAll()
+  }
+
+  private static func sharedInboxDirectory() -> URL? {
+    FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: SharedPendingShareIntentStorage.appGroupIdentifier
+    )?.appendingPathComponent("Inbox", isDirectory: true)
   }
 
   private func restoreLocalUserStateOnSignIn() async {

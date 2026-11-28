@@ -58,8 +58,9 @@ actor StubPlaybackController: PlaybackControlling, PlaybackResuming, PlaybackSee
     self.rate = rate
   }
   func handleRemoteNextChapter() async { skip(by: 15_000) }
-  func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {
-    skip(by: -15_000)
+  func handleRemotePreviousChapter() async {
+    elapsedBeforeMs = 0
+    if resumedAt != nil { resumedAt = Date() }
   }
   func addBookmarkAtCurrentPosition(nowEpochMs: Int64) async throws {}
   func setLockScreenPrivacyEnabled(_ isEnabled: Bool) async {}

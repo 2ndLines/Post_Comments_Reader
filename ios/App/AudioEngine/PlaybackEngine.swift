@@ -101,7 +101,7 @@ public actor PlaybackEngine: PlaybackControlling {
   }
 
   public func setPlaybackRate(_ rate: Double) async {
-    playbackRate = min(3.0, max(0.5, rate))
+    playbackRate = rate.isFinite ? min(2.0, max(0.75, rate)) : 1.0
     await mixer.setPlaybackRate(playbackRate)
     await publishNowPlayingMetadata()
   }

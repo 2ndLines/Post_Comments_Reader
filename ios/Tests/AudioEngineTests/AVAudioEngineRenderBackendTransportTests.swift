@@ -174,6 +174,18 @@ struct AVAudioEngineRenderBackendTransportTests {
   }
 
   @Test
+  func positionIsTrackTimeAt075xRate() async {
+    let backend = AVAudioEngineRenderBackend()
+    await backend.setPlaybackRate(0.75)
+    await backend.scheduleSpeechBuffer(
+      Self.tone(durationSec: 3), utteranceId: "u1", chapterId: "ch_01")
+    await Self.waitMs(600)
+    let positionMs = await backend.transportSnapshot().positionMs
+    #expect(positionMs > 200 && positionMs < 600)
+    await backend.stop()
+  }
+
+  @Test
   func realInterruptionNotificationSuspends() async {
     let backend = AVAudioEngineRenderBackend()
     await backend.scheduleSpeechBuffer(

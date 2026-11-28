@@ -58,4 +58,148 @@ struct SearchViewModelTests {
       }
     }
   }
+
+  @Test func `Local notification dispatch respects authorization and category toggles`() async {
+    let client = SpyUserNotificationClient()
+    let prefsBox = MutableNotificationPrefsBox()
+    let dispatcher = SystemLocalNotificationDispatcher(
+      client: client,
+      preferenceReader: { await prefsBox.current }
+    )
+    let store = AppNoticeStore(
+      epochMsProvider: { 1_000 },
+      notificationDispatcher: dispatcher
+    )
+
+    // Denied or undetermined OS authorization must suppress all dispatches.
+    await client.setAuth(.denied)
+    await store.record(kind: .postReady, relatedDomain: "x.com")
+    #expect(await client.scheduled.isEmpty)
+
+    await client.setAuth(.notDetermined)
+    await store.record(kind: .siteLoginExpired, relatedDomain: "v2ex.com")
+    #expect(await client.scheduled.isEmpty)
+
+    // Authorized + enabled category dispatches sanitized notification.
+    await client.setAuth(.authorized)
+    await store.record(
+      kind: .siteLoginExpired,
+      relatedDomain: "https://secret.example.com/p/1?cookie=raw_secret"
+    )
+    let firstBatch = await client.scheduled
+    #expect(firstBatch.count == 1)
+    if let payload = firstBatch.first {
+      #expect(!payload.body.contains("http"))
+      #expect(!payload.body.contains("secret.example.com"))
+      #expect(!payload.body.contains("raw_secret"))
+      #expect(payload.userInfo["notice_kind"] == AppNoticeKind.siteLoginExpired.rawValue)
+    }
+
+    // Disabled category toggle suppresses dispatch even when OS permission is provisional/authorized.
+    await client.setAuth(.provisional)
+    await prefsBox.update(
+      NotificationCategoryPreferences(
+        notifyFetchReady: false,
+        notifySiteLoginExpired: false,
+        notifySubscriptionReminder: false
+      )
+    )
+    await store.record(kind: .postReady, relatedDomain: "x.com")
+    await store.record(kind: .quotaLow, relatedDomain: nil)
+    await store.record(kind: .quotaExhausted, relatedDomain: nil)
+    #expect(await client.scheduled.count == 1)
+
+    // Re-enabling subscription reminders allows quota notices.
+    await prefsBox.update(
+      NotificationCategoryPreferences(
+        notifyFetchReady: false,
+        notifySiteLoginExpired: true,
+        notifySubscriptionReminder: true
+      )
+    )
+    await store.record(kind: .quotaExhausted, relatedDomain: nil)
+    #expect(await client.scheduled.count == 2)
+  }
+
+  @Test func `Notice tap routes to expected destination for all kinds`() async throws {
+    let postNotice = AppNotice(
+      id: "n_post", kind: .postReady, relatedDomain: "x.com", createdAtEpochMs: 1, isRead: false)
+    let loginNotice = AppNotice(
+      id: "n_login", kind: .siteLoginExpired, relatedDomain: "v2ex.com", createdAtEpochMs: 2,
+      isRead: false)
+    let quotaLowNotice = AppNotice(
+      id: "n_low", kind: .quotaLow, relatedDomain: nil, createdAtEpochMs: 3, isRead: false)
+    let quotaExhaustedNotice = AppNotice(
+      id: "n_empty", kind: .quotaExhausted, relatedDomain: nil, createdAtEpochMs: 4, isRead: false)
+
+    #expect(
+      NoticesViewModel.destination(for: postNotice, matchedPostId: "post_123")
+        == .post(postId: "post_123"))
+    #expect(NoticesViewModel.destination(for: loginNotice) == .siteLogin(domain: "v2ex.com"))
+    #expect(NoticesViewModel.destination(for: quotaLowNotice) == .subscription)
+    #expect(NoticesViewModel.destination(for: quotaExhaustedNotice) == .subscription)
+
+    let model = AppRootModel(
+      authenticator: UnconfiguredAccountAuthenticator(), epochMsProvider: { 1_000 })
+    await model.home.load()
+    let expectedCard = try #require(model.home.posts.first)
+
+    let directPostNotice = AppNotice(
+      id: "n_direct", kind: .postReady, relatedDomain: expectedCard.postId, createdAtEpochMs: 5,
+      isRead: false)
+    model.sheet = .notices
+    await model.handleNoticeTap(directPostNotice)
+    #expect(model.activeNoticeDestination == .post(postId: expectedCard.postId))
+    #expect(model.sheet == .nowPlaying)
+    await model.nowPlaying.refresh()
+    #expect(model.nowPlaying.display.postId == expectedCard.postId)
+
+    await model.handleNoticeTap(loginNotice)
+    #expect(model.activeNoticeDestination == .siteLogin(domain: "v2ex.com"))
+    #expect(model.browser.isOpen)
+    #expect(
+      model.browser.target
+        == .siteLogin(domain: "v2ex.com", url: try #require(URL(string: "https://v2ex.com/"))))
+    await model.browser.close()
+
+    await model.handleNoticeTap(quotaLowNotice)
+    #expect(model.activeNoticeDestination == .subscription)
+    #expect(model.cover == .settings)
+    #expect(model.pendingSettingsSection == .subscription)
+
+    await model.navigate(to: .complaints)
+    #expect(model.activeNoticeDestination == .complaints)
+    #expect(model.cover == .settings)
+    #expect(model.pendingSettingsSection == .help)
+
+    await model.navigate(to: .dataExport)
+    #expect(model.activeNoticeDestination == .dataExport)
+    #expect(model.cover == .settings)
+    #expect(model.pendingSettingsSection == .account)
+  }
+}
+
+private actor SpyUserNotificationClient: UserNotificationScheduling {
+  private var state: NotificationAuthorizationState = .notDetermined
+  private(set) var scheduled: [SanitizedNotificationPayload] = []
+
+  func setAuth(_ next: NotificationAuthorizationState) {
+    state = next
+  }
+
+  func authorizationState() async -> NotificationAuthorizationState {
+    state
+  }
+
+  func schedule(_ payload: SanitizedNotificationPayload) async {
+    scheduled.append(payload)
+  }
+}
+
+private actor MutableNotificationPrefsBox {
+  var current = NotificationCategoryPreferences()
+
+  func update(_ next: NotificationCategoryPreferences) {
+    current = next
+  }
 }

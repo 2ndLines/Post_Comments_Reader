@@ -50,6 +50,7 @@ extension PlaybackEngine {
     }
     enqueueLocalLines(plan.lines)
     session.phase = .finished  // nothing more will be added to this track
+    await mixer.setPlaybackRate(playbackRate)
     await pumpRendering(generation: generation)
     await publishNowPlayingMetadata()
   }

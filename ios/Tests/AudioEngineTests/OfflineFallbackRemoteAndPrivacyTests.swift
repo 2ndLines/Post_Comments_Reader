@@ -306,17 +306,9 @@ struct OfflineFallbackRemoteAndPrivacyTests {
     let cueStartsMs = await renderBackend.scheduledCueStartsMs()
     #expect(cueStartsMs == [0, 1_200])
 
-    // Triple click 800 ms into ch_02 (> guard) -> rewind inside ch_02, never before its start
+    // Triple click 800 ms into ch_02 -> switches directly to ch_01 start (no intra-chapter rewind)
     await renderBackend.advancePlayheadForTesting(byMilliseconds: 800)
-    await router.handleTripleClickPreviousOrRewind(prevGuardSec: 0.5, rewindStepSec: 0.5)
-    let rewoundState = await engine.currentState()
-    #expect(
-      rewoundState
-        == .playingCloudPrimary(postId: "post_remote", chapterId: "ch_02", elapsedMs: 1_500)
-    )
-
-    // Triple click 300 ms into ch_02 (<= guard) -> previous chapter (ch_01) start
-    await router.handleTripleClickPreviousOrRewind(prevGuardSec: 0.5, rewindStepSec: 0.5)
+    await router.handleTripleClickPreviousChapter()
     let prevState = await engine.currentState()
     #expect(
       prevState == .playingCloudPrimary(postId: "post_remote", chapterId: "ch_01", elapsedMs: 0)
@@ -374,5 +366,221 @@ struct OfflineFallbackRemoteAndPrivacyTests {
       LockScreenPrivacyGuard.shouldRenderTranscriptCards(
         isAppForeground: true, isDeviceUnlocked: true)
     )
+  }
+
+  @Test func `testTripleClickAlwaysSwitchesToPreviousChapterRegardlessOfElapsedTime`() async throws
+  {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "pcr_triple_prev_\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let keychain = InMemoryKeychainVault()
+    let postStore = try EncryptedPostStore(rootDirectory: dir, keychain: keychain)
+    let unit1 = CanonicalUnit(
+      unitId: "u_ch1", unitKind: .postBody, authorId: "op", isAnonymous: false, parentId: nil,
+      rawText: "第一章正文内容"
+    )
+    let unit2 = CanonicalUnit(
+      unitId: "u_ch2", unitKind: .comment, authorId: "c1", isAnonymous: false, parentId: nil,
+      rawText: "第二章评论内容"
+    )
+    let post = CanonicalPost(
+      postId: "post_triple_prev",
+      sourceUrl: "https://example.com/tp",
+      sourceDomain: "example.com",
+      clientCacheDomain: .publicDomain,
+      detectedSourceLang: "zh-CN",
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: false, videoChapterMode: .none, detectedAudioLang: nil),
+      units: [unit1, unit2]
+    )
+    try await postStore.savePost(post, nowEpochMs: 1_763_600_000_000)
+
+    let pcm = PcmAudioCodec.encodePcmFloat32(
+      PcmAudioBuffer(
+        samples: Array(repeating: 0.05, count: 25 * 8_000), sampleRateHz: 8_000, channelCount: 1)
+    )
+    let sha = SHA256.hash(data: pcm).map { String(format: "%02x", $0) }.joined()
+    let events =
+      "data: {\"event\":\"session_meta\",\"ephemeral_task_id\":\"tsk_tp_01\",\"detected_source_lang\":\"zh-CN\",\"effective_target_lang\":\"zh-CN\",\"need_translation\":false,\"effective_cache_domain\":\"PUBLIC\",\"compliance_flags\":{\"ai_generated_disclosure\":true,\"deep_synthesis_watermark\":false},\"override_rejected_reason\":null}\n\n"
+      + "data: {\"event\":\"chapter_open\",\"chapter_id\":\"ch_01\",\"chapter_index\":0,\"title\":\"主贴概览\",\"earcon_cue\":\"TOPIC_SWITCH\"}\n\n"
+      + "data: {\"event\":\"utterance_ready\",\"utterance_seq\":1,\"utterance_id\":\"utt_1\",\"chapter_id\":\"ch_01\",\"utterance_kind\":\"SAME_LANG_VERBATIM\",\"unit_id\":\"u_ch1\",\"text_sha256\":\"\(unit1.textSha256)\",\"voice_slot\":\"OP_DEDICATED\",\"emotion\":\"NEUTRAL\",\"pause_before_ms\":200,\"audio_descriptor\":{\"stream_url\":\"https://global-edge.reader.internal/tp1.pcm\",\"duration_ms\":25000,\"audio_sha256\":\"\(sha)\"}}\n\n"
+      + "data: {\"event\":\"chapter_open\",\"chapter_id\":\"ch_02\",\"chapter_index\":1,\"title\":\"网友热议\",\"earcon_cue\":\"TOPIC_SWITCH\"}\n\n"
+      + "data: {\"event\":\"utterance_ready\",\"utterance_seq\":2,\"utterance_id\":\"utt_2\",\"chapter_id\":\"ch_02\",\"utterance_kind\":\"SAME_LANG_VERBATIM\",\"unit_id\":\"u_ch2\",\"text_sha256\":\"\(unit2.textSha256)\",\"voice_slot\":\"NETIZEN_SLOT_0\",\"emotion\":\"NEUTRAL\",\"pause_before_ms\":200,\"audio_descriptor\":{\"stream_url\":\"https://global-edge.reader.internal/tp2.pcm\",\"duration_ms\":25000,\"audio_sha256\":\"\(sha)\"}}\n\n"
+
+    let renderBackend = InMemoryAudioRenderBackend()
+    let engine = makeTestEngine(
+      postStore: postStore,
+      keychain: keychain,
+      cacheDirectory: dir.appendingPathComponent("cache"),
+      streamTransport: MockStreamingTransport(attempts: [
+        .stream(chunks: [Data(events.utf8)], dropAfterLastChunk: false, initialDelayMs: 0)
+      ]),
+      audioTransport: MockAudioPayloadTransport(payloadsByUrl: [
+        "https://global-edge.reader.internal/tp1.pcm": .success(pcm),
+        "https://global-edge.reader.internal/tp2.pcm": .success(pcm),
+      ]),
+      renderBackend: renderBackend
+    )
+
+    try await engine.startPlayback(postId: "post_triple_prev", preferences: DirectorPreferences())
+    let router = RemoteCommandRouter(engine: engine)
+    await router.handleDoubleClickNextChapter()
+    await renderBackend.advancePlayheadForTesting(byMilliseconds: 20_000)
+
+    await router.handleTripleClickPreviousChapter()
+    let stateAfterTriple = await engine.currentState()
+    #expect(
+      stateAfterTriple
+        == .playingCloudPrimary(postId: "post_triple_prev", chapterId: "ch_01", elapsedMs: 0)
+    )
+    #expect(await renderBackend.transportSnapshot().positionMs == 0)
+  }
+
+  @Test func `testTripleClickOnFirstChapterRestartsChapterFromZero`() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "pcr_triple_first_\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let keychain = InMemoryKeychainVault()
+    let postStore = try EncryptedPostStore(rootDirectory: dir, keychain: keychain)
+    let unit1 = CanonicalUnit(
+      unitId: "u_ch1", unitKind: .postBody, authorId: "op", isAnonymous: false, parentId: nil,
+      rawText: "第一章正文内容"
+    )
+    let post = CanonicalPost(
+      postId: "post_triple_first",
+      sourceUrl: "https://example.com/tf",
+      sourceDomain: "example.com",
+      clientCacheDomain: .publicDomain,
+      detectedSourceLang: "zh-CN",
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: false, videoChapterMode: .none, detectedAudioLang: nil),
+      units: [unit1]
+    )
+    try await postStore.savePost(post, nowEpochMs: 1_763_600_000_000)
+
+    let pcm = PcmAudioCodec.encodePcmFloat32(
+      PcmAudioBuffer(
+        samples: Array(repeating: 0.05, count: 25 * 8_000), sampleRateHz: 8_000, channelCount: 1)
+    )
+    let sha = SHA256.hash(data: pcm).map { String(format: "%02x", $0) }.joined()
+    let events =
+      "data: {\"event\":\"session_meta\",\"ephemeral_task_id\":\"tsk_tf_01\",\"detected_source_lang\":\"zh-CN\",\"effective_target_lang\":\"zh-CN\",\"need_translation\":false,\"effective_cache_domain\":\"PUBLIC\",\"compliance_flags\":{\"ai_generated_disclosure\":true,\"deep_synthesis_watermark\":false},\"override_rejected_reason\":null}\n\n"
+      + "data: {\"event\":\"chapter_open\",\"chapter_id\":\"ch_01\",\"chapter_index\":0,\"title\":\"主贴概览\",\"earcon_cue\":\"TOPIC_SWITCH\"}\n\n"
+      + "data: {\"event\":\"utterance_ready\",\"utterance_seq\":1,\"utterance_id\":\"utt_1\",\"chapter_id\":\"ch_01\",\"utterance_kind\":\"SAME_LANG_VERBATIM\",\"unit_id\":\"u_ch1\",\"text_sha256\":\"\(unit1.textSha256)\",\"voice_slot\":\"OP_DEDICATED\",\"emotion\":\"NEUTRAL\",\"pause_before_ms\":200,\"audio_descriptor\":{\"stream_url\":\"https://global-edge.reader.internal/tf1.pcm\",\"duration_ms\":25000,\"audio_sha256\":\"\(sha)\"}}\n\n"
+
+    let renderBackend = InMemoryAudioRenderBackend()
+    let engine = makeTestEngine(
+      postStore: postStore,
+      keychain: keychain,
+      cacheDirectory: dir.appendingPathComponent("cache"),
+      streamTransport: MockStreamingTransport(attempts: [
+        .stream(chunks: [Data(events.utf8)], dropAfterLastChunk: false, initialDelayMs: 0)
+      ]),
+      audioTransport: MockAudioPayloadTransport(payloadsByUrl: [
+        "https://global-edge.reader.internal/tf1.pcm": .success(pcm)
+      ]),
+      renderBackend: renderBackend
+    )
+
+    try await engine.startPlayback(postId: "post_triple_first", preferences: DirectorPreferences())
+    await renderBackend.advancePlayheadForTesting(byMilliseconds: 20_000)
+    #expect(await renderBackend.transportSnapshot().positionMs == 20_000)
+
+    let router = RemoteCommandRouter(engine: engine)
+    await router.handleTripleClickPreviousChapter()
+    let restartedState = await engine.currentState()
+    #expect(
+      restartedState
+        == .playingCloudPrimary(postId: "post_triple_first", chapterId: "ch_01", elapsedMs: 0)
+    )
+    #expect(await renderBackend.transportSnapshot().positionMs == 0)
+  }
+
+  @Test func `testPlaybackRate075xAppliesEndToEndAndPersistsAcrossPostSwitch`() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "pcr_rate_075_\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let keychain = InMemoryKeychainVault()
+    let postStore = try EncryptedPostStore(rootDirectory: dir, keychain: keychain)
+    let u1 = CanonicalUnit(
+      unitId: "u_r1", unitKind: .postBody, authorId: "op", isAnonymous: false, parentId: nil,
+      rawText: "第一篇帖子朗读内容"
+    )
+    let u2 = CanonicalUnit(
+      unitId: "u_r2", unitKind: .postBody, authorId: "op", isAnonymous: false, parentId: nil,
+      rawText: "第二篇帖子朗读内容"
+    )
+    let post1 = CanonicalPost(
+      postId: "post_rate_1",
+      sourceUrl: "https://example.com/r1",
+      sourceDomain: "example.com",
+      clientCacheDomain: .publicDomain,
+      detectedSourceLang: "zh-CN",
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: false, videoChapterMode: .none, detectedAudioLang: nil),
+      units: [u1]
+    )
+    let post2 = CanonicalPost(
+      postId: "post_rate_2",
+      sourceUrl: "https://example.com/r2",
+      sourceDomain: "example.com",
+      clientCacheDomain: .publicDomain,
+      detectedSourceLang: "zh-CN",
+      videoChapter: VideoChapterDescriptor(
+        hasVideo: false, videoChapterMode: .none, detectedAudioLang: nil),
+      units: [u2]
+    )
+    try await postStore.savePost(post1, nowEpochMs: 1_763_600_000_000)
+    try await postStore.savePost(post2, nowEpochMs: 1_763_600_000_100)
+
+    let pcm = PcmAudioCodec.encodePcmFloat32(
+      PcmAudioBuffer(
+        samples: Array(repeating: 0.05, count: 48_000), sampleRateHz: 48_000, channelCount: 1)
+    )
+    let sha = SHA256.hash(data: pcm).map { String(format: "%02x", $0) }.joined()
+    let sse1 =
+      "data: {\"event\":\"session_meta\",\"ephemeral_task_id\":\"tsk_r1\",\"detected_source_lang\":\"zh-CN\",\"effective_target_lang\":\"zh-CN\",\"need_translation\":false,\"effective_cache_domain\":\"PUBLIC\",\"compliance_flags\":{\"ai_generated_disclosure\":true,\"deep_synthesis_watermark\":false},\"override_rejected_reason\":null}\n\n"
+      + "data: {\"event\":\"utterance_ready\",\"utterance_seq\":1,\"utterance_id\":\"utt_r1\",\"chapter_id\":\"ch_01\",\"utterance_kind\":\"SAME_LANG_VERBATIM\",\"unit_id\":\"u_r1\",\"text_sha256\":\"\(u1.textSha256)\",\"voice_slot\":\"OP_DEDICATED\",\"emotion\":\"NEUTRAL\",\"pause_before_ms\":200,\"audio_descriptor\":{\"stream_url\":\"https://global-edge.reader.internal/r1.pcm\",\"duration_ms\":1000,\"audio_sha256\":\"\(sha)\"}}\n\n"
+    let sse2 =
+      "data: {\"event\":\"session_meta\",\"ephemeral_task_id\":\"tsk_r2\",\"detected_source_lang\":\"zh-CN\",\"effective_target_lang\":\"zh-CN\",\"need_translation\":false,\"effective_cache_domain\":\"PUBLIC\",\"compliance_flags\":{\"ai_generated_disclosure\":true,\"deep_synthesis_watermark\":false},\"override_rejected_reason\":null}\n\n"
+      + "data: {\"event\":\"utterance_ready\",\"utterance_seq\":1,\"utterance_id\":\"utt_r2\",\"chapter_id\":\"ch_01\",\"utterance_kind\":\"SAME_LANG_VERBATIM\",\"unit_id\":\"u_r2\",\"text_sha256\":\"\(u2.textSha256)\",\"voice_slot\":\"OP_DEDICATED\",\"emotion\":\"NEUTRAL\",\"pause_before_ms\":200,\"audio_descriptor\":{\"stream_url\":\"https://global-edge.reader.internal/r2.pcm\",\"duration_ms\":1000,\"audio_sha256\":\"\(sha)\"}}\n\n"
+
+    let renderBackend = InMemoryAudioRenderBackend()
+    let nowPlayingPublisher = SpyNowPlayingPublisher()
+    let offlineSynth = MockLocalSpeechSynthesizer()
+    let engine = makeTestEngine(
+      postStore: postStore,
+      keychain: keychain,
+      cacheDirectory: dir.appendingPathComponent("cache"),
+      streamTransport: MockStreamingTransport(attempts: [
+        .stream(chunks: [Data(sse1.utf8)], dropAfterLastChunk: false, initialDelayMs: 0),
+        .stream(chunks: [Data(sse2.utf8)], dropAfterLastChunk: false, initialDelayMs: 0),
+      ]),
+      audioTransport: MockAudioPayloadTransport(payloadsByUrl: [
+        "https://global-edge.reader.internal/r1.pcm": .success(pcm),
+        "https://global-edge.reader.internal/r2.pcm": .success(pcm),
+      ]),
+      renderBackend: renderBackend,
+      localSynthesizer: offlineSynth,
+      nowPlayingPublisher: nowPlayingPublisher
+    )
+
+    await engine.setPlaybackRate(0.75)
+    #expect(await renderBackend.playbackRate == 0.75)
+
+    try await engine.startPlayback(postId: "post_rate_1", preferences: DirectorPreferences())
+    #expect(await renderBackend.playbackRate == 0.75)
+    #expect(await nowPlayingPublisher.latestMetadata?.playbackRate == 0.75)
+
+    try await engine.startPlayback(postId: "post_rate_2", preferences: DirectorPreferences())
+    #expect(await renderBackend.playbackRate == 0.75)
+    #expect(await nowPlayingPublisher.latestMetadata?.playbackRate == 0.75)
+
+    try await engine.startOfflineReading(postId: "post_rate_2")
+    #expect(await renderBackend.playbackRate == 0.75)
+    #expect(await nowPlayingPublisher.latestMetadata?.playbackRate == 0.75)
   }
 }

@@ -4,9 +4,7 @@ import SharedKit
 
 @MainActor
 final class NowPlayingViewModel: ObservableObject {
-  static let previousGuardSec = 3.0
-  static let rewindStepSec = 10.0
-  static let rateChoices: [Double] = [1.0, 1.25, 1.5, 2.0]
+  static let rateChoices: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0]
   private static let supportedOriginalVoicePrefixes: Set<String> = [
     "zh", "en", "ja", "ko", "es", "fr", "de", "pt", "it", "ru", "id", "th", "vi", "ar",
   ]
@@ -161,16 +159,16 @@ final class NowPlayingViewModel: ObservableObject {
     await refresh()
   }
 
-  func previousOrRewind() async {
+  func previousChapter() async {
     guard display.controlsEnabled else { return }
-    await controller.handleRemotePreviousOrRewind(
-      prevGuardSec: Self.previousGuardSec, rewindStepSec: Self.rewindStepSec)
+    await controller.handleRemotePreviousChapter()
     await refresh()
   }
 
   func setRate(_ value: Double) async {
-    rate = value
-    await resumer.setPlaybackRate(value)
+    let clamped = value.isFinite ? min(2.0, max(0.75, value)) : 1.0
+    rate = clamped
+    await resumer.setPlaybackRate(clamped)
   }
 
   func setLockScreenPrivacy(_ isEnabled: Bool) async {

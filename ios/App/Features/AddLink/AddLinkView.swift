@@ -27,7 +27,7 @@ struct AddLinkView: View {
     .onDisappear { model.reset() }
     // Fixed heights fit the default text size only; accessibility sizes get the full sheet.
     .presentationDetents(
-      dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(isConfirming ? 372 : 313)]
+      dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(isConfirming ? 436 : 313)]
     )
     .fullScreenCover(isPresented: $isScanning) {
       QRScannerView(
@@ -115,24 +115,31 @@ struct AddLinkView: View {
       }
       .padding(20).frame(maxWidth: .infinity, alignment: .leading)
       .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
-      Spacer(minLength: 40)
-      HStack(spacing: 10) {
-        Button(AddLinkCopy.addToPlaylist) {
-          Task {
-            await model.confirmAdd()
-            onClose()
-          }
-        }
-        .buttonStyle(DSTextActionStyle(isPrimary: false))
-        .accessibilityIdentifier("addLink.confirmAddToPlaylist")
+      Spacer(minLength: 24)
+      VStack(spacing: 10) {
         Button(AddLinkCopy.playNow) {
           Task {
-            await model.confirmAdd(playNow: true)
-            onClose()
+            if await model.confirmAdd(action: .playNow) { onClose() }
           }
         }
         .buttonStyle(DSTextActionStyle(isPrimary: true))
         .accessibilityIdentifier("addLink.confirmPlayNow")
+        HStack(spacing: 10) {
+          Button(AddLinkCopy.playNext) {
+            Task {
+              if await model.confirmAdd(action: .playNext) { onClose() }
+            }
+          }
+          .buttonStyle(DSTextActionStyle(isPrimary: false))
+          .accessibilityIdentifier("addLink.confirmPlayNext")
+          Button(AddLinkCopy.addToPlaylist) {
+            Task {
+              if await model.confirmAdd(action: .appendToPlaylist) { onClose() }
+            }
+          }
+          .buttonStyle(DSTextActionStyle(isPrimary: false))
+          .accessibilityIdentifier("addLink.confirmAddToPlaylist")
+        }
       }
     }
     .padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 6)

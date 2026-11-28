@@ -44,7 +44,7 @@ public actor PlaybackEngineStub: PlaybackControlling {
 
   public func handleRemoteNextChapter() async {}
 
-  public func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {}
+  public func handleRemotePreviousChapter() async {}
 
   public func addBookmarkAtCurrentPosition(nowEpochMs: Int64) async throws {}
 

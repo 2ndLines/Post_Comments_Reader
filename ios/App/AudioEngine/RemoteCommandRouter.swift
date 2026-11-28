@@ -3,7 +3,7 @@ import MediaPlayer
 import SharedKit
 
 /// Maps hardware headphone clicks, CarPlay controls, and Siri/blind gestures
-/// to PlaybackEngine chapter navigation, rewind guard, and bookmarking (SDD v2.6 Section 7.2).
+/// to PlaybackEngine chapter navigation and bookmarking.
 public actor RemoteCommandRouter {
   private let engine: PlaybackEngine
   private let config: AudioRuntimeConfig
@@ -43,14 +43,8 @@ public actor RemoteCommandRouter {
     await engine.handleRemoteNextChapter()
   }
 
-  public func handleTripleClickPreviousOrRewind(
-    prevGuardSec: Double? = nil,
-    rewindStepSec: Double? = nil
-  ) async {
-    await engine.handleRemotePreviousOrRewind(
-      prevGuardSec: prevGuardSec ?? config.prevGuardSec,
-      rewindStepSec: rewindStepSec ?? config.rewindStepSec
-    )
+  public func handleTripleClickPreviousChapter() async {
+    await engine.handleRemotePreviousChapter()
   }
 
   public func handleBookmarkCommand(nowEpochMs: Int64? = nil) async throws {
@@ -89,7 +83,7 @@ public actor RemoteCommandRouter {
     center.previousTrackCommand.isEnabled = true
     center.previousTrackCommand.addTarget { [weak self] _ in
       guard let self else { return .commandFailed }
-      Task { await self.handleTripleClickPreviousOrRewind() }
+      Task { await self.handleTripleClickPreviousChapter() }
       return .success
     }
     // Bookmarks were removed in PRD v2.6.5; explicitly disable lock-screen bookmark control.

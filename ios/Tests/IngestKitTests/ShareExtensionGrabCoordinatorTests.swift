@@ -309,4 +309,44 @@ struct ShareExtensionGrabCoordinatorTests {
       _ = try await brokenKeyCoordinator.processSharedURL(url)
     }
   }
+
+  @Test func `Queued URL index deduplicates canonical equivalents without re-delivering`()
+    async throws
+  {
+    let inboxDir = FileManager.default.temporaryDirectory
+      .appendingPathComponent("pcr_share_dedup_\(UUID().uuidString)")
+    let publicKeyUrl = FileManager.default.temporaryDirectory
+      .appendingPathComponent("pcr_pub_dedup_\(UUID().uuidString).bin")
+    defer {
+      try? FileManager.default.removeItem(at: inboxDir)
+      try? FileManager.default.removeItem(at: publicKeyUrl)
+    }
+
+    let keys = InboxEnvelopeCrypto.generateKeyPair()
+    try keys.publicKeyRaw.write(to: publicKeyUrl)
+
+    let dns = StubDNSResolver(ipsByHost: ["www.zhihu.com": ["104.16.132.229"]])
+    let coordinator = ShareExtensionGrabCoordinator(
+      config: IngestionRuntimeConfig(),
+      publicPolicy: PublicSourcePolicy.defaultPolicy,
+      dnsResolver: dns,
+      transport: StubPinnedTransport(statusCode: 200),
+      domExtractor: DeterministicDOMExtractor(),
+      publicKeyProvider: FileInboxPublicKeyProvider(publicKeyURL: publicKeyUrl),
+      inboxDirectory: inboxDir,
+      clock: FixedClock(fixedEpochMs: 1_763_600_400_000)
+    )
+    let index = SharedQueuedURLIndex(directory: inboxDir)
+    let url = try #require(URL(string: "https://www.zhihu.com/question/999"))
+    let duplicate = try #require(URL(string: "https://WWW.ZHIHU.COM/question/999/#answer"))
+
+    #expect(!index.contains(url))
+    _ = try await coordinator.processSharedURL(url)
+    index.recordInboxURL(url)
+
+    #expect(index.contains(duplicate))
+    let envelopeFiles = try FileManager.default.contentsOfDirectory(atPath: inboxDir.path)
+      .filter { $0.hasSuffix(".env") }
+    #expect(envelopeFiles.count == 1)
+  }
 }

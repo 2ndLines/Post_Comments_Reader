@@ -39,9 +39,7 @@ actor SpyController: PlaybackControlling, PlaybackResuming, PlaybackSeeking {
   func setPlaybackRate(_ rate: Double) async { calls.append("rate:\(rate)") }
   func seek(toMilliseconds position: Int) async { calls.append("seek:\(position)") }
   func handleRemoteNextChapter() async { calls.append("next") }
-  func handleRemotePreviousOrRewind(prevGuardSec: Double, rewindStepSec: Double) async {
-    calls.append("prev:\(prevGuardSec):\(rewindStepSec)")
-  }
+  func handleRemotePreviousChapter() async { calls.append("prev") }
   func addBookmarkAtCurrentPosition(nowEpochMs: Int64) async throws {
     calls.append("bookmark:\(nowEpochMs)")
   }
@@ -85,14 +83,43 @@ struct NowPlayingViewModelTests {
     await model.refresh()
     await model.togglePlayPause()
     await model.nextChapter()
-    await model.previousOrRewind()
+    await model.previousChapter()
     await model.setRate(1.5)
     await model.setLockScreenPrivacy(true)
     let calls = await spy.calls
     #expect(
       calls == [
-        "resume", "pause", "next", "prev:3.0:10.0", "rate:1.5", "privacy:true",
+        "resume", "pause", "next", "prev", "rate:1.5", "privacy:true",
       ])
+  }
+
+  @Test func `testRateChoicesMatchPrdV14FiveTiers`() async {
+    #expect(NowPlayingViewModel.rateChoices == [0.75, 1.0, 1.25, 1.5, 2.0])
+    let (model, spy) = await make()
+    #expect(model.rate == 1.0)
+    #expect(model.rateLabel == "1.0x")
+
+    await model.setRate(0.75)
+    #expect(model.rate == 0.75)
+    #expect(model.rateLabel == "0.75x")
+
+    await spy.set(.playingCloudPrimary(postId: "p2", chapterId: "ch_01", elapsedMs: 0))
+    await model.refresh()
+    #expect(model.rate == 0.75)
+
+    await model.setRate(2.0)
+    await model.cycleRate()
+    #expect(model.rate == 0.75)
+
+    await model.setRate(.nan)
+    #expect(model.rate == 1.0)
+    await model.setRate(0.5)
+    #expect(model.rate == 0.75)
+    await model.setRate(3.0)
+    #expect(model.rate == 2.0)
+
+    let calls = await spy.calls
+    #expect(calls == ["rate:0.75", "rate:2.0", "rate:0.75", "rate:1.0", "rate:0.75", "rate:2.0"])
   }
 
   /// Regression: a failed stream kept the "generating" spinner, so tapping play looked dead.

@@ -6,7 +6,9 @@ enum AddLinkCopy {
   static var add: String { String(appLocalized: "添加") }
   static var scanQR: String { String(appLocalized: "扫描二维码") }
   static var addToPlaylist: String { String(appLocalized: "加入播放列表") }
+  static var playNext: String { String(appLocalized: "接下来播放") }
   static var playNow: String { String(appLocalized: "立即播放") }
+  static var alreadyInPlaylist: String { String(appLocalized: "已在播放列表中") }
   static var invalidPostLink: String { String(appLocalized: "这不是有效的帖子链接") }
   static var checking: String { String(appLocalized: "正在检测链接") }
   static var placeholder: String { String(appLocalized: "输入或粘贴帖子链接") }
@@ -24,13 +26,21 @@ enum AddLinkCopy {
   static var unsupportedSource: String { String(appLocalized: "暂不支持这个来源") }
   static var siteLoginRejected: String { String(appLocalized: "站点登录未通过，请重新登录") }
   static var scanUnavailable: String { String(appLocalized: "此设备无法扫码") }
+  static var cameraPermissionRequired: String {
+    String(appLocalized: "需要相机权限以扫描帖子链接二维码，画面仅在本机识别，不保存不上传")
+  }
+  static var openSettings: String { String(appLocalized: "前往设置") }
+  static var invalidQRCode: String { String(appLocalized: "未识别到帖子链接") }
+  static var torchToggle: String { String(appLocalized: "手电筒") }
+  static var closeScanner: String { String(appLocalized: "关闭") }
 
   static var allStrings: [String] {
     [
-      title, confirmTitle, add, scanQR, addToPlaylist, playNow, invalidPostLink, checking,
-      placeholder, pasteButton, scanButton, submit, confirmAdd, working, awaitingSiteLogin,
-      awaitingForeground, invalidLink, blockedAddress, notSignedIn, fetchFailed, unsupportedSource,
-      siteLoginRejected, scanUnavailable,
+      title, confirmTitle, add, scanQR, addToPlaylist, playNext, playNow, alreadyInPlaylist,
+      invalidPostLink, checking, placeholder, pasteButton, scanButton, submit, confirmAdd, working,
+      awaitingSiteLogin, awaitingForeground, invalidLink, blockedAddress, notSignedIn, fetchFailed,
+      unsupportedSource, siteLoginRejected, scanUnavailable, cameraPermissionRequired,
+      openSettings, invalidQRCode, torchToggle, closeScanner,
     ]
   }
 }

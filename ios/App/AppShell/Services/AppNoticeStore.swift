@@ -5,6 +5,7 @@ import SharedKit
 actor AppNoticeStore: AppNoticeProviding {
   private let epochMsProvider: @Sendable () -> Int64
   private let localStateStore: EncryptedLocalUserStateStore?
+  private var notificationDispatcher: (any LocalNotificationDispatching)?
   private var items: [AppNotice] = []
   private var hasLoadedPersistedState = false
   private var continuations: [UUID: AsyncStream<[AppNotice]>.Continuation] = [:]
@@ -12,11 +13,17 @@ actor AppNoticeStore: AppNoticeProviding {
   init(
     epochMsProvider: @escaping @Sendable () -> Int64,
     initialNotices: [AppNotice] = [],
-    localStateStore: EncryptedLocalUserStateStore? = nil
+    localStateStore: EncryptedLocalUserStateStore? = nil,
+    notificationDispatcher: (any LocalNotificationDispatching)? = nil
   ) {
     self.epochMsProvider = epochMsProvider
     self.items = initialNotices
     self.localStateStore = localStateStore
+    self.notificationDispatcher = notificationDispatcher
+  }
+
+  func setNotificationDispatcher(_ dispatcher: (any LocalNotificationDispatching)?) {
+    notificationDispatcher = dispatcher
   }
 
   func notices() async -> [AppNotice] {
@@ -65,6 +72,7 @@ actor AppNoticeStore: AppNoticeProviding {
     }
     await localStateStore?.saveNotices(items)
     emit()
+    await notificationDispatcher?.dispatch(notice: notice)
   }
 
   func reloadForActiveAccount() async {

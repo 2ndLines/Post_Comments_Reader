@@ -11,6 +11,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
   private let epochMsProvider: @Sendable () -> Int64
   private let networkMonitor: (any NetworkStatusMonitoring)?
   private let diagnostics: SanitizedDiagnosticsStore?
+  private let siteSessions: (any SiteSessionManaging)?
   private let onEraseLocalState: (@Sendable () async -> Void)?
   private let encoder = JSONEncoder()
   let decoder = JSONDecoder()
@@ -18,14 +19,12 @@ actor BffAccountAuthenticator: AccountAuthenticating {
   private var continuations: [UUID: AsyncStream<AuthPhase>.Continuation] = [:]
 
   init(
-    config: BffRuntimeConfig,
-    transport: any StreamingHttpTransport,
-    sessionStore: BffSessionStore,
-    signer: RequestHmacSigner,
-    postStore: any EncryptedPostStoring,
-    epochMsProvider: @escaping @Sendable () -> Int64,
+    config: BffRuntimeConfig, transport: any StreamingHttpTransport,
+    sessionStore: BffSessionStore, signer: RequestHmacSigner,
+    postStore: any EncryptedPostStoring, epochMsProvider: @escaping @Sendable () -> Int64,
     networkMonitor: (any NetworkStatusMonitoring)? = nil,
     diagnostics: SanitizedDiagnosticsStore? = nil,
+    siteSessions: (any SiteSessionManaging)? = nil,
     onEraseLocalState: (@Sendable () async -> Void)? = nil
   ) {
     self.config = config
@@ -36,6 +35,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     self.epochMsProvider = epochMsProvider
     self.networkMonitor = networkMonitor
     self.diagnostics = diagnostics
+    self.siteSessions = siteSessions
     self.onEraseLocalState = onEraseLocalState
   }
 
@@ -69,15 +69,11 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     }
     #if DEBUG
       return EmailCodeChallenge(
-        resendCooldownSec: decoded.resendCooldownSec,
-        issuedAtEpochMs: decoded.issuedAtEpochMs,
-        devPreviewCode: decoded.devPreviewCode
-      )
+        resendCooldownSec: decoded.resendCooldownSec, issuedAtEpochMs: decoded.issuedAtEpochMs,
+        devPreviewCode: decoded.devPreviewCode)
     #else
       return EmailCodeChallenge(
-        resendCooldownSec: decoded.resendCooldownSec,
-        issuedAtEpochMs: decoded.issuedAtEpochMs
-      )
+        resendCooldownSec: decoded.resendCooldownSec, issuedAtEpochMs: decoded.issuedAtEpochMs)
     #endif
   }
 
@@ -101,11 +97,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     }
     let body = try encodeRequest(
       BffAppleSignInRequest(
-        identityToken: idToken,
-        authorizationCode: authCode,
-        homeRegion: config.defaultRegion
-      )
-    )
+        identityToken: idToken, authorizationCode: authCode, homeRegion: config.defaultRegion))
     let (status, data) = try await postJSON(path: ConvergedApiRoute.authApple.rawValue, body: body)
     return try await handleAuthResponse(
       statusCode: status, data: data, signInMethod: .apple, accountIdentifier: nil)
@@ -118,12 +110,14 @@ actor BffAccountAuthenticator: AccountAuthenticating {
       let url = config.makeRouter(for: region).baseURL().appendingPathComponent(
         ConvergedApiRoute.authLogout.relativePath)
       let headers = [
-        "Authorization": "Bearer \(token)",
-        "X-Region-Code": region.rawValue,
+        "Authorization": "Bearer \(token)", "X-Region-Code": region.rawValue,
         "Content-Type": "application/json",
       ]
       _ = try? await transport.fetchData(url: url, method: "POST", headers: headers, body: Data())
     }
+    await clearAllSiteSessions()
+    try? await postStore.performCryptoShredding(scope: .allLocalUserData)
+    await onEraseLocalState?()
     await sessionStore.clearSession()
     broadcast(.signedOut)
   }
@@ -136,17 +130,14 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     let url = config.makeRouter(for: session.homeRegion).baseURL().appendingPathComponent(
       ConvergedApiRoute.accountErasure.relativePath)
     let headers = await signer.signRequestAsync(
-      method: "DELETE",
-      path: path,
-      region: session.homeRegion,
-      nowEpochMs: epochMsProvider(),
-      body: Data()
+      method: "DELETE", path: path, region: session.homeRegion,
+      nowEpochMs: epochMsProvider(), body: Data()
     )
     let status: Int
     do {
-      let result = try await transport.fetchData(
-        url: url, method: "DELETE", headers: headers, body: Data())
-      status = result.statusCode
+      status = try await transport.fetchData(
+        url: url, method: "DELETE", headers: headers, body: Data()
+      ).statusCode
     } catch {
       let isOnline = await networkMonitor?.isConnected() ?? true
       let fault = AppFaultClassifier.classify(error: error, isNetworkConnected: isOnline)
@@ -156,6 +147,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     guard (200...299).contains(status) else {
       throw status == 401 ? .notSignedIn : .networkUnavailable
     }
+    await clearAllSiteSessions()
     do {
       try await postStore.performCryptoShredding(scope: .allLocalUserData)
     } catch {
@@ -164,6 +156,13 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     await onEraseLocalState?()
     await sessionStore.clearSession()
     broadcast(.signedOut)
+  }
+
+  private func clearAllSiteSessions() async {
+    guard let siteSessions else { return }
+    for site in await siteSessions.signedInSites() {
+      try? await siteSessions.signOutOfSite(domain: site.domain)
+    }
   }
 
   private func handleAuthResponse(
@@ -243,13 +242,9 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     continuation.yield(await currentPhase())
   }
 
-  private func removeContinuation(_ id: UUID) {
-    continuations.removeValue(forKey: id)
-  }
+  private func removeContinuation(_ id: UUID) { continuations.removeValue(forKey: id) }
 
   func broadcast(_ phase: AuthPhase) {
-    for continuation in continuations.values {
-      continuation.yield(phase)
-    }
+    for continuation in continuations.values { continuation.yield(phase) }
   }
 }
