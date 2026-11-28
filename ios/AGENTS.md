@@ -17,5 +17,6 @@
 * **生成式路由常量与 v3 契约对齐**：所有端云 HTTP/SSE 路径必须严格引用契约生成的 `ConvergedApiRoute`（`ios/SharedKit/Protocols/GeneratedConvergedApiRoutes.swift`），严禁在源码或测试中手写 `/v[0-9]+/` 路径字面量；导播偏好线端键名统一为 `playback_style`，额度判断与展示统一以整数毫点（`remaining_mc` / `granted_mc`）为准；HTTP `404`/`405` 统一映射为 `SignInFailure.endpointMismatch`。
 
 ## 4. 单元测试规范（Swift Testing）
-* `SharedKitTests`、`IngestKitTests`、`AudioEngineTests`、`FeaturesTests` 一律使用 `import Testing`（值类型 `struct` 套件、`@Test`、`#expect`、`try #require`、`#expect(throws:)`、`@Test(arguments:)`），严禁在单元测试中新增 `XCTestCase` 或 `XCTAssert*`；使用 `MockTransport` 的组件测试套件须诚实命名为 `*ComponentTests`（严禁冒用 `*IntegrationTests`）。
-* 仅 `PostCommentsReaderUITests`（`XCUIApplication`）及 `measure` 性能基准测试保留 `XCTest`。
+* **测试目标与双宿主**：单元测试 target 为 `SharedKitTests`、`IngestKitTests`（无宿主）、`AudioEngineTests`、`FeaturesTests`、`StoreKitTests`；除 `IngestKitTests` 外，每个以 CN App 为宿主的 target 都有同源码、以 Intl App 为宿主的 `*Intl` 孪生 target，并分别加入两个 scheme（守卫 G5）。两个 App 的 `PRODUCT_MODULE_NAME` 均为 `PostCommentsReader`，因此测试统一 `@testable import PostCommentsReader`。
+* **框架**：单元测试一律使用 `import Testing`（值类型 `struct` 套件、`@Test`、`#expect`、`try #require`、`#expect(throws:)`、`@Test(arguments:)`），严禁新增 `XCTestCase` 或 `XCTAssert*`；仅 `PostCommentsReaderUITests`（`XCUIApplication`）及 `measure` 性能基准保留 `XCTest`。替身测试命名见根 `AGENTS.md` §6。
+* **StoreKit**：购买必须使用 `purchase(confirmIn:)`（或 SwiftUI `PurchaseAction`），SwiftLint 规则 `no_sceneless_storekit_purchase` 禁止无场景的 `purchase()`；StoreKit 测试放在独立的 `StoreKitTests`（StoreKitTest 系统头文件使用了已废弃 API，该 target 是“警告即错误”的唯一白名单例外，守卫 G6），套件必须 `.serialized` 且设置 `.timeLimit`（G9）。尚不能稳定自动化的购买路径见 `docs/testing/manual-checklist.md`。

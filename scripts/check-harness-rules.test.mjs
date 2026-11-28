@@ -244,7 +244,12 @@ test('task_manifest.json and AGENTS.md context pointers all resolve to existing 
     'scripts/run-worktree-fast-gate.mjs',
     'scripts/precheck-compile.mjs',
     'scripts/referee-unlock-token.mjs',
-    'scripts/harness/guard-pre-tool.mjs'
+    'scripts/harness/guard-pre-tool.mjs',
+    'scripts/verify-test-guardrails.mjs',
+    'scripts/claude-code-hook.mjs',
+    '.claude/settings.json',
+    '.githooks/commit-msg',
+    'docs/testing/manual-checklist.md'
   ];
   for (const rel of requiredDocs) {
     assert.equal(fs.existsSync(path.join(ROOT, rel)), true, `Missing rule doc: ${rel}`);
