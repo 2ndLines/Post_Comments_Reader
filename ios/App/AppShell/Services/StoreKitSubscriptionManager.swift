@@ -1,6 +1,7 @@
 import Foundation
 import SharedKit
 import StoreKit
+import UIKit
 
 enum StoreKitEnvironment: String, Codable, Sendable, Equatable {
   case sandbox = "Sandbox"
@@ -17,7 +18,7 @@ struct StoreKitSignedTransaction: Sendable, Equatable {
 
 enum StoreKitPurchaseError: Error, Sendable, Equatable {
   case unsupportedTier, productUnavailable, userCancelled, pendingApproval
-  case verificationFailed, notSignedIn
+  case verificationFailed, notSignedIn, noActiveScene
   case syncFailed(statusCode: Int)
 }
 
@@ -67,7 +68,7 @@ actor SystemStoreKitSubscriptionManager: StoreKitSubscriptionManaging {
       throw StoreKitPurchaseError.unsupportedTier
     }
     let product = try await resolveProduct(productId: productId)
-    let result = try await product.purchase()
+    let result = try await Self.purchaseInActiveScene(product)
     switch result {
     case .success(let verification):
       let signed = try Self.extractVerified(verification)
@@ -99,6 +100,24 @@ actor SystemStoreKitSubscriptionManager: StoreKitSubscriptionManaging {
       }
       continuation.onTermination = { _ in task.cancel() }
     }
+  }
+
+  /// Apple's UIKit guidance: confirm purchases in an explicit scene. Scene-less `purchase()`
+  /// lets StoreKit guess, which is unreliable in this multi-scene app (CarPlay scene) and was
+  /// observed to block indefinitely in the app-hosted test bundle.
+  @MainActor private static func purchaseInActiveScene(_ product: Product) async throws
+    -> Product.PurchaseResult
+  {
+    guard let scene = activeWindowScene() else { throw StoreKitPurchaseError.noActiveScene }
+    return try await product.purchase(confirmIn: scene)
+  }
+
+  /// The phone window scene to present purchase confirmation in; never the CarPlay template scene.
+  @MainActor static func activeWindowScene() -> UIWindowScene? {
+    let windowScenes = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .filter { $0.session.role == .windowApplication }
+    return windowScenes.first { $0.activationState == .foregroundActive } ?? windowScenes.first
   }
 
   private func resolveProduct(productId: String) async throws -> Product {

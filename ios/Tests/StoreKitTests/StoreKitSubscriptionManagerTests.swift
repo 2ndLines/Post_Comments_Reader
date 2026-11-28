@@ -9,11 +9,11 @@ import Testing
 /// session (Config/PCRProducts.storekit). No App Store account or network is involved.
 /// Serialized: `SKTestSession` mutates process-wide StoreKit state.
 ///
-/// Not covered here: anything that calls `Product.purchase()` (success, Ask-to-Buy, injected
-/// purchase errors). In the app-hosted test bundle the call can block indefinitely (observed
-/// on the iOS 27.2 simulator; an injected error only wins the race when the system is idle),
-/// so those paths stay on the manual/device checklist until purchase moves to
-/// `purchase(confirmIn:)`.
+/// Purchases go through `purchase(confirmIn:)` with the host app's window scene; that made the
+/// injected-error path return instead of blocking forever as it did with scene-less `purchase()`.
+/// Still NOT automated (docs/testing/manual-checklist.md, StoreKit section): a successful purchase
+/// (confirmation never completes in the hosted bundle on the iOS 27.2 simulator) and Ask to Buy
+/// (returns in the CN host but times out in the Intl host).
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct StoreKitSubscriptionManagerTests {
   private static let configurationName = "PCRProducts"
@@ -29,6 +29,7 @@ struct StoreKitSubscriptionManagerTests {
     session.clearTransactions()
     session.disableDialogs = true
     session.askToBuyEnabled = false
+    try await session.setSimulatedError(nil, forAPI: .purchase)
     return session
   }
 
@@ -56,6 +57,20 @@ struct StoreKitSubscriptionManagerTests {
     let update = try #require(first, "expected a Transaction.updates event within 15s")
     #expect(update.productId == StoreKitProductCatalog.proMonthly)
     #expect(update.tier == .pro)
+  }
+
+  @Test func `host app exposes a phone window scene for purchase confirmation`() async throws {
+    let scene = await SystemStoreKitSubscriptionManager.activeWindowScene()
+    #expect(scene != nil)
+  }
+
+  @Test func `purchase propagates a simulated StoreKit purchase failure`() async throws {
+    let session = try await Self.makeSession()
+    try await session.setSimulatedError(.generic(.unknown), forAPI: .purchase)
+
+    await #expect(throws: (any Error).self) {
+      _ = try await SystemStoreKitSubscriptionManager().purchase(tier: .plus)
+    }
   }
 
   @Test func `unsupported tier never reaches StoreKit`() async throws {

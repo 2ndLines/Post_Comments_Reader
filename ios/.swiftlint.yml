@@ -39,3 +39,8 @@ custom_rules:
     regex: 'VNRecognizeTextRequest'
     message: "Local screenshot OCR is strictly out of scope per PRD v2.5."
     severity: error
+  no_sceneless_storekit_purchase:
+    name: "No Scene-less StoreKit Purchase"
+    regex: '\.purchase\(\s*(options:[^)]*)?\)'
+    message: "Use purchase(confirmIn:) or SwiftUI PurchaseAction: scene-less purchase can block in this multi-scene (CarPlay) app."
+    severity: error
