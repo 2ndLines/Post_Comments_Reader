@@ -12,6 +12,12 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--filter", "@pcr/server", "dev:local"],
       "port": 8787
+    },
+    {
+      "name": "admin-api-local",
+      "runtimeExecutable": "make",
+      "runtimeArgs": ["dev-admin-api"],
+      "port": 8791
     }
   ]
 }
