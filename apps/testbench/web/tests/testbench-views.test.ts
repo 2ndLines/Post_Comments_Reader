@@ -247,8 +247,8 @@ describe("Testbench Web converged views rendering, 21-page hash routing & locali
     }
   });
 
-  it("supports hash routing and renders all 21 v1.3 pages cleanly", () => {
-    expect(TESTBENCH_ROUTE_TABLE).toHaveLength(21);
+  it("supports hash routing and renders all v1.3 pages including vendors cleanly", () => {
+    expect(TESTBENCH_ROUTE_TABLE).toHaveLength(22);
     expect(parseHashRoute("#/runs/run_abc123")).toEqual({
       pageId: "run-detail",
       paramId: "run_abc123",

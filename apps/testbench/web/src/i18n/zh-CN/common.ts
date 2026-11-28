@@ -17,6 +17,7 @@ export const COMMON_ZH_CN = {
   "nav.compare": "对比",
   "nav.fixtures": "样本库",
   "nav.calibration": "音色标定",
+  "nav.vendors": "模型配置与检测",
   "nav.gates": "门禁看板",
   "nav.attestations": "门禁证明与发布查询",
   "nav.client-results": "客户端结果",

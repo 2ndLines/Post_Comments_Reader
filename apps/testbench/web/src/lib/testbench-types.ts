@@ -12,6 +12,7 @@ export type TestbenchPageId =
   | "compare"
   | "fixtures"
   | "calibration"
+  | "vendors"
   | "gates"
   | "attestations"
   | "client-results"

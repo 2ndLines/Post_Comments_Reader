@@ -729,6 +729,25 @@ function tbPost(
   };
 }
 
+function tbPut(
+  id: string,
+  path: string,
+  summary: string,
+  requestSchema: AnyZodSchema = GenericJsonPayloadSchema,
+  responseSchema: AnyZodSchema = GenericJsonPayloadSchema,
+): ApiRouteSpec {
+  return {
+    id,
+    method: "PUT",
+    path,
+    summary,
+    auth: "testbench",
+    hmacRequired: false,
+    requestSchema,
+    responseSchema,
+  };
+}
+
 export const TESTBENCH_API_ROUTES: readonly ApiRouteSpec[] = [
   tbGet("tb_run_artifact_get", "/api/runs/:id/artifacts/:key", "Get or download run artifact"),
   tbGet("tb_artifact_get", "/api/artifacts/:key", "Download signed artifact"),
@@ -846,6 +865,18 @@ export const TESTBENCH_API_ROUTES: readonly ApiRouteSpec[] = [
   ),
   tbGet("tb_v1_thresholds_list", "/api/v1/thresholds", "List thresholds"),
   tbPost("tb_v1_threshold_approve", "/api/v1/thresholds/:thresholdId/approve", "Approve threshold"),
+  tbGet(
+    "tb_v1_vendors_catalog",
+    "/api/v1/vendors/catalog",
+    "Get region vendor catalog and pricing (read-only)",
+  ),
+  tbGet("tb_local_vendors_get", "/local/vendors", "Get local vendor config and secret status"),
+  tbPut(
+    "tb_local_vendor_secrets_put",
+    "/local/vendors/secrets",
+    "Update local vendor secrets file (.workbench.secrets.json)",
+  ),
+  tbPost("tb_local_vendor_probe", "/local/vendor-probe", "Probe vendor model connectivity (local)"),
 ];
 
 export type ClientRouteId = (typeof CLIENT_API_ROUTES)[number]["id"];

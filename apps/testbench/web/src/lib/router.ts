@@ -19,6 +19,7 @@ export const TESTBENCH_ROUTE_TABLE: readonly TestbenchRouteEntry[] = [
   { pageId: "compare", hashPath: "/compare" },
   { pageId: "fixtures", hashPath: "/fixtures" },
   { pageId: "calibration", hashPath: "/calibration" },
+  { pageId: "vendors", hashPath: "/vendors" },
   { pageId: "gates", hashPath: "/gates" },
   { pageId: "attestations", hashPath: "/attestations" },
   { pageId: "client-results", hashPath: "/client-results" },

@@ -4,6 +4,18 @@ import { z } from "zod";
 export const TtsBillingModeSchema = z.enum(["PER_10K_CHARS", "PER_1M_TOKENS", "PER_MINUTE_AUDIO"]);
 export type TtsBillingMode = z.infer<typeof TtsBillingModeSchema>;
 
+export const LlmVendorProtocolSchema = z.enum(["openai_compatible", "anthropic", "gemini"]);
+export type LlmVendorProtocol = z.infer<typeof LlmVendorProtocolSchema>;
+
+export const TtsVendorProtocolSchema = z.enum(["openai_compatible", "tts_http", "tts_ws"]);
+export type TtsVendorProtocol = z.infer<typeof TtsVendorProtocolSchema>;
+
+export const AsrVendorProtocolSchema = z.enum(["openai_compatible", "asr_http"]);
+export type AsrVendorProtocol = z.infer<typeof AsrVendorProtocolSchema>;
+
+export const ApiKeyEnvVarSchema = z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/);
+export const VendorEndpointUrlSchema = z.string().url().max(512);
+
 export const TextCreditRateItemSchema = z
   .object({
     provider_id: z.string().min(1).max(64),
@@ -42,6 +54,10 @@ export const LlmVendorPricingItemSchema = z
     input_micros_per_1m_tokens: z.number().int().min(0),
     cached_input_micros_per_1m_tokens: z.number().int().min(0),
     output_micros_per_1m_tokens: z.number().int().min(0),
+    protocol: LlmVendorProtocolSchema.optional(),
+    endpoint: VendorEndpointUrlSchema.optional(),
+    api_key_env_var: ApiKeyEnvVarSchema.optional(),
+    enabled: z.boolean().optional(),
   })
   .strict();
 
@@ -52,6 +68,24 @@ export const TtsVendorPricingItemSchema = z
     currency: CurrencyCodeSchema,
     billing_mode: TtsBillingModeSchema,
     unit_price_micros: z.number().int().min(0),
+    protocol: TtsVendorProtocolSchema.optional(),
+    endpoint: VendorEndpointUrlSchema.optional(),
+    api_key_env_var: ApiKeyEnvVarSchema.optional(),
+    enabled: z.boolean().optional(),
+  })
+  .strict();
+
+export const AsrVendorPricingItemSchema = z
+  .object({
+    provider_id: z.string().min(1).max(64),
+    model_id: z.string().min(1).max(128),
+    currency: CurrencyCodeSchema,
+    billing_mode: TtsBillingModeSchema,
+    unit_price_micros: z.number().int().min(0),
+    protocol: AsrVendorProtocolSchema.optional(),
+    endpoint: VendorEndpointUrlSchema.optional(),
+    api_key_env_var: ApiKeyEnvVarSchema.optional(),
+    enabled: z.boolean().optional(),
   })
   .strict();
 
@@ -62,6 +96,7 @@ export const VendorPricingConfigSchema = z
     usd_to_cny_rate: z.number().positive(),
     llm_vendors: z.array(LlmVendorPricingItemSchema).min(1),
     tts_vendors: z.array(TtsVendorPricingItemSchema).min(1),
+    asr_vendors: z.array(AsrVendorPricingItemSchema).optional(),
   })
   .strict();
 export type VendorPricingConfig = z.infer<typeof VendorPricingConfigSchema>;

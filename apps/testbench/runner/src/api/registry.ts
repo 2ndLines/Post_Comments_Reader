@@ -17,6 +17,7 @@ import {
   sendErrorJson,
 } from "./shared.ts";
 import { registerSuitesRoutes } from "./suites.ts";
+import { registerVendorsRoutes } from "./vendors.ts";
 
 export type { TestbenchRouteDeps, TestbenchRunnerRuntimeOptions } from "./shared.ts";
 
@@ -148,5 +149,6 @@ export function registerTestbenchRoutes(app: Hono, deps: TestbenchRouteDeps): vo
     registerSamplesRoutes,
     registerCostRoutes,
     registerCalibrationRoutes,
+    registerVendorsRoutes,
   ]);
 }

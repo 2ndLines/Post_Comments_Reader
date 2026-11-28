@@ -8,31 +8,65 @@ llm_vendors:
     input_micros_per_1m_tokens: 150000
     cached_input_micros_per_1m_tokens: 75000
     output_micros_per_1m_tokens: 600000
+    protocol: openai_compatible
+    endpoint: https://api.openai.com/v1
+    api_key_env_var: OPENAI_API_KEY
+    enabled: true
   - provider_id: anthropic
     model_id: claude-3-5-haiku-latest
     currency: USD
     input_micros_per_1m_tokens: 800000
     cached_input_micros_per_1m_tokens: 80000
     output_micros_per_1m_tokens: 4000000
+    protocol: anthropic
+    endpoint: https://api.anthropic.com
+    api_key_env_var: ANTHROPIC_API_KEY
+    enabled: true
   - provider_id: gemini
     model_id: gemini-2.5-flash
     currency: USD
     input_micros_per_1m_tokens: 150000
     cached_input_micros_per_1m_tokens: 37500
     output_micros_per_1m_tokens: 600000
+    protocol: gemini
+    endpoint: https://generativelanguage.googleapis.com
+    api_key_env_var: GEMINI_API_KEY
+    enabled: true
 tts_vendors:
   - provider_id: openai
     model_id: gpt-4o-mini-tts
     currency: USD
     billing_mode: PER_1M_TOKENS
     unit_price_micros: 12000000
+    protocol: openai_compatible
+    endpoint: https://api.openai.com/v1/audio/speech
+    api_key_env_var: OPENAI_API_KEY
+    enabled: true
   - provider_id: elevenlabs
     model_id: eleven_multilingual_v2
     currency: USD
     billing_mode: PER_10K_CHARS
     unit_price_micros: 1800000
+    protocol: tts_http
+    endpoint: https://api.elevenlabs.io/v1/text-to-speech
+    api_key_env_var: ELEVENLABS_API_KEY
+    enabled: true
   - provider_id: google-tts
     model_id: chirp3-hd
     currency: USD
     billing_mode: PER_MINUTE_AUDIO
     unit_price_micros: 16000
+    protocol: tts_http
+    endpoint: https://texttospeech.googleapis.com/v1/text:synthesize
+    api_key_env_var: GOOGLE_TTS_API_KEY
+    enabled: true
+asr_vendors:
+  - provider_id: openai
+    model_id: gpt-4o-mini-transcribe
+    currency: USD
+    billing_mode: PER_MINUTE_AUDIO
+    unit_price_micros: 3000
+    protocol: openai_compatible
+    endpoint: https://api.openai.com/v1/audio/transcriptions
+    api_key_env_var: OPENAI_API_KEY
+    enabled: true

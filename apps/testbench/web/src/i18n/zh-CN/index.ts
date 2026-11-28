@@ -19,6 +19,7 @@ import { SAMPLE_PACKS_ZH_CN } from "./sample-packs.ts";
 import { SINGLE_RUN_ZH_CN } from "./single-run.ts";
 import { SUITES_ZH_CN } from "./suites.ts";
 import { THRESHOLDS_ZH_CN } from "./thresholds.ts";
+import { VENDORS_ZH_CN } from "./vendors.ts";
 import { WAIVERS_ZH_CN } from "./waivers.ts";
 
 export {
@@ -43,6 +44,7 @@ export {
   SINGLE_RUN_ZH_CN,
   SUITES_ZH_CN,
   THRESHOLDS_ZH_CN,
+  VENDORS_ZH_CN,
   WAIVERS_ZH_CN,
 };
 
@@ -66,6 +68,7 @@ export const ALL_TESTBENCH_ZH_CN_DICTIONARIES: Readonly<
   recordings: RECORDINGS_ZH_CN,
   reviews: REVIEWS_ZH_CN,
   thresholds: THRESHOLDS_ZH_CN,
+  vendors: VENDORS_ZH_CN,
   reconciliation: RECONCILIATION_ZH_CN,
   cost: COST_ZH_CN,
   "sample-packs": SAMPLE_PACKS_ZH_CN,

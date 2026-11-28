@@ -38,6 +38,7 @@ const NAV_GROUPS: readonly NavGroup[] = [
       { id: "compare", labelKey: "nav.compare" },
       { id: "fixtures", labelKey: "nav.fixtures" },
       { id: "calibration", labelKey: "nav.calibration" },
+      { id: "vendors", labelKey: "nav.vendors" },
     ],
   },
   {

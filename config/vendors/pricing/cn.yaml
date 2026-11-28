@@ -8,25 +8,55 @@ llm_vendors:
     input_micros_per_1m_tokens: 2000000
     cached_input_micros_per_1m_tokens: 500000
     output_micros_per_1m_tokens: 8000000
+    protocol: openai_compatible
+    endpoint: https://api.deepseek.com/v1
+    api_key_env_var: DEEPSEEK_API_KEY
+    enabled: true
   - provider_id: dashscope
     model_id: qwen-plus
     currency: CNY
     input_micros_per_1m_tokens: 4000000
     cached_input_micros_per_1m_tokens: 1000000
     output_micros_per_1m_tokens: 12000000
+    protocol: openai_compatible
+    endpoint: https://dashscope.aliyuncs.com/compatible-mode/v1
+    api_key_env_var: DASHSCOPE_API_KEY
+    enabled: true
 tts_vendors:
   - provider_id: dashscope
     model_id: cosyvoice-v2
     currency: CNY
     billing_mode: PER_10K_CHARS
     unit_price_micros: 2000000
+    protocol: tts_ws
+    endpoint: https://dashscope.aliyuncs.com/api/v1/services/aigc/text2audio/generation
+    api_key_env_var: DASHSCOPE_API_KEY
+    enabled: true
   - provider_id: volcengine
     model_id: seed-tts-1.0
     currency: CNY
     billing_mode: PER_10K_CHARS
     unit_price_micros: 3500000
+    protocol: tts_http
+    endpoint: https://openspeech.bytedance.com/api/v1/tts
+    api_key_env_var: VOLCENGINE_TTS_API_KEY
+    enabled: true
   - provider_id: minimax
     model_id: speech-02-hd
     currency: CNY
     billing_mode: PER_10K_CHARS
     unit_price_micros: 4500000
+    protocol: tts_http
+    endpoint: https://api.minimax.chat/v1/t2a_v2
+    api_key_env_var: MINIMAX_API_KEY
+    enabled: true
+asr_vendors:
+  - provider_id: dashscope
+    model_id: paraformer-v2
+    currency: CNY
+    billing_mode: PER_MINUTE_AUDIO
+    unit_price_micros: 300000
+    protocol: asr_http
+    endpoint: https://dashscope.aliyuncs.com/api/v1/services/audio/asr/transcription
+    api_key_env_var: DASHSCOPE_API_KEY
+    enabled: true

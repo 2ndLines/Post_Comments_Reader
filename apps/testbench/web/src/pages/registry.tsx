@@ -30,6 +30,7 @@ import { SamplePacksPage } from "./SamplePacksPage.tsx";
 import { SingleRunPage } from "./SingleRunPage.tsx";
 import { SuitesPage } from "./SuitesPage.tsx";
 import { ThresholdsPage } from "./ThresholdsPage.tsx";
+import { VendorsPage } from "./VendorsPage.tsx";
 import { WaiversPage } from "./WaiversPage.tsx";
 
 export interface PageRenderContext {
@@ -114,6 +115,7 @@ export const PAGE_RENDERERS: Readonly<
       onExportLocalYaml={ctx.onExportLocalYaml}
     />
   ),
+  vendors: (ctx) => <VendorsPage appEnv={ctx.appEnv} regionCode={ctx.regionCode} />,
   gates: (ctx) => (
     <GatesPage
       report={ctx.gatesReport}

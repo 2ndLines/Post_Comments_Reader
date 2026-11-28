@@ -39,6 +39,9 @@ export interface TestbenchRunnerRuntimeOptions {
   readonly failClosedOnMissingDatabase?: boolean;
   readonly artifactStore?: LocalArtifactStore;
   readonly nowMs?: () => number;
+  readonly vendorSecretsPath?: string;
+  readonly vendorProbeFetch?: typeof fetch;
+  readonly vendorProbeResolveHost?: (hostname: string) => Promise<readonly string[]>;
 }
 
 export interface TestbenchRouteDeps {
