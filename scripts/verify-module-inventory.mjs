@@ -108,7 +108,7 @@ const MODULES = [
       'apps/server/tests/bff-zero-ops-routes.test.ts',
       'apps/server/tests/quota-unified-pool.test.ts',
       'apps/server/tests/stream-window-backpressure.test.ts',
-      'apps/server/tests/int/storage-and-erasure.int.test.ts'
+      'apps/server/tests/component/storage-and-erasure.component.test.ts'
     ],
     verifyCmd: 'pnpm --filter @pcr/server test'
   },
@@ -143,8 +143,8 @@ const MODULES = [
       'apps/server/src/modules/config-release/index.ts',
       'apps/server/src/modules/runtime-flags/index.ts',
       'apps/server/src/modules/ops-closure/index.ts',
-      'apps/server/tests/int/admin-rbac-and-passkey.int.test.ts',
-      'apps/server/tests/int/ops-closure-and-release.int.test.ts',
+      'apps/server/tests/component/admin-rbac-and-passkey.component.test.ts',
+      'apps/server/tests/component/ops-closure-and-release.component.test.ts',
       'apps/admin-web/src/App.tsx'
     ],
     verifyCmd: 'pnpm --filter @pcr/admin-web test && pnpm --filter @pcr/admin-web build'
