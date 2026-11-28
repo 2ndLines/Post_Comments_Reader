@@ -276,7 +276,10 @@ class PostgresTransaction implements DbTransactionPort {
   }
 
   async insertUserKeyIfAbsent(record: UserKeyRecord): Promise<UserKeyRecord> {
-    await this.#tx.insert(userKeys).values(record).onConflictDoNothing({ target: userKeys.userId });
+    // No conflict target: a racing first-time insert can trip the account_scope_hash unique
+    // index before the user_id arbiter, which ON CONFLICT (user_id) would surface as 23505.
+    // A conflict that belongs to another user still fails below (no row for this userId).
+    await this.#tx.insert(userKeys).values(record).onConflictDoNothing();
     const committed = await this.findUserKeyByUserId(record.userId);
     if (!committed) {
       throw new Error("DB_INSERT_FAILED:user_keys");
