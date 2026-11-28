@@ -16,6 +16,7 @@ struct SettingsPreferences: Equatable {
   var notifyAnnouncements = false
   var isPrefetchWifiOnly = true
   var isLockScreenPrivacyEnabled = false
+  var isShareDiagnosticsEnabled = true
 
   var targetLanguageTitle: String {
     LanguageOption.all.first { $0.code == targetLanguageCode }?.title ?? targetLanguageCode

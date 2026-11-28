@@ -10,6 +10,7 @@ import {
 } from "@pcr/config-schema";
 import {
   AdminComputeCostReportSchema,
+  AdminFeedbackItemSchema,
   AdminFeedbackListResponseSchema,
   AdminFeedbackUpdateRequestSchema,
   AdminPasskeyAuthRequestSchema,
@@ -24,6 +25,8 @@ import {
   BatchCompensationResponseSchema,
   ConfigCanaryPublishRequestSchema,
   type ErrorCode,
+  type FeedbackStatus,
+  FeedbackStatusSchema,
   type RegionCode,
   RegionCodeSchema,
   SupportAccountSummarySchema,
@@ -53,7 +56,10 @@ import { ConfigReleaseService, type TrustedEd25519Key } from "../modules/config-
 import { scrubSecrets } from "../modules/llm-substrate/index.ts";
 import {
   CnComplianceComplaintsService,
+  FeedbackService,
   IncidentClosureService,
+  type ListFeedbackFilter,
+  OpsClosureError,
   PublicCacheDenylistService,
   RecommendedFeedAdminService,
   type RecommendedFeedWarmupPort,
@@ -118,6 +124,7 @@ export interface CreateAdminApiOptions {
   readonly incidentService?: IncidentClosureService;
   readonly publicCacheDenylistService?: PublicCacheDenylistService;
   readonly complaintsService?: CnComplianceComplaintsService;
+  readonly feedbackService?: FeedbackService;
   readonly recommendedFeedService?: RecommendedFeedAdminService;
   readonly recommendedFeedWarmupPort?: RecommendedFeedWarmupPort;
   readonly initialAdmins?: readonly AdminAccountRecord[];
@@ -354,6 +361,7 @@ interface AdminRuntimeContext {
   readonly incidentService: IncidentClosureService;
   readonly publicCacheDenylistService: PublicCacheDenylistService;
   readonly complaintsService: CnComplianceComplaintsService;
+  readonly feedbackService: FeedbackService;
   readonly recommendedFeedService: RecommendedFeedAdminService;
   readonly registry: ReadonlyMap<string, AdminRoutePermissionRule>;
   readonly dailyCompMcByAdminDay: Map<string, number>;
@@ -1475,6 +1483,102 @@ async function handleAuditLogsList(c: Context, ctx: AdminRuntimeContext): Promis
   });
 }
 
+function parseOptionalEpochQuery(raw: string | undefined, label: string): number | undefined {
+  if (raw === undefined || raw.trim().length === 0) {
+    return undefined;
+  }
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) {
+    throw new OpsClosureError(400, "INVALID_PAYLOAD", `${label} must be a non-negative integer`);
+  }
+  return parsed;
+}
+
+function parseFeedbackListQuery(c: Context): ListFeedbackFilter {
+  const statusRaw = c.req.query("status")?.trim();
+  let status: FeedbackStatus | undefined;
+  if (statusRaw && statusRaw.length > 0) {
+    const parsedStatus = FeedbackStatusSchema.safeParse(statusRaw);
+    if (!parsedStatus.success) {
+      throw new OpsClosureError(400, "INVALID_PAYLOAD", "Invalid feedback status filter");
+    }
+    status = parsedStatus.data;
+  }
+  const supportCode = c.req.query("support_code")?.trim() || undefined;
+  const taskId = c.req.query("task_id")?.trim() || undefined;
+  const sinceEpochMs = parseOptionalEpochQuery(c.req.query("since_epoch_ms"), "since_epoch_ms");
+  const untilEpochMs = parseOptionalEpochQuery(c.req.query("until_epoch_ms"), "until_epoch_ms");
+  return { status, supportCode, taskId, sinceEpochMs, untilEpochMs };
+}
+
+async function handleFeedbackList(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
+  const auth = await authorizeSessionRoute(c, ctx, "GET", "/v3/admin/feedback");
+  if ("errorResponse" in auth) {
+    return auth.errorResponse;
+  }
+  try {
+    const filter = parseFeedbackListQuery(c);
+    const result = ctx.feedbackService.listFeedback(filter);
+    return c.json(AdminFeedbackListResponseSchema.parse(result));
+  } catch (err) {
+    if (err instanceof OpsClosureError) {
+      return jsonAdminError(c, err.statusCode, err.errorCode, err.message);
+    }
+    return jsonAdminError(c, 503, "ADMIN_UNAUTHENTICATED", "Admin service temporarily unavailable");
+  }
+}
+
+async function handleFeedbackUpdate(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
+  const auth = await authorizeSessionRoute(c, ctx, "PATCH", "/v3/admin/feedback/:feedbackId");
+  if ("errorResponse" in auth) {
+    return auth.errorResponse;
+  }
+  const feedbackId = c.req.param("feedbackId")?.trim() ?? "";
+  if (feedbackId.length === 0) {
+    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Missing feedbackId path parameter");
+  }
+  const parsed = AdminFeedbackUpdateRequestSchema.safeParse(await readJsonBody(c));
+  if (!parsed.success) {
+    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid feedback update payload");
+  }
+  const before = ctx.feedbackService.getFeedback(feedbackId);
+  try {
+    const updated = ctx.feedbackService.updateFeedback(feedbackId, parsed.data, {
+      adminId: auth.session.adminId,
+      activeRole: auth.session.activeRole,
+    });
+    await ctx.auditLogger.append({
+      adminId: auth.session.adminId,
+      activeRole: auth.session.activeRole,
+      action: "ADMIN_FEEDBACK_UPDATED",
+      targetType: "USER_FEEDBACK",
+      reason: parsed.data.reason,
+      beforeSummary: before
+        ? {
+            feedback_id: before.feedback_id,
+            status: before.status,
+            repro_url_redacted: before.repro_url_redacted,
+            has_internal_note: before.internal_note !== null,
+            external_ticket_ref: before.external_ticket_ref,
+          }
+        : null,
+      afterSummary: {
+        feedback_id: updated.feedback_id,
+        status: updated.status,
+        repro_url_redacted: updated.repro_url_redacted,
+        has_internal_note: updated.internal_note !== null,
+        external_ticket_ref: updated.external_ticket_ref,
+      },
+    });
+    return c.json(AdminFeedbackItemSchema.parse(updated));
+  } catch (err) {
+    if (err instanceof OpsClosureError) {
+      return jsonAdminError(c, err.statusCode, err.errorCode, err.message);
+    }
+    return jsonAdminError(c, 503, "ADMIN_UNAUTHENTICATED", "Admin service temporarily unavailable");
+  }
+}
+
 function createPasskeyAuthFromOptions(
   options: CreateAdminApiOptions,
   regionCode: RegionCode,
@@ -1568,6 +1672,12 @@ function buildOpsClosureServices(params: {
       initialComplaints,
       nowMs,
     });
+  const feedbackService =
+    options.feedbackService ??
+    new FeedbackService({
+      regionCode,
+      nowMs,
+    });
   const recommendedFeedService =
     options.recommendedFeedService ??
     new RecommendedFeedAdminService({
@@ -1583,6 +1693,7 @@ function buildOpsClosureServices(params: {
     incidentService,
     publicCacheDenylistService,
     complaintsService,
+    feedbackService,
     recommendedFeedService,
   };
 }
@@ -1720,24 +1831,8 @@ export function createAdminApiApp(options: CreateAdminApiOptions = {}): Hono {
   );
   app.get("/v3/admin/compliance/complaints", (c) => handleComplianceList(c, ctx, "complaints"));
   app.get("/v3/admin/audit-logs", (c) => handleAuditLogsList(c, ctx));
-  app.get("/v3/admin/feedback", async (c) => {
-    const auth = await authorizeSessionRoute(c, ctx, "GET", "/v3/admin/feedback");
-    if ("errorResponse" in auth) {
-      return auth.errorResponse;
-    }
-    return c.json(AdminFeedbackListResponseSchema.parse({ items: [] }));
-  });
-  app.patch("/v3/admin/feedback/:feedbackId", async (c) => {
-    const auth = await authorizeSessionRoute(c, ctx, "PATCH", "/v3/admin/feedback/:feedbackId");
-    if ("errorResponse" in auth) {
-      return auth.errorResponse;
-    }
-    const parsed = AdminFeedbackUpdateRequestSchema.safeParse(await readJsonBody(c));
-    if (!parsed.success) {
-      return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid feedback update payload");
-    }
-    return jsonAdminError(c, 404, "RESOURCE_NOT_FOUND", "Feedback entry not found");
-  });
+  app.get("/v3/admin/feedback", (c) => handleFeedbackList(c, ctx));
+  app.patch("/v3/admin/feedback/:feedbackId", (c) => handleFeedbackUpdate(c, ctx));
 
   registerAdminOpsClosureRoutes(app, buildAdminOpsRouteDeps(ctx));
 

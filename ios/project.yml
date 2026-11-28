@@ -136,6 +136,8 @@ targets:
           - "GoogleService-Info.plist"
       - path: App/Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
+      - path: App/Resources/bundled_config_bundle.json
+        buildPhase: resources
       - path: ShareExtension/UI
     dependencies:
       - target: SharedKit
@@ -177,6 +179,8 @@ targets:
       - path: App/Features
       - path: App/AppShell
       - path: App/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: App/Resources/bundled_config_bundle.json
         buildPhase: resources
       - path: ShareExtension/UI
     dependencies:

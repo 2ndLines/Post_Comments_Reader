@@ -172,4 +172,52 @@ struct QuotaGateHomeTests {
     let minutes = SubscriptionPlan.tiers.map { Int(monthly.value($0).filter(\.isNumber)) }
     #expect(minutes == [30, 600, 2_400])
   }
+
+  @Test func `Foreground auto-advance with exhausted quota immediately presents gate`() async {
+    let (model, services, counters) = make()
+    var pauseCount = 0
+    model.onPausePlayback = { pauseCount += 1 }
+
+    await model.handleAutoAdvanceQuotaExhausted(for: post, isAppInForeground: true)
+
+    #expect(model.pendingGate?.card.postId == post.postId)
+    #expect(model.deferredBackgroundGate == nil)
+    #expect(model.lockScreenQuotaNotice == nil)
+    #expect(pauseCount == 0)
+    let localStarted = await services.localStarted
+    let started = await counters.started
+    #expect(localStarted.isEmpty)
+    #expect(started.isEmpty)
+  }
+
+  @Test func `Background auto-advance pauses without local TTS and gates on return to foreground`()
+    async
+  {
+    let (model, services, counters) = make()
+    var pauseCount = 0
+    var notices: [String?] = []
+    model.onPausePlayback = { pauseCount += 1 }
+    model.onUpdateLockScreenNotice = { notices.append($0) }
+
+    await model.handleAutoAdvanceQuotaExhausted(for: post, isAppInForeground: false)
+
+    #expect(pauseCount == 1)
+    #expect(model.lockScreenQuotaNotice == "本月额度已用完")
+    #expect(notices == ["本月额度已用完"])
+    #expect(model.pendingGate == nil)
+    #expect(model.deferredBackgroundGate?.card.postId == post.postId)
+    let localAfterBg = await services.localStarted
+    #expect(localAfterBg.isEmpty)
+
+    await model.handleDidReturnToForeground()
+
+    #expect(model.deferredBackgroundGate == nil)
+    #expect(model.lockScreenQuotaNotice == nil)
+    #expect(notices == ["本月额度已用完", nil])
+    #expect(model.pendingGate?.card.postId == post.postId)
+
+    await model.resolveGate(.upgrade)
+    let started = await counters.started
+    #expect(started == [post.postId])
+  }
 }

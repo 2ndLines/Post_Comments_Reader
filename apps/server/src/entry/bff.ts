@@ -1129,7 +1129,19 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
   });
 
   if (options.clientGateway !== undefined) {
-    registerClientGatewayRoutes(app, options.clientGateway);
+    registerClientGatewayRoutes(app, {
+      ...options.clientGateway,
+      verifyHmac: (c, client, rawBody) =>
+        verifyRequestHmacV3({
+          c,
+          deployedRegion: regionCode,
+          client,
+          rawBody,
+          nonceStore,
+          maxSkewSec,
+          nowMs,
+        }),
+    });
   }
 
   app.get(CLIENT_ROUTE_BY_ID.onboarding_samples.path, async (c) => {

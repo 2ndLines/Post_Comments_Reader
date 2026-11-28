@@ -122,6 +122,9 @@ actor BffAccountProfileSync {
     return RemoteAccountProfileSnapshot(
       summary: summary,
       remainingMc: remainingMc,
+      remainingQuotaPct: decoded.account.resolvedRemainingQuotaPct,
+      quotaResetAtEpochMs: decoded.account.quotaResetAtEpochMs,
+      quotaReferenceRates: decoded.quotaReferenceRates?.map { $0.toDisplay() } ?? [],
       targetLanguageCode: decoded.iosPrefs?.languagePrefs?.targetLang,
       passthroughLanguageCodes: decoded.iosPrefs?.languagePrefs.map { Set($0.passthroughLangs) },
       perPostOverride: decoded.iosPrefs?.languagePrefs.flatMap {

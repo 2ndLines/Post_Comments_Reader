@@ -19,6 +19,8 @@ final class SignInViewModel: ObservableObject {
   @Published private(set) var nowEpochMs: Int64
   @Published private(set) var isBusy = false
   @Published private(set) var error: SignInError?
+  @Published var isRegionMismatchAlertPresented = false
+  @Published var sessionExpiredNotice: String?
 
   /// Survives an email edit, so changing the address cannot shortcut the resend lock.
   private var resendLock: ResendCountdown?
@@ -118,6 +120,19 @@ final class SignInViewModel: ObservableObject {
     }
   }
 
+  func handleRegionMismatchRegisterNow() {
+    isRegionMismatchAlertPresented = false
+    email = ""
+    code = ""
+    challenge = nil
+    error = nil
+  }
+
+  func handleRegionMismatchConfirm() {
+    isRegionMismatchAlertPresented = false
+    error = nil
+  }
+
   private func perform(
     _ target: SignInErrorTarget,
     _ work: () async throws(SignInFailure) -> Void
@@ -128,7 +143,12 @@ final class SignInViewModel: ObservableObject {
       try await work()
       error = nil
     } catch {
-      self.error = Self.describe(error, fallback: target)
+      if error == .regionMismatch {
+        self.error = nil
+        isRegionMismatchAlertPresented = true
+      } else {
+        self.error = Self.describe(error, fallback: target)
+      }
     }
   }
 

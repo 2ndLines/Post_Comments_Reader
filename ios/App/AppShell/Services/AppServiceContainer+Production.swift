@@ -41,8 +41,15 @@ extension AppServiceContainer {
     let network = makeNetworkBundle(config: config, keychain: storage.keychain)
     let services = makeFeatureServices(
       storage: storage, network: network, epochMsProvider: epochMsProvider)
+    let v14Hooks = makeProductionV14Hooks(
+      deps: V14ProductionHooksDeps(
+        config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+        signer: network.signer, playbackController: services.playback.engine,
+        remoteRouter: services.playback.remoteRouter,
+        networkMonitor: services.playback.networkMonitor,
+        diagnosticsStore: services.diagnostics.store, epochMsProvider: epochMsProvider))
     return buildProductionContainer(
-      storage: storage, services: services, epochMsProvider: epochMsProvider)
+      storage: storage, services: services, v14Hooks: v14Hooks, epochMsProvider: epochMsProvider)
   }
 
   private static func makeFeatureServices(
@@ -119,9 +126,8 @@ extension AppServiceContainer {
   }
 
   private static func buildProductionContainer(
-    storage: ProductionStorageBundle,
-    services: ProductionFeatureServices,
-    epochMsProvider: @escaping @Sendable () -> Int64
+    storage: ProductionStorageBundle, services: ProductionFeatureServices,
+    v14Hooks: AppV14ServiceHooks, epochMsProvider: @escaping @Sendable () -> Int64
   ) -> AppServiceContainer {
     let starter = ControllerBackedPlayback(controller: services.playback.engine)
     return AppServiceContainer(
@@ -129,8 +135,7 @@ extension AppServiceContainer {
       playbackController: services.playback.engine, playbackResumer: services.playback.engine,
       playbackSeeker: services.playback.engine, playbackStarter: starter,
       quotaReserver: services.quota, quotaGate: services.quota, capturer: services.capturer,
-      notices: services.notices,
-      siteSessions: services.siteSessions,
+      notices: services.notices, siteSessions: services.siteSessions,
       makeBrowserEngine: { WKBrowserEngine() }, epochMsProvider: epochMsProvider,
       favoriteStatus: { await services.library.isFavorite(postId: $0) },
       onAppLaunch: {
@@ -162,8 +167,8 @@ extension AppServiceContainer {
       clearDiagnosticEvents: { await services.diagnostics.store.clear() },
       activateLocalUserState: { await performActivateLocalUserState(storage, services) },
       deactivateLocalUserState: { await performDeactivateLocalUserState(storage, services) },
-      persistLocalUserPreferences: { await storage.userStateStore?.saveUserPreferences($0) }
-    )
+      persistLocalUserPreferences: { await storage.userStateStore?.saveUserPreferences($0) },
+      v14: v14Hooks)
   }
 
   private static func performAppLaunch(
@@ -178,8 +183,8 @@ extension AppServiceContainer {
     _ = await services.freshInstallCleaner.cleanIfFreshInstall()
     await services.playback.networkMonitor.startMonitoring()
     services.diagnostics.metricKit.start()
-    await services.playback.remoteRouter.setRestartHandler {
-      await starter.startPlayback(postId: $0)
+    await services.playback.remoteRouter.setRestartHandler { postId in
+      await starter.startPlayback(postId: postId)
     }
     services.playback.remoteRouter.bindSystemRemoteCommandCenter()
     await services.inboxBootstrap.ensurePublicKeyExported()
@@ -188,8 +193,8 @@ extension AppServiceContainer {
   private static func performActivateLocalUserState(
     _ storage: ProductionStorageBundle, _ services: ProductionFeatureServices
   ) async -> ActivatedLocalUserState {
-    let accountId = await services.sessionStore.currentAccountId()
-    await storage.userStateStore?.activateAccount(accountId: accountId)
+    await storage.userStateStore?.activateAccount(
+      accountId: await services.sessionStore.currentAccountId())
     await services.library.reloadForActiveAccount()
     await services.queue.reloadForActiveAccount()
     await services.notices.reloadForActiveAccount()
@@ -206,17 +211,15 @@ extension AppServiceContainer {
     await services.queue.resetInMemoryState()
     await services.notices.resetInMemoryState()
   }
-
   private static func performSignedInRefresh(services: ProductionFeatureServices) async {
     await services.library.refreshRecommendedFeed()
     let accountPosts = await services.library.refreshAccountPosts()
     await services.queue.syncAccountPosts(accountPosts)
     _ = await services.capturer.ingestSharedInboxEnvelopes()
   }
-
-  private static func makeNetworkBundle(config: BffRuntimeConfig, keychain: any KeychainStoring)
-    -> ProductionNetworkBundle
-  {
+  private static func makeNetworkBundle(
+    config: BffRuntimeConfig, keychain: any KeychainStoring
+  ) -> ProductionNetworkBundle {
     let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: config.defaultRegion)
     let transport = config.makeStreamingTransport(for: config.defaultRegion)
     let signer = RequestHmacSigner(
@@ -251,7 +254,6 @@ extension AppServiceContainer {
       remotePostLoader: { try await library.loadOrFetchCanonicalPost(postId: $0) })
     return ProductionPlaybackBundle(
       engine: engine, networkMonitor: networkMonitor,
-      remoteRouter: RemoteCommandRouter(engine: engine)
-    )
+      remoteRouter: RemoteCommandRouter(engine: engine))
   }
 }

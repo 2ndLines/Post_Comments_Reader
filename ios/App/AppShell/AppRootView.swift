@@ -19,6 +19,32 @@ struct AppRootView: View {
         AuthFlowView(model: model.signIn).id(language)
       }
     }
+    .overlay {
+      if model.isForceUpgradeRequired {
+        ForceUpgradeOverlayView(
+          appStoreURL: model.forceUpgradeAppStoreURL ?? ForceUpgradeOverlayView.fallbackAppStoreURL
+        )
+      }
+    }
+    .alert(
+      String(appLocalized: "发现新版本"),
+      isPresented: Binding(
+        get: { model.recommendedUpgradeVersion != nil && !model.isForceUpgradeRequired },
+        set: { if !$0 { model.recommendedUpgradeVersion = nil } }
+      )
+    ) {
+      Button(String(appLocalized: "前往更新")) {
+        if let url = URL(string: "https://apps.apple.com/app/id0000000000") {
+          UIApplication.shared.open(url)
+        }
+        model.recommendedUpgradeVersion = nil
+      }
+      Button(String(appLocalized: "稍后再说"), role: .cancel) {
+        model.recommendedUpgradeVersion = nil
+      }
+    } message: {
+      Text(String(appLocalized: "建议更新至 \(model.recommendedUpgradeVersion ?? "") 以获得更稳定体验。"))
+    }
     .environment(\.locale, AppLocalization.locale)
     .environment(\.layoutDirection, AppLocalization.layoutDirection)
     .task { await model.start() }
@@ -53,7 +79,8 @@ struct AppRootView: View {
         model.cover = .settings
       },
       onSearch: { model.sheet = .search }, onNotices: { model.sheet = .notices },
-      isMiniPlayerVisible: model.nowPlaying.activePostId != nil
+      isMiniPlayerVisible: model.nowPlaying.activePostId != nil,
+      serviceStatus: model.homeServiceStatus
     )
     .safeAreaInset(edge: .bottom) {
       if let activePostId = model.nowPlaying.activePostId {
@@ -84,9 +111,9 @@ struct AppRootView: View {
 
   @ViewBuilder private var settingsCoverView: some View {
     if let section = model.pendingSettingsSection {
-      SettingsSectionCoverView(section: section, model: model.settings)
+      SettingsSectionCoverView(section: section, model: model.settings, v14Hooks: model.v14)
     } else {
-      SettingsView(model: model.settings, onClose: { model.cover = nil })
+      SettingsView(model: model.settings, onClose: { model.cover = nil }, v14Hooks: model.v14)
     }
   }
 
@@ -153,10 +180,11 @@ struct AppRootView: View {
 private struct SettingsSectionCoverView: View {
   let section: SettingsSection
   @ObservedObject var model: SettingsViewModel
+  var v14Hooks: AppV14ServiceHooks = .noop
 
   var body: some View {
     NavigationStack {
-      SettingsPages.page(for: section, model: model)
+      SettingsPages.page(for: section, model: model, v14Hooks: v14Hooks)
     }
     .sheet(item: $model.activeDocument) { document in
       SettingsDocumentSheet(document: document) { model.activeDocument = nil }

@@ -1,11 +1,29 @@
 import SharedKit
 import SwiftUI
 
-/// 播放选项 sheet: 朗读方式, 播放倍速 and a row into 编导偏好.
+/// 播放选项 sheet: 朗读方式, 播放倍速, 编导偏好与国内区投诉入口.
 struct PlaybackOptionsView: View {
   @ObservedObject var model: NowPlayingViewModel
   let onClose: () -> Void
+  var regionCode: RegionCode = RegionBundleProfile.resolveHomeRegion()
+  var currentTaskId: String?
+  var onSubmitComplaint: ComplaintSubmitHandler?
+  var onLoadComplaints: (@Sendable () async throws -> [ClientComplaintRecord])?
+
   @State private var isDirectorOpen = false
+  @State private var isComplaintOpen = false
+
+  static func showsContentComplaintAction(for region: RegionCode) -> Bool {
+    region == .cnRegion
+  }
+
+  var resolvedComplaintTaskId: String? {
+    let explicit = currentTaskId?.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let explicit, !explicit.isEmpty {
+      return explicit
+    }
+    return model.display.postId
+  }
 
   private var availableModes: [ReadingMode] {
     model.isOriginalAudioDisabled ? [.auto, .translated] : ReadingMode.allCases
@@ -41,6 +59,15 @@ struct PlaybackOptionsView: View {
               value: DirectorCopy.title(for: model.preferences.mode)
             ) { isDirectorOpen = true }
           }
+          if Self.showsContentComplaintAction(for: regionCode) {
+            GroupedSection {
+              ListRow(
+                label: String(appLocalized: "投诉此内容"),
+                systemImage: "exclamationmark.bubble",
+                isDestructive: true
+              ) { isComplaintOpen = true }
+            }
+          }
         }
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 28)
       }
@@ -55,6 +82,18 @@ struct PlaybackOptionsView: View {
           isDirectorOpen = false
           onClose()
         }
+      )
+    }
+    .sheet(isPresented: $isComplaintOpen) {
+      ComplaintsView(
+        model: ComplaintsViewModel(
+          region: regionCode,
+          initialTab: .submit,
+          initialTaskId: resolvedComplaintTaskId,
+          onSubmitComplaint: onSubmitComplaint,
+          onLoadComplaints: onLoadComplaints
+        ),
+        onClose: { isComplaintOpen = false }
       )
     }
   }

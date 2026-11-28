@@ -19,13 +19,21 @@ import {
   InMemoryObjectStorage,
 } from "../../platform/storage/dual-domain-object-store.ts";
 import { AccountErasureService } from "../erasure/account-erasure-service.ts";
+import { DataExportService } from "../erasure/data-export-service.ts";
 import { LlmCircuitBreaker } from "../llm-substrate/index.ts";
+import {
+  CnComplianceComplaintsService,
+  FeedbackService,
+  PublicCacheDenylistService,
+} from "../ops-closure/index.ts";
 import { QuotaService } from "../quota/index.ts";
 import { SlidingWindowStreamSession } from "../stream-coordinator/index.ts";
 import { ClientAccountService } from "./account-service.ts";
+import { ClientConfigBundleService } from "./client-config-service.ts";
 import { InMemoryClientContentPort } from "./content-ports.ts";
 import { DebugPasswordLoginService, DebugPasswordStore } from "./debug-password-login.ts";
 import { buildSyntheticSampleCatalog, seedLocalDevAccounts } from "./dev-seed.ts";
+import { DiagnosticsIngestService } from "./diagnostics-ingest-service.ts";
 import { type EmailCodeDeliveryPort, EmailCodeService } from "./email-code-service.ts";
 import { LocalDevTtsSynthesizer, type LocalTtsMode } from "./local-tts-synthesizer.ts";
 import type { ClientGatewayRouteDeps } from "./routes.ts";
@@ -37,6 +45,7 @@ import {
   resolveEmailHashPepper,
   resolvePositiveIntEnv,
 } from "./session-auth.ts";
+import { SubscriptionSyncService } from "./subscription-sync-service.ts";
 import { isProductionEnv } from "./types.ts";
 
 const LOCAL_DEV_APPLE_IAP_SECRET = "local-dev-apple-iap-webhook-secret-change-me";
@@ -166,11 +175,26 @@ export function createLocalDevGatewayAssembly(
     },
   });
 
+  const feedbackService = new FeedbackService({ regionCode, nowMs });
+  const cacheDenylistService = new PublicCacheDenylistService({ regionCode, nowMs });
+  const complaintsService = new CnComplianceComplaintsService({
+    regionCode,
+    cacheDenylistService,
+    nowMs,
+  });
+  const dataExportService = new DataExportService({ db, nowMs });
+  const clientConfigService = new ClientConfigBundleService({ regionCode, nowMs });
+  const diagnosticsIngestService = new DiagnosticsIngestService();
+
   const erasureService = new AccountErasureService({
     db,
     kms,
     cacheRepo,
     deriveAccountScopeHash: (userId) => computeAccountScopeHash(userId, cfg.accountScopePepper),
+    onAccountErased: async (userId) => {
+      feedbackService.anonymizeForErasedAccount(userId);
+      complaintsService.anonymizeForErasedAccount(userId);
+    },
     nowMs,
   });
 
@@ -268,6 +292,15 @@ export function createLocalDevGatewayAssembly(
     ? seedLocalDevAccounts(debugPasswordStore, sessionAuth)
     : Promise.resolve();
 
+  const subscriptionSyncService = new SubscriptionSyncService({
+    db,
+    quotasConfig: regionConfig.quotas,
+    rateVersion,
+    sessionAuth,
+    nowMs,
+    env,
+  });
+
   const authVerifier = sessionAuth.createAuthVerifier();
   const clientGatewayDeps: ClientGatewayRouteDeps = {
     regionCode,
@@ -278,6 +311,12 @@ export function createLocalDevGatewayAssembly(
     contentPort,
     ...(debugPasswordLogin !== undefined ? { debugPasswordLogin } : {}),
     enableDebugPasswordLogin: cfg.enableDebugPasswordLogin,
+    subscriptionSyncService,
+    feedbackService,
+    complaintsService,
+    dataExportService,
+    clientConfigService,
+    diagnosticsIngestService,
   };
 
   return {

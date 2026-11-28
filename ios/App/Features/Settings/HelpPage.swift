@@ -1,9 +1,32 @@
 import SharedKit
 import SwiftUI
+import UIKit
 
 struct HelpPage: View {
   @ObservedObject var model: SettingsViewModel
+  var recentTaskIdsProvider: @Sendable () -> [String] = { [] }
+  var onSubmitFeedback: (@Sendable (FeedbackSubmissionDraft) async throws -> FeedbackSubmitResult)?
+  var onSubmitComplaint: ComplaintSubmitHandler?
+  var onLoadComplaints: (@Sendable () async throws -> [ClientComplaintRecord])?
+  var onCopySupportCode: (String) -> Void = { UIPasteboard.general.string = $0 }
+
   @State private var openIndex: Int?
+  @State private var copiedSupportNotice = false
+
+  static func showsComplianceComplaints(for region: RegionCode) -> Bool {
+    region == .cnRegion
+  }
+
+  static func copySupportCode(_ code: String, writer: (String) -> Void) -> Bool {
+    let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return false }
+    writer(trimmed)
+    return true
+  }
+
+  private var activeRegion: RegionCode {
+    model.summary?.homeRegion ?? RegionBundleProfile.resolveHomeRegion()
+  }
 
   /// Answers follow the prototype's help centre text.
   static var faq: [(question: String, answer: String)] {
@@ -36,42 +59,134 @@ struct HelpPage: View {
 
   var body: some View {
     SettingsPage(title: SettingsSection.help.title) {
-      GroupedSection(title: SettingsCopy.groupFAQ) {
-        ForEach(Array(Self.faq.enumerated()), id: \.offset) { index, item in
-          if index > 0 { Divider().padding(.leading, 16) }
-          VStack(alignment: .leading, spacing: 0) {
-            Button {
-              openIndex = openIndex == index ? nil : index
-            } label: {
-              HStack(spacing: 12) {
-                Text(item.question).dsText(.listRow).foregroundStyle(DSColor.foreground)
-                  .multilineTextAlignment(.leading)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
-                  .foregroundStyle(DSColor.mutedForeground.opacity(0.75))
-                  .rotationEffect(.degrees(openIndex == index ? 180 : 0))
-              }
-              .frame(minHeight: 52).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if openIndex == index {
-              Text(item.answer).dsText(.body).foregroundStyle(DSColor.mutedForeground)
-                .padding(.bottom, 12)
-            }
+      supportCodeSection
+      faqSection
+      feedbackAndDiagnosticsSection
+      if Self.showsComplianceComplaints(for: activeRegion) {
+        cnComplianceComplaintsSection
+      }
+    }
+  }
+
+  @ViewBuilder private var supportCodeSection: some View {
+    if let supportCode = model.summary?.supportCode, !supportCode.isEmpty {
+      GroupedSection(
+        title: SettingsCopy.supportCode,
+        footer: copiedSupportNotice
+          ? String(appLocalized: "已复制支持识别码，联系支持或提交反馈时可直接提供。")
+          : String(appLocalized: "点击复制你的专属支持识别码，方便排查账号与额度问题。")
+      ) {
+        ListRow(
+          label: supportCode,
+          value: copiedSupportNotice ? String(appLocalized: "已复制") : String(appLocalized: "复制"),
+          systemImage: "doc.on.doc",
+          showsChevron: false
+        ) {
+          if Self.copySupportCode(supportCode, writer: onCopySupportCode) {
+            copiedSupportNotice = true
           }
-          .padding(.horizontal, 16)
         }
       }
-      GroupedSection {
-        NavigationLink {
-          DiagnosticsPage(model: model)
-        } label: {
-          ListRow(label: SettingsCopy.diagnostics, systemImage: "stethoscope", isNavigation: true)
-        }
-        .buttonStyle(.plain)
-        Divider().padding(.leading, 16)
-        ListRow(label: SettingsCopy.feedback) { model.openDocument(.feedback) }
+    }
+  }
+
+  private var faqSection: some View {
+    GroupedSection(title: SettingsCopy.groupFAQ) {
+      ForEach(Array(Self.faq.enumerated()), id: \.offset) { index, item in
+        if index > 0 { Divider().padding(.leading, 16) }
+        faqRow(index: index, question: item.question, answer: item.answer)
       }
+    }
+  }
+
+  private func faqRow(index: Int, question: String, answer: String) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Button {
+        openIndex = openIndex == index ? nil : index
+      } label: {
+        HStack(spacing: 12) {
+          Text(question).dsText(.listRow).foregroundStyle(DSColor.foreground)
+            .multilineTextAlignment(.leading)
+          Spacer(minLength: 0)
+          Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(DSColor.mutedForeground.opacity(0.75))
+            .rotationEffect(.degrees(openIndex == index ? 180 : 0))
+        }
+        .frame(minHeight: 52).contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      if openIndex == index {
+        Text(answer).dsText(.body).foregroundStyle(DSColor.mutedForeground)
+          .padding(.bottom, 12)
+      }
+    }
+    .padding(.horizontal, 16)
+  }
+
+  private var feedbackAndDiagnosticsSection: some View {
+    GroupedSection {
+      NavigationLink {
+        DiagnosticsPage(model: model)
+      } label: {
+        ListRow(label: SettingsCopy.diagnostics, systemImage: "stethoscope", isNavigation: true)
+      }
+      .buttonStyle(.plain)
+      Divider().padding(.leading, 16)
+      NavigationLink {
+        FeedbackFormView(
+          model: FeedbackFormViewModel(
+            availableRecentTaskIds: recentTaskIdsProvider(),
+            onSubmitFeedback: onSubmitFeedback
+          )
+        )
+      } label: {
+        ListRow(
+          label: SettingsCopy.feedback,
+          systemImage: "text.bubble",
+          isNavigation: true
+        )
+      }
+      .buttonStyle(.plain)
+    }
+  }
+
+  private var cnComplianceComplaintsSection: some View {
+    GroupedSection(title: String(appLocalized: "内容合规与投诉")) {
+      NavigationLink {
+        ComplaintsView(
+          model: ComplaintsViewModel(
+            region: activeRegion,
+            initialTab: .submit,
+            onSubmitComplaint: onSubmitComplaint,
+            onLoadComplaints: onLoadComplaints
+          )
+        )
+      } label: {
+        ListRow(
+          label: String(appLocalized: "投诉举报"),
+          systemImage: "exclamationmark.shield",
+          isNavigation: true
+        )
+      }
+      .buttonStyle(.plain)
+      Divider().padding(.leading, 16)
+      NavigationLink {
+        ComplaintsView(
+          model: ComplaintsViewModel(
+            region: activeRegion,
+            initialTab: .myComplaints,
+            onSubmitComplaint: onSubmitComplaint,
+            onLoadComplaints: onLoadComplaints
+          )
+        )
+      } label: {
+        ListRow(
+          label: String(appLocalized: "我的投诉"),
+          systemImage: "list.bullet.rectangle",
+          isNavigation: true
+        )
+      }
+      .buttonStyle(.plain)
     }
   }
 }

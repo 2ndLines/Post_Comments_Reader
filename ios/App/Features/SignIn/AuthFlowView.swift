@@ -58,6 +58,16 @@ struct AuthFlowView: View {
         EmailSignInView(model: model, onBack: { step = .welcome })
       }
     }
+    .regionMismatchAlert(
+      isPresented: $model.isRegionMismatchAlertPresented,
+      onRegisterNow: {
+        model.handleRegionMismatchRegisterNow()
+        step = .welcome
+      },
+      onConfirm: {
+        model.handleRegionMismatchConfirm()
+        step = .welcome
+      })
   }
 
   private func markOnboardingComplete() {

@@ -19,12 +19,21 @@ final class HomeViewModel: ObservableObject {
   @Published var hasUnreadNotices = false
   /// Set while the quota gate is showing for a post the user tried to start.
   @Published private(set) var pendingGate: (card: PostCardModel, options: QuotaGateOptions)?
+  /// Set while playback auto-advance hit zero quota in background/lock-screen (IOS-QUEUE-03).
+  @Published private(set) var deferredBackgroundGate:
+    (card: PostCardModel, options: QuotaGateOptions)?
+  /// Lock-screen notice shown when auto-advance pauses due to exhausted quota.
+  @Published private(set) var lockScreenQuotaNotice: String?
   /// Display only: expanding a card never changes the text handed to playback.
   @Published private(set) var expandedPostIds: Set<String> = []
 
   var onViewOriginal: (PostCardModel) -> Void = { _ in }
   /// Called once a tapped card has started playing, so the full player can open over the feed.
   var onOpenPlayer: () -> Void = {}
+  /// Called to pause audio playback when background auto-advance hits exhausted quota.
+  var onPausePlayback: () async -> Void = {}
+  /// Called to update or clear lock-screen notice text on quota exhaustion.
+  var onUpdateLockScreenNotice: (String?) async -> Void = { _ in }
 
   private let library: any PostLibraryProviding
   private let queue: any PlaybackQueueManaging
@@ -159,6 +168,39 @@ final class HomeViewModel: ObservableObject {
     }
   }
 
+  /// Handles auto-advance when the next queued post encounters exhausted quota (IOS-QUEUE-03).
+  /// Never auto-switches to local TTS when paused in background or lock screen.
+  func handleAutoAdvanceQuotaExhausted(for card: PostCardModel, isAppInForeground: Bool) async {
+    let status = await gate.status(forPostId: card.postId)
+    guard
+      case .gate(let options) = QuotaGateDecider.decide(
+        isSample: card.isSample, source: .nextPrevious, status: status)
+    else {
+      return
+    }
+    if isAppInForeground {
+      deferredBackgroundGate = nil
+      lockScreenQuotaNotice = nil
+      pendingGate = (card, options)
+      return
+    }
+    await onPausePlayback()
+    let notice = QuotaCopy.backgroundExhaustedLockScreenTitle
+    lockScreenQuotaNotice = notice
+    await onUpdateLockScreenNotice(notice)
+    deferredBackgroundGate = (card, options)
+    pendingGate = nil
+  }
+
+  /// Presents any quota gate deferred while the app was in background or lock screen.
+  func handleDidReturnToForeground() async {
+    guard let deferred = deferredBackgroundGate else { return }
+    deferredBackgroundGate = nil
+    lockScreenQuotaNotice = nil
+    await onUpdateLockScreenNotice(nil)
+    pendingGate = deferred
+  }
+
   func resolveGate(_ choice: QuotaGateChoice) async {
     guard let pending = pendingGate else { return }
     pendingGate = nil
@@ -171,6 +213,8 @@ final class HomeViewModel: ObservableObject {
     case .upgrade:
       guard let target = pending.options.upgradeTarget else { return }
       if await gate.upgrade(to: target) {
+        deferredBackgroundGate = nil
+        lockScreenQuotaNotice = nil
         await quota.reserveQuota(forPostId: pending.card.postId)
         await start(pending.card)
         onOpenPlayer()

@@ -2,6 +2,12 @@ import {
   ADMIN_ROUTE_BY_ID,
   type AdminComputeCostReport,
   AdminComputeCostReportSchema,
+  type AdminFeedbackItem,
+  AdminFeedbackItemSchema,
+  type AdminFeedbackListResponse,
+  AdminFeedbackListResponseSchema,
+  type AdminFeedbackUpdateRequest,
+  AdminFeedbackUpdateRequestSchema,
   type AdminIncident,
   AdminIncidentSchema,
   type AdminPasskeyReauthRequest,
@@ -26,6 +32,8 @@ import {
   ConfigReleaseStateSchema,
   type ConfigRollbackRequest,
   ConfigRollbackRequestSchema,
+  type FeedbackStatus,
+  FeedbackStatusSchema,
   type IncidentSeverity,
   IncidentSeveritySchema,
   type IncidentStatus,
@@ -160,6 +168,14 @@ export interface ResolveComplianceComplaintResponse {
 export interface RecommendedFeedListResponse {
   readonly region_code: RegionCode;
   readonly items: readonly RecommendedFeedItem[];
+}
+
+export interface AdminFeedbackListFilter {
+  readonly status?: FeedbackStatus;
+  readonly supportCode?: string;
+  readonly taskId?: string;
+  readonly sinceEpochMs?: number;
+  readonly untilEpochMs?: number;
 }
 
 export interface AdminApiClientOptions {
@@ -511,12 +527,42 @@ function adminRoutePath(id: AdminRouteId, params?: Readonly<Record<string, strin
   return resolved;
 }
 
+function buildFeedbackQueryString(filter?: AdminFeedbackListFilter): string {
+  if (!filter) {
+    return "";
+  }
+  const params = new URLSearchParams();
+  if (filter.status !== undefined) {
+    params.set("status", FeedbackStatusSchema.parse(filter.status));
+  }
+  if (filter.supportCode !== undefined && filter.supportCode.trim().length > 0) {
+    params.set("support_code", filter.supportCode.trim());
+  }
+  if (filter.taskId !== undefined && filter.taskId.trim().length > 0) {
+    params.set("task_id", filter.taskId.trim());
+  }
+  if (filter.sinceEpochMs !== undefined) {
+    params.set(
+      "since_epoch_ms",
+      String(requireSafeNonNegativeInt(filter.sinceEpochMs, "sinceEpochMs")),
+    );
+  }
+  if (filter.untilEpochMs !== undefined) {
+    params.set(
+      "until_epoch_ms",
+      String(requireSafeNonNegativeInt(filter.untilEpochMs, "untilEpochMs")),
+    );
+  }
+  const encoded = params.toString();
+  return encoded.length > 0 ? `?${encoded}` : "";
+}
+
 export function createAdminApiClient(options: AdminApiClientOptions) {
   const baseUrl = (options.adminApiBaseUrl ?? "").replace(/\/+$/, "");
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
 
   async function requestJson<TResponse>(
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "PATCH",
     path: string,
     responseSchema: ParseableSchema<TResponse>,
     body?: unknown,
@@ -696,6 +742,27 @@ export function createAdminApiClient(options: AdminApiClientOptions) {
         "POST",
         adminRoutePath("admin_compliance_complaint_resolve", { complaintId: normalizedId }),
         ResolveComplianceComplaintParser,
+        body,
+      );
+    },
+    listFeedback(filter?: AdminFeedbackListFilter): Promise<AdminFeedbackListResponse> {
+      const query = buildFeedbackQueryString(filter);
+      return requestJson(
+        "GET",
+        `${adminRoutePath("admin_feedback_list")}${query}`,
+        AdminFeedbackListResponseSchema,
+      );
+    },
+    updateFeedback(
+      feedbackId: string,
+      input: AdminFeedbackUpdateRequest,
+    ): Promise<AdminFeedbackItem> {
+      const normalizedId = requireString(feedbackId, "feedbackId", 4);
+      const body = AdminFeedbackUpdateRequestSchema.parse(input);
+      return requestJson(
+        "PATCH",
+        adminRoutePath("admin_feedback_update", { feedbackId: normalizedId }),
+        AdminFeedbackItemSchema,
         body,
       );
     },

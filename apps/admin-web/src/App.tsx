@@ -29,11 +29,22 @@ import { CacheDenylistView } from "@/views/cache-denylist/CacheDenylistView.tsx"
 import { ComplianceView } from "@/views/compliance/ComplianceView.tsx";
 import { ConfigReleasesView } from "@/views/config-releases/ConfigReleasesView.tsx";
 import { DashboardView } from "@/views/dashboard/DashboardView.tsx";
+import {
+  FeedbackView,
+  SAMPLE_FEEDBACK_ITEMS,
+  canAccessFeedbackView,
+  getFeedbackStatusLabel,
+} from "@/views/feedback/FeedbackView.tsx";
 import { RuntimeFlagsView } from "@/views/flags/RuntimeFlagsView.tsx";
 import { IncidentsView } from "@/views/incidents/IncidentsView.tsx";
 import { QuotaView } from "@/views/quota/QuotaView.tsx";
 import { RecommendedFeedView } from "@/views/recommended-feed/RecommendedFeedView.tsx";
-import type { AdminRole, RegionCode } from "@pcr/contracts";
+import type {
+  AdminFeedbackItem,
+  AdminFeedbackUpdateRequest,
+  AdminRole,
+  RegionCode,
+} from "@pcr/contracts";
 import {
   Badge,
   Button,
@@ -51,6 +62,7 @@ import {
   FileSearch,
   Flag,
   KeyRound,
+  MessageSquareText,
   Moon,
   Radio,
   Scale,
@@ -72,6 +84,7 @@ export type AdminNavDomain =
   | "incidents"
   | "cache-denylist"
   | "compliance"
+  | "feedback"
   | "audit";
 
 export interface RoleSwitchGuardInput {
@@ -122,6 +135,7 @@ export function evaluateRoleSwitchGuard(input: RoleSwitchGuardInput): RoleSwitch
 interface NavItem {
   readonly id: AdminNavDomain;
   readonly labelKey: AdminMessageKey;
+  readonly allowedRoles?: readonly AdminRole[];
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
@@ -135,13 +149,51 @@ const NAV_ITEMS: readonly NavItem[] = [
   { id: "incidents", labelKey: "nav.incidents" },
   { id: "cache-denylist", labelKey: "nav.cache-denylist" },
   { id: "compliance", labelKey: "nav.compliance" },
+  { id: "feedback", labelKey: "nav.feedback", allowedRoles: ["ops", "owner"] },
   { id: "audit", labelKey: "nav.audit" },
 ];
+
+export function getVisibleNavItems(activeRole: AdminRole): readonly NavItem[] {
+  return NAV_ITEMS.filter(
+    (item) => item.allowedRoles === undefined || item.allowedRoles.includes(activeRole),
+  );
+}
 
 const REAUTH_WINDOW_SEC = 300;
 const REAUTH_TICK_INTERVAL_MS = 1000;
 const COMP_MAX_MC = 50_000;
 const FLAG_MAX_HOURS = 24;
+const REPRO_URL_PATTERN = /https?:\/\/[^\s"'<>()[\]]+/gi;
+
+function applyLocalFeedbackUpdate(
+  items: readonly AdminFeedbackItem[],
+  feedbackId: string,
+  payload: AdminFeedbackUpdateRequest,
+  nowEpochMs: number,
+): readonly AdminFeedbackItem[] {
+  return items.map((item) => {
+    if (item.feedback_id !== feedbackId) {
+      return item;
+    }
+    const shouldRedact = payload.redact_repro_url === true;
+    const nextContent = shouldRedact
+      ? item.content.replace(REPRO_URL_PATTERN, "[REDACTED_URL]")
+      : item.content;
+    return {
+      ...item,
+      content: nextContent,
+      status: payload.status ?? item.status,
+      internal_note:
+        payload.internal_note !== undefined ? payload.internal_note : item.internal_note,
+      external_ticket_ref:
+        payload.external_ticket_ref !== undefined
+          ? payload.external_ticket_ref
+          : item.external_ticket_ref,
+      repro_url_redacted: shouldRedact ? true : item.repro_url_redacted,
+      updated_at_epoch_ms: nowEpochMs,
+    };
+  });
+}
 
 function NavIcon({ id }: { readonly id: AdminNavDomain }) {
   switch (id) {
@@ -165,6 +217,8 @@ function NavIcon({ id }: { readonly id: AdminNavDomain }) {
       return <Ban className="size-3.5 shrink-0" aria-hidden="true" />;
     case "compliance":
       return <Scale className="size-3.5 shrink-0" aria-hidden="true" />;
+    case "feedback":
+      return <MessageSquareText className="size-3.5 shrink-0" aria-hidden="true" />;
     case "audit":
       return <FileSearch className="size-3.5 shrink-0" aria-hidden="true" />;
   }
@@ -178,6 +232,9 @@ interface ActiveViewProps {
   readonly reauthValidUntilEpochMs: number | null;
   readonly nowMs: number;
   readonly auditLogs: readonly AdminAuditRecordView[];
+  readonly feedbackItems: readonly AdminFeedbackItem[];
+  readonly onUpdateFeedback: (feedbackId: string, payload: AdminFeedbackUpdateRequest) => void;
+  readonly onNavigateDomain: (domain: AdminNavDomain) => void;
   readonly onRequestReauth: () => void;
   readonly onRecordStatus: (message: string) => void;
 }
@@ -190,6 +247,9 @@ function ActiveDomainPanel({
   reauthValidUntilEpochMs,
   nowMs,
   auditLogs,
+  feedbackItems,
+  onUpdateFeedback,
+  onNavigateDomain,
   onRequestReauth,
   onRecordStatus,
 }: ActiveViewProps) {
@@ -300,6 +360,16 @@ function ActiveDomainPanel({
           complaints={SAMPLE_COMPLIANCE_COMPLAINTS}
         />
       );
+    case "feedback":
+      return (
+        <FeedbackView
+          activeRole={activeRole}
+          regionCode={regionCode}
+          items={feedbackItems}
+          onUpdateFeedback={onUpdateFeedback}
+          onJumpToSupportLookup={() => onNavigateDomain("accounts")}
+        />
+      );
     case "audit":
       return <AuditLogsView logs={auditLogs} />;
   }
@@ -333,8 +403,11 @@ function AdminAppShell() {
     INITIAL_ADMIN_SESSION.reauth_valid_until_epoch_ms,
   );
   const [statusBanner, setStatusBanner] = useState<StatusBannerState | null>(null);
+  const [feedbackItems, setFeedbackItems] =
+    useState<readonly AdminFeedbackItem[]>(SAMPLE_FEEDBACK_ITEMS);
 
   const remainingReauthSec = computeRemainingReauthSec(reauthValidUntilEpochMs, nowMs);
+  const visibleNavItems = getVisibleNavItems(activeRole);
 
   useEffect(() => {
     if (reauthValidUntilEpochMs === null || !Number.isFinite(reauthValidUntilEpochMs)) {
@@ -373,9 +446,22 @@ function AdminAppShell() {
       return;
     }
     setActiveRole(targetRole);
+    if (activeDomain === "feedback" && !canAccessFeedbackView(targetRole)) {
+      setActiveDomain("dashboard");
+    }
     setStatusBanner({
       tone: "ok",
       message: t("app.status_role_switched", { 角色: getAdminRoleLabel(targetRole) }),
+    });
+  }
+
+  function handleUpdateFeedback(feedbackId: string, payload: AdminFeedbackUpdateRequest) {
+    const liveNowMs = Date.now();
+    setFeedbackItems((prev) => applyLocalFeedbackUpdate(prev, feedbackId, payload, liveNowMs));
+    const statusLabel = getFeedbackStatusLabel(t, payload.status ?? "OPEN");
+    setStatusBanner({
+      tone: "ok",
+      message: t("app.status_feedback_updated", { 编号: feedbackId, 状态: statusLabel }),
     });
   }
 
@@ -439,7 +525,7 @@ function AdminAppShell() {
             aria-label={t("app.nav_label")}
             className="flex flex-row gap-1 overflow-x-auto rounded-[var(--radius-card)] border border-rule bg-surface p-2 lg:flex-col"
           >
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const isCurrent = item.id === activeDomain;
               return (
                 <button
@@ -483,6 +569,9 @@ function AdminAppShell() {
             reauthValidUntilEpochMs={reauthValidUntilEpochMs}
             nowMs={nowMs}
             auditLogs={SAMPLE_AUDIT_LOGS}
+            feedbackItems={feedbackItems}
+            onUpdateFeedback={handleUpdateFeedback}
+            onNavigateDomain={setActiveDomain}
             onRequestReauth={handleTriggerReauth}
             onRecordStatus={(message) => setStatusBanner({ tone: "ok", message })}
           />

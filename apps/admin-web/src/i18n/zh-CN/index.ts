@@ -6,6 +6,7 @@ import { ADMIN_COMMON_ZH_CN } from "./common.ts";
 import { COMPLIANCE_ZH_CN } from "./compliance.ts";
 import { CONFIG_RELEASES_ZH_CN } from "./config-releases.ts";
 import { DASHBOARD_ZH_CN } from "./dashboard.ts";
+import { FEEDBACK_ZH_CN } from "./feedback.ts";
 import { FLAGS_ZH_CN } from "./flags.ts";
 import { INCIDENTS_ZH_CN } from "./incidents.ts";
 import { QUOTA_ZH_CN } from "./quota.ts";
@@ -21,6 +22,7 @@ export {
   COMPLIANCE_ZH_CN,
   CONFIG_RELEASES_ZH_CN,
   DASHBOARD_ZH_CN,
+  FEEDBACK_ZH_CN,
   FLAGS_ZH_CN,
   INCIDENTS_ZH_CN,
   QUOTA_ZH_CN,
@@ -40,6 +42,7 @@ export const ADMIN_DOMAIN_DICTIONARIES = {
   incidents: INCIDENTS_ZH_CN,
   "cache-denylist": CACHE_DENYLIST_ZH_CN,
   compliance: COMPLIANCE_ZH_CN,
+  feedback: FEEDBACK_ZH_CN,
   audit: AUDIT_ZH_CN,
   validators: VALIDATORS_ZH_CN,
 } as const;
@@ -56,6 +59,7 @@ export const ADMIN_ZH_CN_MESSAGES = {
   ...INCIDENTS_ZH_CN,
   ...CACHE_DENYLIST_ZH_CN,
   ...COMPLIANCE_ZH_CN,
+  ...FEEDBACK_ZH_CN,
   ...AUDIT_ZH_CN,
   ...VALIDATORS_ZH_CN,
 } as const satisfies Record<string, string>;

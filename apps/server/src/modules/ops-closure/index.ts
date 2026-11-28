@@ -15,9 +15,17 @@ export {
   type ComplianceResolutionAction,
   type ResolveCnComplaintInput,
   type ResolveCnComplaintOutcome,
+  type SubmitClientComplaintInput,
   type SubmitCnComplaintInput,
 } from "./complaints-service.ts";
 export { OpsClosureError } from "./errors.ts";
+export {
+  FeedbackService,
+  type FeedbackServiceOptions,
+  type FeedbackUpdateActor,
+  type ListFeedbackFilter,
+  type SubmitFeedbackInput,
+} from "./feedback-service.ts";
 export {
   type CreateIncidentInput,
   type EscalateAlertToIncidentInput,

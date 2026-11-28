@@ -51,6 +51,7 @@ public enum SignInFailure: Error, Sendable, Equatable, Hashable {
   case networkUnavailable
   case serviceUnavailable
   case endpointMismatch
+  case regionMismatch
   case securityCheckFailed
   case cancelled
   case rejected

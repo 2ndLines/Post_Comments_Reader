@@ -1,16 +1,49 @@
 import SharedKit
 import SwiftUI
 
-/// 订阅管理: slogan, remaining quota, player preview, plan table, upgrade button and store links.
+/// 订阅管理: slogan, remaining quota percentage & reset date, player preview, plan table, and store links.
 struct SubscriptionView: View {
   let currentTier: SubscriptionTier
-  var remainingMc: Int?
-  var onOpenDocument: (SettingsDocument) -> Void = { _ in }
-  var onUpgrade: (SubscriptionTier) -> Void = { _ in }
-  var onRestorePurchases: (() async -> String)?
+  let remainingQuotaPct: Int?
+  let quotaResetAtEpochMs: Int64?
+  let referenceRates: [QuotaReferenceRateDisplay]
+  let productPrices: [SubscriptionTier: String]
+  let onOpenDocument: (SettingsDocument) -> Void
+  let onUpgrade: (SubscriptionTier) -> Void
+  let onRestorePurchases: (() async -> String)?
+  let onAppearLoad: (() async -> Void)?
   @State private var selected: SubscriptionTier?
   @State private var isRestoring = false
   @State private var statusMessage: String?
+
+  init(
+    currentTier: SubscriptionTier,
+    remainingQuotaPct: Int? = nil,
+    quotaResetAtEpochMs: Int64? = nil,
+    referenceRates: [QuotaReferenceRateDisplay] = [],
+    productPrices: [SubscriptionTier: String] = [:],
+    remainingMc: Int? = nil,
+    onOpenDocument: @escaping (SettingsDocument) -> Void = { _ in },
+    onUpgrade: @escaping (SubscriptionTier) -> Void = { _ in },
+    onRestorePurchases: (() async -> String)? = nil,
+    onAppearLoad: (() async -> Void)? = nil
+  ) {
+    self.currentTier = currentTier
+    if let remainingQuotaPct {
+      self.remainingQuotaPct = QuotaDisplayFormatter.clampedPercentage(remainingQuotaPct)
+    } else if let remainingMc, remainingMc <= 0 {
+      self.remainingQuotaPct = 0
+    } else {
+      self.remainingQuotaPct = nil
+    }
+    self.quotaResetAtEpochMs = quotaResetAtEpochMs
+    self.referenceRates = referenceRates
+    self.productPrices = productPrices
+    self.onOpenDocument = onOpenDocument
+    self.onUpgrade = onUpgrade
+    self.onRestorePurchases = onRestorePurchases
+    self.onAppearLoad = onAppearLoad
+  }
 
   private var nextTier: SubscriptionTier? { QuotaGateDecider.nextTier(after: currentTier) }
   private var pick: SubscriptionTier? {
@@ -20,27 +53,15 @@ struct SubscriptionView: View {
     return nextTier
   }
 
-  private var formattedRemainingQuota: String? {
-    guard let remainingMc else { return nil }
-    let credits = QuotaUsageGuideCatalog.formatCreditsFromMc(remainingMc)
-    return "\(String(appLocalized: "本月剩余额度："))\(credits)"
-  }
-
   var body: some View {
     SettingsPage(title: QuotaCopy.subscriptionTitle) {
       VStack(alignment: .leading, spacing: 12) {
         hero
-        if let quotaText = formattedRemainingQuota {
-          HStack(spacing: 8) {
-            Image(systemName: "clock.badge.checkmark").foregroundStyle(DSColor.primary)
-            Text(quotaText).dsText(.body).fontWeight(.medium).foregroundStyle(DSColor.foreground)
-          }
-          .padding(.horizontal, 14).padding(.vertical, 12)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
+        if let pct = remainingQuotaPct {
+          quotaPercentageCard(clampedPct: QuotaDisplayFormatter.clampedPercentage(pct))
         }
         NavigationLink {
-          QuotaUsageGuideView()
+          QuotaUsageGuideView(referenceRates: referenceRates)
         } label: {
           ListRow(label: QuotaCopy.usageGuideTitle, isNavigation: true)
         }
@@ -58,6 +79,30 @@ struct SubscriptionView: View {
     } bottom: {
       upgradeBar
     }
+    .task {
+      await onAppearLoad?()
+    }
+  }
+
+  private func quotaPercentageCard(clampedPct: Int) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 8) {
+        Image(systemName: clampedPct == 0 ? "exclamationmark.circle" : "clock.badge.checkmark")
+          .foregroundStyle(clampedPct == 0 ? DSColor.statusWarningFg : DSColor.primary)
+        Text(QuotaDisplayFormatter.remainingSummaryText(remainingQuotaPct: clampedPct))
+          .dsText(.body).fontWeight(.medium).foregroundStyle(DSColor.foreground)
+      }
+      ProgressView(value: Double(clampedPct), total: 100.0)
+        .tint(clampedPct == 0 ? DSColor.statusWarningFg : DSColor.primary)
+      if let resetText = QuotaDisplayFormatter.resetDateText(resetAtEpochMs: quotaResetAtEpochMs) {
+        Text(resetText)
+          .dsText(.caption)
+          .foregroundStyle(DSColor.mutedForeground)
+      }
+    }
+    .padding(.horizontal, 14).padding(.vertical, 12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(DSColor.card, in: RoundedRectangle(cornerRadius: DSRadius.card))
   }
 
   private func gainsText(for target: SubscriptionTier) -> String {
@@ -75,10 +120,16 @@ struct SubscriptionView: View {
         Button {
           onUpgrade(pick)
         } label: {
-          Text("升级为 \(pick.rawValue)").frame(maxWidth: .infinity)
+          Text(QuotaDisplayFormatter.upgradeButtonTitle(for: pick, productPrices: productPrices))
+            .frame(maxWidth: .infinity)
         }
         .buttonStyle(.ds(.primary))
-        Text("价格以 App Store 显示为准").dsText(.caption).foregroundStyle(DSColor.mutedForeground)
+        Text(
+          productPrices[pick] != nil
+            ? String(appLocalized: "按所选方案自动续订，可随时在 App Store 取消")
+            : String(appLocalized: "价格以 App Store 显示为准")
+        )
+        .dsText(.caption).foregroundStyle(DSColor.mutedForeground)
       }
       HStack(spacing: 16) {
         if isRestoring {

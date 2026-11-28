@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
   @ObservedObject var model: SettingsViewModel
   let onClose: () -> Void
+  var v14Hooks: AppV14ServiceHooks = .noop
 
   var body: some View {
     NavigationStack {
@@ -45,7 +46,7 @@ struct SettingsView: View {
         }
       }
       .navigationDestination(for: SettingsSection.self) {
-        SettingsPages.page(for: $0, model: model)
+        SettingsPages.page(for: $0, model: model, v14Hooks: v14Hooks)
       }
     }
     .task {

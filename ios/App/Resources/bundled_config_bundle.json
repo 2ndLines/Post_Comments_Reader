@@ -1,0 +1,12 @@
+{
+  "region_code": "CN-Region",
+  "bundle_version": "2026.11.28-bundled",
+  "min_supported_version": "1.0.0",
+  "recommended_version": "1.0.0",
+  "upgrade_policy": "NONE",
+  "service_maintenance": false,
+  "cross_lang_disabled": false,
+  "disabled_site_rule_ids": [],
+  "issued_at_epoch_ms": 1764288000000,
+  "signed_bundle_jws": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6InBjci1jZmctMjAyNi0xMSJ9.eyJyZWdpb25fY29kZSI6IkNOLVJlZ2lvbiIsImJ1bmRsZV92ZXJzaW9uIjoiMjAyNi4xMS4yOC1idW5kbGVkIiwibWluX3N1cHBvcnRlZF92ZXJzaW9uIjoiMS4wLjAiLCJyZWNvbW1lbmRlZF92ZXJzaW9uIjoiMS4wLjAiLCJ1cGdyYWRlX3BvbGljeSI6Ik5PTkUiLCJzZXJ2aWNlX21haW50ZW5hbmNlIjpmYWxzZSwiY3Jvc3NfbGFuZ19kaXNhYmxlZCI6ZmFsc2UsImRpc2FibGVkX3NpdGVfcnVsZV9pZHMiOltdLCJpc3N1ZWRfYXRfZXBvY2hfbXMiOjE3NjQyODgwMDAwMDB9.U8EVAoSMLPM_j2QFBVfYUTGyogSiJz602sBYxMUoQxo44b_mkn6GfdO3oVhKF6SPArOJJAy5oUP0X3ePMgRcDA"
+}

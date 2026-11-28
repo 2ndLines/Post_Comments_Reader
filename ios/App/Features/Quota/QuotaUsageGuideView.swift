@@ -1,6 +1,54 @@
 import SharedKit
 import SwiftUI
 
+/// Server-delivered per-category quota reference consumption rate (IOS-BILL-08).
+public struct QuotaReferenceRateDisplay: Sendable, Equatable, Identifiable {
+  public let id: String
+  public let category: String
+  public let pointsPerUnit: Double
+  public let unitKey: String
+
+  public init(category: String, pointsPerUnit: Double, unitKey: String) {
+    self.id = "\(category):\(unitKey)"
+    self.category = category
+    self.pointsPerUnit = pointsPerUnit.isFinite ? max(0, pointsPerUnit) : 0
+    self.unitKey = unitKey
+  }
+
+  public var categoryTitle: String {
+    switch category {
+    case "TTS":
+      return String(appLocalized: "云端语音合成")
+    case "NEURAL_TTS":
+      return String(appLocalized: "高保真语音合成")
+    case "TRANSLATION":
+      return String(appLocalized: "跨语种译制")
+    case "TEXT_GENERATION":
+      return String(appLocalized: "文本整理与导播")
+    default:
+      return category
+    }
+  }
+
+  public var formattedRate: String {
+    let formattedPoints = String(format: "%.1f", pointsPerUnit)
+    let unitLabel: String
+    switch unitKey {
+    case "PER_AUDIO_MIN":
+      unitLabel = String(appLocalized: "分钟音频")
+    case "PER_1K_CHARS":
+      unitLabel =
+        category == "TRANSLATION"
+        ? String(appLocalized: "千字翻译") : String(appLocalized: "千字")
+    case "PER_POST":
+      unitLabel = String(appLocalized: "篇帖子")
+    default:
+      unitLabel = unitKey
+    }
+    return String(appLocalized: "约 \(formattedPoints) 点 / \(unitLabel)")
+  }
+}
+
 /// A single user-facing rule or item explaining quota consumption and synthesis logic.
 public struct QuotaUsageGuideItem: Sendable, Equatable, Identifiable {
   public let id: String
@@ -54,11 +102,14 @@ public enum QuotaUsageGuideCatalog: Sendable {
   }
 }
 
-/// A dedicated settings page detailing quota consumption rules, point formatting, and synthesis mechanics.
+/// A dedicated settings page detailing quota consumption rules and per-category reference rates.
 public struct QuotaUsageGuideView: View {
   private let guideItems = QuotaUsageGuideCatalog.items()
+  public let referenceRates: [QuotaReferenceRateDisplay]
 
-  public init() {}
+  public init(referenceRates: [QuotaReferenceRateDisplay] = []) {
+    self.referenceRates = referenceRates
+  }
 
   public var body: some View {
     SettingsPage(title: QuotaCopy.usageGuideTitle) {
@@ -73,6 +124,27 @@ public struct QuotaUsageGuideView: View {
             .foregroundStyle(DSColor.mutedForeground)
         }
         .padding(.vertical, 4)
+      }
+
+      if !referenceRates.isEmpty {
+        GroupedSection(title: String(appLocalized: "当前方案参考消耗")) {
+          ForEach(Array(referenceRates.enumerated()), id: \.element.id) { index, rate in
+            if index > 0 {
+              Divider().padding(.leading, 16)
+            }
+            HStack {
+              Text(rate.categoryTitle)
+                .dsText(.body)
+                .foregroundStyle(DSColor.foreground)
+              Spacer()
+              Text(rate.formattedRate)
+                .dsText(.secondary)
+                .fontWeight(.medium)
+                .foregroundStyle(DSColor.primary)
+            }
+            .padding(.vertical, 8)
+          }
+        }
       }
 
       GroupedSection {

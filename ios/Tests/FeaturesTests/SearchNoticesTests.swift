@@ -175,7 +175,7 @@ struct SearchViewModelTests {
     await model.navigate(to: .dataExport)
     #expect(model.activeNoticeDestination == .dataExport)
     #expect(model.cover == .settings)
-    #expect(model.pendingSettingsSection == .account)
+    #expect(model.pendingSettingsSection == .security)
   }
 }
 

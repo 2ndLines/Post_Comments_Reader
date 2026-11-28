@@ -1,13 +1,58 @@
 import Foundation
 import SharedKit
+import StoreKit
+
+/// Supplies the active App Store storefront country code for regional auth checks (IOS-AUTH-04 / U14).
+protocol StorefrontReading: Sendable {
+  func currentCountryCode() async -> String?
+}
+
+struct StoreKitStorefrontReader: StorefrontReading {
+  func currentCountryCode() async -> String? {
+    Self.normalize(await Storefront.current?.countryCode)
+  }
+
+  static func normalize(_ raw: String?) -> String? {
+    guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+      (2...3).contains(trimmed.count),
+      trimmed.allSatisfy({ $0.isASCII && $0.isLetter })
+    else { return nil }
+    return trimmed
+  }
+}
+
+enum BffSignInFailureMapper {
+  static func bearerHeaders(token: String, region: RegionCode) -> [String: String] {
+    [
+      "Authorization": "Bearer \(token)", "X-Region-Code": region.rawValue,
+      "Content-Type": "application/json", "Accept": "application/json",
+    ]
+  }
+
+  static func map(statusCode: Int, errorCode code: String) -> SignInFailure {
+    if statusCode == 403 && code == ConvergedErrorCode.regionMismatch.rawValue {
+      return .regionMismatch
+    }
+    if statusCode == 404 || statusCode == 405 { return .endpointMismatch }
+    if statusCode == 429 || code.contains("RATE_LIMIT") || code.contains("TOO_MANY") {
+      return .tooManyRequests
+    }
+    if code == "INVALID_EMAIL" { return .invalidEmail }
+    if code.contains("EXPIRED") { return .codeExpired }
+    if code.contains("INVALID_EMAIL_CODE") || code.contains("CODE_MISMATCH") { return .invalidCode }
+    return statusCode >= 500 ? .serviceUnavailable : .rejected
+  }
+}
 
 struct BffSendEmailCodeRequest: Encodable, Sendable {
   let email: String
   let homeRegion: RegionCode
+  var storefrontCountryCode: String?
 
   enum CodingKeys: String, CodingKey {
     case email
     case homeRegion = "home_region"
+    case storefrontCountryCode = "storefront_country_code"
   }
 }
 
@@ -27,11 +72,13 @@ struct BffVerifyEmailCodeRequest: Encodable, Sendable {
   let email: String
   let code: String
   let homeRegion: RegionCode
+  var storefrontCountryCode: String?
 
   enum CodingKeys: String, CodingKey {
     case email
     case code
     case homeRegion = "home_region"
+    case storefrontCountryCode = "storefront_country_code"
   }
 }
 
@@ -39,11 +86,13 @@ struct BffAppleSignInRequest: Encodable, Sendable {
   let identityToken: String
   let authorizationCode: String
   let homeRegion: RegionCode
+  var storefrontCountryCode: String?
 
   enum CodingKeys: String, CodingKey {
     case identityToken = "identity_token"
     case authorizationCode = "authorization_code"
     case homeRegion = "home_region"
+    case storefrontCountryCode = "storefront_country_code"
   }
 }
 
@@ -88,17 +137,11 @@ struct BffAuthOutcomeWire: Decodable, Sendable {
     accountIdentifier: String? = nil
   ) -> StoredBffSession {
     StoredBffSession(
-      accountId: account.accountId,
-      displayName: account.displayName,
-      homeRegion: session.homeRegion,
-      tier: account.tier,
-      accessToken: session.accessToken,
-      hmacSigningKey: session.hmacSigningKey,
-      signInMethod: signInMethod,
-      accountIdentifier: accountIdentifier,
-      remainingMc: max(0, account.remainingMc),
-      supportCode: account.supportCode
-    )
+      accountId: account.accountId, displayName: account.displayName,
+      homeRegion: session.homeRegion, tier: account.tier, accessToken: session.accessToken,
+      hmacSigningKey: session.hmacSigningKey, signInMethod: signInMethod,
+      accountIdentifier: accountIdentifier, remainingMc: max(0, account.remainingMc),
+      supportCode: account.supportCode)
   }
 }
 
@@ -152,15 +195,9 @@ struct BffRecommendedFeedItemWire: Decodable, Sendable {
 
   func toPostCardModel(isFavoriteOverride: Bool) -> PostCardModel {
     PostCardModel(
-      postId: postId,
-      title: title,
-      sourceDomain: sourceDomain,
-      sourceUrl: URL(string: sourceUrl),
-      excerpt: excerpt,
-      mediaKind: mediaKind,
-      isSample: isSample,
-      isFavorite: isFavoriteOverride || isFavorite
-    )
+      postId: postId, title: title, sourceDomain: sourceDomain, sourceUrl: URL(string: sourceUrl),
+      excerpt: excerpt, mediaKind: mediaKind, isSample: isSample,
+      isFavorite: isFavoriteOverride || isFavorite)
   }
 }
 
@@ -186,31 +223,18 @@ struct BffCanonicalPostWire: Decodable, Sendable {
   func toCanonicalPost() -> CanonicalPost {
     let mappedUnits = units.map { unit in
       CanonicalUnit(
-        verifiedUnitId: unit.unitId,
-        unitKind: unit.unitKind,
-        authorId: unit.authorId,
-        isAnonymous: unit.isAnonymous,
-        parentId: unit.parentId,
-        lineageDegraded: unit.lineageDegraded,
-        mediaOnlyType: unit.mediaOnlyType,
-        upvotes: unit.upvotes,
-        publishedOffsetHours: unit.publishedOffsetHours,
-        cleanText: unit.cleanText,
-        textSha256: unit.textSha256
-      )
+        verifiedUnitId: unit.unitId, unitKind: unit.unitKind, authorId: unit.authorId,
+        isAnonymous: unit.isAnonymous, parentId: unit.parentId,
+        lineageDegraded: unit.lineageDegraded, mediaOnlyType: unit.mediaOnlyType,
+        upvotes: unit.upvotes, publishedOffsetHours: unit.publishedOffsetHours,
+        cleanText: unit.cleanText, textSha256: unit.textSha256)
     }
     return CanonicalPost(
-      postId: postId,
-      sourceUrl: sourceUrl,
-      sourceDomain: sourceDomain,
-      clientCacheDomain: clientCacheDomain,
-      detectedSourceLang: detectedSourceLang,
+      postId: postId, sourceUrl: sourceUrl, sourceDomain: sourceDomain,
+      clientCacheDomain: clientCacheDomain, detectedSourceLang: detectedSourceLang,
       videoChapter: VideoChapterDescriptor(
-        hasVideo: videoChapter.hasVideo,
-        videoChapterMode: videoChapter.videoChapterMode,
-        detectedAudioLang: videoChapter.detectedAudioLang
-      ),
-      units: mappedUnits
-    )
+        hasVideo: videoChapter.hasVideo, videoChapterMode: videoChapter.videoChapterMode,
+        detectedAudioLang: videoChapter.detectedAudioLang),
+      units: mappedUnits)
   }
 }

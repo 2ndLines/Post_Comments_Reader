@@ -13,12 +13,19 @@ import {
 } from "@pcr/contracts";
 import type { Context, Hono } from "hono";
 import { SessionAuthError } from "../../platform/db/uow.ts";
+import type { DataExportService } from "../erasure/data-export-service.ts";
 import { scrubSecrets } from "../llm-substrate/index.ts";
+import type { CnComplianceComplaintsService } from "../ops-closure/complaints-service.ts";
+import type { FeedbackService } from "../ops-closure/feedback-service.ts";
 import type { ClientAccountService } from "./account-service.ts";
+import type { ClientConfigBundleService } from "./client-config-service.ts";
 import type { ClientContentPort } from "./content-ports.ts";
 import type { DebugPasswordLoginService } from "./debug-password-login.ts";
+import type { DiagnosticsIngestService } from "./diagnostics-ingest-service.ts";
 import type { EmailCodeService } from "./email-code-service.ts";
 import type { SessionAuthService } from "./session-auth.ts";
+import { assertStorefrontMatchesRegion } from "./storefront-region-guard.ts";
+import type { SubscriptionSyncService } from "./subscription-sync-service.ts";
 import {
   type AuthVerifier,
   type AuthenticatedClient,
@@ -39,6 +46,17 @@ export interface ClientGatewayRouteDeps {
   readonly contentPort: ClientContentPort;
   readonly debugPasswordLogin?: DebugPasswordLoginService;
   readonly enableDebugPasswordLogin?: boolean;
+  readonly subscriptionSyncService?: SubscriptionSyncService;
+  readonly feedbackService?: FeedbackService;
+  readonly complaintsService?: CnComplianceComplaintsService;
+  readonly dataExportService?: DataExportService;
+  readonly clientConfigService?: ClientConfigBundleService;
+  readonly diagnosticsIngestService?: DiagnosticsIngestService;
+  readonly verifyHmac?: (
+    c: Context,
+    client: AuthenticatedClient,
+    rawBody: string,
+  ) => Promise<Response | null>;
 }
 
 function makeTraceId(): string {
@@ -152,6 +170,7 @@ async function handleSendEmailCode(c: Context, deps: ClientGatewayRouteDeps): Pr
     return jsonGatewayError(c, 400, "INVALID_PAYLOAD", "Invalid send email code request");
   }
   try {
+    assertStorefrontMatchesRegion(parsed.data.storefront_country_code, deps.regionCode);
     const result = await deps.emailCodeService.sendCode(parsed.data.email, parsed.data.home_region);
     return c.json(result);
   } catch (err) {
@@ -169,6 +188,7 @@ async function handleVerifyEmailCode(c: Context, deps: ClientGatewayRouteDeps): 
     return jsonGatewayError(c, 400, "INVALID_PAYLOAD", "Invalid verify email code request");
   }
   try {
+    assertStorefrontMatchesRegion(parsed.data.storefront_country_code, deps.regionCode);
     const result = await deps.emailCodeService.verifyCode(
       parsed.data.email,
       parsed.data.code,
@@ -190,6 +210,7 @@ async function handleAppleAuth(c: Context, deps: ClientGatewayRouteDeps): Promis
     return jsonGatewayError(c, 400, "INVALID_PAYLOAD", "Invalid Apple sign-in request");
   }
   try {
+    assertStorefrontMatchesRegion(parsed.data.storefront_country_code, deps.regionCode);
     const result = await deps.sessionAuth.signInWithApple({
       identityToken: parsed.data.identity_token,
       authorizationCode: parsed.data.authorization_code,
@@ -339,7 +360,22 @@ export function registerClientGatewayRoutes(app: Hono, deps: ClientGatewayRouteD
   registerV14ClientRoutes(app, {
     regionCode: deps.regionCode,
     authVerifier: deps.authVerifier,
+    sessionAuth: deps.sessionAuth,
     authenticate: (c) => authenticateSameRegion(c, deps.authVerifier, deps.regionCode),
+    extractBearerToken,
     errorJson: (c, status, code, message) => jsonGatewayError(c, status, code, message),
+    ...(deps.verifyHmac !== undefined ? { verifyHmac: deps.verifyHmac } : {}),
+    ...(deps.subscriptionSyncService !== undefined
+      ? { subscriptionSyncService: deps.subscriptionSyncService }
+      : {}),
+    ...(deps.feedbackService !== undefined ? { feedbackService: deps.feedbackService } : {}),
+    ...(deps.complaintsService !== undefined ? { complaintsService: deps.complaintsService } : {}),
+    ...(deps.dataExportService !== undefined ? { dataExportService: deps.dataExportService } : {}),
+    ...(deps.clientConfigService !== undefined
+      ? { clientConfigService: deps.clientConfigService }
+      : {}),
+    ...(deps.diagnosticsIngestService !== undefined
+      ? { diagnosticsIngestService: deps.diagnosticsIngestService }
+      : {}),
   });
 }

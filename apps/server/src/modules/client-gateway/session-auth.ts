@@ -19,6 +19,7 @@ import { verifyActiveSession } from "../erasure/account-erasure-service.ts";
 import { computeRemainingMc } from "../quota/ledger-service.ts";
 import { ensureCurrentBillingPeriod } from "../quota/period-scheduler.ts";
 import { computeNextQuotaResetEpochMs, computeRemainingQuotaPct } from "./quota-display.ts";
+import { assertStorefrontMatchesRegion } from "./storefront-region-guard.ts";
 import { type AuthVerifier, type AuthenticatedClient, ClientGatewayError } from "./types.ts";
 
 export const DEFAULT_SESSION_TTL_HOURS = 168;
@@ -177,6 +178,7 @@ export class SessionAuthService {
     normalizedEmail: string,
     requestedRegion: RegionCode,
     initialTier: TierCode = "FREE",
+    storefrontCountryCode?: string,
   ): Promise<UserRecord> {
     if (requestedRegion !== this.#regionCode) {
       throw new ClientGatewayError(
@@ -185,6 +187,7 @@ export class SessionAuthService {
         `Requested region ${requestedRegion} does not match deployed region ${this.#regionCode}`,
       );
     }
+    assertStorefrontMatchesRegion(storefrontCountryCode, this.#regionCode);
     const emailHash = computeEmailHash(normalizedEmail, this.#emailHashPepper);
     return this.#findOrCreateByIdentityHash({
       identityHash: emailHash,
@@ -198,6 +201,7 @@ export class SessionAuthService {
     readonly identityToken: string;
     readonly authorizationCode: string;
     readonly homeRegion: RegionCode;
+    readonly storefrontCountryCode?: string;
   }): Promise<ClientAuthOutcome> {
     if (input.homeRegion !== this.#regionCode) {
       throw new ClientGatewayError(
@@ -206,6 +210,7 @@ export class SessionAuthService {
         `Requested region ${input.homeRegion} does not match deployed region ${this.#regionCode}`,
       );
     }
+    assertStorefrontMatchesRegion(input.storefrontCountryCode, this.#regionCode);
     if (this.#appleVerifier === undefined) {
       throw new ClientGatewayError(
         503,
@@ -322,6 +327,48 @@ export class SessionAuthService {
     const sessionId = computeSessionIdFromToken(accessToken);
     const revokedAt = new Date(this.#nowMs());
     return this.#db.withTransaction((tx) => tx.revokeSessionById(sessionId, revokedAt));
+  }
+
+  async refreshSession(accessToken: string): Promise<ClientAuthOutcome> {
+    const trimmed = accessToken.trim();
+    if (trimmed.length === 0) {
+      throw new ClientGatewayError(401, "AUTH_REVOKED", "Session token is invalid or revoked");
+    }
+    const nowEpochMs = this.#nowMs();
+    if (!Number.isSafeInteger(nowEpochMs) || nowEpochMs < 0) {
+      throw new ClientGatewayError(503, "SERVICE_UNAVAILABLE", "Invalid server clock timestamp");
+    }
+    const sessionId = computeSessionIdFromToken(trimmed);
+    const session = await this.#verifyRefreshableSession(sessionId, nowEpochMs);
+    const user = await this.#db.withTransaction((tx) => tx.findUserById(session.userId));
+    if (!user || user.status !== "ACTIVE") {
+      throw new ClientGatewayError(401, "AUTH_REVOKED", "Account is suspended or erased");
+    }
+    if (user.homeRegion !== this.#regionCode) {
+      throw new ClientGatewayError(
+        403,
+        "REGION_MISMATCH",
+        `Account region ${user.homeRegion} does not match deployed region ${this.#regionCode}`,
+      );
+    }
+    const revoked = await this.#db.withTransaction((tx) =>
+      tx.revokeSessionById(sessionId, new Date(nowEpochMs)),
+    );
+    if (!revoked) {
+      throw new ClientGatewayError(401, "AUTH_REVOKED", "Session has already been revoked");
+    }
+    return this.issueSessionForUser(user);
+  }
+
+  async #verifyRefreshableSession(sessionId: string, nowEpochMs: number) {
+    try {
+      return await verifyActiveSession(this.#db, sessionId, nowEpochMs);
+    } catch (err) {
+      if (err instanceof SessionAuthError) {
+        throw new ClientGatewayError(401, "AUTH_REVOKED", err.message);
+      }
+      throw new ClientGatewayError(401, "AUTH_REVOKED", "Session is revoked or expired");
+    }
   }
 
   createAuthVerifier(): AuthVerifier {

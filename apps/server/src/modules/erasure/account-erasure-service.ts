@@ -22,6 +22,7 @@ export interface AccountErasureServiceDeps {
   readonly kms: EnvelopeEncryptionService;
   readonly cacheRepo: DualDomainCacheRepository;
   readonly deriveAccountScopeHash?: (userId: string) => string;
+  readonly onAccountErased?: (userId: string) => Promise<void> | void;
   readonly nowMs?: () => number;
 }
 
@@ -80,6 +81,7 @@ export class AccountErasureService {
   readonly #kms: EnvelopeEncryptionService;
   readonly #cacheRepo: DualDomainCacheRepository;
   readonly #deriveAccountScopeHash: ((userId: string) => string) | undefined;
+  readonly #onAccountErased: ((userId: string) => Promise<void> | void) | undefined;
   readonly #nowMs: () => number;
 
   constructor(deps: AccountErasureServiceDeps) {
@@ -87,6 +89,7 @@ export class AccountErasureService {
     this.#kms = deps.kms;
     this.#cacheRepo = deps.cacheRepo;
     this.#deriveAccountScopeHash = deps.deriveAccountScopeHash;
+    this.#onAccountErased = deps.onAccountErased;
     this.#nowMs = deps.nowMs ?? (() => Date.now());
   }
 
@@ -97,6 +100,7 @@ export class AccountErasureService {
     // Immediate in-process cryptographic erasure of cached DEK bytes
     this.#kms.evictUserDek(input.userId);
     this.#kms.evictAccountScopeDek(prep.accountScopeHash);
+    await this.#onAccountErased?.(input.userId);
 
     if (prep.alreadyCompleted) {
       await this.#cacheRepo.purgePrivateAccount(prep.accountScopeHash);

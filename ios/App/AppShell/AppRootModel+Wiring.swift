@@ -4,6 +4,12 @@ import SharedKit
 import SwiftUI
 
 extension AppRootModel {
+  func wireAll(services: AppServiceContainer) {
+    wireCallbacks(services: services, addLinkModel: addLink)
+    connect(gated: siteGated, browser: browser)
+    wireRootObservation()
+  }
+
   func wireCallbacks(services: AppServiceContainer, addLinkModel: AddLinkViewModel) {
     wirePlaybackCallbacks(services: services)
     wireSettingsCallbacks(services: services)
@@ -77,6 +83,17 @@ extension AppRootModel {
     settings.onRefreshRemoteProfile = { [weak self] in
       await self?.syncRemoteProfileOnly()
     }
+    settings.onLoadProductPrices = services.v14.loadStoreProductPrices
+    settings.onUpgradeTier = { [weak self] tier in
+      let message = await services.v14.upgradeSubscription(tier)
+      await self?.syncRemoteProfileOnly()
+      return message
+    }
+    settings.onRestoreStorePurchases = { [weak self] in
+      let message = await services.v14.restoreStorePurchases?() ?? ""
+      await self?.syncRemoteProfileOnly()
+      return message
+    }
     settings.onMeasureStorage = services.measureStorageUsage
     settings.onClearAudioCache = services.clearAudioCache
     settings.onClearLocalData = services.clearLocalData
@@ -92,6 +109,7 @@ extension AppRootModel {
         prefs.targetLanguageCode, prefs.passthroughLanguageCodes, overrideMode)
       await self.nowPlaying.setRate(prefs.defaultRate)
       await self.nowPlaying.setLockScreenPrivacy(prefs.isLockScreenPrivacyEnabled)
+      await services.v14.setShareDiagnosticsEnabled(prefs.isShareDiagnosticsEnabled)
       await self.pushRemotePreferences(
         prefs.targetLanguageCode, prefs.passthroughLanguageCodes, overrideMode,
         self.nowPlaying.preferences)
@@ -230,21 +248,5 @@ extension AppRootModel {
       readingModeRaw: nowPlaying.readingMode.rawValue
     )
     await persistLocalUserPreferences(payload)
-  }
-
-  static func toPerPostOverride(_ mode: ReadingMode) -> PerPostOverride {
-    switch mode {
-    case .auto: return .auto
-    case .translated: return .translatedOnly
-    case .original: return .originalAudio
-    }
-  }
-
-  static func toReadingMode(_ overrideMode: PerPostOverride) -> ReadingMode {
-    switch overrideMode {
-    case .auto: return .auto
-    case .translatedOnly: return .translated
-    case .originalAudio: return .original
-    }
   }
 }

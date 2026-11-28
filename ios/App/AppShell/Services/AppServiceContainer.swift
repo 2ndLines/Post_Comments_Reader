@@ -37,6 +37,7 @@ struct AppServiceContainer {
   let activateLocalUserState: () async -> ActivatedLocalUserState
   let deactivateLocalUserState: () async -> Void
   let persistLocalUserPreferences: (PersistedUserPreferences) async -> Void
+  var v14: AppV14ServiceHooks = .noop
 
   static func makeDevelopmentStub(
     authenticator: any AccountAuthenticating,

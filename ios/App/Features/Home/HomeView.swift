@@ -9,15 +9,21 @@ struct HomeView: View {
   var onNotices: () -> Void = {}
   /// True while the mini player is showing, so the add button sits above it.
   var isMiniPlayerVisible = false
+  /// Offline and runtime service-flag banners displayed at the top of the feed (`IOS-OFF-04..06`).
+  var serviceStatus = HomeServiceStatus()
   @State private var listPassesBottomEdge = true
 
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
       DSColor.background.ignoresSafeArea()
       ScrollView {
-        content
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 120)
+        VStack(alignment: .leading, spacing: 12) {
+          ServiceStatusBannerView(status: serviceStatus)
+          content
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 120)
+        .animation(.easeOut(duration: 0.2), value: serviceStatus)
       }
       .immersiveTopBar { header.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 4) }
       .refreshable { await model.refresh() }
