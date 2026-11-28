@@ -244,7 +244,7 @@ test('task_manifest.json and AGENTS.md context pointers all resolve to existing 
     'scripts/run-worktree-fast-gate.mjs',
     'scripts/precheck-compile.mjs',
     'scripts/referee-unlock-token.mjs',
-    'scripts/harness-upgrade/guard-pre-tool.v3.mjs'
+    'scripts/harness/guard-pre-tool.mjs'
   ];
   for (const rel of requiredDocs) {
     assert.equal(fs.existsSync(path.join(ROOT, rel)), true, `Missing rule doc: ${rel}`);
@@ -256,7 +256,7 @@ function runGuardV3(payload, extraEnv = {}) {
 
   const res = spawnSync(
     process.execPath,
-    [path.join(ROOT, 'scripts/harness-upgrade/guard-pre-tool.v3.mjs')],
+    [path.join(ROOT, 'scripts/harness/guard-pre-tool.mjs')],
     {
       cwd: ROOT,
       input: JSON.stringify(payload),

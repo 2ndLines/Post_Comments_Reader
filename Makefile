@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green harness-verify clean
+.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
@@ -17,6 +17,7 @@ help:
 	@echo "  make testbench-gates         - Run CN & Intl testbench smoke gates"
 	@echo "  make verify-anti-false-green - Enforce @pcr/server coverage floors and mutation/fault-injection canaries"
 	@echo "  make check-contracts         - Validate JSON Schemas, SQL DDL, and OpenAPI structure"
+	@echo "  make guardrails            - Test/architecture guardrails G1-G11 (scripts/verify-test-guardrails.mjs)"
 	@echo "  make lint-redlines           - Scan repository for PRD/SDD architecture & content redline violations"
 	@echo "  make lint                    - Run contracts, redlines, workspace packages/apps lint+typecheck, and iOS SwiftLint/swift-format"
 	@echo "  make generate-ios            - Generate Xcode project from ios/project.yml via XcodeGen"
@@ -89,10 +90,13 @@ lint-testbench:
 	@pnpm --filter @pcr/testbench-web lint && pnpm --filter @pcr/testbench-web typecheck && pnpm --filter @pcr/testbench-web test && pnpm --filter @pcr/testbench-web build
 
 verify-anti-false-green:
-	@node scripts/verify-converged-anti-false-green.mjs
+	@node scripts/harness/verify-anti-false-green.mjs
 
 lint-redlines:
 	@node scripts/lint-redlines.mjs
+
+guardrails:
+	@node scripts/verify-test-guardrails.mjs
 
 generate-ios:
 	@cd ios && xcodegen generate --quiet
@@ -101,7 +105,7 @@ lint-ios:
 	@cd ios && swiftlint lint --strict --quiet
 	@xcrun swift-format lint --strict --recursive ios/SharedKit ios/IngestKit ios/ShareExtension ios/App ios/Tests
 
-lint: check-contracts verify-api-routes lint-redlines lint-packages lint-server lint-admin lint-testbench lint-ios
+lint: check-contracts verify-api-routes lint-redlines guardrails lint-packages lint-server lint-admin lint-testbench lint-ios
 
 test-packages:
 	@pnpm --filter "./packages/*" run test

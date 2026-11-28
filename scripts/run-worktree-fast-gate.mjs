@@ -122,6 +122,7 @@ const redlineArgs = needsFullRedlines
   ? ['scripts/lint-redlines.mjs']
   : ['scripts/lint-redlines.mjs', '--files', stagedFiles.join(',')];
 ok = runStep('Incremental Redlines & Contracts', process.execPath, redlineArgs) && ok;
+ok = runStep('Test & Architecture Guardrails', process.execPath, ['scripts/verify-test-guardrails.mjs']) && ok;
 
 if (checks.has('packages') && fs.existsSync(path.join(ROOT, 'packages/contracts/package.json'))) {
   ok = runStep('Packages Lint', 'pnpm', ['--filter', './packages/*', 'run', 'lint']) && ok;

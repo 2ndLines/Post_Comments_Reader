@@ -20,6 +20,7 @@ jobs:
           node scripts/lint-redlines.mjs
           node --test scripts/check-workspace-deps.test.mjs
           node --test scripts/check-harness-rules.test.mjs
+          node scripts/verify-test-guardrails.mjs
 
   converged-monorepo-verify:
     name: Converged Packages, Server, Admin Web & Testbench Gates
@@ -47,7 +48,7 @@ jobs:
         run: |
           APP_ENV=local pnpm testbench gates --region cn --suite smoke
           APP_ENV=local pnpm testbench gates --region intl --suite smoke
-          node scripts/verify-converged-anti-false-green.mjs --scope all
+          node scripts/harness/verify-anti-false-green.mjs --scope all
       - name: Run Golden Evaluation & FFmpeg Acoustic Gate
         run: node --experimental-transform-types --no-warnings eval/run_eval.mjs
 

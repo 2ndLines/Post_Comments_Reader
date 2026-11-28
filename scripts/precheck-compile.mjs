@@ -103,6 +103,7 @@ if (dryRun) {
 }
 
 let ok = true;
+ok = runStep('Test & Architecture Guardrails', process.execPath, ['scripts/verify-test-guardrails.mjs']) && ok;
 const existingDirty = dirty.filter((f) => fs.existsSync(path.join(ROOT, f)));
 if (existingDirty.length > 0) {
   const fullRedline = existingDirty.some(

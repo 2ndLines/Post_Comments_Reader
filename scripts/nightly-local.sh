@@ -61,6 +61,7 @@ notify() {
 cd "$REPO_ROOT" || exit 1
 echo "[nightly] repo=$REPO_ROOT head=$(git rev-parse --short HEAD) dirty=$(git status --porcelain | wc -l | tr -d ' ')" >>"$LOG"
 
+run_step "guardrails" node scripts/verify-test-guardrails.mjs
 run_step "full-gate" node scripts/harness/run-gate.mjs --suite all
 
 if ensure_docker; then

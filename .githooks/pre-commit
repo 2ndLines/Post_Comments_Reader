@@ -1,6 +1,19 @@
 #!/bin/sh
 set -e
 REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+# Guardrails G1-G11 (< 1 s) run before any heavier gate, in both repo and worktree mode.
+echo "[Harness Pre-Commit] Test & architecture guardrails..."
+node scripts/verify-test-guardrails.mjs
+
+# Exported server API or route contracts changed: eval/*.mjs consumers are invisible to tsc,
+# so run the golden eval (about 1 s) to catch stale imports / signing schemes.
+if git diff --cached --name-only | grep -Eq '^(apps/server/src/index\.ts|apps/server/src/entry/|packages/contracts/src/)'; then
+  echo "[Harness Pre-Commit] Server exports or route contracts changed -> golden eval consumers..."
+  node --experimental-transform-types --no-warnings eval/run_eval.mjs >/dev/null
+fi
+
 if [ -f "$REPO_ROOT/.git" ]; then
   echo "[Harness Pre-Commit: Worktree Fast Gate] Running static redlines and simulator-free compile checks..."
   exec node "$REPO_ROOT/scripts/run-worktree-fast-gate.mjs"

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Require a Mutation-Proof trailer when a commit changes a high-risk guard implementation
+# (billing ledger, storage/locks, auth & request signing, erasure, SSRF, integrity).
+# A green test only protects a guard if it fails once the guard is removed; record that proof:
+#   Mutation-Proof: drop FOR UPDATE in lockQuotaBalance -> 3 postgres contract cases fail
+#   Mutation-Proof: n/a (<why no guard behaviour changed, e.g. rename / comment only>)
+set -e
+MSG_FILE="$1"
+
+HIGH_RISK='^(apps/server/src/modules/quota/|apps/server/src/platform/db/|apps/server/src/platform/kms/|apps/server/src/platform/redis/(nonce-store|rate-limit)\.ts|apps/server/src/modules/erasure/|apps/server/src/modules/client-gateway/(session-auth|subscription-sync-service)\.ts|apps/server/src/modules/admin/(passkey-auth|permissions|recovery-codes)\.ts|apps/server/src/entry/bff\.ts|ios/App/AudioEngine/(RequestHmacSigner|RegionalSecurityAndAuth|IntegrityAssertionGate|EncryptedAudioCacheStore)\.swift|ios/ShareExtension/Core/(OutboundURLSecurityValidator|IPAddressClassifier|NWConnectionPinnedTransport|BoundedHTTPTransport)\.swift|ios/SharedKit/Security/)'
+
+CHANGED="$(git diff --cached --name-only --diff-filter=ACMR | grep -E "$HIGH_RISK" || true)"
+[ -z "$CHANGED" ] && exit 0
+
+if grep -Eq '^Mutation-Proof: .{8,}' "$MSG_FILE"; then
+  exit 0
+fi
+
+echo "[Harness commit-msg] High-risk guard code changed:" >&2
+echo "$CHANGED" | sed 's/^/    /' >&2
+echo "Add a trailer naming the mutation that makes a test fail, e.g." >&2
+echo "    Mutation-Proof: drop FOR UPDATE in lockQuotaBalance -> 3 postgres contract cases fail" >&2
+echo "or explain why none applies:" >&2
+echo "    Mutation-Proof: n/a (rename only, no guard behaviour changed)" >&2
+exit 1
