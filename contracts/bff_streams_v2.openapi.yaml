@@ -1,11 +1,13 @@
 openapi: 3.1.0
 info:
-  title: Post&Comments Reader Regional BFF Streaming API
-  version: 2.6.0
+  title: "Post&Comments Reader Regional BFF Streaming API [DEPRECATED — superseded by converged-v3.openapi.json]"
+  version: 2.6.0-deprecated
+  x-deprecated: true
   description: >
-    Authoritative BFF streaming orchestration contract (PRD v2.5 / SDD v2.6).
-    Strictly prohibits free-text prompt fields and enforces Home-Region binding,
-    HMAC replay protection, and Same-Lang zero-comment-body SSE emission.
+    DEPRECATED legacy v2 BFF contract (PRD v2.5 / SDD v2.6).
+    All active client/server v3 endpoints and SSE payloads live in the sole authoritative
+    contract: packages/contracts/generated/converged-v3.openapi.json.
+    Strictly enforces Home-Region binding, HMAC replay protection, and Same-Lang zero-comment-body SSE emission.
 servers:
   - url: https://cn-edge.reader.internal
     description: China Mainland Compliance Region (CN-Region)

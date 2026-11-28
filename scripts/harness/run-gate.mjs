@@ -591,6 +591,22 @@ if (suites.has('ios') && fs.existsSync(iosProjectYml)) {
   }
 }
 
+const needsApiRouteAlignment =
+  suites.has('packages') ||
+  suites.has('server') ||
+  suites.has('admin-web-v2') ||
+  suites.has('testbench') ||
+  suites.has('ios');
+if (needsApiRouteAlignment && fs.existsSync(path.join(ROOT, 'scripts/verify-api-route-alignment.mjs'))) {
+  allPassed =
+    runStep(
+      'API Route Alignment & Real-Process Smoke',
+      process.execPath,
+      ['scripts/verify-api-route-alignment.mjs'],
+      ROOT
+    ) && allPassed;
+}
+
 if (suites.has('eval') && fs.existsSync(path.join(ROOT, 'eval/run_eval.mjs'))) {
   allPassed =
     runStep(

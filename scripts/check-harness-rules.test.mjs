@@ -8,9 +8,15 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+const DEFAULT_MISSING_REFEREE_TOKEN = path.join(os.tmpdir(), 'pcr-test-nonexistent-referee-token.json');
+
 function buildSanitizedEnv(extraEnv = {}) {
   const { PCR_ALLOW_REFEREE_EDIT: _allow, PCR_AGENT_ROLE: _role, ...baseEnv } = process.env;
-  return { ...baseEnv, ...extraEnv };
+  return {
+    ...baseEnv,
+    PCR_REFEREE_TOKEN_PATH_OVERRIDE: DEFAULT_MISSING_REFEREE_TOKEN,
+    ...extraEnv
+  };
 }
 
 function runGuard(payload, extraEnv = {}) {
