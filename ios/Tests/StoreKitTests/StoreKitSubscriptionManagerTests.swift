@@ -9,9 +9,11 @@ import Testing
 /// session (Config/PCRProducts.storekit). No App Store account or network is involved.
 /// Serialized: `SKTestSession` mutates process-wide StoreKit state.
 ///
-/// Not covered here: a successful `Product.purchase()` and Ask-to-Buy. In the app-hosted
-/// test bundle the call never returns (observed on the iOS 27.2 simulator), so those paths
-/// stay on the manual/device checklist until purchase moves to `purchase(confirmIn:)`.
+/// Not covered here: anything that calls `Product.purchase()` (success, Ask-to-Buy, injected
+/// purchase errors). In the app-hosted test bundle the call can block indefinitely (observed
+/// on the iOS 27.2 simulator; an injected error only wins the race when the system is idle),
+/// so those paths stay on the manual/device checklist until purchase moves to
+/// `purchase(confirmIn:)`.
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct StoreKitSubscriptionManagerTests {
   private static let configurationName = "PCRProducts"
@@ -27,7 +29,6 @@ struct StoreKitSubscriptionManagerTests {
     session.clearTransactions()
     session.disableDialogs = true
     session.askToBuyEnabled = false
-    try await session.setSimulatedError(nil, forAPI: .purchase)
     return session
   }
 
@@ -40,23 +41,19 @@ struct StoreKitSubscriptionManagerTests {
     #expect(prices[.pro]?.contains("9.99") == true)
   }
 
-  @Test func `purchase propagates a simulated StoreKit purchase failure`() async throws {
-    let session = try await Self.makeSession()
-    try await session.setSimulatedError(.generic(.unknown), forAPI: .purchase)
-
-    await #expect(throws: (any Error).self) {
-      _ = try await SystemStoreKitSubscriptionManager().purchase(tier: .plus)
-    }
-  }
-
   @Test func `transactionUpdates yields purchases made outside the app`() async throws {
     let session = try await Self.makeSession()
     let stream = SystemStoreKitSubscriptionManager().transactionUpdates()
+    // The manager subscribes to Transaction.updates inside its own Task. Start consuming
+    // first and give that subscription time to attach, otherwise a busy simulator emits
+    // the update before anyone is listening and it is never redelivered.
+    let consumer = Task { await Self.firstElement(of: stream, timeoutSec: 15) }
+    try await Task.sleep(for: .seconds(1))
 
     try await session.buyProduct(identifier: StoreKitProductCatalog.proMonthly)
 
-    let first = await Self.firstElement(of: stream, timeoutSec: 10)
-    let update = try #require(first, "expected a Transaction.updates event within 10s")
+    let first = await consumer.value
+    let update = try #require(first, "expected a Transaction.updates event within 15s")
     #expect(update.productId == StoreKitProductCatalog.proMonthly)
     #expect(update.tier == .pro)
   }

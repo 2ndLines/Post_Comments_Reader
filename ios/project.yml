@@ -233,6 +233,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.app
+        PRODUCT_MODULE_NAME: PostCommentsReader
         GENERATE_INFOPLIST_FILE: YES
         DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
         ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -330,6 +331,64 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
 
+  # Intl-hosted twins of the CN-hosted unit-test targets: same sources, run inside
+  # PostCommentsReaderIntl (Firebase linked, Global-Region bundle config).
+  SharedKitTestsIntl:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/SharedKitTests
+    dependencies:
+      - target: SharedKit
+      - target: IngestKit
+      - target: PostCommentsReaderIntl
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.SharedKitTestsIntl
+        GENERATE_INFOPLIST_FILE: YES
+
+  AudioEngineTestsIntl:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/AudioEngineTests
+    dependencies:
+      - target: SharedKit
+      - target: PostCommentsReaderIntl
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.AudioEngineTestsIntl
+        GENERATE_INFOPLIST_FILE: YES
+
+  FeaturesTestsIntl:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/FeaturesTests
+    dependencies:
+      - target: SharedKit
+      - target: PostCommentsReaderIntl
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.FeaturesTestsIntl
+        GENERATE_INFOPLIST_FILE: YES
+
+  StoreKitTestsIntl:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/StoreKitTests
+      - path: Config/PCRProducts.storekit
+        buildPhase: resources
+    dependencies:
+      - target: SharedKit
+      - target: PostCommentsReaderIntl
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.StoreKitTestsIntl
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
+
   PostCommentsReaderUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -377,9 +436,19 @@ schemes:
         PostCommentsShareExtensionIntl: all
         PostCommentsReaderIntl: all
         IngestKitTests: [test]
+        SharedKitTestsIntl: [test]
+        AudioEngineTestsIntl: [test]
+        FeaturesTestsIntl: [test]
+        StoreKitTestsIntl: [test]
     test:
       targets:
         - IngestKitTests
+        - SharedKitTestsIntl
+        - AudioEngineTestsIntl
+        - FeaturesTestsIntl
+        - StoreKitTestsIntl
+    run:
+      storeKitConfiguration: Config/PCRProducts.storekit
 
   PostCommentsReaderUITests:
     build:
