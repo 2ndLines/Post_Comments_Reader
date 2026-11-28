@@ -14,6 +14,9 @@ struct NowPlayingView: View {
   let onOpenOriginal: () -> Void
   /// The original page opens over the player, so closing it returns here.
   @ObservedObject var browser: InAppBrowserModel
+  var regionCode: RegionCode = RegionBundleProfile.resolveHomeRegion()
+  var onSubmitComplaint: ComplaintSubmitHandler?
+  var onLoadComplaints: (@Sendable () async throws -> [ClientComplaintRecord])?
   /// One sheet at a time over the player: playback options or the playlist.
   @State private var activeSheet: PlayerSheet?
 
@@ -116,7 +119,14 @@ struct NowPlayingView: View {
     .sheet(item: $activeSheet) { sheet in
       switch sheet {
       case .options:
-        PlaybackOptionsView(model: model, onClose: { activeSheet = nil })
+        PlaybackOptionsView(
+          model: model,
+          onClose: { activeSheet = nil },
+          regionCode: regionCode,
+          currentTaskId: model.display.postId,
+          onSubmitComplaint: onSubmitComplaint,
+          onLoadComplaints: onLoadComplaints
+        )
       case .playlist:
         PlaylistView(
           model: playlist, currentPostId: model.activePostId,

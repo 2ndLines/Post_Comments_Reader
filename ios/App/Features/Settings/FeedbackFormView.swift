@@ -20,6 +20,7 @@ struct FeedbackFormView: View {
       }
       .buttonStyle(.ds(.primary))
       .disabled(!model.canSubmit)
+      .accessibilityIdentifier("feedback.submitButton")
     }
   }
 
@@ -60,6 +61,7 @@ struct FeedbackFormView: View {
           .padding(.horizontal, 12)
           .padding(.vertical, 8)
           .scrollContentBackground(.hidden)
+          .accessibilityIdentifier("feedback.contentEditor")
       }
     }
   }
@@ -109,6 +111,7 @@ struct FeedbackFormView: View {
         .dsText(.secondary)
         .foregroundStyle(DSColor.primary)
         .padding(.horizontal, 4)
+        .accessibilityIdentifier("feedback.receiptLabel")
     }
   }
 }

@@ -97,6 +97,23 @@ extension AppRootModel {
     }
   }
 
+  func recentFeedbackTaskIds() -> [String] {
+    var ordered: [String] = []
+    let appendUnique: (String?) -> Void = { raw in
+      guard let id = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+        !id.isEmpty, !ordered.contains(id)
+      else { return }
+      ordered.append(id)
+    }
+    appendUnique(nowPlaying.activePostId)
+    for item in playlist.items { appendUnique(item.postId) }
+    for item in home.posts where !item.isSample { appendUnique(item.postId) }
+    if ordered.isEmpty {
+      for item in home.posts { appendUnique(item.postId) }
+    }
+    return Array(ordered.prefix(5))
+  }
+
   static func toPerPostOverride(_ mode: ReadingMode) -> PerPostOverride {
     switch mode {
     case .auto: return .auto

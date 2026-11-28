@@ -91,6 +91,7 @@ struct SubscriptionView: View {
           .foregroundStyle(clampedPct == 0 ? DSColor.statusWarningFg : DSColor.primary)
         Text(QuotaDisplayFormatter.remainingSummaryText(remainingQuotaPct: clampedPct))
           .dsText(.body).fontWeight(.medium).foregroundStyle(DSColor.foreground)
+          .accessibilityIdentifier("subscription.remainingQuotaPctLabel")
       }
       ProgressView(value: Double(clampedPct), total: 100.0)
         .tint(clampedPct == 0 ? DSColor.statusWarningFg : DSColor.primary)

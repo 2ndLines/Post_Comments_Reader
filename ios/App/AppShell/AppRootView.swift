@@ -10,20 +10,19 @@ struct AppRootView: View {
 
   var body: some View {
     Group {
-      switch model.phase {
-      case .none:
-        DSColor.background.ignoresSafeArea()
-      case .some(let phase) where phase.isSignedIn:
-        mainInterface
-      case .some:
-        AuthFlowView(model: model.signIn).id(language)
-      }
-    }
-    .overlay {
       if model.isForceUpgradeRequired {
         ForceUpgradeOverlayView(
           appStoreURL: model.forceUpgradeAppStoreURL ?? ForceUpgradeOverlayView.fallbackAppStoreURL
         )
+      } else {
+        switch model.phase {
+        case .none:
+          DSColor.background.ignoresSafeArea()
+        case .some(let phase) where phase.isSignedIn:
+          mainInterface
+        case .some:
+          AuthFlowView(model: model.signIn).id(language)
+        }
       }
     }
     .alert(
@@ -109,12 +108,17 @@ struct AppRootView: View {
     }
   }
 
-  @ViewBuilder private var settingsCoverView: some View {
-    if let section = model.pendingSettingsSection {
-      SettingsSectionCoverView(section: section, model: model.settings, v14Hooks: model.v14)
-    } else {
-      SettingsView(model: model.settings, onClose: { model.cover = nil }, v14Hooks: model.v14)
-    }
+  private var settingsCoverView: some View {
+    SettingsView(
+      model: model.settings,
+      onClose: {
+        model.pendingSettingsSection = nil
+        model.cover = nil
+      },
+      v14Hooks: model.v14,
+      initialSection: model.pendingSettingsSection,
+      recentTaskIds: model.recentFeedbackTaskIds()
+    )
   }
 
   private var coverBinding: Binding<RootCover?> {
@@ -145,7 +149,8 @@ struct AppRootView: View {
   }
 
   private var nowPlayingView: some View {
-    NowPlayingView(
+    let activeRegion = model.settings.summary?.homeRegion ?? RegionBundleProfile.resolveHomeRegion()
+    return NowPlayingView(
       model: model.nowPlaying,
       postTitle: model.postTitle(forPostId: model.nowPlaying.activePostId),
       postBody: model.postBody(forPostId: model.nowPlaying.activePostId),
@@ -153,7 +158,17 @@ struct AppRootView: View {
       onClose: { model.sheet = nil }, playlist: model.playlist,
       onPlayPost: { card in Task { await model.home.playNow(card) } },
       onAddLink: { model.sheet = .addLink },
-      onOpenOriginal: { model.openOriginalOfPlayingPost() }, browser: model.browser)
+      onOpenOriginal: { model.openOriginalOfPlayingPost() }, browser: model.browser,
+      regionCode: activeRegion,
+      onSubmitComplaint: model.v14.complaintService.map { svc in
+        { category, taskId, description in
+          try await svc.submitComplaint(
+            category: category, taskId: taskId, description: description)
+        }
+      },
+      onLoadComplaints: model.v14.complaintService.map { svc in
+        { try await svc.listComplaints() }
+      })
   }
 
   @ViewBuilder private func sheetContent(_ sheet: RootSheet) -> some View {
@@ -172,22 +187,13 @@ struct AppRootView: View {
         onClose: close,
         onSelectNotice: { notice in Task { await model.handleNoticeTap(notice) } }
       )
-    case .addLink: AddLinkView(model: model.addLink, onClose: close)
-    }
-  }
-}
-
-private struct SettingsSectionCoverView: View {
-  let section: SettingsSection
-  @ObservedObject var model: SettingsViewModel
-  var v14Hooks: AppV14ServiceHooks = .noop
-
-  var body: some View {
-    NavigationStack {
-      SettingsPages.page(for: section, model: model, v14Hooks: v14Hooks)
-    }
-    .sheet(item: $model.activeDocument) { document in
-      SettingsDocumentSheet(document: document) { model.activeDocument = nil }
+    case .addLink:
+      AddLinkView(
+        model: model.addLink,
+        onClose: {
+          if model.sheet == .addLink { model.sheet = nil }
+        }
+      )
     }
   }
 }

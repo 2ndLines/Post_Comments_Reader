@@ -25,9 +25,9 @@ struct HomeView: View {
         .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 120)
         .animation(.easeOut(duration: 0.2), value: serviceStatus)
       }
+      .accessibilityIdentifier("home.scrollView")
       .immersiveTopBar { header.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 4) }
       .refreshable { await model.refresh() }
-      .accessibilityIdentifier("home.scrollView")
       .modifier(
         BottomOverflowReader(contentBottomPaddingPt: 120, isOverflowing: $listPassesBottomEdge)
       )

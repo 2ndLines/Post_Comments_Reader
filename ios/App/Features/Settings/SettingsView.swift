@@ -6,9 +6,25 @@ struct SettingsView: View {
   @ObservedObject var model: SettingsViewModel
   let onClose: () -> Void
   var v14Hooks: AppV14ServiceHooks = .noop
+  var recentTaskIds: [String] = []
+  @State private var path: [SettingsSection]
+
+  init(
+    model: SettingsViewModel,
+    onClose: @escaping () -> Void,
+    v14Hooks: AppV14ServiceHooks = .noop,
+    initialSection: SettingsSection? = nil,
+    recentTaskIds: [String] = []
+  ) {
+    self.model = model
+    self.onClose = onClose
+    self.v14Hooks = v14Hooks
+    self.recentTaskIds = recentTaskIds
+    _path = State(initialValue: initialSection.map { [$0] } ?? [])
+  }
 
   var body: some View {
-    NavigationStack {
+    NavigationStack(path: $path) {
       SettingsPage(title: SettingsCopy.title, onBack: onClose) {
         VStack(spacing: 10) {
           link(.account) { accountCard }
@@ -46,7 +62,8 @@ struct SettingsView: View {
         }
       }
       .navigationDestination(for: SettingsSection.self) {
-        SettingsPages.page(for: $0, model: model, v14Hooks: v14Hooks)
+        SettingsPages.page(
+          for: $0, model: model, v14Hooks: v14Hooks, recentTaskIds: recentTaskIds)
       }
     }
     .task {

@@ -202,6 +202,7 @@ struct DataExportSheet: View {
         }
         .buttonStyle(.ds(.primary))
         .disabled(viewModel.isDownloading)
+        .accessibilityIdentifier("dataExport.downloadButton")
       }
       Button {
         Task { await viewModel.requestNewExport() }
@@ -214,6 +215,7 @@ struct DataExportSheet: View {
       }
       .buttonStyle(.ds(viewModel.isExportReadyForDownload ? .secondary : .primary))
       .disabled(viewModel.isLoading || viewModel.record?.status == .pending)
+      .accessibilityIdentifier("dataExport.requestButton")
     }
   }
 

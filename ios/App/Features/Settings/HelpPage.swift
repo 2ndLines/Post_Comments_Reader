@@ -86,6 +86,7 @@ struct HelpPage: View {
             copiedSupportNotice = true
           }
         }
+        .accessibilityIdentifier("help.supportCodeRow")
       }
     }
   }
@@ -147,6 +148,7 @@ struct HelpPage: View {
         )
       }
       .buttonStyle(.plain)
+      .accessibilityIdentifier("help.feedbackRow")
     }
   }
 

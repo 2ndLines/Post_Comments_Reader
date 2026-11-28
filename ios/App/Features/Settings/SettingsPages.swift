@@ -4,10 +4,8 @@ import SwiftUI
 enum SettingsPages {
   @MainActor @ViewBuilder static func page(
     for section: SettingsSection, model: SettingsViewModel,
-    v14Hooks: AppV14ServiceHooks = .noop
-  )
-    -> some View
-  {
+    v14Hooks: AppV14ServiceHooks = .noop, recentTaskIds: [String] = []
+  ) -> some View {
     switch section {
     case .account: AccountPage(model: model)
     case .subscription:
@@ -26,12 +24,14 @@ enum SettingsPages {
     case .appLanguage: AppLanguagePage(model: model)
     case .appearance: AppearancePage(model: model)
     case .security, .storage, .help, .about:
-      privacyAndSupportPage(for: section, model: model, v14Hooks: v14Hooks)
+      privacyAndSupportPage(
+        for: section, model: model, v14Hooks: v14Hooks, recentTaskIds: recentTaskIds)
     }
   }
 
   @MainActor @ViewBuilder private static func privacyAndSupportPage(
-    for section: SettingsSection, model: SettingsViewModel, v14Hooks: AppV14ServiceHooks
+    for section: SettingsSection, model: SettingsViewModel, v14Hooks: AppV14ServiceHooks,
+    recentTaskIds: [String]
   ) -> some View {
     switch section {
     case .security:
@@ -43,6 +43,7 @@ enum SettingsPages {
     case .help:
       HelpPage(
         model: model,
+        recentTaskIdsProvider: { recentTaskIds },
         onSubmitFeedback: v14Hooks.feedbackService.map { svc in
           { draft in
             try await svc.submitFeedback(

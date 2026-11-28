@@ -4,7 +4,8 @@ import XCTest
 enum UITestLauncher {
   static func launch(
     signedIn: Bool,
-    skipOnboarding: Bool = true
+    skipOnboarding: Bool = true,
+    extraArguments: [String] = []
   ) -> XCUIApplication {
     let app = XCUIApplication()
     var arguments = ["--uitest"]
@@ -14,6 +15,7 @@ enum UITestLauncher {
     if skipOnboarding {
       arguments.append("--uitest-skip-onboarding")
     }
+    arguments.append(contentsOf: extraArguments)
     app.launchArguments = arguments
     app.launch()
     return app

@@ -92,8 +92,8 @@ final class SettingsViewModel: ObservableObject {
     onOpenDocument(document)
   }
   func loadAccount() async {
-    await onRefreshRemoteProfile()
     if case .signedIn(let account) = await account.currentPhase() { summary = account }
+    await onRefreshRemoteProfile()
   }
   func loadStoreProductPrices() async {
     let loaded = await onLoadProductPrices()

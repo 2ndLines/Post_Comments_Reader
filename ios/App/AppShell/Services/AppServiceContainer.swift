@@ -97,15 +97,7 @@ struct AppServiceContainer {
   #if DEBUG
     /// Deterministic local service graph used exclusively when launched with `--uitest`.
     static func makeUITestStub(arguments: [String]) -> AppServiceContainer {
-      let skipOnboarding = arguments.contains("--uitest-skip-onboarding")
-      OnboardingState.hasCompleted = skipOnboarding
-      let isSignedIn = arguments.contains("--uitest-signed-in")
-      let authenticator = DevelopmentAccountAuthenticator(initialSignedIn: isSignedIn)
-      return makeDevelopmentStub(
-        authenticator: authenticator,
-        epochMsProvider: systemEpochMs,
-        initialFavorites: StubPostLibrary.defaultFavorites
-      )
+      makeUITestV14Container(arguments: arguments)
     }
   #endif
 }
