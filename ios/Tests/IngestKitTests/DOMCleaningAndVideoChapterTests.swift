@@ -108,10 +108,10 @@ struct DOMCleaningAndVideoChapterTests {
 
     let mainPost = post.units[0]
     #expect(mainPost.unitKind == .postBody)
-    #expect(mainPost.cleanText == "主帖文本 &amp; 标签 &lt;script&gt;")
+    #expect(mainPost.cleanText == "主帖文本 & 标签 <script>")
     #expect(
       mainPost.textSha256
-        == DeterministicTextCleaner.computeUnitSha256(
+        == CanonicalSpecV2.computeUnitHashV2(
           unitId: "u_post_main", authorId: "op_1", cleanText: mainPost.cleanText)
     )
 
@@ -218,7 +218,7 @@ struct DOMCleaningAndVideoChapterTests {
     #expect(asrResult.retainedOriginalAudioURL == dashAudioUrl)
     let unit = try #require(asrResult.transcriptUnit)
     #expect(unit.unitKind == .videoTranscript)
-    #expect(unit.cleanText == "Foreign speech &lt;break&gt; transcript")
+    #expect(unit.cleanText == "Foreign speech <break> transcript")
     #expect(unit.textSha256.count == 64)
     let asrCalls = await asrMock.invocationCount
     #expect(asrCalls == 1)

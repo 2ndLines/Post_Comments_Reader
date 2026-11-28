@@ -86,7 +86,7 @@ public actor IntegrityAssertionGate {
       throw AudioEngineError.integrityViolation(postId: postId, unitId: unitId)
     }
 
-    let recomputed = DeterministicTextCleaner.computeUnitSha256(
+    let recomputed = CanonicalSpecV2.computeUnitHashV2(
       unitId: unit.unitId,
       authorId: unit.authorId,
       cleanText: unit.cleanText

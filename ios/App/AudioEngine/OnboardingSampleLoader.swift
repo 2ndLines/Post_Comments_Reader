@@ -163,7 +163,7 @@ public actor OnboardingSampleLoader {
 
   private func verifyUnitsIntegrity(postId: String, units: [CanonicalUnitWire]) throws {
     for unit in units {
-      let computed = DeterministicTextCleaner.computeUnitSha256(
+      let computed = CanonicalSpecV2.computeUnitHashV2(
         unitId: unit.unitId,
         authorId: unit.authorId,
         cleanText: unit.cleanText

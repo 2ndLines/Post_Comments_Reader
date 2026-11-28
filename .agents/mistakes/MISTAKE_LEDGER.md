@@ -39,3 +39,4 @@
 | `HARNESS_SELF_TEST_ON_STALE_COPY` | 1 | `FIXED` | 守卫自测运行的是 `scripts/harness-upgrade/` 下的暂存副本，真正生效的守卫与副本一旦不一致，自测仍然全绿。 | 自测直接调用 `scripts/harness/guard-pre-tool.mjs`，删除副本；同一逻辑不保留第二份拷贝。 |
 | `STATIC_REVIEW_WITHOUT_EVIDENCE` | 2 | `ACTIVE` | 只凭 grep 与文件名下“无覆盖率门禁”“状态机无测试”的结论，实测后均不成立（已有 V8 覆盖率下限；状态机覆盖率 94.8%）。 | 评审结论标注“实测”或“推断”；覆盖类结论以 `make coverage-*` 或实际运行为准。 |
 | `SHELL_ZSH_GLOB_WORDSPLIT` | 3 | `ACTIVE` | zsh 下未加引号的 `--include=*.swift` 触发 no matches 而中止命令，未加引号的变量不按空格拆分，导致统计结果全错。 | 通配参数加引号；依赖词拆分的循环改用 `bash -c`。 |
+| `TESTED_HELPER_NOT_PRODUCTION_PATH` | 1 | `ENFORCED_BY_CHECK`（删除旧实现 + 生产路径黄金向量用例） | 黄金向量只测 `CanonicalSpecV2` 辅助函数本身；生产路径（`CanonicalUnit` 构造、canonical 校验、`IntegrityAssertionGate`）仍用旧的 `id||author||text` 摘要与转义式清洗，服务端下发的每篇帖子在端上完整性校验失败（播报生成失败、正文与评论不显示）。组件测试的模拟服务端用同一旧函数造数据，客户端与替身“一起错”而恒绿。 | 规范算法只保留一份实现，旧实现直接删除（编译期阻断回退）；黄金向量须经生产入口断言；替身构造数据须使用经黄金向量验证的同一规范函数或固定向量值。 |

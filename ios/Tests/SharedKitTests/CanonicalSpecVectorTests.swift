@@ -33,6 +33,22 @@ struct CanonicalSpecVectorTests {
     return try JSONDecoder().decode(CanonicalGoldenSuite.self, from: data)
   }
 
+  /// Guards the production path, not just the helper: `CanonicalUnit(rawText:)` is what the app
+  /// uses to build units, and it once used a legacy `id||author||text` hash while the helper test
+  /// stayed green, so every server-signed post failed integrity on device.
+  @Test func `Production CanonicalUnit init yields the spec clean text and hash for every vector`()
+    throws
+  {
+    let suite = try Self.loadGoldenSuite()
+    for vector in suite.vectors {
+      let unit = CanonicalUnit(
+        unitId: vector.unitId, unitKind: .comment, authorId: vector.authorId,
+        isAnonymous: false, parentId: nil, rawText: vector.rawText)
+      #expect(unit.cleanText == vector.expectedClean, "Clean mismatch for vector \(vector.id)")
+      #expect(unit.textSha256 == vector.expectedHash, "Hash mismatch for vector \(vector.id)")
+    }
+  }
+
   @Test func `Swift CanonicalSpecV2 matches every shared golden vector byte-for-byte`() throws {
     let suite = try Self.loadGoldenSuite()
     #expect(suite.specVersion == "2.0.0")

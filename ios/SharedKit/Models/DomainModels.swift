@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 public enum RegionCode: String, Codable, Sendable, Equatable {
@@ -112,9 +111,11 @@ public struct CanonicalUnit: Codable, Sendable, Equatable {
     self.mediaOnlyType = mediaOnlyType
     self.upvotes = upvotes
     self.publishedOffsetHours = max(0.0, publishedOffsetHours)
-    let cleaned = DeterministicTextCleaner.clean(rawText)
+    // packages/canonical-spec/SPEC.md v2: the server recomputes exactly this clean text and
+    // length-prefixed hash, so any other cleaner/hash breaks every integrity check.
+    let cleaned = CanonicalSpecV2.cleanCanonicalText(rawText)
     self.cleanText = cleaned
-    self.textSha256 = DeterministicTextCleaner.computeUnitSha256(
+    self.textSha256 = CanonicalSpecV2.computeUnitHashV2(
       unitId: unitId,
       authorId: authorId,
       cleanText: cleaned
@@ -209,35 +210,5 @@ public struct CanonicalPost: Codable, Sendable, Equatable {
     self.detectedSourceLang = detectedSourceLang
     self.videoChapter = videoChapter
     self.units = units
-  }
-}
-
-public enum DeterministicTextCleaner {
-  public static func clean(_ raw: String) -> String {
-    var scalars = String.UnicodeScalarView()
-    scalars.reserveCapacity(raw.unicodeScalars.count)
-    for scalar in raw.unicodeScalars {
-      let val = scalar.value
-      let isAsciiCtrl = (val < 0x20 && val != 0x09 && val != 0x0A) || val == 0x7F
-      let isZeroWidth = (0x200B...0x200F).contains(val) || val == 0xFEFF
-      let isBidiOverride = (0x202A...0x202E).contains(val) || (0x2066...0x2069).contains(val)
-      if isAsciiCtrl || isZeroWidth || isBidiOverride {
-        continue
-      }
-      scalars.append(scalar)
-    }
-    var result = String(scalars)
-    result = result.replacingOccurrences(of: "&", with: "&amp;")
-    result = result.replacingOccurrences(of: "<", with: "&lt;")
-    result = result.replacingOccurrences(of: ">", with: "&gt;")
-    return result
-  }
-
-  public static func computeUnitSha256(unitId: String, authorId: String, cleanText: String)
-    -> String
-  {
-    let payload = "\(unitId)||\(authorId)||\(cleanText)"
-    let digest = SHA256.hash(data: Data(payload.utf8))
-    return digest.map { String(format: "%02x", $0) }.joined()
   }
 }

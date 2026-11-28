@@ -3,7 +3,10 @@ import SharedKit
 import Testing
 
 struct SharedKitTests {
-  @Test func `Deterministic cleaner strips hidden controls and escapes markup`() {
+  /// Canonical text follows packages/canonical-spec v2: hidden controls are stripped but markup is
+  /// kept literally (entities are decoded, never re-escaped). SSML/markup neutralization happens
+  /// server-side before TTS (tts-substrate sanitizer), not in the canonical text that is hashed.
+  @Test func `Canonical cleaner strips hidden controls and keeps markup literal per spec v2`() {
     let dirty = "正常文本\u{200B}\u{202E}<speak>注入</speak>&测试\u{0007}"
     let unit = CanonicalUnit(
       unitId: "u_cmt_1",
@@ -15,7 +18,7 @@ struct SharedKitTests {
       lineageThreshold: 0.85,
       rawText: dirty
     )
-    #expect(unit.cleanText == "正常文本&lt;speak&gt;注入&lt;/speak&gt;&amp;测试")
+    #expect(unit.cleanText == "正常文本<speak>注入</speak>&测试")
     #expect(!unit.lineageDegraded)
     #expect(unit.parentId == "u_post_main")
     #expect(unit.textSha256.count == 64)

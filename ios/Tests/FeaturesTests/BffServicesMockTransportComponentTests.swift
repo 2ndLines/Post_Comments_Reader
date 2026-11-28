@@ -177,7 +177,7 @@ struct BffServicesMockTransportComponentTests {
       postStore: postStore, epochMsProvider: { 1_700_000_000_000 }
     )
 
-    let bodySha = DeterministicTextCleaner.computeUnitSha256(
+    let bodySha = CanonicalSpecV2.computeUnitHashV2(
       unitId: "u1", authorId: "op", cleanText: "真实后端推荐正文")
     await transport.register(path: ConvergedApiRoute.feedRecommended.rawValue) { _, _, _, _ in
       let json = """
@@ -387,7 +387,7 @@ struct BffServicesMockTransportComponentTests {
       postStore: postStore, epochMsProvider: { 1_700_000_000_000 }
     )
     let queue = PersistentPlaybackQueue(library: library)
-    let bodySha = DeterministicTextCleaner.computeUnitSha256(
+    let bodySha = CanonicalSpecV2.computeUnitHashV2(
       unitId: "u_ws_1", authorId: "op_ws", cleanText: "工作台同步正文")
 
     await transport.register(path: ConvergedApiRoute.accountPosts.rawValue) { _, _, _, _ in

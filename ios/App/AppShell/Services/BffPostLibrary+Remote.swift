@@ -168,7 +168,7 @@ extension BffPostLibrary {
     guard status == 200 else { return nil }
     let wire = try decoder.decode(BffCanonicalPostWire.self, from: data)
     for unit in wire.units {
-      let expected = DeterministicTextCleaner.computeUnitSha256(
+      let expected = CanonicalSpecV2.computeUnitHashV2(
         unitId: unit.unitId, authorId: unit.authorId, cleanText: unit.cleanText)
       if expected.lowercased() != unit.textSha256.lowercased() {
         throw AudioEngineError.integrityViolation(postId: wire.postId, unitId: unit.unitId)
