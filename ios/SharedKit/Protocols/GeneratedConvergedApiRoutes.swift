@@ -36,24 +36,67 @@ public enum ConvergedErrorCode: String, Codable, Sendable, Equatable, CaseIterab
   case authRateLimited = "AUTH_RATE_LIMITED"
   case invalidCredentials = "INVALID_CREDENTIALS"
   case serviceUnavailable = "SERVICE_UNAVAILABLE"
+  case clientUpgradeRequired = "CLIENT_UPGRADE_REQUIRED"
+  case serviceMaintenance = "SERVICE_MAINTENANCE"
+  case crossLangDisabled = "CROSS_LANG_DISABLED"
+  case dataExportInProgress = "DATA_EXPORT_IN_PROGRESS"
+  case complaintNotSupportedInRegion = "COMPLAINT_NOT_SUPPORTED_IN_REGION"
 }
 
-public enum ConvergedApiRoute: String, CaseIterable, Sendable {
-  case authEmailCodeSend = "/v3/auth/email-code/send"
-  case authEmailCodeVerify = "/v3/auth/email-code/verify"
-  case authApple = "/v3/auth/apple"
-  case authLogin = "/v3/auth/login"
-  case authLogout = "/v3/auth/logout"
-  case accountMe = "/v3/account/me"
-  case accountPreferences = "/v3/account/preferences"
-  case accountErasure = "/v3/account/erasure"
-  case accountPosts = "/v3/account/posts"
-  case accountPostCanonical = "/v3/account/posts/:postId/canonical"
-  case feedRecommended = "/v3/feed/recommended"
-  case feedPostCanonical = "/v3/feed/posts/:postId/canonical"
-  case onboardingSamples = "/v3/onboarding/samples"
-  case streamsOrchestrate = "/v3/streams/orchestrate"
-  case streamAudioFetch = "/v3/streams/audio/:cacheKey"
+public enum ConvergedApiRoute: CaseIterable, Sendable, Hashable {
+  case authEmailCodeSend
+  case authEmailCodeVerify
+  case authApple
+  case authLogin
+  case authLogout
+  case authRefresh
+  case accountMe
+  case accountSubscriptionSync
+  case accountFeedbackSubmit
+  case complianceComplaintSubmit
+  case complianceComplaintsList
+  case accountDataExportCreate
+  case accountDataExportLatest
+  case accountDataExportDownload
+  case clientConfigBundle
+  case clientDiagnosticsBatch
+  case accountPreferences
+  case accountErasure
+  case accountPosts
+  case accountPostCanonical
+  case feedRecommended
+  case feedPostCanonical
+  case onboardingSamples
+  case streamsOrchestrate
+  case streamAudioFetch
+
+  private static let pathsByRoute: [ConvergedApiRoute: String] = [
+    .authEmailCodeSend: "/v3/auth/email-code/send",
+    .authEmailCodeVerify: "/v3/auth/email-code/verify",
+    .authApple: "/v3/auth/apple",
+    .authLogin: "/v3/auth/login",
+    .authLogout: "/v3/auth/logout",
+    .authRefresh: "/v3/auth/refresh",
+    .accountMe: "/v3/account/me",
+    .accountSubscriptionSync: "/v3/account/subscription/sync",
+    .accountFeedbackSubmit: "/v3/account/feedback",
+    .complianceComplaintSubmit: "/v3/compliance/complaints",
+    .complianceComplaintsList: "/v3/compliance/complaints",
+    .accountDataExportCreate: "/v3/account/data-exports",
+    .accountDataExportLatest: "/v3/account/data-exports/latest",
+    .accountDataExportDownload: "/v3/account/data-exports/:exportId/download",
+    .clientConfigBundle: "/v3/client/config-bundle",
+    .clientDiagnosticsBatch: "/v3/diagnostics/events",
+    .accountPreferences: "/v3/account/preferences",
+    .accountErasure: "/v3/account/erasure",
+    .accountPosts: "/v3/account/posts",
+    .accountPostCanonical: "/v3/account/posts/:postId/canonical",
+    .feedRecommended: "/v3/feed/recommended",
+    .feedPostCanonical: "/v3/feed/posts/:postId/canonical",
+    .onboardingSamples: "/v3/onboarding/samples",
+    .streamsOrchestrate: "/v3/streams/orchestrate",
+    .streamAudioFetch: "/v3/streams/audio/:cacheKey",
+  ]
 
   private static let methodsByRoute: [ConvergedApiRoute: String] = [
     .authEmailCodeSend: "POST",
@@ -61,7 +104,17 @@ public enum ConvergedApiRoute: String, CaseIterable, Sendable {
     .authApple: "POST",
     .authLogin: "POST",
     .authLogout: "POST",
+    .authRefresh: "POST",
     .accountMe: "GET",
+    .accountSubscriptionSync: "POST",
+    .accountFeedbackSubmit: "POST",
+    .complianceComplaintSubmit: "POST",
+    .complianceComplaintsList: "GET",
+    .accountDataExportCreate: "POST",
+    .accountDataExportLatest: "GET",
+    .accountDataExportDownload: "GET",
+    .clientConfigBundle: "GET",
+    .clientDiagnosticsBatch: "POST",
     .accountPreferences: "PATCH",
     .accountErasure: "DELETE",
     .accountPosts: "GET",
@@ -74,9 +127,17 @@ public enum ConvergedApiRoute: String, CaseIterable, Sendable {
   ]
 
   private static let hmacRoutes: Set<ConvergedApiRoute> = [
+    .accountSubscriptionSync,
+    .accountFeedbackSubmit,
+    .complianceComplaintSubmit,
+    .accountDataExportCreate,
     .accountErasure,
     .streamsOrchestrate,
   ]
+
+  public var rawValue: String {
+    Self.pathsByRoute[self] ?? "/"
+  }
 
   public var method: String {
     Self.methodsByRoute[self] ?? "GET"

@@ -82,6 +82,11 @@ export const ErrorCodeSchema = z.enum([
   "AUTH_RATE_LIMITED",
   "INVALID_CREDENTIALS",
   "SERVICE_UNAVAILABLE",
+  "CLIENT_UPGRADE_REQUIRED",
+  "SERVICE_MAINTENANCE",
+  "CROSS_LANG_DISABLED",
+  "DATA_EXPORT_IN_PROGRESS",
+  "COMPLAINT_NOT_SUPPORTED_IN_REGION",
 ]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;
 

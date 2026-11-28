@@ -18,6 +18,7 @@ import {
 import { verifyActiveSession } from "../erasure/account-erasure-service.ts";
 import { computeRemainingMc } from "../quota/ledger-service.ts";
 import { ensureCurrentBillingPeriod } from "../quota/period-scheduler.ts";
+import { computeNextQuotaResetEpochMs, computeRemainingQuotaPct } from "./quota-display.ts";
 import { type AuthVerifier, type AuthenticatedClient, ClientGatewayError } from "./types.ts";
 
 export const DEFAULT_SESSION_TTL_HOURS = 168;
@@ -290,6 +291,8 @@ export class SessionAuthService {
         tier: balance.tier,
         remaining_mc: remainingMc,
         granted_mc: grantedMc,
+        remaining_quota_pct: computeRemainingQuotaPct(remainingMc, grantedMc),
+        quota_reset_at_epoch_ms: computeNextQuotaResetEpochMs(nowEpochMs),
       },
       session: {
         access_token: accessToken,

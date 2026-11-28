@@ -26,6 +26,7 @@ import {
   type ClientGatewayHttpStatus,
   isProductionEnv,
 } from "./types.ts";
+import { registerV14ClientRoutes } from "./v14-routes.ts";
 
 const MAX_API_ERROR_MESSAGE_CHARS = 500;
 
@@ -335,4 +336,10 @@ export function registerClientGatewayRoutes(app: Hono, deps: ClientGatewayRouteD
   );
   app.get(CLIENT_ROUTE_BY_ID.feed_recommended.path, (c) => handleFeedRecommended(c, deps));
   app.get(CLIENT_ROUTE_BY_ID.feed_post_canonical.path, (c) => handleFeedPostCanonical(c, deps));
+  registerV14ClientRoutes(app, {
+    regionCode: deps.regionCode,
+    authVerifier: deps.authVerifier,
+    authenticate: (c) => authenticateSameRegion(c, deps.authVerifier, deps.regionCode),
+    errorJson: (c, status, code, message) => jsonGatewayError(c, status, code, message),
+  });
 }

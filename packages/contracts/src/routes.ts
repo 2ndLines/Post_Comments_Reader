@@ -1,6 +1,9 @@
 import { z } from "zod";
 import {
   AdminComputeCostReportSchema,
+  AdminFeedbackItemSchema,
+  AdminFeedbackListResponseSchema,
+  AdminFeedbackUpdateRequestSchema,
   AdminPasskeyAuthRequestSchema,
   AdminPasskeyReauthRequestSchema,
   AdminPasskeyReauthResponseSchema,
@@ -71,10 +74,14 @@ export const ProbeResponseSchema = z
   .strict();
 export type ProbeResponse = z.infer<typeof ProbeResponseSchema>;
 
+export const StorefrontCountryCodeSchema = z.string().regex(/^[A-Z]{2,3}$/);
+export type StorefrontCountryCode = z.infer<typeof StorefrontCountryCodeSchema>;
+
 export const SendEmailCodeRequestSchema = z
   .object({
     email: z.string().min(3).max(320),
     home_region: RegionCodeSchema,
+    storefront_country_code: StorefrontCountryCodeSchema.optional(),
   })
   .strict();
 export type SendEmailCodeRequest = z.infer<typeof SendEmailCodeRequestSchema>;
@@ -93,6 +100,7 @@ export const VerifyEmailCodeRequestSchema = z
     email: z.string().min(3).max(320),
     code: z.string().min(4).max(16),
     home_region: RegionCodeSchema,
+    storefront_country_code: StorefrontCountryCodeSchema.optional(),
   })
   .strict();
 export type VerifyEmailCodeRequest = z.infer<typeof VerifyEmailCodeRequestSchema>;
@@ -102,6 +110,7 @@ export const AppleSignInRequestSchema = z
     identity_token: z.string().min(1).max(8192),
     authorization_code: z.string().min(1).max(4096),
     home_region: RegionCodeSchema,
+    storefront_country_code: StorefrontCountryCodeSchema.optional(),
   })
   .strict();
 export type AppleSignInRequest = z.infer<typeof AppleSignInRequestSchema>;
@@ -123,6 +132,8 @@ export const ClientAccountSummarySchema = z
     tier: TierCodeSchema,
     remaining_mc: z.number().int().min(0),
     granted_mc: z.number().int().min(0),
+    remaining_quota_pct: z.number().int().min(0).max(100),
+    quota_reset_at_epoch_ms: z.number().int().min(0),
   })
   .strict();
 export type ClientAccountSummary = z.infer<typeof ClientAccountSummarySchema>;
@@ -159,10 +170,20 @@ export const ClientIosPrefsSchema = z
   .strict();
 export type ClientIosPrefs = z.infer<typeof ClientIosPrefsSchema>;
 
+export const QuotaReferenceRateItemSchema = z
+  .object({
+    category: z.enum(["TEXT_GENERATION", "TRANSLATION", "TTS", "NEURAL_TTS"]),
+    points_per_unit: z.number().min(0),
+    unit_key: z.enum(["PER_AUDIO_MIN", "PER_1K_CHARS", "PER_POST"]),
+  })
+  .strict();
+export type QuotaReferenceRateItem = z.infer<typeof QuotaReferenceRateItemSchema>;
+
 export const AccountMeResponseSchema = z
   .object({
     account: ClientAccountSummarySchema,
     ios_prefs: ClientIosPrefsSchema.nullable(),
+    quota_reference_rates: z.array(QuotaReferenceRateItemSchema),
   })
   .strict();
 export type AccountMeResponse = z.infer<typeof AccountMeResponseSchema>;
@@ -259,6 +280,155 @@ export const AppleIapWebhookResponseSchema = z
   .strict();
 export type AppleIapWebhookResponse = z.infer<typeof AppleIapWebhookResponseSchema>;
 
+export const ClientSubscriptionSyncRequestSchema = z
+  .object({
+    signed_transaction_jws: z.string().min(16).max(16384),
+    product_id: z.string().min(1).max(128),
+    transaction_id: z.string().min(1).max(128),
+    environment: z.enum(["Sandbox", "Production"]),
+  })
+  .strict();
+export type ClientSubscriptionSyncRequest = z.infer<typeof ClientSubscriptionSyncRequestSchema>;
+
+export const ClientSubscriptionSyncResponseSchema = z
+  .object({
+    synced: z.boolean(),
+    idempotent_replay: z.boolean(),
+    account: ClientAccountSummarySchema,
+  })
+  .strict();
+export type ClientSubscriptionSyncResponse = z.infer<typeof ClientSubscriptionSyncResponseSchema>;
+
+export const ClientFeedbackSubmitRequestSchema = z
+  .object({
+    content: z.string().trim().min(1).max(500),
+    app_version: z.string().min(1).max(64),
+    os_version: z.string().min(1).max(64),
+    recent_task_ids: z.array(z.string().min(1).max(128)).max(5).optional(),
+  })
+  .strict();
+export type ClientFeedbackSubmitRequest = z.infer<typeof ClientFeedbackSubmitRequestSchema>;
+
+export const ClientFeedbackSubmitResponseSchema = z
+  .object({
+    feedback_id: z.string().min(1).max(128),
+    submitted_at_epoch_ms: z.number().int().min(0),
+  })
+  .strict();
+export type ClientFeedbackSubmitResponse = z.infer<typeof ClientFeedbackSubmitResponseSchema>;
+
+export const ComplianceComplaintCategorySchema = z.enum([
+  "ILLEGAL_CONTENT",
+  "INFRINGEMENT",
+  "SYNTHESIS_LABEL",
+  "OTHER",
+]);
+export type ComplianceComplaintCategory = z.infer<typeof ComplianceComplaintCategorySchema>;
+
+export const ComplianceComplaintStatusSchema = z.enum(["RECEIVED", "IN_REVIEW", "RESOLVED"]);
+export type ComplianceComplaintStatus = z.infer<typeof ComplianceComplaintStatusSchema>;
+
+export const ClientComplaintSubmitRequestSchema = z
+  .object({
+    category: ComplianceComplaintCategorySchema,
+    task_id: z.string().min(1).max(128).optional(),
+    description: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type ClientComplaintSubmitRequest = z.infer<typeof ClientComplaintSubmitRequestSchema>;
+
+export const ClientComplaintItemSchema = z
+  .object({
+    complaint_id: z.string().min(1).max(128),
+    category: ComplianceComplaintCategorySchema,
+    task_id: z.string().min(1).max(128).nullable(),
+    status: ComplianceComplaintStatusSchema,
+    resolution_summary: z.string().max(500).nullable(),
+    submitted_at_epoch_ms: z.number().int().min(0),
+    updated_at_epoch_ms: z.number().int().min(0),
+  })
+  .strict();
+export type ClientComplaintItem = z.infer<typeof ClientComplaintItemSchema>;
+
+export const ClientComplaintsListResponseSchema = z
+  .object({
+    items: z.array(ClientComplaintItemSchema),
+  })
+  .strict();
+export type ClientComplaintsListResponse = z.infer<typeof ClientComplaintsListResponseSchema>;
+
+export const DataExportStatusSchema = z.enum(["PENDING", "READY", "EXPIRED", "FAILED"]);
+export type DataExportStatus = z.infer<typeof DataExportStatusSchema>;
+
+export const DataExportRecordSchema = z
+  .object({
+    export_id: z.string().min(1).max(128),
+    status: DataExportStatusSchema,
+    requested_at_epoch_ms: z.number().int().min(0),
+    ready_at_epoch_ms: z.number().int().min(0).nullable(),
+    expires_at_epoch_ms: z.number().int().min(0).nullable(),
+  })
+  .strict();
+export type DataExportRecord = z.infer<typeof DataExportRecordSchema>;
+
+export const ClientUpgradePolicySchema = z.enum(["NONE", "RECOMMENDED", "FORCE"]);
+export type ClientUpgradePolicy = z.infer<typeof ClientUpgradePolicySchema>;
+
+export const ClientConfigBundleResponseSchema = z
+  .object({
+    region_code: RegionCodeSchema,
+    bundle_version: z.string().min(1).max(64),
+    min_supported_version: z.string().min(1).max(32),
+    recommended_version: z.string().min(1).max(32),
+    upgrade_policy: ClientUpgradePolicySchema,
+    service_maintenance: z.boolean(),
+    cross_lang_disabled: z.boolean(),
+    disabled_site_rule_ids: z.array(z.string().min(1).max(128)),
+    signed_bundle_jws: z.string().min(16).max(32768),
+    issued_at_epoch_ms: z.number().int().min(0),
+  })
+  .strict();
+export type ClientConfigBundleResponse = z.infer<typeof ClientConfigBundleResponseSchema>;
+
+export const DiagnosticEventKindSchema = z.enum([
+  "CAPTURE_RESULT",
+  "INTEGRITY_RESULT",
+  "PLAYBACK_PROGRESS",
+  "FALLBACK",
+]);
+export type DiagnosticEventKind = z.infer<typeof DiagnosticEventKindSchema>;
+
+export const ClientDiagnosticEventItemSchema = z
+  .object({
+    event_id: z.string().min(1).max(128),
+    kind: DiagnosticEventKindSchema,
+    occurred_at_epoch_ms: z.number().int().min(0),
+    result_code: z.string().min(1).max(64),
+    site_rule_id: z.string().min(1).max(128).optional(),
+    duration_ms: z.number().int().min(0).optional(),
+    foreground: z.boolean().optional(),
+    ephemeral_task_id: z.string().min(1).max(128).optional(),
+    unit_seq: z.number().int().min(0).optional(),
+    progress_bucket_pct: z.enum(["25", "50", "75", "100"]).optional(),
+    playback_source: z.enum(["CLOUD_TTS", "LOCAL_TTS"]).optional(),
+  })
+  .strict();
+export type ClientDiagnosticEventItem = z.infer<typeof ClientDiagnosticEventItemSchema>;
+
+export const ClientDiagnosticsBatchRequestSchema = z
+  .object({
+    events: z.array(ClientDiagnosticEventItemSchema).min(1).max(100),
+  })
+  .strict();
+export type ClientDiagnosticsBatchRequest = z.infer<typeof ClientDiagnosticsBatchRequestSchema>;
+
+export const ClientDiagnosticsBatchResponseSchema = z
+  .object({
+    accepted_count: z.number().int().min(0),
+  })
+  .strict();
+export type ClientDiagnosticsBatchResponse = z.infer<typeof ClientDiagnosticsBatchResponseSchema>;
+
 export const CLIENT_API_ROUTES = [
   {
     id: "auth_email_code_send",
@@ -311,6 +481,15 @@ export const CLIENT_API_ROUTES = [
     responseSchema: ClientLogoutResponseSchema,
   },
   {
+    id: "auth_refresh",
+    method: "POST",
+    path: "/v3/auth/refresh",
+    summary: "Silently renew active regional client session credentials",
+    auth: "bearer",
+    hmacRequired: false,
+    responseSchema: ClientAuthOutcomeSchema,
+  },
+  {
     id: "account_me",
     method: "GET",
     path: "/v3/account/me",
@@ -318,6 +497,92 @@ export const CLIENT_API_ROUTES = [
     auth: "bearer",
     hmacRequired: false,
     responseSchema: AccountMeResponseSchema,
+  },
+  {
+    id: "account_subscription_sync",
+    method: "POST",
+    path: "/v3/account/subscription/sync",
+    summary: "Synchronize StoreKit 2 signed subscription transaction for immediate tier update",
+    auth: "bearer",
+    hmacRequired: true,
+    requestSchema: ClientSubscriptionSyncRequestSchema,
+    responseSchema: ClientSubscriptionSyncResponseSchema,
+  },
+  {
+    id: "account_feedback_submit",
+    method: "POST",
+    path: "/v3/account/feedback",
+    summary: "Submit in-app user feedback directly to regional backend for admin review",
+    auth: "bearer",
+    hmacRequired: true,
+    requestSchema: ClientFeedbackSubmitRequestSchema,
+    responseSchema: ClientFeedbackSubmitResponseSchema,
+  },
+  {
+    id: "compliance_complaint_submit",
+    method: "POST",
+    path: "/v3/compliance/complaints",
+    summary: "Submit CN-Region compliance complaint",
+    auth: "bearer",
+    hmacRequired: true,
+    requestSchema: ClientComplaintSubmitRequestSchema,
+    responseSchema: ClientComplaintItemSchema,
+  },
+  {
+    id: "compliance_complaints_list",
+    method: "GET",
+    path: "/v3/compliance/complaints",
+    summary: "List authenticated user CN-Region compliance complaints",
+    auth: "bearer",
+    hmacRequired: false,
+    responseSchema: ClientComplaintsListResponseSchema,
+  },
+  {
+    id: "account_data_export_create",
+    method: "POST",
+    path: "/v3/account/data-exports",
+    summary: "Request personal data export package (single in-flight per account)",
+    auth: "bearer",
+    hmacRequired: true,
+    responseSchema: DataExportRecordSchema,
+  },
+  {
+    id: "account_data_export_latest",
+    method: "GET",
+    path: "/v3/account/data-exports/latest",
+    summary: "Query latest personal data export status for authenticated account",
+    auth: "bearer",
+    hmacRequired: false,
+    responseSchema: DataExportRecordSchema,
+  },
+  {
+    id: "account_data_export_download",
+    method: "GET",
+    path: "/v3/account/data-exports/:exportId/download",
+    summary: "Download personal data export archive owned by authenticated account",
+    auth: "bearer",
+    hmacRequired: false,
+    responseSchema: GenericJsonPayloadSchema,
+    responseContentType: "application/octet-stream",
+  },
+  {
+    id: "client_config_bundle",
+    method: "GET",
+    path: "/v3/client/config-bundle",
+    summary: "Fetch signed client config bundle, upgrade gate policy, and runtime flags",
+    auth: "none",
+    hmacRequired: false,
+    responseSchema: ClientConfigBundleResponseSchema,
+  },
+  {
+    id: "client_diagnostics_batch",
+    method: "POST",
+    path: "/v3/diagnostics/events",
+    summary: "Submit content-free whitelisted diagnostic and integrity events in batch",
+    auth: "bearer",
+    hmacRequired: false,
+    requestSchema: ClientDiagnosticsBatchRequestSchema,
+    responseSchema: ClientDiagnosticsBatchResponseSchema,
   },
   {
     id: "account_preferences",
@@ -690,6 +955,25 @@ export const ADMIN_API_ROUTES = [
     hmacRequired: false,
     requestSchema: RecommendedFeedCurateRequestSchema,
     responseSchema: RecommendedFeedItemSchema,
+  },
+  {
+    id: "admin_feedback_list",
+    method: "GET",
+    path: "/v3/admin/feedback",
+    summary: "List regional in-app user feedback submissions for ops and owner review",
+    auth: "admin_bearer",
+    hmacRequired: false,
+    responseSchema: AdminFeedbackListResponseSchema,
+  },
+  {
+    id: "admin_feedback_update",
+    method: "PATCH",
+    path: "/v3/admin/feedback/:feedbackId",
+    summary: "Update regional user feedback status, internal note, or redact repro link",
+    auth: "admin_bearer",
+    hmacRequired: false,
+    requestSchema: AdminFeedbackUpdateRequestSchema,
+    responseSchema: AdminFeedbackItemSchema,
   },
 ] as const satisfies readonly ApiRouteSpec[];
 

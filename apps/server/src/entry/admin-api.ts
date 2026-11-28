@@ -10,6 +10,8 @@ import {
 } from "@pcr/config-schema";
 import {
   AdminComputeCostReportSchema,
+  AdminFeedbackListResponseSchema,
+  AdminFeedbackUpdateRequestSchema,
   AdminPasskeyAuthRequestSchema,
   AdminPasskeyReauthRequestSchema,
   AdminPasskeyReauthResponseSchema,
@@ -1718,6 +1720,24 @@ export function createAdminApiApp(options: CreateAdminApiOptions = {}): Hono {
   );
   app.get("/v3/admin/compliance/complaints", (c) => handleComplianceList(c, ctx, "complaints"));
   app.get("/v3/admin/audit-logs", (c) => handleAuditLogsList(c, ctx));
+  app.get("/v3/admin/feedback", async (c) => {
+    const auth = await authorizeSessionRoute(c, ctx, "GET", "/v3/admin/feedback");
+    if ("errorResponse" in auth) {
+      return auth.errorResponse;
+    }
+    return c.json(AdminFeedbackListResponseSchema.parse({ items: [] }));
+  });
+  app.patch("/v3/admin/feedback/:feedbackId", async (c) => {
+    const auth = await authorizeSessionRoute(c, ctx, "PATCH", "/v3/admin/feedback/:feedbackId");
+    if ("errorResponse" in auth) {
+      return auth.errorResponse;
+    }
+    const parsed = AdminFeedbackUpdateRequestSchema.safeParse(await readJsonBody(c));
+    if (!parsed.success) {
+      return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid feedback update payload");
+    }
+    return jsonAdminError(c, 404, "RESOURCE_NOT_FOUND", "Feedback entry not found");
+  });
 
   registerAdminOpsClosureRoutes(app, buildAdminOpsRouteDeps(ctx));
 

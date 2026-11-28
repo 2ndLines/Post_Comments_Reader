@@ -268,8 +268,9 @@ export function generateSwiftContractsSource(): string {
 }
 
 function emitApiRouteEnum(): string {
-  const routeCases = CLIENT_API_ROUTES.map(
-    (route) => `  case ${toSwiftCamelCase(route.id)} = "${route.path}"`,
+  const routeCases = CLIENT_API_ROUTES.map((route) => `  case ${toSwiftCamelCase(route.id)}`);
+  const pathEntries = CLIENT_API_ROUTES.map(
+    (route) => `    .${toSwiftCamelCase(route.id)}: "${route.path}",`,
   );
   const methodEntries = CLIENT_API_ROUTES.map(
     (route) => `    .${toSwiftCamelCase(route.id)}: "${route.method}",`,
@@ -278,8 +279,12 @@ function emitApiRouteEnum(): string {
     (route) => `    .${toSwiftCamelCase(route.id)},`,
   );
   return [
-    "public enum ConvergedApiRoute: String, CaseIterable, Sendable {",
+    "public enum ConvergedApiRoute: CaseIterable, Sendable, Hashable {",
     ...routeCases,
+    "",
+    "  private static let pathsByRoute: [ConvergedApiRoute: String] = [",
+    ...pathEntries,
+    "  ]",
     "",
     "  private static let methodsByRoute: [ConvergedApiRoute: String] = [",
     ...methodEntries,
@@ -288,6 +293,10 @@ function emitApiRouteEnum(): string {
     "  private static let hmacRoutes: Set<ConvergedApiRoute> = [",
     ...hmacEntries,
     "  ]",
+    "",
+    "  public var rawValue: String {",
+    '    Self.pathsByRoute[self] ?? "/"',
+    "  }",
     "",
     "  public var method: String {",
     '    Self.methodsByRoute[self] ?? "GET"',

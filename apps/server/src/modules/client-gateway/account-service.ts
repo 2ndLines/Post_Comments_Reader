@@ -12,6 +12,11 @@ import {
 import type { ServerDatabasePort, UserPreferencesRecord } from "../../platform/db/uow.ts";
 import { computeRemainingMc } from "../quota/ledger-service.ts";
 import { ensureCurrentBillingPeriod } from "../quota/period-scheduler.ts";
+import {
+  buildQuotaReferenceRatesForTier,
+  computeNextQuotaResetEpochMs,
+  computeRemainingQuotaPct,
+} from "./quota-display.ts";
 import type { SessionAuthService } from "./session-auth.ts";
 import { type AuthenticatedClient, ClientGatewayError } from "./types.ts";
 
@@ -95,8 +100,11 @@ export class ClientAccountService {
         tier: balance.tier,
         remaining_mc: remainingMc,
         granted_mc: grantedMc,
+        remaining_quota_pct: computeRemainingQuotaPct(remainingMc, grantedMc),
+        quota_reset_at_epoch_ms: computeNextQuotaResetEpochMs(nowEpochMs),
       },
       ios_prefs: parseIosPrefsRecord(loaded.prefs),
+      quota_reference_rates: buildQuotaReferenceRatesForTier(balance.tier),
     });
   }
 

@@ -382,6 +382,54 @@
         }
       }
     },
+    "/v3/auth/refresh": {
+      "post": {
+        "operationId": "auth_refresh",
+        "summary": "Silently renew active regional client session credentials",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientAuthOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v3/account/me": {
       "get": {
         "operationId": "account_me",
@@ -424,6 +472,477 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/account/subscription/sync": {
+      "post": {
+        "operationId": "account_subscription_sync",
+        "summary": "Synchronize StoreKit 2 signed subscription transaction for immediate tier update",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientSubscriptionSyncResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientSubscriptionSyncRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/account/feedback": {
+      "post": {
+        "operationId": "account_feedback_submit",
+        "summary": "Submit in-app user feedback directly to regional backend for admin review",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientFeedbackSubmitResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientFeedbackSubmitRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/compliance/complaints": {
+      "post": {
+        "operationId": "compliance_complaint_submit",
+        "summary": "Submit CN-Region compliance complaint",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientComplaintItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientComplaintSubmitRequest"
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "compliance_complaints_list",
+        "summary": "List authenticated user CN-Region compliance complaints",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientComplaintsListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/account/data-exports": {
+      "post": {
+        "operationId": "account_data_export_create",
+        "summary": "Request personal data export package (single in-flight per account)",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/account/data-exports/latest": {
+      "get": {
+        "operationId": "account_data_export_latest",
+        "summary": "Query latest personal data export status for authenticated account",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/account/data-exports/{exportId}/download": {
+      "get": {
+        "operationId": "account_data_export_download",
+        "summary": "Download personal data export archive owned by authenticated account",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/client/config-bundle": {
+      "get": {
+        "operationId": "client_config_bundle",
+        "summary": "Fetch signed client config bundle, upgrade gate policy, and runtime flags",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientConfigBundleResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/diagnostics/events": {
+      "post": {
+        "operationId": "client_diagnostics_batch",
+        "summary": "Submit content-free whitelisted diagnostic and integrity events in batch",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientDiagnosticsBatchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientDiagnosticsBatchRequest"
               }
             }
           }
@@ -2339,6 +2858,112 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RecommendedFeedCurateRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/admin/feedback": {
+      "get": {
+        "operationId": "admin_feedback_list",
+        "summary": "List regional in-app user feedback submissions for ops and owner review",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFeedbackListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/admin/feedback/{feedbackId}": {
+      "patch": {
+        "operationId": "admin_feedback_update",
+        "summary": "Update regional user feedback status, internal note, or redact repro link",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFeedbackItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminFeedbackUpdateRequest"
               }
             }
           }
@@ -7104,7 +7729,12 @@
           "EMAIL_CODE_EXPIRED",
           "AUTH_RATE_LIMITED",
           "INVALID_CREDENTIALS",
-          "SERVICE_UNAVAILABLE"
+          "SERVICE_UNAVAILABLE",
+          "CLIENT_UPGRADE_REQUIRED",
+          "SERVICE_MAINTENANCE",
+          "CROSS_LANG_DISABLED",
+          "DATA_EXPORT_IN_PROGRESS",
+          "COMPLAINT_NOT_SUPPORTED_IN_REGION"
         ]
       },
       "EvidenceMode": {
@@ -9459,6 +10089,9 @@
           },
           "home_region": {
             "$ref": "#/components/schemas/RegionCode"
+          },
+          "storefront_country_code": {
+            "$ref": "#/components/schemas/StorefrontCountryCode"
           }
         },
         "required": [
@@ -9505,6 +10138,9 @@
           },
           "home_region": {
             "$ref": "#/components/schemas/RegionCode"
+          },
+          "storefront_country_code": {
+            "$ref": "#/components/schemas/StorefrontCountryCode"
           }
         },
         "required": [
@@ -9529,6 +10165,9 @@
           },
           "home_region": {
             "$ref": "#/components/schemas/RegionCode"
+          },
+          "storefront_country_code": {
+            "$ref": "#/components/schemas/StorefrontCountryCode"
           }
         },
         "required": [
@@ -9589,6 +10228,15 @@
           "granted_mc": {
             "type": "integer",
             "minimum": 0
+          },
+          "remaining_quota_pct": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "quota_reset_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": [
@@ -9598,7 +10246,9 @@
           "home_region",
           "tier",
           "remaining_mc",
-          "granted_mc"
+          "granted_mc",
+          "remaining_quota_pct",
+          "quota_reset_at_epoch_ms"
         ]
       },
       "ClientSessionCredentials": {
@@ -9699,11 +10349,18 @@
                 "type": "null"
               }
             ]
+          },
+          "quota_reference_rates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuotaReferenceRateItem"
+            }
           }
         },
         "required": [
           "account",
-          "ios_prefs"
+          "ios_prefs",
+          "quota_reference_rates"
         ]
       },
       "UpdateAccountPreferencesRequest": {
@@ -9984,6 +10641,621 @@
           "idempotent_replay",
           "transaction_id",
           "granted_mc"
+        ]
+      },
+      "StorefrontCountryCode": {
+        "type": "string",
+        "pattern": "^[A-Z]{2,3}$"
+      },
+      "QuotaReferenceRateItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "TEXT_GENERATION",
+              "TRANSLATION",
+              "TTS",
+              "NEURAL_TTS"
+            ]
+          },
+          "points_per_unit": {
+            "type": "number",
+            "minimum": 0
+          },
+          "unit_key": {
+            "type": "string",
+            "enum": [
+              "PER_AUDIO_MIN",
+              "PER_1K_CHARS",
+              "PER_POST"
+            ]
+          }
+        },
+        "required": [
+          "category",
+          "points_per_unit",
+          "unit_key"
+        ]
+      },
+      "ClientSubscriptionSyncRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "signed_transaction_jws": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 16384
+          },
+          "product_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "transaction_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "Sandbox",
+              "Production"
+            ]
+          }
+        },
+        "required": [
+          "signed_transaction_jws",
+          "product_id",
+          "transaction_id",
+          "environment"
+        ]
+      },
+      "ClientSubscriptionSyncResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "synced": {
+            "type": "boolean"
+          },
+          "idempotent_replay": {
+            "type": "boolean"
+          },
+          "account": {
+            "$ref": "#/components/schemas/ClientAccountSummary"
+          }
+        },
+        "required": [
+          "synced",
+          "idempotent_replay",
+          "account"
+        ]
+      },
+      "ClientFeedbackSubmitRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "app_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "os_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "recent_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "content",
+          "app_version",
+          "os_version"
+        ]
+      },
+      "ClientFeedbackSubmitResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feedback_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "submitted_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "feedback_id",
+          "submitted_at_epoch_ms"
+        ]
+      },
+      "FeedbackStatus": {
+        "type": "string",
+        "enum": [
+          "OPEN",
+          "IN_PROGRESS",
+          "CLOSED"
+        ]
+      },
+      "AdminFeedbackItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "feedback_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "region_code": {
+            "$ref": "#/components/schemas/RegionCode"
+          },
+          "support_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 6,
+            "maxLength": 64
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "app_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "os_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "recent_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "maxItems": 5
+          },
+          "status": {
+            "$ref": "#/components/schemas/FeedbackStatus"
+          },
+          "internal_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "external_ticket_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "repro_url_redacted": {
+            "type": "boolean"
+          },
+          "created_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "updated_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "feedback_id",
+          "region_code",
+          "support_code",
+          "content",
+          "app_version",
+          "os_version",
+          "recent_task_ids",
+          "status",
+          "internal_note",
+          "external_ticket_ref",
+          "repro_url_redacted",
+          "created_at_epoch_ms",
+          "updated_at_epoch_ms"
+        ]
+      },
+      "AdminFeedbackListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminFeedbackItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "AdminFeedbackUpdateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/FeedbackStatus"
+          },
+          "internal_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "external_ticket_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "redact_repro_url": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "ComplianceComplaintCategory": {
+        "type": "string",
+        "enum": [
+          "ILLEGAL_CONTENT",
+          "INFRINGEMENT",
+          "SYNTHESIS_LABEL",
+          "OTHER"
+        ]
+      },
+      "ComplianceComplaintStatus": {
+        "type": "string",
+        "enum": [
+          "RECEIVED",
+          "IN_REVIEW",
+          "RESOLVED"
+        ]
+      },
+      "ClientComplaintSubmitRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/ComplianceComplaintCategory"
+          },
+          "task_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "category"
+        ]
+      },
+      "ClientComplaintItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "complaint_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "category": {
+            "$ref": "#/components/schemas/ComplianceComplaintCategory"
+          },
+          "task_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "$ref": "#/components/schemas/ComplianceComplaintStatus"
+          },
+          "resolution_summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "submitted_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "updated_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "complaint_id",
+          "category",
+          "task_id",
+          "status",
+          "resolution_summary",
+          "submitted_at_epoch_ms",
+          "updated_at_epoch_ms"
+        ]
+      },
+      "ClientComplaintsListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientComplaintItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "DataExportStatus": {
+        "type": "string",
+        "enum": [
+          "PENDING",
+          "READY",
+          "EXPIRED",
+          "FAILED"
+        ]
+      },
+      "DataExportRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "export_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "$ref": "#/components/schemas/DataExportStatus"
+          },
+          "requested_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ready_at_epoch_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "expires_at_epoch_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "export_id",
+          "status",
+          "requested_at_epoch_ms",
+          "ready_at_epoch_ms",
+          "expires_at_epoch_ms"
+        ]
+      },
+      "ClientUpgradePolicy": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "RECOMMENDED",
+          "FORCE"
+        ]
+      },
+      "ClientConfigBundleResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "region_code": {
+            "$ref": "#/components/schemas/RegionCode"
+          },
+          "bundle_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "min_supported_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "recommended_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "upgrade_policy": {
+            "$ref": "#/components/schemas/ClientUpgradePolicy"
+          },
+          "service_maintenance": {
+            "type": "boolean"
+          },
+          "cross_lang_disabled": {
+            "type": "boolean"
+          },
+          "disabled_site_rule_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "signed_bundle_jws": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 32768
+          },
+          "issued_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "region_code",
+          "bundle_version",
+          "min_supported_version",
+          "recommended_version",
+          "upgrade_policy",
+          "service_maintenance",
+          "cross_lang_disabled",
+          "disabled_site_rule_ids",
+          "signed_bundle_jws",
+          "issued_at_epoch_ms"
+        ]
+      },
+      "DiagnosticEventKind": {
+        "type": "string",
+        "enum": [
+          "CAPTURE_RESULT",
+          "INTEGRITY_RESULT",
+          "PLAYBACK_PROGRESS",
+          "FALLBACK"
+        ]
+      },
+      "ClientDiagnosticEventItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DiagnosticEventKind"
+          },
+          "occurred_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "result_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "site_rule_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "foreground": {
+            "type": "boolean"
+          },
+          "ephemeral_task_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "unit_seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "progress_bucket_pct": {
+            "type": "string",
+            "enum": [
+              "25",
+              "50",
+              "75",
+              "100"
+            ]
+          },
+          "playback_source": {
+            "type": "string",
+            "enum": [
+              "CLOUD_TTS",
+              "LOCAL_TTS"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "kind",
+          "occurred_at_epoch_ms",
+          "result_code"
+        ]
+      },
+      "ClientDiagnosticsBatchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientDiagnosticEventItem"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "ClientDiagnosticsBatchResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "accepted_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "accepted_count"
         ]
       }
     }

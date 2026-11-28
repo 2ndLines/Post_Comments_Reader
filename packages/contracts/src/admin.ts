@@ -356,3 +356,43 @@ export const AdminComputeCostReportSchema = z
   })
   .strict();
 export type AdminComputeCostReport = z.infer<typeof AdminComputeCostReportSchema>;
+
+export const FeedbackStatusSchema = z.enum(["OPEN", "IN_PROGRESS", "CLOSED"]);
+export type FeedbackStatus = z.infer<typeof FeedbackStatusSchema>;
+
+export const AdminFeedbackItemSchema = z
+  .object({
+    feedback_id: z.string().min(1).max(128),
+    region_code: RegionCodeSchema,
+    support_code: z.string().min(6).max(64).nullable(),
+    content: z.string().min(1).max(500),
+    app_version: z.string().min(1).max(64),
+    os_version: z.string().min(1).max(64),
+    recent_task_ids: z.array(z.string().min(1).max(128)).max(5),
+    status: FeedbackStatusSchema,
+    internal_note: z.string().max(1000).nullable(),
+    external_ticket_ref: z.string().max(128).nullable(),
+    repro_url_redacted: z.boolean(),
+    created_at_epoch_ms: z.number().int().min(0),
+    updated_at_epoch_ms: z.number().int().min(0),
+  })
+  .strict();
+export type AdminFeedbackItem = z.infer<typeof AdminFeedbackItemSchema>;
+
+export const AdminFeedbackListResponseSchema = z
+  .object({
+    items: z.array(AdminFeedbackItemSchema),
+  })
+  .strict();
+export type AdminFeedbackListResponse = z.infer<typeof AdminFeedbackListResponseSchema>;
+
+export const AdminFeedbackUpdateRequestSchema = z
+  .object({
+    status: FeedbackStatusSchema.optional(),
+    internal_note: z.string().max(1000).nullable().optional(),
+    external_ticket_ref: z.string().max(128).nullable().optional(),
+    redact_repro_url: z.boolean().optional(),
+    reason: z.string().min(2).max(500),
+  })
+  .strict();
+export type AdminFeedbackUpdateRequest = z.infer<typeof AdminFeedbackUpdateRequestSchema>;

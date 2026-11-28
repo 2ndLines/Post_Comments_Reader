@@ -346,6 +346,26 @@ export const ADMIN_ROUTE_PERMISSIONS: readonly AdminRoutePermissionRule[] = [
     supportsMakerChecker: false,
     financialFieldsVisibleRoles: [],
   },
+  {
+    method: "GET",
+    pathPattern: "/v3/admin/feedback",
+    authMode: "session",
+    allowedRoles: ["ops", "owner"],
+    requiresReauth: false,
+    requiresReason: false,
+    supportsMakerChecker: false,
+    financialFieldsVisibleRoles: [],
+  },
+  {
+    method: "PATCH",
+    pathPattern: "/v3/admin/feedback/:feedbackId",
+    authMode: "session",
+    allowedRoles: ["ops", "owner"],
+    requiresReauth: false,
+    requiresReason: true,
+    supportsMakerChecker: false,
+    financialFieldsVisibleRoles: [],
+  },
 ];
 
 export function formatAdminRouteKey(method: string, pathPattern: string): string {

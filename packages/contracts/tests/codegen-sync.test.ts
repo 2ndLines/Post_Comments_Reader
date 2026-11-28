@@ -6,11 +6,15 @@ import {
   ADMIN_API_ROUTES,
   ALL_CONTRACT_ROUTES,
   AdminComputeCostReportSchema,
+  AdminFeedbackUpdateRequestSchema,
   AdminPasskeyReauthRequestSchema,
   AdminRoleSwitchRequestSchema,
   BatchCompensationRequestSchema,
   CLIENT_API_ROUTES,
   CallerSourceSchema,
+  ClientAccountSummarySchema,
+  ClientDiagnosticsBatchRequestSchema,
+  ClientFeedbackSubmitRequestSchema,
   ConfigCanaryPublishRequestSchema,
   DirectorPrefsSchema,
   EvidenceModeSchema,
@@ -430,13 +434,87 @@ describe("@pcr/contracts codegen synchronization", () => {
       seenMethodPaths.add(mp);
     }
 
-    expect(CLIENT_API_ROUTES.length).toBe(15);
+    expect(CLIENT_API_ROUTES.length).toBe(25);
     assertPrefixGroup(CLIENT_API_ROUTES, ["/v3/"]);
     assertPrefixGroup(WEBHOOK_API_ROUTES, ["/v3/webhooks/"]);
-    expect(ADMIN_API_ROUTES.length).toBe(26);
+    expect(ADMIN_API_ROUTES.length).toBe(28);
     assertPrefixGroup(ADMIN_API_ROUTES, ["/v3/admin/"]);
     expect(PROBE_ROUTES.map((r) => r.path)).toEqual(["/healthz", "/readyz"]);
     assertPrefixGroup(TESTBENCH_API_ROUTES, ["/api/", "/local/"]);
+  });
+
+  it("enforces PRD v1.4 feedback length/task caps, strict diagnostics whitelist, and quota percentage bounds", () => {
+    expect(
+      ClientFeedbackSubmitRequestSchema.safeParse({
+        content: "Audio playback works well.",
+        app_version: "2.6.0",
+        os_version: "iOS 18.2",
+        recent_task_ids: ["t1", "t2", "t3", "t4", "t5"],
+      }).success,
+    ).toBe(true);
+    expect(
+      ClientFeedbackSubmitRequestSchema.safeParse({
+        content: "x".repeat(501),
+        app_version: "2.6.0",
+        os_version: "iOS 18.2",
+        recent_task_ids: [],
+      }).success,
+    ).toBe(false);
+    expect(
+      ClientFeedbackSubmitRequestSchema.safeParse({
+        content: "Too many tasks",
+        app_version: "2.6.0",
+        os_version: "iOS 18.2",
+        recent_task_ids: ["t1", "t2", "t3", "t4", "t5", "t6"],
+      }).success,
+    ).toBe(false);
+    expect(
+      AdminFeedbackUpdateRequestSchema.safeParse({
+        status: "IN_PROGRESS",
+        internal_note: "Investigating",
+        reason: "Assigned to support queue",
+      }).success,
+    ).toBe(true);
+    expect(
+      ClientDiagnosticsBatchRequestSchema.safeParse({
+        events: [
+          {
+            event_id: "evt_1",
+            kind: "INTEGRITY_RESULT",
+            occurred_at_epoch_ms: 1_764_100_000_000,
+            result_code: "OK",
+            ephemeral_task_id: "tsk_1",
+            unit_seq: 1,
+          },
+        ],
+      }).success,
+    ).toBe(true);
+    expect(
+      ClientDiagnosticsBatchRequestSchema.safeParse({
+        events: [
+          {
+            event_id: "evt_bad",
+            kind: "CAPTURE_RESULT",
+            occurred_at_epoch_ms: 1_764_100_000_000,
+            result_code: "OK",
+            url: "https://leaked.example.com/post/1",
+          },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      ClientAccountSummarySchema.safeParse({
+        account_id: "usr_1",
+        support_code: "SUP-1234-ABC",
+        display_name: "u***",
+        home_region: "Global-Region",
+        tier: "FREE",
+        remaining_mc: 1000,
+        granted_mc: 2000,
+        remaining_quota_pct: 101,
+        quota_reset_at_epoch_ms: 1_764_547_200_000,
+      }).success,
+    ).toBe(false);
   });
 
   it("keeps generated OpenAPI 3.1 spec and Swift contracts 100% in sync with live codegen", () => {
