@@ -17,7 +17,9 @@ struct PostCommentsReaderApp: App {
     #else
       services = AppServiceContainer.makeProduction()
     #endif
-    _rootModel = StateObject(wrappedValue: AppRootModel(services: services))
+    let model = AppRootModel(services: services)
+    CarPlayAppBridge.shared.attach(rootModel: model)
+    _rootModel = StateObject(wrappedValue: model)
   }
 
   var body: some Scene {
