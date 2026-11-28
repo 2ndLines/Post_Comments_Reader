@@ -144,7 +144,7 @@ function runConvergedLiveEndToEndSuite(fixturesCount) {
     import path from 'node:path';
     import { computeUnitHashV2 } from '@pcr/canonical-spec';
     import {
-      computeClientRequestHmac,
+      computeClientRequestHmacV3,
       createAdminApiApp,
       createConvergedBffApp,
       createHmacAppleIapWebhookHandler
@@ -399,10 +399,11 @@ function runConvergedLiveEndToEndSuite(fixturesCount) {
       cacheRepo,
       deriveAccountScopeHash: (uid) => computeAccountScopeHash(uid, 'eval-pepper')
     });
-    const hmacSecret = 'eval-hmac-secret-2026';
+    // HMAC v3: per-session signing key surfaced by the auth verifier (mirrors the decrypted
+    // requestSigningKey of a real session); canonical string binds METHOD, PATH and REGION.
+    const evalSigningKey = 'eval-session-signing-key-2026';
     const bffApp = createConvergedBffApp({
       regionCode: 'Global-Region',
-      hmacSecret,
       redis,
       productionPort: createProductionOrchestrationPort({ callerSource: 'prod_client', engine: pipelineEngine }),
       streamSession,
@@ -418,7 +419,8 @@ function runConvergedLiveEndToEndSuite(fixturesCount) {
             supportCode: 'SUP-EVAL-01',
             accountScopeHash,
             billingPeriodKey: '2026-11',
-            tier: 'PRO'
+            tier: 'PRO',
+            requestSigningKey: evalSigningKey
           };
         }
       }
@@ -460,23 +462,37 @@ function runConvergedLiveEndToEndSuite(fixturesCount) {
       ]
     });
     const ts = String(Math.floor(Date.now() / 1000));
-    const sig = computeClientRequestHmac({
-      secret: hmacSecret,
-      method: 'POST',
-      path: '/v3/streams/orchestrate',
-      timestampSec: ts,
-      nonce: 'eval_live_nonce_1',
-      rawBody: streamBody
+    const signOrchestrate = (nonce) =>
+      computeClientRequestHmacV3({
+        signingKey: evalSigningKey,
+        method: 'POST',
+        path: '/v3/streams/orchestrate',
+        regionCode: 'Global-Region',
+        timestampSec: ts,
+        nonce,
+        rawBody: streamBody
+      });
+    const orchestrateHeaders = (nonce, signature) => ({
+      authorization: 'Bearer ' + sessionId,
+      'content-type': 'application/json',
+      'x-region-code': 'Global-Region',
+      'x-timestamp': ts,
+      'x-nonce': nonce,
+      'x-payload-hmac': signature
     });
+
+    // Must-fail: a tampered signature is rejected before any orchestration work.
+    const tamperedSig = signOrchestrate('eval_live_nonce_tampered').replace(/^./, (ch) => (ch === '0' ? '1' : '0'));
+    const tamperedRes = await bffApp.request('/v3/streams/orchestrate', {
+      method: 'POST',
+      headers: orchestrateHeaders('eval_live_nonce_tampered', tamperedSig),
+      body: streamBody
+    });
+    assert.equal(tamperedRes.status, 401, 'Tampered HMAC v3 signature must be rejected with 401');
+
     const liveRes = await bffApp.request('/v3/streams/orchestrate', {
       method: 'POST',
-      headers: {
-        authorization: 'Bearer ' + sessionId,
-        'content-type': 'application/json',
-        'x-pcr-signature': sig,
-        'x-pcr-timestamp': ts,
-        'x-pcr-nonce': 'eval_live_nonce_1'
-      },
+      headers: orchestrateHeaders('eval_live_nonce_0001', signOrchestrate('eval_live_nonce_0001')),
       body: streamBody
     });
     assert.equal(liveRes.status, 200, 'Expected 200 SSE stream from converged BFF');
