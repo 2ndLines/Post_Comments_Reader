@@ -202,12 +202,6 @@ function scanProductionSourceFile(rel, gatesConfig) {
       }
     }
 
-    if (rel.startsWith('backend-orchestrator/src/') && !line.trim().startsWith('#')) {
-      if (/\buser_id\b/.test(line)) {
-        errors.push(`[ZDR_UID_LEAK] ${rel}:${lineNo} AI Orchestrator must never reference real "user_id"`);
-      }
-    }
-
     if (
       (rel.startsWith('apps/server/src/modules/editorial/') ||
         rel.startsWith('apps/server/src/modules/llm-substrate/') ||
@@ -278,14 +272,28 @@ function walkFiles(dirRel, extRegex = /\.(swift|ts|tsx|py)$/) {
 }
 
 function validateDockerAndExtensionInvariants() {
-  const bffDockerfilePath = path.join(ROOT, 'backend-bff/Dockerfile');
-  if (fs.existsSync(bffDockerfilePath)) {
-    const bffDockerRaw = fs.readFileSync(bffDockerfilePath, 'utf8');
-    if (!/\bNODE_ENV=production\b/.test(bffDockerRaw)) {
-      errors.push('[DOCKER_PROD_ISOLATION] backend-bff/Dockerfile MUST default to NODE_ENV=production.');
+  // Production image: the runtime stage (after the last FROM) must default to production and must
+  // never bake in debug / ops / local switches. (Previously pointed at the removed backend-bff/
+  // Dockerfile, so it silently checked nothing.)
+  const serverDockerfilePath = path.join(ROOT, 'apps/server/Dockerfile');
+  if (!fs.existsSync(serverDockerfilePath)) {
+    errors.push('[DOCKER_PROD_ISOLATION] apps/server/Dockerfile is missing.');
+  } else {
+    const dockerRaw = fs.readFileSync(serverDockerfilePath, 'utf8');
+    const runtimeStage = dockerRaw.slice(dockerRaw.lastIndexOf('\nFROM '));
+    if (!/\bNODE_ENV=production\b/.test(runtimeStage)) {
+      errors.push('[DOCKER_PROD_ISOLATION] apps/server/Dockerfile runtime stage MUST set NODE_ENV=production.');
     }
-    if (!/\bPCR_ENABLE_OPS_ROUTES=0\b/.test(bffDockerRaw)) {
-      errors.push('[DOCKER_PROD_ISOLATION] backend-bff/Dockerfile MUST default to PCR_ENABLE_OPS_ROUTES=0.');
+    for (const banned of [
+      /\bPCR_ENABLE_OPS_ROUTES=1\b/,
+      /\bPCR_ENABLE_DEBUG_PASSWORD_LOGIN=1\b/,
+      /\bPCR_DEV_SEED_ACCOUNTS=1\b/,
+      /\bPCR_DEV_EXPOSE_EMAIL_CODE=1\b/,
+      /\bAPP_ENV=local\b/
+    ]) {
+      if (banned.test(dockerRaw)) {
+        errors.push(`[DOCKER_PROD_ISOLATION] apps/server/Dockerfile must not set ${banned.source.replace(/\\b/g, '')}.`);
+      }
     }
   }
 
@@ -323,6 +331,34 @@ function validateDockerAndExtensionInvariants() {
   }
 }
 
+// Single source for what the redline gate scans, shared by the full scan and `--files` mode.
+const PRODUCTION_SOURCE_ROOTS = [
+  'ios',
+  'packages/canonical-spec/src',
+  'packages/contracts/src',
+  'packages/config-schema/src',
+  'packages/ui/src',
+  'apps/server/src',
+  'apps/admin-web/src',
+  'apps/testbench/runner/src',
+  'apps/testbench/web/src'
+];
+const TEST_AND_EVAL_ROOTS = [
+  ['ios/Tests', /\.swift$/],
+  ['packages/canonical-spec/tests', /\.(ts|tsx|js|mjs)$/],
+  ['packages/contracts/tests', /\.(ts|tsx|js|mjs)$/],
+  ['packages/config-schema/tests', /\.(ts|tsx|js|mjs)$/],
+  ['packages/tooling/tests', /\.(ts|tsx|js|mjs)$/],
+  ['packages/ui/tests', /\.(ts|tsx|js|mjs)$/],
+  ['apps/server/tests', /\.(ts|tsx|js|mjs)$/],
+  ['apps/admin-web/tests', /\.(ts|tsx|js|mjs)$/],
+  ['apps/testbench/runner/tests', /\.(ts|tsx|js|mjs)$/],
+  ['apps/testbench/web/tests', /\.(ts|tsx|js|mjs)$/],
+  ['eval', /\.(mjs|ts)$/],
+  ['evals', /\.(mjs|ts)$/]
+];
+const SCAN_ROOTS = [...PRODUCTION_SOURCE_ROOTS, ...TEST_AND_EVAL_ROOTS.map(([root]) => root)];
+
 if (explicitFiles !== null) {
   const gatesConfig = loadGatesConfig();
   const touchedContracts = explicitFiles.some((f) => f.startsWith('contracts/'));
@@ -336,7 +372,10 @@ if (explicitFiles !== null) {
     validateDockerAndExtensionInvariants();
   }
   for (const rel of explicitFiles) {
-    if (/\.(swift|ts|tsx|py|js|mjs)$/.test(rel)) {
+    // Same scope as the full scan: files outside the scanned roots (e.g. scripts/, which must
+    // spell out banned identifiers in order to block them) are not redline subjects.
+    const inScope = SCAN_ROOTS.some((root) => rel === root || rel.startsWith(`${root}/`));
+    if (inScope && /\.(swift|ts|tsx|py|js|mjs)$/.test(rel)) {
       if (isTestPath(rel)) {
         scanTestOrEvalFile(rel);
       } else {
@@ -347,46 +386,13 @@ if (explicitFiles !== null) {
 } else {
   const gatesConfig = validateAllContracts();
   if (!contractsOnly && gatesConfig) {
-    const sourceFiles = [
-      ...walkFiles('ios'),
-      ...walkFiles('packages/canonical-spec/src'),
-      ...walkFiles('packages/contracts/src'),
-      ...walkFiles('packages/config-schema/src'),
-      ...walkFiles('packages/ui/src'),
-      ...walkFiles('apps/server/src'),
-      ...walkFiles('apps/admin-web/src'),
-      ...walkFiles('apps/testbench/runner/src'),
-      ...walkFiles('apps/testbench/web/src'),
-      ...walkFiles('backend-bff/src'),
-      ...walkFiles('backend-orchestrator/src'),
-      ...walkFiles('admin-console/server/src'),
-      ...walkFiles('admin-console/web/src'),
-      ...walkFiles('tools/workbench/web/src')
-    ];
+    const sourceFiles = PRODUCTION_SOURCE_ROOTS.flatMap((root) => walkFiles(root));
 
     for (const rel of sourceFiles) {
       scanProductionSourceFile(rel, gatesConfig);
     }
 
-    const testAndEvalFiles = [
-      ...walkFiles('ios/Tests', /\.swift$/),
-      ...walkFiles('packages/canonical-spec/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('packages/contracts/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('packages/config-schema/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('packages/tooling/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('packages/ui/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('apps/server/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('apps/admin-web/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('apps/testbench/runner/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('apps/testbench/web/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('backend-bff/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('backend-orchestrator/tests', /\.py$/),
-      ...walkFiles('admin-console/server/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('admin-console/web/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('tools/workbench/web/tests', /\.(ts|tsx|js|mjs)$/),
-      ...walkFiles('eval', /\.(mjs|ts)$/),
-      ...walkFiles('evals', /\.(mjs|ts)$/)
-    ];
+    const testAndEvalFiles = TEST_AND_EVAL_ROOTS.flatMap(([root, extRegex]) => walkFiles(root, extRegex));
 
     validateDockerAndExtensionInvariants();
 

@@ -85,6 +85,33 @@ test('guard-pre-tool blocks hook bypasses, self-granted referee overrides, and f
   }
 });
 
+test('guard-pre-tool shell referee lock targets the write destination, not any later mention', () => {
+  const allowedReadOnly = [
+    'node --test scripts/check-harness-rules.test.mjs 2>&1 | tail -5; node scripts/lint-redlines.mjs --files AGENTS.md',
+    'cat contracts/domain_enums.schema.json > /tmp/copy.json',
+    'echo ok >> /tmp/log.txt && diff scripts/harness/run-gate.mjs /tmp/run-gate.mjs',
+    'grep -n deny scripts/harness/guard-pre-tool.mjs | tee /tmp/deny.txt',
+    'sed -n 1,20p scripts/harness/run-gate.mjs'
+  ];
+  for (const cmd of allowedReadOnly) {
+    const out = runGuard({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } });
+    assert.equal(out.decision, 'allow', `Expected read-only command to be allowed: ${cmd}`);
+  }
+
+  const blockedWrites = [
+    'echo x > contracts/domain_enums.schema.json',
+    'echo x >> ./scripts/harness/run-gate.mjs',
+    'printf x >| scripts/lint-redlines.mjs',
+    'echo x | tee -a scripts/harness/guard-pre-tool.mjs',
+    "sed -i '' 's/a/b/' scripts/harness/run-gate.mjs",
+    'sed -i.bak -e s/a/b/ contracts/x.json'
+  ];
+  for (const cmd of blockedWrites) {
+    const out = runGuard({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } });
+    assert.equal(out.decision, 'deny', `Expected write to protected path to be denied: ${cmd}`);
+  }
+});
+
 test('guard-pre-tool enforces referee lock, worktree role scopes, and pre-write architecture redlines', () => {
   assert.equal(
     runGuard({

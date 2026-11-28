@@ -191,7 +191,13 @@ if (toolName === 'run_command') {
     );
   }
 
-  if (/(?:>|tee\b|sed\s+-i)\s*[^\n]*\b(?:contracts\/|scripts\/harness\/|scripts\/lint-redlines\.mjs)/.test(shellSurface)) {
+  // Only the write TARGET counts: a `>` earlier on the line (e.g. `2>&1; node scripts/lint-redlines.mjs`)
+  // must not block read-only commands. sed -i is scoped to its own command segment.
+  const PROTECTED = String.raw`["']?(?:\.\/)?(?:contracts\/|scripts\/harness\/|scripts\/lint-redlines\.mjs)`;
+  const refereeWriteRe = new RegExp(
+    String.raw`(?:>{1,2}\|?\s*${PROTECTED}|\btee\b(?:\s+-[a-zA-Z]+)*\s+${PROTECTED}|\bsed\s+-i[^\n;&|]*\s${PROTECTED})`
+  );
+  if (refereeWriteRe.test(shellSurface)) {
     emit('deny', 'Harness Referee Lock: Shell modification of frozen contracts or gate scripts is prohibited.');
   }
 
