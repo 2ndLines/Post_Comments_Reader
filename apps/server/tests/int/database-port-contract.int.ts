@@ -471,4 +471,355 @@ describe.each(BACKENDS)("ServerDatabasePort contract [$name]", (backend) => {
     expect(new Set(results.map((result) => result.usageId)).size).toBe(1);
     expect(await readUsedMc(db(), userId)).toBe(1_000);
   });
+  it("user lookups by email hash / support code, sanitized metadata, and idempotent erasure", async () => {
+    const userId = uniqueId("user_lookup");
+    const emailHash = uniqueId("ehash");
+    const firstErasedAt = new Date(FIXED_NOW.getTime() + 1_000);
+    await db().withTransaction((tx) =>
+      tx.createUser({
+        userId,
+        homeRegion: "CN-Region",
+        status: "ACTIVE",
+        supportCode: `SUP-${userId}`,
+        emailHash,
+        emailEnc: "enc-v1",
+        createdAt: FIXED_NOW,
+        erasedAt: null,
+      }),
+    );
+
+    const [byHash, metaById, metaBySupport, updated] = await db().withTransaction(async (tx) => [
+      await tx.findUserByEmailHash(emailHash),
+      await tx.findUserMetadataById(userId),
+      await tx.findUserMetadataBySupportCode(`SUP-${userId}`),
+      await tx.updateUserEmailEnc(userId, "enc-v2"),
+    ]);
+    expect(byHash?.userId).toBe(userId);
+    expect(metaById?.supportCode).toBe(`SUP-${userId}`);
+    expect(metaById !== null && "emailEnc" in metaById).toBe(false);
+    expect(metaBySupport?.userId).toBe(userId);
+    expect(updated?.emailEnc).toBe("enc-v2");
+
+    await db().withTransaction((tx) => tx.markUserErased(userId, firstErasedAt));
+    const erased = await db().withTransaction(async (tx) => {
+      await tx.markUserErased(userId, new Date(firstErasedAt.getTime() + 60_000));
+      return tx.findUserById(userId);
+    });
+    expect(erased?.status).toBe("ERASED");
+    expect(erased?.emailHash).toBeNull();
+    expect(erased?.emailEnc).toBeNull();
+    expect(erased?.erasedAt?.getTime()).toBe(firstErasedAt.getTime());
+  });
+
+  it("user keys: upsert rotates, lookup by scope hash, delete is single-shot", async () => {
+    const userId = uniqueId("user_rotate");
+    await seedUserWithBalance(db(), userId);
+    const scope = `scope_${userId}`;
+    const key = (version: number) => ({
+      userId,
+      accountScopeHash: scope,
+      wrappedDekB64: `dek_v${version}`,
+      kmsKeyId: "kms-key-1",
+      keyVersion: version,
+      createdAt: FIXED_NOW,
+    });
+
+    await db().withTransaction((tx) => tx.insertUserKeyIfAbsent(key(1)));
+    await db().withTransaction((tx) => tx.upsertUserKey(key(2)));
+    const byScope = await db().withTransaction((tx) => tx.findUserKeyByAccountScopeHash(scope));
+    expect(byScope?.keyVersion).toBe(2);
+    expect(byScope?.wrappedDekB64).toBe("dek_v2");
+
+    const [first, second, after] = await db().withTransaction(async (tx) => [
+      await tx.deleteUserKeyByUserId(userId),
+      await tx.deleteUserKeyByUserId(userId),
+      await tx.findUserKeyByUserId(userId),
+    ]);
+    expect([first, second, after]).toEqual([true, false, null]);
+  });
+
+  it("sessions: lookups, metadata hides the session key, revoke flips only once", async () => {
+    const userId = uniqueId("user_session");
+    await seedUserWithBalance(db(), userId);
+    const sessionId = uniqueId("session");
+    const refreshTokenHash = uniqueId("rth");
+    await db().withTransaction((tx) =>
+      tx.createSession({
+        sessionId,
+        userId,
+        refreshTokenHash,
+        sessionKeyEnc: "session-key-enc",
+        revokedAt: null,
+        expiresAt: new Date(FIXED_NOW.getTime() + 3_600_000),
+        createdAt: FIXED_NOW,
+      }),
+    );
+
+    const [byId, meta, byRefresh] = await db().withTransaction(async (tx) => [
+      await tx.findSessionById(sessionId),
+      await tx.findSessionMetadataById(sessionId),
+      await tx.findSessionByRefreshTokenHash(refreshTokenHash),
+    ]);
+    expect(byId?.sessionKeyEnc).toBe("session-key-enc");
+    expect(meta !== null && "sessionKeyEnc" in meta).toBe(false);
+    expect(byRefresh?.sessionId).toBe(sessionId);
+
+    const first = await db().withTransaction((tx) => tx.revokeSessionById(sessionId, FIXED_NOW));
+    const second = await db().withTransaction((tx) => tx.revokeSessionById(sessionId, FIXED_NOW));
+    expect([first, second]).toEqual([true, false]);
+  });
+
+  it("user preferences upsert, read back, and delete", async () => {
+    const userId = uniqueId("user_prefs");
+    await seedUserWithBalance(db(), userId);
+    const prefs = (lang: string) => ({
+      userId,
+      languagePrefsJson: JSON.stringify({ target_lang: lang }),
+      directorPrefsJson: null,
+      updatedAt: FIXED_NOW,
+    });
+
+    await db().withTransaction((tx) => tx.upsertUserPreferences(prefs("en-US")));
+    await db().withTransaction((tx) => tx.upsertUserPreferences(prefs("ja-JP")));
+    const [found, deleted, gone] = await db().withTransaction(async (tx) => [
+      await tx.findUserPreferences(userId),
+      await tx.deleteUserPreferencesByUserId(userId),
+      await tx.findUserPreferences(userId),
+    ]);
+    expect(found?.languagePrefsJson).toContain("ja-JP");
+    expect(found?.directorPrefsJson).toBeNull();
+    expect(deleted).toBe(true);
+    expect(gone).toBeNull();
+  });
+
+  it("quota listings: balances newest first, ledger by key, vendor usage by task and region window", async () => {
+    const userId = uniqueId("user_lists");
+    await seedUserWithBalance(db(), userId);
+    await db().withTransaction((tx) =>
+      tx.upsertQuotaBalance({
+        userId,
+        billingPeriodKey: "2026-12",
+        tier: "PLUS",
+        rateVersion: "rates-v1",
+        grantedMc: 5_000,
+        usedMc: 0,
+        adjustmentMc: 0,
+        updatedAt: new Date(FIXED_NOW.getTime() + 86_400_000),
+      }),
+    );
+    const ledgerKey = uniqueId("ledger_find");
+    await db().withTransaction((tx) =>
+      tx.insertQuotaLedgerEntry(buildLedgerEntry(userId, ledgerKey)),
+    );
+
+    const taskId = uniqueId("task_list");
+    const regionSince = new Date(FIXED_NOW.getTime() + 10_000);
+    const usage = (seq: number, createdAt: Date) => ({
+      ...buildVendorUsage(uniqueId("usage_list")),
+      ephemeralTaskId: taskId,
+      seq,
+      regionCode: "Global-Region" as const,
+      createdAt,
+    });
+    await db().withTransaction(async (tx) => {
+      await tx.insertVendorUsage(usage(2, new Date(FIXED_NOW.getTime() + 20_000)));
+      await tx.insertVendorUsage(usage(1, FIXED_NOW));
+    });
+
+    const [balances, ledger, byTask, byRegion] = await db().withTransaction(async (tx) => [
+      await tx.listQuotaBalancesByUserId(userId),
+      await tx.findQuotaLedgerByIdempotencyKey(ledgerKey),
+      await tx.listVendorUsageByTask(taskId),
+      await tx.listVendorUsageByRegionSince("Global-Region", regionSince),
+    ]);
+    expect(balances.map((b) => b.billingPeriodKey)).toEqual(["2026-12", PERIOD_KEY]);
+    expect(ledger?.userId).toBe(userId);
+    expect(byTask.map((u) => u.seq)).toEqual([1, 2]);
+    expect(byRegion.filter((u) => u.ephemeralTaskId === taskId).map((u) => u.seq)).toEqual([2]);
+  });
+
+  it("stream sessions: upsert overwrites, find and lock agree, delete by scope hash", async () => {
+    const scope = uniqueId("scope_stream");
+    const session = (taskId: string, epoch: number) => ({
+      ephemeralTaskId: taskId,
+      accountScopeHash: scope,
+      postId: "post_1",
+      effectiveCacheDomain: "PRIVATE" as const,
+      controllerEpoch: epoch,
+      demandRevision: 1,
+      cloudSynthesisTerminal: false,
+      handoverPayloadJson: null,
+      lastEmittedSeq: 0,
+      expiresAt: new Date(FIXED_NOW.getTime() + 600_000),
+      updatedAt: FIXED_NOW,
+    });
+    const taskA = uniqueId("stream_a");
+    await db().withTransaction(async (tx) => {
+      await tx.upsertStreamSession(session(taskA, 1));
+      await tx.upsertStreamSession(session(taskA, 2));
+      await tx.upsertStreamSession(session(uniqueId("stream_b"), 1));
+    });
+
+    const [found, locked] = await db().withTransaction(async (tx) => [
+      await tx.findStreamSession(taskA),
+      await tx.lockStreamSession(taskA),
+    ]);
+    expect(found?.controllerEpoch).toBe(2);
+    expect(locked?.controllerEpoch).toBe(2);
+
+    const deleted = await db().withTransaction((tx) =>
+      tx.deleteStreamSessionsByAccountScopeHash(scope),
+    );
+    expect(deleted).toBe(2);
+    expect(await db().withTransaction((tx) => tx.findStreamSession(taskA))).toBeNull();
+  });
+
+  it("cache index: domain listing (incl. PUBLIC null scope), touch, key/expiry/private deletes", async () => {
+    const scope = uniqueId("scope_cache");
+    const privateKey = uniqueId("cache_priv");
+    const staleKey = uniqueId("cache_stale");
+    const publicKey = uniqueId("cache_pub");
+    const expired = new Date(FIXED_NOW.getTime() - 1_000);
+    await db().withTransaction(async (tx) => {
+      await tx.upsertCacheIndex(buildPrivateCacheRecord(privateKey, scope));
+      await tx.upsertCacheIndex({
+        ...buildPrivateCacheRecord(staleKey, scope),
+        expiresAt: expired,
+      });
+      await tx.upsertCacheIndex({
+        ...buildPrivateCacheRecord(publicKey, scope),
+        cacheDomain: "PUBLIC",
+        accountScopeHash: null,
+      });
+    });
+
+    const touchedAt = new Date(FIXED_NOW.getTime() + 5_000);
+    await db().withTransaction((tx) => tx.touchCacheIndexAccessed(staleKey, touchedAt));
+    const [privateRows, publicRows] = await db().withTransaction(async (tx) => [
+      await tx.listCacheIndexByDomain("PRIVATE", scope),
+      await tx.listCacheIndexByDomain("PUBLIC", null),
+    ]);
+    expect(privateRows.map((r) => r.cacheKey)).toEqual([privateKey, staleKey]);
+    expect(publicRows.some((r) => r.cacheKey === publicKey)).toBe(true);
+
+    const expiredRows = await db().withTransaction((tx) => tx.deleteExpiredCacheIndex(FIXED_NOW));
+    expect(expiredRows.map((r) => r.cacheKey)).toContain(staleKey);
+    const privateDeleted = await db().withTransaction((tx) =>
+      tx.deletePrivateCacheIndexByAccountScopeHash(scope),
+    );
+    expect(privateDeleted.map((r) => r.cacheKey)).toEqual([privateKey]);
+    const byKeys = await db().withTransaction((tx) =>
+      tx.deleteCacheIndexByKeys([publicKey, uniqueId("missing")]),
+    );
+    expect(byKeys).toBe(1);
+  });
+
+  it("erasure receipts: duplicate insert rejects, upsert updates, list newest first", async () => {
+    const scope = uniqueId("scope_erasure");
+    const receipt = (
+      receiptId: string,
+      status: "COMPLETED" | "PARTIAL_RETRY_PENDING",
+      offsetMs: number,
+    ) => ({
+      receiptId,
+      accountScopeHash: scope,
+      regionCode: "CN-Region" as const,
+      status,
+      destroyedDek: status === "COMPLETED",
+      deletedPrivateObjects: 3,
+      revokedSessions: 1,
+      completedAt: new Date(FIXED_NOW.getTime() + offsetMs),
+    });
+    const first = uniqueId("receipt");
+    await db().withTransaction((tx) =>
+      tx.insertErasureReceipt(receipt(first, "PARTIAL_RETRY_PENDING", 0)),
+    );
+    await expect(
+      db().withTransaction((tx) =>
+        tx.insertErasureReceipt(receipt(first, "PARTIAL_RETRY_PENDING", 0)),
+      ),
+    ).rejects.toThrow();
+    await db().withTransaction((tx) => tx.upsertErasureReceipt(receipt(first, "COMPLETED", 0)));
+    const second = uniqueId("receipt");
+    await db().withTransaction((tx) =>
+      tx.insertErasureReceipt(receipt(second, "COMPLETED", 60_000)),
+    );
+
+    const [found, listed] = await db().withTransaction(async (tx) => [
+      await tx.findErasureReceiptById(first),
+      await tx.listErasureReceiptsByAccountScopeHash(scope),
+    ]);
+    expect(found?.status).toBe("COMPLETED");
+    expect(found?.destroyedDek).toBe(true);
+    expect(listed.map((r) => r.receiptId)).toEqual([second, first]);
+  });
+
+  it("audit subjects: racing insert-if-absent keeps one, foreign ref rejects, upsert remaps, delete", async () => {
+    const userId = uniqueId("user_audit");
+    const subjectRef = uniqueId("subj");
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        db().withTransaction((tx) =>
+          tx.insertAuditSubjectIfAbsent({ subjectRef, userId, createdAt: FIXED_NOW }),
+        ),
+      ),
+    );
+    expect(new Set(results.map((r) => r.subjectRef))).toEqual(new Set([subjectRef]));
+
+    await expect(
+      db().withTransaction((tx) =>
+        tx.insertAuditSubjectIfAbsent({
+          subjectRef,
+          userId: uniqueId("other"),
+          createdAt: FIXED_NOW,
+        }),
+      ),
+    ).rejects.toThrow();
+
+    const remapped = uniqueId("subj_remap");
+    await db().withTransaction((tx) =>
+      tx.upsertAuditSubject({ subjectRef: remapped, userId, createdAt: FIXED_NOW }),
+    );
+    const [found, deleted, gone] = await db().withTransaction(async (tx) => [
+      await tx.findAuditSubjectByUserId(userId),
+      await tx.deleteAuditSubjectByUserId(userId),
+      await tx.findAuditSubjectByUserId(userId),
+    ]);
+    expect(found?.subjectRef).toBe(remapped);
+    expect(deleted).toBe(true);
+    expect(gone).toBeNull();
+  });
+
+  it("admin audit log is append-only by id and lists by subject ascending / newest first", async () => {
+    const subjectRef = uniqueId("subj_log");
+    const entry = (auditId: string, offsetMs: number) => ({
+      auditId,
+      adminId: "admin_1",
+      activeRole: "ops" as const,
+      action: "quota.adjust",
+      targetType: "user",
+      subjectRef,
+      reason: "contract test",
+      beforeJson: null,
+      afterJson: null,
+      traceId: uniqueId("trace"),
+      createdAt: new Date(FIXED_NOW.getTime() + 10 * 86_400_000 + offsetMs),
+    });
+    const older = uniqueId("audit");
+    const newer = uniqueId("audit");
+    await db().withTransaction(async (tx) => {
+      await tx.appendAdminAuditLog(entry(older, 0));
+      await tx.appendAdminAuditLog(entry(newer, 1_000));
+    });
+    await expect(
+      db().withTransaction((tx) => tx.appendAdminAuditLog(entry(older, 0))),
+    ).rejects.toThrow();
+
+    const [bySubject, latest] = await db().withTransaction(async (tx) => [
+      await tx.listAdminAuditLogsBySubjectRef(subjectRef),
+      await tx.listAdminAuditLogs(1),
+    ]);
+    expect(bySubject.map((r) => r.auditId)).toEqual([older, newer]);
+    expect(latest.map((r) => r.auditId)).toEqual([newer]);
+  });
 });

@@ -803,7 +803,9 @@ class PostgresTransaction implements DbTransactionPort {
     const inserted = await this.#tx
       .insert(auditSubjects)
       .values(record)
-      .onConflictDoNothing({ target: auditSubjects.userId })
+      // Untargeted: audit_subjects has two unique keys (subject_ref PK, user_id). A racing
+      // insert of the same subject could trip the PK before the user_id arbiter and raise.
+      .onConflictDoNothing()
       .returning();
     if (inserted[0]) {
       return inserted[0];

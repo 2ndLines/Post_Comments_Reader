@@ -291,6 +291,108 @@ describe("Real-process E2E smoke for standalone BFF and Admin API", () => {
       const downloadText = await downloadRes.text();
       expect(downloadText).not.toContain("clean_text");
 
+      const latestExportRes = await fetch(`${bffBase}/v3/account/data-exports/latest`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(latestExportRes.status).toBe(200);
+      const latestExportJson = (await latestExportRes.json()) as { export_id: string };
+      expect(latestExportJson.export_id).toBe(exportJson.export_id);
+
+      const missingAccountPostRes = await fetch(
+        `${bffBase}/v3/account/posts/post_missing_smoke/canonical`,
+        { headers: { authorization: `Bearer ${token}` } },
+      );
+      expect(missingAccountPostRes.status).toBe(404);
+
+      // Must-fail: every remaining signed route rejects a tampered HMAC v3 signature with 401
+      // (a dev server with no signing key would skip verification, so this proves it is on).
+      const signedHeaders = (method: string, routePath: string, body: string, nonce: string) => {
+        const ts = String(Math.floor(Date.now() / 1000));
+        const sig = computeClientRequestHmacV3({
+          signingKey,
+          method,
+          path: routePath,
+          regionCode: "Global-Region",
+          timestampSec: ts,
+          nonce,
+          rawBody: body,
+        });
+        return {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/json",
+          "x-region-code": "Global-Region",
+          "x-timestamp": ts,
+          "x-nonce": nonce,
+          "x-payload-hmac": sig,
+        };
+      };
+      const subscriptionBody = JSON.stringify({
+        signed_transaction_jws: "header.payload.signature",
+        product_id: "com.pcr.sub.plus.monthly",
+        transaction_id: "2000000999999999",
+        environment: "Sandbox",
+      });
+      const complaintBody = JSON.stringify({
+        category: "OTHER",
+        content: "Smoke complaint submission",
+        contact: null,
+      });
+      const signedCases: ReadonlyArray<readonly [string, string]> = [
+        ["/v3/account/subscription/sync", subscriptionBody],
+        ["/v3/compliance/complaints", complaintBody],
+      ];
+      for (const [routePath, body] of signedCases) {
+        const headers = signedHeaders(
+          "POST",
+          routePath,
+          body,
+          `smoke_tamper_${routePath.length}_nonce`,
+        );
+        const tamperedRes = await fetch(`${bffBase}${routePath}`, {
+          method: "POST",
+          headers: { ...headers, "x-payload-hmac": "0".repeat(64) },
+          body,
+        });
+        expect(tamperedRes.status).toBe(401);
+      }
+
+      // Correctly signed subscription sync with an unverifiable JWS is refused.
+      const subscriptionRes = await fetch(`${bffBase}/v3/account/subscription/sync`, {
+        method: "POST",
+        headers: signedHeaders(
+          "POST",
+          "/v3/account/subscription/sync",
+          subscriptionBody,
+          "smoke_subscription_nonce_01",
+        ),
+        body: subscriptionBody,
+      });
+      // Passed HMAC (not 401) and reached the sync service, which rejects the forged JWS.
+      expect(subscriptionRes.status).toBe(400);
+      expect(((await subscriptionRes.json()) as { error_code: string }).error_code).toBe(
+        "INVALID_PAYLOAD",
+      );
+
+      // Compliance complaints are a CN-Region surface: Global-Region refuses both directions.
+      const complaintRes = await fetch(`${bffBase}/v3/compliance/complaints`, {
+        method: "POST",
+        headers: signedHeaders(
+          "POST",
+          "/v3/compliance/complaints",
+          complaintBody,
+          "smoke_complaint_nonce_001",
+        ),
+        body: complaintBody,
+      });
+      expect(complaintRes.status).toBe(403);
+      expect(((await complaintRes.json()) as { error_code: string }).error_code).toBe(
+        "COMPLAINT_NOT_SUPPORTED_IN_REGION",
+      );
+      const complaintsListRes = await fetch(`${bffBase}/v3/compliance/complaints`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(complaintsListRes.status).toBe(403);
+
       // POST /v3/auth/refresh rotates token and revokes previous token
       const refreshRes = await fetch(`${bffBase}/v3/auth/refresh`, {
         method: "POST",

@@ -1666,7 +1666,15 @@ describe("Security Review Regressions — 6 Verified PoCs", () => {
     );
     expect(pgDbSource).toContain("incrementQuotaBalanceAdjustment");
     expect(pgDbSource).toContain("insertAuditSubjectIfAbsent");
-    expect(pgDbSource).toMatch(/onConflictDoNothing\(\{\s*target:\s*auditSubjects\.userId\s*\}\)/);
+    // admin_limited holds INSERT (not UPDATE) on audit_subjects, so insert-if-absent must use
+    // DO NOTHING. It must stay untargeted: the table has two unique keys (see guardrail G10 and
+    // the racing case in tests/int/database-port-contract.int.ts).
+    const insertIfAbsentBody = pgDbSource.slice(
+      pgDbSource.indexOf("async insertAuditSubjectIfAbsent"),
+      pgDbSource.indexOf("async findAuditSubjectByUserId"),
+    );
+    expect(insertIfAbsentBody).toContain(".onConflictDoNothing()");
+    expect(insertIfAbsentBody).not.toContain("onConflictDoUpdate");
   });
 
   it("PoC 2: prevents concurrent recovery code TOCTOU double-spend and enforces hashBytes >= 16", async () => {
