@@ -45,7 +45,7 @@
 * **替身必须有契约（G1、G10）**：有内存替身的端口新增或修改方法时，须在双后端契约用例（`apps/server/tests/int/database-port-contract.int.ts`）同步覆盖；存在多个唯一键的表禁止带目标列的 `ON CONFLICT DO NOTHING`。读取源码文本做断言只用于架构禁令，须表达意图而不锁定具体写法，不能替代行为测试。
 * **接口与鉴权（G3、G4）**：每个已注册路由至少一条 HTTP 层测试；每个 `hmacRequired` 路由至少一个篡改签名返回 `401` 的必败反例（开发环境缺少会话签名密钥时服务端会跳过校验，只有正例不足以证明校验生效）。
 * **破坏证明（`.githooks/commit-msg`）**：修改高风险防线代码（清单见该钩子）时，提交信息须写 `Mutation-Proof:`，说明移除哪道防线会使哪个用例失败；确无防线行为变化时写 `Mutation-Proof: n/a (原因)`。
-* **稳定性（G8、G9）**：异步订阅类测试先建立监听再触发事件；驱动系统服务（StoreKit 等）的测试套件设置 `.timeLimit`；“单独通过、合跑失败”须定位真实竞态，禁止用重试或 `sleep` 掩盖；禁止提交 `.only`、`.skip`、`.todo` 与无理由的 `.disabled`；从自动化中移除用例须同时登记手工清单。
+* **稳定性（G8、G9）**：异步订阅类测试先建立监听再触发事件；驱动系统服务（StoreKit 等）的测试套件设置 `.timeLimit`；“单独通过、合跑失败”须定位真实竞态，禁止用整体重试或固定时长 `sleep` 掩盖；被测接口按设计异步完成时，轮询明确的完成条件并设置截止时间；禁止提交 `.only`、`.skip`、`.todo` 与无理由的 `.disabled`；从自动化中移除用例须同时登记手工清单。
 * **依赖与工程配置（G5、G6、G7）**：新增依赖后执行 `pnpm dedupe` 与 typecheck（锁文件中 vitest 只允许一种 peer 变体），需要原生构建脚本的依赖在 `pnpm-workspace.yaml` 的 `allowBuilds` 中显式声明；iOS 单元测试须由 CN 与 Intl 双宿主运行；关闭“警告即错误”仅限守卫白名单内的 target。
 * **守卫与门禁位置**：`node scripts/verify-test-guardrails.mjs`（`make guardrails`，G1–G11）已接入 pre-commit、`make lint`、`make precheck`、Worktree 快检、每晚任务与 CI；服务端导出或路由契约变更时 pre-commit 追加 golden eval。棘轮基线 `scripts/guardrails/baseline.json` 只允许缩小，新增缺口须补测试而非写入基线。本地每晚回归由 `scripts/nightly-local.sh` 执行（`scripts/install-nightly-launchd.sh` 安装）。
 * **Claude Code 运行时约束**：`.claude/settings.json` 经 `scripts/claude-code-hook.mjs` 将 Bash、Write、Edit 调用交给 `scripts/harness/guard-pre-tool.mjs`（与其他代理运行时共用同一策略），编辑后的红线违规直接回传给代理处理。

@@ -151,7 +151,14 @@ struct SearchViewModelTests {
     await model.handleNoticeTap(directPostNotice)
     #expect(model.activeNoticeDestination == .post(postId: expectedCard.postId))
     #expect(model.sheet == .nowPlaying)
+    // ControllerBackedPlayback starts playback in its own Task by design (non-blocking start),
+    // so wait for that explicit condition with a deadline; a single refresh raced under load.
+    let deadline = ContinuousClock.now + .seconds(5)
     await model.nowPlaying.refresh()
+    while model.nowPlaying.display.postId != expectedCard.postId, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+      await model.nowPlaying.refresh()
+    }
     #expect(model.nowPlaying.display.postId == expectedCard.postId)
 
     await model.handleNoticeTap(loginNotice)
