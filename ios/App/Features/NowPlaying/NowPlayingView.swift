@@ -3,17 +3,17 @@ import SwiftUI
 
 /// The full player: header, post body, script lines and the control panel.
 struct NowPlayingView: View {
-  @ObservedObject var model: NowPlayingViewModel
+  var model: NowPlayingViewModel
   let postTitle: String
   let postBody: String
   let postSourceDomain: String
   let onClose: () -> Void
-  @ObservedObject var playlist: PlaylistViewModel
+  var playlist: PlaylistViewModel
   let onPlayPost: (PostCardModel) -> Void
   let onAddLink: () -> Void
   let onOpenOriginal: () -> Void
   /// The original page opens over the player, so closing it returns here.
-  @ObservedObject var browser: InAppBrowserModel
+  var browser: InAppBrowserModel
   var regionCode: RegionCode = RegionBundleProfile.resolveHomeRegion()
   var onSubmitComplaint: ComplaintSubmitHandler?
   var onLoadComplaints: (@Sendable () async throws -> [ClientComplaintRecord])?

@@ -7,7 +7,7 @@ import Translation
 struct LanguagePacksPage: View {
   let targetLanguageCode: String
   let passthroughLanguageCodes: Set<String>
-  @StateObject private var model = LanguagePacksViewModel()
+  @State private var model = LanguagePacksViewModel()
 
   var body: some View {
     SettingsPage(title: SettingsCopy.localLanguagePacks) {
@@ -28,7 +28,7 @@ struct LanguagePacksPage: View {
 
 @available(iOS 26.0, *)
 private struct LanguagePackSection: View {
-  @ObservedObject var model: LanguagePacksViewModel
+  var model: LanguagePacksViewModel
   @State private var configuration: TranslationSession.Configuration?
 
   var body: some View {

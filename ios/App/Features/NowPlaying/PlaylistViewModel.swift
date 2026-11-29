@@ -1,9 +1,10 @@
-import Combine
+import Observation
 import SharedKit
 
 @MainActor
-final class PlaylistViewModel: ObservableObject {
-  @Published private(set) var items: [PostCardModel] = []
+@Observable
+final class PlaylistViewModel {
+  private(set) var items: [PostCardModel] = []
   private let queue: any PlaybackQueueManaging
 
   init(queue: any PlaybackQueueManaging) { self.queue = queue }

@@ -8,6 +8,9 @@
 * 跨并发域模型必须为不可变 `struct` / `enum` 并遵循 `Sendable`，共享可变状态封闭在 `actor` 内；严禁使用 `@unchecked Sendable`、`nonisolated(unsafe)`（底层 SQLite C 指针专用封装 `actor` 除外）或旧式 `DispatchQueue` 回调。
 * 业务源码严禁使用强制解包 `!`、`try!`、`as!`、`fatalError` 或 `swiftlint:disable`。
 
+* **界面状态一律 `@Observable`（SwiftLint `no_legacy_observable_object` 阻断回退）**：ViewModel 与协调模型声明为 `@MainActor @Observable final class`，严禁 `ObservableObject`、`@Published`、`@ObservedObject`、`@StateObject`、`@EnvironmentObject` 与 `objectWillChange`。视图持有方式：自己创建并拥有的模型用 `@State private var`；外部传入的模型用普通 `let`/`var`，需要 `$model.x` 双向绑定时才用 `@Bindable`。不参与界面刷新的存储属性（`Task` 句柄、观察循环、缓存）标 `@ObservationIgnored`（`deinit` 中访问的属性必须如此）。被观察属性的类型尽量遵循 `Equatable`，让重复赋值不触发刷新。
+* **视图之外观察模型变化**：不再使用 `$property.sink`；使用 `App/AppShell/ObservationLoop.swift`（基于 `withObservationTracking` 的重注册循环，按 `Equatable` 去重，iOS 26 的 `Observations` 可用前的替代）。嵌套模型的属性变化由视图读取时自动追踪，严禁再向根模型手动转发变化。
+
 ## 3. 凭证闭环、完整性核验与流控必避陷阱
 * **内存态网页容器与独占钥匙串**：`OnDemandWebKitExtractor` 仅限主程序前台单实例运行，必须强制使用 `WKWebsiteDataStore.nonPersistent()`；登录完成后提取 Cookie 存入主程序独占 Keychain（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`），退入后台立即销毁 `WKWebView` 与内存态存储，确保沙盒 `Library/WebKit` 与 `Cookies` 零持久化凭证残留且后台常驻内存 `<= 80 MB`。
 * **锁屏保护级别与排除备份**：本地加密库与音频缓存文件保护属性必须设为 `.completeUntilFirstUserAuthentication`（禁止设为 `.complete` 导致锁屏切章断流），并设置 `isExcludedFromBackup = true`。

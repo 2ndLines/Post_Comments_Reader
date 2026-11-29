@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Observation
 import UIKit
 import VisionKit
 
@@ -64,10 +65,11 @@ final class SystemTorchController: TorchControlling {
 }
 
 @MainActor
-final class QRScannerViewModel: ObservableObject {
-  @Published private(set) var permissionState: CameraPermissionState
-  @Published private(set) var isTorchOn = false
-  @Published private(set) var invalidPayloadMessage: String?
+@Observable
+final class QRScannerViewModel {
+  private(set) var permissionState: CameraPermissionState
+  private(set) var isTorchOn = false
+  private(set) var invalidPayloadMessage: String?
 
   private let authorizer: any CameraAuthorizing
   private let torchController: any TorchControlling

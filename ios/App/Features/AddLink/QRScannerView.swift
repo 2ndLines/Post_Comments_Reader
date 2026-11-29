@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Barcode-only scanner (QR codes); no text recognition is requested.
 struct QRScannerView: View {
-  @StateObject private var model: QRScannerViewModel
+  @State private var model: QRScannerViewModel
   let onCode: (String) -> Void
   let onClose: () -> Void
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -13,7 +13,7 @@ struct QRScannerView: View {
     onCode: @escaping (String) -> Void,
     onClose: @escaping () -> Void
   ) {
-    _model = StateObject(wrappedValue: model ?? QRScannerViewModel())
+    _model = State(initialValue: model ?? QRScannerViewModel())
     self.onCode = onCode
     self.onClose = onClose
   }

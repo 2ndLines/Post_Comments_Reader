@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Previous post, previous line, play and pause, next line, next post.
 struct PlayerTransportRow: View {
-  @ObservedObject var model: NowPlayingViewModel
+  var model: NowPlayingViewModel
   let previousPost: PostCardModel?
   let nextPost: PostCardModel?
   let onPlayPost: (PostCardModel) -> Void

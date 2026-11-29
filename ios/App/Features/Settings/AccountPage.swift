@@ -2,7 +2,7 @@ import SharedKit
 import SwiftUI
 
 struct AccountPage: View {
-  @ObservedObject var model: SettingsViewModel
+  var model: SettingsViewModel
 
   var body: some View {
     SettingsPage(title: SettingsSection.account.title) {

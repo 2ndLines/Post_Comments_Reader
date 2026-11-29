@@ -3,7 +3,7 @@ import SharedKit
 import SwiftUI
 
 struct AppRootView: View {
-  @StateObject var model: AppRootModel
+  @State var model: AppRootModel
   @Environment(\.scenePhase) private var scenePhase
   /// Keeps the mini player in step with the playback core while no player screen is open.
   private let playbackTicker = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()

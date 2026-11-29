@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The progress bar and the elapsed and remaining times. It alone observes the playback clock.
 struct PlayerProgressSection: View {
-  @ObservedObject var clock: PlaybackClock
+  var clock: PlaybackClock
   let totalDurationMs: Int
 
   private var fraction: Double {

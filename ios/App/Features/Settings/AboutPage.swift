@@ -2,7 +2,7 @@ import SharedKit
 import SwiftUI
 
 struct AboutPage: View {
-  @ObservedObject var model: SettingsViewModel
+  var model: SettingsViewModel
 
   private var activeRegion: RegionCode {
     model.summary?.homeRegion ?? RegionBundleProfile.resolveHomeRegion()

@@ -2,7 +2,7 @@ import SharedKit
 import SwiftUI
 
 struct ComplaintsView: View {
-  @StateObject var model: ComplaintsViewModel
+  @State var model: ComplaintsViewModel
   var onClose: (() -> Void)?
 
   var body: some View {

@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 struct HelpPage: View {
-  @ObservedObject var model: SettingsViewModel
+  var model: SettingsViewModel
   var recentTaskIdsProvider: @Sendable () -> [String] = { [] }
   var onSubmitFeedback: (@Sendable (FeedbackSubmissionDraft) async throws -> FeedbackSubmitResult)?
   var onSubmitComplaint: ComplaintSubmitHandler?

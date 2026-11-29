@@ -1,26 +1,28 @@
 import Foundation
+import Observation
 import SharedKit
 
 @MainActor
-final class SignInViewModel: ObservableObject {
+@Observable
+final class SignInViewModel {
   static let codeLength = 6
 
-  @Published var email = "" {
+  var email = "" {
     didSet { if email != oldValue { resetCodeStep() } }
   }
-  @Published var code = "" {
+  var code = "" {
     didSet {
       let digits = String(code.filter(\.isNumber).prefix(Self.codeLength))
       if digits != code { code = digits }
       if code != oldValue, error?.target == .code { error = nil }
     }
   }
-  @Published private(set) var challenge: EmailCodeChallenge?
-  @Published private(set) var nowEpochMs: Int64
-  @Published private(set) var isBusy = false
-  @Published private(set) var error: SignInError?
-  @Published var isRegionMismatchAlertPresented = false
-  @Published var sessionExpiredNotice: String?
+  private(set) var challenge: EmailCodeChallenge?
+  private(set) var nowEpochMs: Int64
+  private(set) var isBusy = false
+  private(set) var error: SignInError?
+  var isRegionMismatchAlertPresented = false
+  var sessionExpiredNotice: String?
 
   /// Survives an email edit, so changing the address cannot shortcut the resend lock.
   private var resendLock: ResendCountdown?

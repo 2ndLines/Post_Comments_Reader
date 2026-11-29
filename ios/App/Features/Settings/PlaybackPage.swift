@@ -2,7 +2,7 @@ import SharedKit
 import SwiftUI
 
 struct PlaybackPage: View {
-  @ObservedObject var model: SettingsViewModel
+  @Bindable var model: SettingsViewModel
   @State private var isTargetOpen = false
   @State private var isPassthroughOpen = false
 

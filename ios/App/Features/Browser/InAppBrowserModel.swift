@@ -1,9 +1,10 @@
-import Combine
 import Foundation
+import Observation
 import SharedKit
 
 @MainActor
-final class InAppBrowserModel: ObservableObject {
+@Observable
+final class InAppBrowserModel {
   enum Phase: Equatable {
     case closed
     case loading
@@ -11,9 +12,9 @@ final class InAppBrowserModel: ObservableObject {
     case failed(String)
   }
 
-  @Published private(set) var phase: Phase = .closed
-  @Published private(set) var target: BrowserTarget?
-  @Published private(set) var message: String?
+  private(set) var phase: Phase = .closed
+  private(set) var target: BrowserTarget?
+  private(set) var message: String?
   private(set) var engine: (any BrowserEngine)?
   /// Called after a site login has been stored, so site-gated captures can resume (ticket 13).
   var onSiteLoginStored: (String) -> Void = { _ in }

@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Settings root: account card, then grouped rows, each leading to its own page.
 struct SettingsView: View {
-  @ObservedObject var model: SettingsViewModel
+  @Bindable var model: SettingsViewModel
   let onClose: () -> Void
   var v14Hooks: AppV14ServiceHooks = .noop
   var recentTaskIds: [String] = []

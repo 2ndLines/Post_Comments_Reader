@@ -2,7 +2,7 @@ import SharedKit
 import SwiftUI
 
 struct StoragePage: View {
-  @ObservedObject var model: SettingsViewModel
+  @Bindable var model: SettingsViewModel
   @State private var pending: PendingClear?
 
   private enum PendingClear {

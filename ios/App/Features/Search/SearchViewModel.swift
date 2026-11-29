@@ -1,17 +1,18 @@
-import Combine
 import Foundation
+import Observation
 import SharedKit
 
 @MainActor
-final class SearchViewModel: ObservableObject {
+@Observable
+final class SearchViewModel {
   enum Phase: Equatable {
     case idle
     case results([PostCardModel])
     case empty
   }
 
-  @Published var query = ""
-  @Published private(set) var phase: Phase = .idle
+  var query = ""
+  private(set) var phase: Phase = .idle
   private let library: any PostLibraryProviding
 
   init(library: any PostLibraryProviding) { self.library = library }

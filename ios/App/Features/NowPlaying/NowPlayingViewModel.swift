@@ -1,31 +1,32 @@
-import Combine
 import Foundation
+import Observation
 import SharedKit
 
 @MainActor
-final class NowPlayingViewModel: ObservableObject {
+@Observable
+final class NowPlayingViewModel {
   static let rateChoices: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0]
   private static let supportedOriginalVoicePrefixes: Set<String> = [
     "zh", "en", "ja", "ko", "es", "fr", "de", "pt", "it", "ru", "id", "th", "vi", "ar",
   ]
 
-  @Published private(set) var display = NowPlayingDisplay.idle
-  @Published private(set) var rate = 1.0
-  @Published private(set) var preferences: DirectorPreferences
-  @Published private(set) var readingMode: ReadingMode = .auto
-  @Published private(set) var isLockScreenPrivate = false
-  @Published private(set) var errorMessage: String?
+  private(set) var display = NowPlayingDisplay.idle
+  private(set) var rate = 1.0
+  private(set) var preferences: DirectorPreferences
+  private(set) var readingMode: ReadingMode = .auto
+  private(set) var isLockScreenPrivate = false
+  private(set) var errorMessage: String?
   /// The stream failed with nothing to play; the screen shows a retry hint instead of a spinner.
-  @Published private(set) var isPlaybackFailed = false
-  @Published var isTranslationShown = false
-  @Published var isFavorite = false
-  @Published private(set) var isProUser = false
-  @Published private(set) var currentPlatformName = ""
-  @Published private(set) var currentChapterTitle = ""
-  @Published private(set) var currentSourceLang: String?
-  @Published private(set) var currentSourceDomain = ""
-  @Published var transcript: [TranscriptLine]
-  @Published var totalDurationMs: Int
+  private(set) var isPlaybackFailed = false
+  var isTranslationShown = false
+  var isFavorite = false
+  private(set) var isProUser = false
+  private(set) var currentPlatformName = ""
+  private(set) var currentChapterTitle = ""
+  private(set) var currentSourceLang: String?
+  private(set) var currentSourceDomain = ""
+  var transcript: [TranscriptLine]
+  var totalDurationMs: Int
 
   var onToggleFavorite: (String, Bool) async -> Void = { _, _ in }
   var favoriteStatus: (String) async -> Bool = { _ in false }
@@ -35,12 +36,12 @@ final class NowPlayingViewModel: ObservableObject {
   /// Restarts synthesis at a tapped block whose audio isn't ready (post id, unit id, prefs).
   var onJumpToUnit: ((String, String, DirectorPreferences) async -> Void)?
   /// The tapped block waiting for its audio; it shows a loading mark until that arrives.
-  @Published var pendingJumpUnitId: String?
+  var pendingJumpUnitId: String?
   /// Cold-start hint for last played post + subtitle number (never caches playing/paused state).
-  @Published var restoredPlayback: PlaybackPositionRecord?
+  var restoredPlayback: PlaybackPositionRecord?
 
   let clock = PlaybackClock()
-  @Published var activeLineIndex = 0
+  var activeLineIndex = 0
   var activeSpeaker: String {
     guard display.postId != nil, transcript.indices.contains(activeLineIndex) else { return "" }
     return transcript[activeLineIndex].speaker

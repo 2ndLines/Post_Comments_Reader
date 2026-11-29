@@ -1,7 +1,8 @@
-import Combine
+import Observation
 
 /// The current playback position in milliseconds, kept apart from the rest of the player state.
 @MainActor
-final class PlaybackClock: ObservableObject {
-  @Published var elapsedMs = 0
+@Observable
+final class PlaybackClock {
+  var elapsedMs = 0
 }

@@ -2,7 +2,7 @@ import SharedKit
 import SwiftUI
 
 struct SecurityPage: View {
-  @ObservedObject var model: SettingsViewModel
+  @Bindable var model: SettingsViewModel
   var dataExportService: (any DataExportServicing)?
   var onShareDiagnosticsChanged: (@Sendable (Bool) async -> Void)?
   @State private var isPresentingDataExport = false

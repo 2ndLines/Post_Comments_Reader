@@ -1,5 +1,4 @@
 import CarPlay
-import Combine
 import Foundation
 import UIKit
 
@@ -10,26 +9,19 @@ final class CarPlayAppBridge {
 
   private weak var rootModel: AppRootModel?
   private var onStateChanged: (() -> Void)?
-  private var cancellables: Set<AnyCancellable> = []
+  private var snapshotLoop: ObservationLoop?
 
   private init() {}
 
+  /// Refreshes CarPlay templates only when the snapshot they render actually changes
+  /// (`@Observable` tracks exactly the root/playlist/settings properties the snapshot reads).
   func attach(rootModel: AppRootModel) {
     self.rootModel = rootModel
-    cancellables.removeAll()
-    rootModel.objectWillChange
-      .receive(on: RunLoop.main)
-      .sink { [weak self] _ in
-        self?.onStateChanged?()
-      }
-      .store(in: &cancellables)
-    rootModel.playlist.objectWillChange
-      .receive(on: RunLoop.main)
-      .sink { [weak self] _ in
-        self?.onStateChanged?()
-      }
-      .store(in: &cancellables)
-    onStateChanged?()
+    snapshotLoop?.cancel()
+    snapshotLoop = ObservationLoop(
+      read: { [weak self] in self?.currentSnapshot() },
+      onChange: { [weak self] _ in self?.onStateChanged?() }
+    )
   }
 
   func setStateObserver(_ observer: (() -> Void)?) {

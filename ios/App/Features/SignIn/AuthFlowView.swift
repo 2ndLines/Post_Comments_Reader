@@ -22,7 +22,7 @@ struct AuthFlowView: View {
     case email
   }
 
-  @ObservedObject var model: SignInViewModel
+  @Bindable var model: SignInViewModel
   @State private var step: Step
   @State private var completedOnboarding: Bool
 

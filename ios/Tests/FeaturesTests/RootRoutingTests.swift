@@ -1,6 +1,7 @@
-import Combine
 import Foundation
+import Observation
 import SharedKit
+import Synchronization
 import Testing
 
 @testable import PostCommentsReader
@@ -8,16 +9,26 @@ import Testing
 @MainActor
 struct RootRoutingTests {
   /// Regression: the mini player never appeared because root did not redraw when playback changed.
-  @Test func `Root republishes when now playing changes`() async {
+  /// With `@Observable`, the root view redraws iff a property it read changes; assert that reading
+  /// `nowPlaying.display` (what the mini player renders) is invalidated by starting playback.
+  @Test func `Root observation fires when now playing changes`() async throws {
     let model = AppRootModel(
       authenticator: UnconfiguredAccountAuthenticator(), epochMsProvider: { 0 })
-    var changes = 0
-    let subscription = model.objectWillChange.sink { changes += 1 }
+    let fired = ObservationFlag()
+    withObservationTracking {
+      _ = model.nowPlaying.display
+    } onChange: {
+      fired.raise()
+    }
     await model.home.playNow(StubPostLibrary.defaultRecommended[1])
+    let deadline = ContinuousClock.now + .seconds(5)
     await model.nowPlaying.refresh()
-    #expect(changes > 0)
+    while model.nowPlaying.display.postId == nil, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(20))
+      await model.nowPlaying.refresh()
+    }
     #expect(model.nowPlaying.display.postId != nil)
-    subscription.cancel()
+    #expect(fired.isRaised)
   }
 
   /// Regression: only one modal can be active, so a chain of sheets can no longer swallow the player.
@@ -47,4 +58,11 @@ struct RootRoutingTests {
     #expect(OnboardingState.initialStep(hasCompleted: false) == .intro(0))
     #expect(OnboardingState.initialStep(hasCompleted: true) == .welcome)
   }
+}
+
+/// Sendable one-shot flag for observation `onChange` callbacks (no `@unchecked Sendable`).
+private final class ObservationFlag: Sendable {
+  private let state = Mutex(false)
+  func raise() { state.withLock { $0 = true } }
+  var isRaised: Bool { state.withLock { $0 } }
 }

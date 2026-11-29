@@ -1,31 +1,32 @@
 import Foundation
+import Observation
 import SharedKit
 
 @MainActor
-final class HomeViewModel: ObservableObject {
+@Observable
+final class HomeViewModel {
   enum LoadPhase: Equatable {
     case loading
     case loaded
     case failed
   }
 
-  @Published private(set) var tab: HomeFeedTab = .recommended
-  @Published private(set) var posts: [PostCardModel] = []
-  @Published private(set) var phase: LoadPhase = .loading
-  @Published private(set) var pendingDelete: PostCardModel?
+  private(set) var tab: HomeFeedTab = .recommended
+  private(set) var posts: [PostCardModel] = []
+  private(set) var phase: LoadPhase = .loading
+  private(set) var pendingDelete: PostCardModel?
   /// The card whose 更多 sheet is open.
-  @Published private(set) var actionTarget: PostCardModel?
-  @Published private(set) var queuedPostIds: Set<String> = []
-  @Published var hasUnreadNotices = false
+  private(set) var actionTarget: PostCardModel?
+  private(set) var queuedPostIds: Set<String> = []
+  var hasUnreadNotices = false
   /// Set while the quota gate is showing for a post the user tried to start.
-  @Published private(set) var pendingGate: (card: PostCardModel, options: QuotaGateOptions)?
+  private(set) var pendingGate: (card: PostCardModel, options: QuotaGateOptions)?
   /// Set while playback auto-advance hit zero quota in background/lock-screen (IOS-QUEUE-03).
-  @Published private(set) var deferredBackgroundGate:
-    (card: PostCardModel, options: QuotaGateOptions)?
+  private(set) var deferredBackgroundGate: (card: PostCardModel, options: QuotaGateOptions)?
   /// Lock-screen notice shown when auto-advance pauses due to exhausted quota.
-  @Published private(set) var lockScreenQuotaNotice: String?
+  private(set) var lockScreenQuotaNotice: String?
   /// Display only: expanding a card never changes the text handed to playback.
-  @Published private(set) var expandedPostIds: Set<String> = []
+  private(set) var expandedPostIds: Set<String> = []
 
   var onViewOriginal: (PostCardModel) -> Void = { _ in }
   /// Called once a tapped card has started playing, so the full player can open over the feed.

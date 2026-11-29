@@ -44,3 +44,9 @@ custom_rules:
     regex: '\.purchase\(\s*(options:[^)]*)?\)'
     message: "Use purchase(confirmIn:) or SwiftUI PurchaseAction: scene-less purchase can block in this multi-scene (CarPlay) app."
     severity: error
+  no_legacy_observable_object:
+    name: "Use @Observable, not ObservableObject"
+    regex: '\b(ObservableObject|objectWillChange)\b|@(Published|ObservedObject|StateObject|EnvironmentObject)\b'
+    message: "Models are @MainActor @Observable classes; views hold them with @State / let / @Bindable / @Environment. Observe changes outside views with ObservationLoop."
+    severity: error
+

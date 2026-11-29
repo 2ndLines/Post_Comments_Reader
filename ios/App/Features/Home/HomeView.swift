@@ -2,7 +2,7 @@ import SharedKit
 import SwiftUI
 
 struct HomeView: View {
-  @ObservedObject var model: HomeViewModel
+  var model: HomeViewModel
   var onAdd: () -> Void = {}
   var onSettings: () -> Void = {}
   var onSearch: () -> Void = {}

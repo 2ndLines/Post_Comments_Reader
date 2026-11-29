@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct InAppBrowserView: View {
-  @ObservedObject var model: InAppBrowserModel
+  var model: InAppBrowserModel
 
   var body: some View {
     VStack(spacing: 0) {

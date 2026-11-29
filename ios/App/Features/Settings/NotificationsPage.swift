@@ -2,7 +2,7 @@ import SharedKit
 import SwiftUI
 
 struct NotificationsPage: View {
-  @ObservedObject var model: SettingsViewModel
+  @Bindable var model: SettingsViewModel
 
   var body: some View {
     SettingsPage(title: SettingsSection.notifications.title) {

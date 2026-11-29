@@ -130,7 +130,14 @@ extension AppRootModel {
   }
 
   func connect(gated: SiteGatedCaptureCoordinator, browser: InAppBrowserModel) {
-    gated.observePlayback(isPlaying: nowPlaying.$display.map(\.isPlaying).eraseToAnyPublisher())
+    let isPlaying = CurrentValueSubject<Bool, Never>(nowPlaying.display.isPlaying)
+    gated.observePlayback(isPlaying: isPlaying.eraseToAnyPublisher())
+    observationLoops.append(
+      ObservationLoop(
+        emitInitial: false,
+        read: { [nowPlaying] in nowPlaying.display.isPlaying },
+        onChange: { isPlaying.send($0) }
+      ))
     gated.onNeedsSiteLogin = { domain in
       guard let url = URL(string: "https://\(domain)/") else { return }
       Task { await browser.open(.siteLogin(domain: domain, url: url)) }
@@ -150,19 +157,15 @@ extension AppRootModel {
     }
   }
 
+  /// Child models are `@Observable`, so views reading `model.home.…` / `model.nowPlaying.…` track
+  /// those properties directly; no change forwarding to the root is needed. Only derived state that
+  /// crosses feature boundaries is propagated here.
   func wireRootObservation() {
-    notices.$notices.map { $0.contains { !$0.isRead } }.assign(to: &home.$hasUnreadNotices)
-    forwardChanges = [
-      browser.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
-      nowPlaying.$display.map(\.postId).removeDuplicates().dropFirst().sink { [weak self] _ in
-        self?.objectWillChange.send()
-      },
-      nowPlaying.$restoredPlayback.removeDuplicates().dropFirst().sink { [weak self] _ in
-        self?.objectWillChange.send()
-      },
-      settings.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
-      home.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() },
-    ]
+    observationLoops.append(
+      ObservationLoop(
+        read: { [notices] in notices.notices.contains { !$0.isRead } },
+        onChange: { [home] hasUnread in home.hasUnreadNotices = hasUnread }
+      ))
   }
 
   func apply(_ next: AuthPhase) async {

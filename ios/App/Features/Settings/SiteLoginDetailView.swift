@@ -3,7 +3,7 @@ import SwiftUI
 
 /// One signed-in site: its name, status and 退出登录.
 struct SiteLoginDetailView: View {
-  @ObservedObject var model: SettingsViewModel
+  var model: SettingsViewModel
   let site: SiteSessionSummary
   @Environment(\.dismiss) private var dismiss
 

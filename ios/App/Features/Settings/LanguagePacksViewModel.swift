@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 /// One source language on the language-pack page, translated into the user's 播报语言.
 struct LanguagePackRow: Identifiable, Equatable {
@@ -19,9 +20,10 @@ struct LanguagePackRow: Identifiable, Equatable {
 /// Lists the source languages the local route would translate into the target language and
 /// tracks each pair's pack status. The view runs the system download prompt and reports back.
 @MainActor
-final class LanguagePacksViewModel: ObservableObject {
-  @Published private(set) var rows: [LanguagePackRow] = []
-  @Published private(set) var downloadingSourceCode: String?
+@Observable
+final class LanguagePacksViewModel {
+  private(set) var rows: [LanguagePackRow] = []
+  private(set) var downloadingSourceCode: String?
   private(set) var targetLanguageCode = ""
   private let provider: any LanguagePackStatusProviding
   private var refreshGeneration = 0

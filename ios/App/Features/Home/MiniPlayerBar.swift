@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Edge-to-edge mini player docked at the bottom, shown while something plays; tapping the title area opens the player.
 struct MiniPlayerBar: View {
-  @ObservedObject var model: NowPlayingViewModel
+  var model: NowPlayingViewModel
   let title: String
   let onOpen: () -> Void
 

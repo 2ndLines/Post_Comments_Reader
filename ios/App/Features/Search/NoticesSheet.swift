@@ -2,7 +2,7 @@ import SharedKit
 import SwiftUI
 
 struct NoticesSheet: View {
-  @ObservedObject var model: NoticesViewModel
+  var model: NoticesViewModel
   let onClose: () -> Void
   var onSelectNotice: (AppNotice) -> Void = { _ in }
   /// Stub clock for the relative time labels.

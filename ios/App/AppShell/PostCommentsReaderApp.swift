@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct PostCommentsReaderApp: App {
-  @StateObject private var rootModel: AppRootModel
+  @State private var rootModel: AppRootModel
 
   init() {
     ExternalCrashTelemetryRuntime.configureIfAvailable()
@@ -19,7 +19,7 @@ struct PostCommentsReaderApp: App {
     #endif
     let model = AppRootModel(services: services)
     CarPlayAppBridge.shared.attach(rootModel: model)
-    _rootModel = StateObject(wrappedValue: model)
+    _rootModel = State(initialValue: model)
   }
 
   var body: some Scene {

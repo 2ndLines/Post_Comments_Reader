@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AppLanguagePage: View {
-  @ObservedObject var model: SettingsViewModel
+  var model: SettingsViewModel
   var body: some View {
     SettingsPage(title: SettingsCopy.appLanguage) {
       GroupedSection {

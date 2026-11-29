@@ -3,12 +3,13 @@ import SwiftUI
 import UIKit
 
 @MainActor
-final class DataExportViewModel: ObservableObject {
-  @Published private(set) var record: DataExportRecord?
-  @Published private(set) var isLoading = false
-  @Published private(set) var isDownloading = false
-  @Published private(set) var shareFileURL: URL?
-  @Published private(set) var errorMessage: String?
+@Observable
+final class DataExportViewModel {
+  private(set) var record: DataExportRecord?
+  private(set) var isLoading = false
+  private(set) var isDownloading = false
+  private(set) var shareFileURL: URL?
+  private(set) var errorMessage: String?
 
   private let service: (any DataExportServicing)?
   private let epochMsProvider: @Sendable () -> Int64
@@ -115,11 +116,11 @@ struct DataExportActivitySheet: UIViewControllerRepresentable {
 }
 
 struct DataExportSheet: View {
-  @StateObject private var viewModel: DataExportViewModel
+  @State private var viewModel: DataExportViewModel
   let onClose: () -> Void
 
   init(service: (any DataExportServicing)?, onClose: @escaping () -> Void) {
-    _viewModel = StateObject(wrappedValue: DataExportViewModel(service: service))
+    _viewModel = State(initialValue: DataExportViewModel(service: service))
     self.onClose = onClose
   }
 

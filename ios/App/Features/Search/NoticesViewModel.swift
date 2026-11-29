@@ -1,5 +1,5 @@
-import Combine
 import Foundation
+import Observation
 import SharedKit
 
 enum NoticeDestination: Equatable, Sendable {
@@ -11,8 +11,9 @@ enum NoticeDestination: Equatable, Sendable {
 }
 
 @MainActor
-final class NoticesViewModel: ObservableObject {
-  @Published private(set) var notices: [AppNotice] = []
+@Observable
+final class NoticesViewModel {
+  private(set) var notices: [AppNotice] = []
   private let provider: any AppNoticeProviding
 
   init(provider: any AppNoticeProviding) { self.provider = provider }

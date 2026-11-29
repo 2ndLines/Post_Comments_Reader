@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Progress, transport buttons and the 倍速/翻译/收藏/播放列表 row.
 struct PlayerControlsPanel: View {
-  @ObservedObject var model: NowPlayingViewModel
+  var model: NowPlayingViewModel
   let previousPost: PostCardModel?
   let nextPost: PostCardModel?
   let onPlayPost: (PostCardModel) -> Void

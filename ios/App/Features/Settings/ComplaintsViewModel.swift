@@ -1,5 +1,5 @@
-import Combine
 import Foundation
+import Observation
 import SharedKit
 
 enum ComplaintsTab: String, CaseIterable, Identifiable, Sendable {
@@ -17,7 +17,8 @@ enum ComplaintsTab: String, CaseIterable, Identifiable, Sendable {
 }
 
 @MainActor
-final class ComplaintsViewModel: ObservableObject {
+@Observable
+final class ComplaintsViewModel {
   static let maxDescriptionLength = 500
 
   static var slaNotice: String {
@@ -25,21 +26,21 @@ final class ComplaintsViewModel: ObservableObject {
   }
 
   let region: RegionCode
-  @Published var activeTab: ComplaintsTab
-  @Published var selectedCategory: ComplianceComplaintCategory = .illegalContent
-  @Published var taskId: String
-  @Published var descriptionText = "" {
+  var activeTab: ComplaintsTab
+  var selectedCategory: ComplianceComplaintCategory = .illegalContent
+  var taskId: String
+  var descriptionText = "" {
     didSet {
       if descriptionText.count > Self.maxDescriptionLength {
         descriptionText = String(descriptionText.prefix(Self.maxDescriptionLength))
       }
     }
   }
-  @Published private(set) var complaints: [ClientComplaintRecord] = []
-  @Published private(set) var isSubmitting = false
-  @Published private(set) var isLoadingList = false
-  @Published private(set) var errorMessage: String?
-  @Published private(set) var submittedComplaint: ClientComplaintRecord?
+  private(set) var complaints: [ClientComplaintRecord] = []
+  private(set) var isSubmitting = false
+  private(set) var isLoadingList = false
+  private(set) var errorMessage: String?
+  private(set) var submittedComplaint: ClientComplaintRecord?
 
   private let onSubmitComplaint:
     @Sendable (ComplianceComplaintCategory, String?, String?) async throws -> ClientComplaintRecord

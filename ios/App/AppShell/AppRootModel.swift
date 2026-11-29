@@ -1,12 +1,12 @@
-import Combine
 import ShareExtensionCore
 import SharedKit
 import SwiftUI
 
 /// Follows the authentication phase: signed out stays in the sign-in flow, signed in shows the main interface.
 @MainActor
-final class AppRootModel: ObservableObject {
-  @Published private(set) var phase: AuthPhase?
+@Observable
+final class AppRootModel {
+  private(set) var phase: AuthPhase?
   let signIn: SignInViewModel
   let home: HomeViewModel
   let addLink: AddLinkViewModel
@@ -18,14 +18,14 @@ final class AppRootModel: ObservableObject {
   let playlist: PlaylistViewModel
   let browser: InAppBrowserModel
   let siteGated: SiteGatedCaptureCoordinator
-  @Published var sheet: RootSheet?
-  @Published var cover: RootCover?
-  @Published var pendingSettingsSection: SettingsSection?
-  @Published var activeNoticeDestination: NoticeDestination?
-  @Published var isForceUpgradeRequired = false
-  @Published var forceUpgradeAppStoreURL: URL?
-  @Published var recommendedUpgradeVersion: String?
-  @Published var homeServiceStatus = HomeServiceStatus()
+  var sheet: RootSheet?
+  var cover: RootCover?
+  var pendingSettingsSection: SettingsSection?
+  var activeNoticeDestination: NoticeDestination?
+  var isForceUpgradeRequired = false
+  var forceUpgradeAppStoreURL: URL?
+  var recommendedUpgradeVersion: String?
+  var homeServiceStatus = HomeServiceStatus()
   let v14: AppV14ServiceHooks
 
   let authenticator: any AccountAuthenticating
@@ -42,8 +42,8 @@ final class AppRootModel: ObservableObject {
   let activateLocalUserState: () async -> ActivatedLocalUserState
   let deactivateLocalUserState: () async -> Void
   let persistLocalUserPreferences: (PersistedUserPreferences) async -> Void
-  var libraryObservationTask: Task<Void, Never>?
-  var forwardChanges: [AnyCancellable] = []
+  @ObservationIgnored var libraryObservationTask: Task<Void, Never>?
+  @ObservationIgnored var observationLoops: [ObservationLoop] = []
 
   init(services: AppServiceContainer) {
     self.authenticator = services.authenticator

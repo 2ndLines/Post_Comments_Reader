@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 添加帖子 sheet: link field on top, scan button at the bottom; becomes 确认添加 once a link checks out.
 struct AddLinkView: View {
-  @ObservedObject var model: AddLinkViewModel
+  @Bindable var model: AddLinkViewModel
   let onClose: () -> Void
   @State private var isScanning = false
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize

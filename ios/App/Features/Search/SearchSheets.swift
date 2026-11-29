@@ -2,7 +2,7 @@ import SharedKit
 import SwiftUI
 
 struct SearchSheet: View {
-  @ObservedObject var model: SearchViewModel
+  @Bindable var model: SearchViewModel
   let onPlay: (PostCardModel) -> Void
   let onMore: (PostCardModel) -> Void
   let onClose: () -> Void

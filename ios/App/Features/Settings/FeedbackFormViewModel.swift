@@ -1,5 +1,5 @@
-import Combine
 import Foundation
+import Observation
 import UIKit
 
 struct FeedbackSubmissionDraft: Sendable, Equatable {
@@ -10,7 +10,8 @@ struct FeedbackSubmissionDraft: Sendable, Equatable {
 }
 
 @MainActor
-final class FeedbackFormViewModel: ObservableObject {
+@Observable
+final class FeedbackFormViewModel {
   static let maxContentLength = 500
   static let maxSelectedTasks = 5
 
@@ -18,19 +19,19 @@ final class FeedbackFormViewModel: ObservableObject {
     String(appLocalized: "如需协助复现问题，可在意见中自愿附上公开帖子链接；排查完成后后台会及时清除该链接，不会用于其他用途。")
   }
 
-  @Published var content = "" {
+  var content = "" {
     didSet {
       if content.count > Self.maxContentLength {
         content = String(content.prefix(Self.maxContentLength))
       }
     }
   }
-  @Published private(set) var availableRecentTaskIds: [String]
-  @Published private(set) var selectedTaskIds: [String] = []
-  @Published private(set) var isSubmitting = false
-  @Published private(set) var errorMessage: String?
-  @Published private(set) var taskSelectionHint: String?
-  @Published private(set) var submittedReceipt: FeedbackSubmitResult?
+  private(set) var availableRecentTaskIds: [String]
+  private(set) var selectedTaskIds: [String] = []
+  private(set) var isSubmitting = false
+  private(set) var errorMessage: String?
+  private(set) var taskSelectionHint: String?
+  private(set) var submittedReceipt: FeedbackSubmitResult?
 
   let appVersion: String
   let osVersion: String

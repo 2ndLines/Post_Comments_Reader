@@ -3,7 +3,7 @@ import SharedKit
 import SwiftUI
 
 struct WelcomeView: View {
-  @ObservedObject var model: SignInViewModel
+  var model: SignInViewModel
   let onBack: (() -> Void)?
   let onEmail: () -> Void
   @Environment(\.colorScheme) private var colorScheme

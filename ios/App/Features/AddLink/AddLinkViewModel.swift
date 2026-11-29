@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import SharedKit
 
 enum AddLinkConfirmAction: Equatable, Sendable {
@@ -8,7 +9,8 @@ enum AddLinkConfirmAction: Equatable, Sendable {
 }
 
 @MainActor
-final class AddLinkViewModel: ObservableObject {
+@Observable
+final class AddLinkViewModel {
   enum Phase: Equatable {
     case idle
     case invalid(String)
@@ -19,20 +21,20 @@ final class AddLinkViewModel: ObservableObject {
     case ready(PostCaptureEntry, postId: String)
   }
 
-  @Published var input = "" {
+  var input = "" {
     didSet {
       guard input != oldValue else { return }
       clearFailureOnEdit()
     }
   }
   var onPlayNow: (String) async -> Void = { _ in }
-  @Published private(set) var phase: Phase = .idle
+  private(set) var phase: Phase = .idle
 
   private let capturer: any PostCapturing
   private let queue: any PlaybackQueueManaging
   private let clipboard: any ClipboardReading
   private let currentPlayingPostIdProvider: @Sendable () async -> String?
-  private var watchTask: Task<Void, Never>?
+  @ObservationIgnored private var watchTask: Task<Void, Never>?
   private var lastSubmittedURL: URL?
 
   init(

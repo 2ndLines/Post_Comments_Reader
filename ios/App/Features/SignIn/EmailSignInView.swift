@@ -2,7 +2,7 @@ import Combine
 import SwiftUI
 
 struct EmailSignInView: View {
-  @ObservedObject var model: SignInViewModel
+  @Bindable var model: SignInViewModel
   let onBack: () -> Void
   private let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 

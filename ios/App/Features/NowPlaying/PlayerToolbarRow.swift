@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 倍速, 翻译, 收藏 and 播放列表 under the transport row.
 struct PlayerToolbarRow: View {
-  @ObservedObject var model: NowPlayingViewModel
+  var model: NowPlayingViewModel
   let onOpenPlaylist: () -> Void
 
   private static let toolbarInsetPt: CGFloat = 8

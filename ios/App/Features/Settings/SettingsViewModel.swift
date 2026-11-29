@@ -1,4 +1,3 @@
-import Combine
 import SharedKit
 import SwiftUI
 import UserNotifications
@@ -15,37 +14,38 @@ enum NotificationPermissionStatus: Equatable {
 }
 
 @MainActor
-final class SettingsViewModel: ObservableObject {
+@Observable
+final class SettingsViewModel {
   private nonisolated static let zeroStorage = StorageUsageSnapshot(
     audioCacheBytes: 0, totalLocalBytes: 0)
 
-  @Published private(set) var sites: [SiteSessionSummary] = []
-  @Published private(set) var isConfirmingErase = false
-  @Published private(set) var isConfirmingSignOut = false
-  @Published private(set) var cacheUsedMb = 0.0
-  @Published private(set) var totalUsedMb = 0.0
-  @Published private(set) var notificationPermission: NotificationPermissionStatus = .notDetermined
-  @Published var activeDocument: SettingsDocument?
+  private(set) var sites: [SiteSessionSummary] = []
+  private(set) var isConfirmingErase = false
+  private(set) var isConfirmingSignOut = false
+  private(set) var cacheUsedMb = 0.0
+  private(set) var totalUsedMb = 0.0
+  private(set) var notificationPermission: NotificationPermissionStatus = .notDetermined
+  var activeDocument: SettingsDocument?
   let cacheMaxMb = 100.0
   let totalMaxMb = 400.0
-  @Published private(set) var errorMessage: String?
-  @Published var preferences = SettingsPreferences() {
+  private(set) var errorMessage: String?
+  var preferences = SettingsPreferences() {
     didSet {
       guard !isApplyingRemoteProfile, preferences != oldValue else { return }
       let snapshot = preferences
       Task { await onPreferencesChanged(snapshot) }
     }
   }
-  @Published private(set) var summary: AccountSummary?
-  @Published private(set) var remainingQuotaPct: Int?
-  @Published private(set) var quotaResetAtEpochMs: Int64?
-  @Published private(set) var quotaReferenceRates: [QuotaReferenceRateDisplay] = []
-  @Published private(set) var storeProductPrices: [SubscriptionTier: String] = [:]
-  @Published private(set) var subscriptionDowngradeNotice: String?
-  @Published private(set) var connectivityCheck: ConnectivityCheckSnapshot?
-  @Published private(set) var diagnosticEvents: [SanitizedDiagnosticEvent] = []
-  @Published private(set) var isCheckingConnectivity = false
-  @Published private(set) var diagnosticsNotice: String?
+  private(set) var summary: AccountSummary?
+  private(set) var remainingQuotaPct: Int?
+  private(set) var quotaResetAtEpochMs: Int64?
+  private(set) var quotaReferenceRates: [QuotaReferenceRateDisplay] = []
+  private(set) var storeProductPrices: [SubscriptionTier: String] = [:]
+  private(set) var subscriptionDowngradeNotice: String?
+  private(set) var connectivityCheck: ConnectivityCheckSnapshot?
+  private(set) var diagnosticEvents: [SanitizedDiagnosticEvent] = []
+  private(set) var isCheckingConnectivity = false
+  private(set) var diagnosticsNotice: String?
 
   var onOpenDocument: (SettingsDocument) -> Void = { _ in }
   var onRefreshRemoteProfile: () async -> Void = {}

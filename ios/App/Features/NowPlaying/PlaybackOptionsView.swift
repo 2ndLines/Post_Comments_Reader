@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 播放选项 sheet: 朗读方式, 播放倍速, 编导偏好与国内区投诉入口.
 struct PlaybackOptionsView: View {
-  @ObservedObject var model: NowPlayingViewModel
+  var model: NowPlayingViewModel
   let onClose: () -> Void
   var regionCode: RegionCode = RegionBundleProfile.resolveHomeRegion()
   var currentTaskId: String?

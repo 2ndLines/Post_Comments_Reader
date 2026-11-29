@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 编导偏好 sheet: 内容详略, 播报风格 and 选取偏好, applied with 应用并重新生成.
 struct DirectorPreferencesView: View {
-  @ObservedObject var model: NowPlayingViewModel
+  var model: NowPlayingViewModel
   let onClose: () -> Void
   var onApplied: (() -> Void)?
   @State private var draft = DirectorPreferences()

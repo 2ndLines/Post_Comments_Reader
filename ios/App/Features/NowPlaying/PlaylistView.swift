@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The play order behind next and previous: opens at half height, drags up to full height.
 struct PlaylistView: View {
-  @ObservedObject var model: PlaylistViewModel
+  var model: PlaylistViewModel
   let currentPostId: String?
   let isPlaying: Bool
   let onPlay: (PostCardModel) -> Void

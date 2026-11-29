@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct FeedbackFormView: View {
-  @StateObject var model: FeedbackFormViewModel
+  @State var model: FeedbackFormViewModel
 
   var body: some View {
     SettingsPage(title: SettingsCopy.feedback) {
