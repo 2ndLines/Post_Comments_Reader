@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { recordGateEvent } from './harness/gate-telemetry.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASELINE_PATH = path.join(ROOT, 'scripts/guardrails/baseline.json');
@@ -346,12 +347,21 @@ let failed = 0;
 
 for (const check of CHECKS) {
   if (ONLY && !ONLY.has(check.id)) continue;
+  const startedMs = Date.now();
   const result = check.run(ctx);
   let errors = result;
   if (check.ratchet) {
     nextBaseline[check.id] = result;
     errors = WRITE_BASELINE ? [] : ratchet(check.id, result, baseline, check.label);
   }
+  recordGateEvent({
+    source: 'guardrails',
+    gate: check.id,
+    status: errors.length === 0 ? 'pass' : 'fail',
+    duration_ms: Date.now() - startedMs,
+    findings: errors.length,
+    baseline_debt: check.ratchet ? result.length : 0
+  });
   if (errors.length === 0) {
     const debt = check.ratchet && result.length ? ` (baseline debt: ${result.length})` : '';
     console.log(`[PASS] ${check.id} ${check.title}${debt}`);

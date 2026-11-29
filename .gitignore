@@ -70,3 +70,6 @@ __pycache__/
 # impeccable-ignore-end
 # local issue tracker (specs and tickets stay local)
 .scratch/
+
+# Harness logs (gate telemetry, nightly runs) stay local
+.agents/harness/logs/

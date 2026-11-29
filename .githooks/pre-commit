@@ -14,6 +14,12 @@ if git diff --cached --name-only | grep -Eq '^(apps/server/src/index\.ts|apps/se
   node --experimental-transform-types --no-warnings eval/run_eval.mjs >/dev/null
 fi
 
+# Harness assets changed: inventory, method docs and review dates must stay consistent (< 1 s).
+if git diff --cached --name-only | grep -Eq '^(\.agents/|\.claude/|\.githooks/|scripts/|AGENTS\.md|CLAUDE\.md|[^/]+/AGENTS\.md|ios/\.swiftlint\.yml|biome\.json|Makefile)'; then
+  echo "[Harness Pre-Commit] Harness assets changed -> inventory & method check..."
+  node scripts/verify-harness-inventory.mjs --skip-review-dates
+fi
+
 if [ -f "$REPO_ROOT/.git" ]; then
   echo "[Harness Pre-Commit: Worktree Fast Gate] Running static redlines and simulator-free compile checks..."
   exec node "$REPO_ROOT/scripts/run-worktree-fast-gate.mjs"

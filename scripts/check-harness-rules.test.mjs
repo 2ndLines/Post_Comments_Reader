@@ -15,6 +15,7 @@ function buildSanitizedEnv(extraEnv = {}) {
   return {
     ...baseEnv,
     PCR_REFEREE_TOKEN_PATH_OVERRIDE: DEFAULT_MISSING_REFEREE_TOKEN,
+    PCR_GATE_TELEMETRY: '0',
     ...extraEnv
   };
 }

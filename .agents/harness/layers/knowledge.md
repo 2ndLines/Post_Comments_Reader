@@ -13,6 +13,7 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 | id | 说明 | 状态 |
 |---|---|---|
 | `knowledge.agents-root` | 根 `AGENTS.md`：事实源优先级、红线、命名、编排、测试纪律 | active |
+| `knowledge.runtime-entries` | `CLAUDE.md`：仅 `@AGENTS.md` 导入，不定义规则 | active |
 | `knowledge.agents-modules` | 各模块 `AGENTS.md`（server、admin-web、testbench、ios、ShareExtension、eval） | active |
 | `knowledge.skill-worker-tdd-loop` | 开发代理的 TDD 与提交前防御清单 | active |
 | `knowledge.skill-verifier-audit` | 审查代理的验收与证据标准 | active |

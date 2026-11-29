@@ -7,6 +7,20 @@
 set -e
 MSG_FILE="$1"
 
+# Escape analysis: a fix means some defect got past the Harness. Name the asset that should have
+# caught it (an inventory id from .agents/harness/inventory.json), or "none" with the reason:
+#   Harness-Escape: verification.ios-real-backend-smoke (no test runs iOS against the real BFF)
+#   Harness-Escape: none (regression in code no asset could reasonably cover: copy typo)
+if head -n 1 "$MSG_FILE" | grep -Eq '^fix(\(|:|!)'; then
+  if ! grep -Eq '^Harness-Escape: .{8,}' "$MSG_FILE"; then
+    echo "[Harness commit-msg] fix commits need a Harness-Escape trailer naming the Harness asset" >&2
+    echo "that should have caught the defect, e.g." >&2
+    echo "    Harness-Escape: verification.ios-real-backend-smoke (no test runs iOS against the real BFF)" >&2
+    echo "    Harness-Escape: none (copy typo; no asset could reasonably cover it)" >&2
+    exit 1
+  fi
+fi
+
 HIGH_RISK='^(apps/server/src/modules/quota/|apps/server/src/platform/db/|apps/server/src/platform/kms/|apps/server/src/platform/redis/(nonce-store|rate-limit)\.ts|apps/server/src/modules/erasure/|apps/server/src/modules/client-gateway/(session-auth|subscription-sync-service)\.ts|apps/server/src/modules/admin/(passkey-auth|permissions|recovery-codes)\.ts|apps/server/src/entry/bff\.ts|ios/App/AudioEngine/(RequestHmacSigner|RegionalSecurityAndAuth|IntegrityAssertionGate|EncryptedAudioCacheStore)\.swift|ios/ShareExtension/Core/(OutboundURLSecurityValidator|IPAddressClassifier|NWConnectionPinnedTransport|BoundedHTTPTransport)\.swift|ios/SharedKit/Security/)'
 
 CHANGED="$(git diff --cached --name-only --diff-filter=ACMR | grep -E "$HIGH_RISK" || true)"

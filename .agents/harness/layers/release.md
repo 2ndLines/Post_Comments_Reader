@@ -14,7 +14,8 @@ F8 协作冲突（集成时）；F14 上线后才暴露。
 |---|---|---|
 | `release.pre-commit` | `.githooks/pre-commit`：测试守卫 → 契约变更时跑评测 → worktree 快检或 `run-gate --suite auto` | active |
 | `release.pre-push` | `.githooks/pre-push`：`run-gate --suite all` | active |
-| `release.nightly` | `scripts/nightly-local.sh` + `install-nightly-launchd.sh`：全量门禁、真实 Postgres、UI 测试，日志在 `~/Library/Logs/pcr-nightly`，保留 14 份 | active |
+| `release.commit-msg` | `.githooks/commit-msg`：高风险守卫代码须带 `Mutation-Proof:`；`fix` 提交须带 `Harness-Escape:` | active |
+| `release.nightly` | `scripts/nightly-local.sh` + `install-nightly-launchd.sh`：全量门禁、真实 Postgres、UI 测试，日志在项目内 `.agents/harness/logs/nightly/`（已忽略，不入库），保留 14 份 | active |
 | `release.manual-checklist` | `docs/testing/manual-checklist.md`：真机与不稳定场景，发版前逐条执行；移出自动化必须在此登记 | active |
 | `release.cn-binary-check` | `scripts/verify-ios-cn-binary.sh`：CN 包无 Firebase 符号 | active |
 | `release.deployment-spec` | `docs/deployment_and_docker_spec.md`：容器化与生产暴露约束 | active |

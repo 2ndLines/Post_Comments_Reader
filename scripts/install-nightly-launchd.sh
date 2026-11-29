@@ -13,7 +13,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
 HOUR="${PCR_NIGHTLY_HOUR:-2}"
-LOG_DIR="$HOME/Library/Logs/pcr-nightly"
+LOG_DIR="$REPO_ROOT/.agents/harness/logs/nightly"
 
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
 

@@ -16,17 +16,20 @@ F12 体系自身腐化；F6（Harness 文档只写"应当"而无检查）。
 | `governance.methodology` | [方法论](../../../.claude/rules/harness/README.md)：模型、候选原则、流程（项目无关） | active |
 | `governance.harness-docs` | 本目录的 README、各层文档、BACKLOG | active |
 | `governance.inventory` | [inventory.json](../inventory.json)：资产单一事实来源 | active |
-| `governance.inventory-check` | `scripts/verify-harness-inventory.mjs`：检查必填字段、路径存在、复审到期、F 编号、文档章节、文档引用的 id | active |
+| `governance.inventory-check` | `scripts/verify-harness-inventory.mjs`：检查必填字段、路径、复审到期、F 编号、文档章节与引用。提交时改动涉及 Harness 文件即运行（不查复审期限）；夜间任务运行（含复审期限） | active |
+| `governance.gate-telemetry` | `scripts/harness/gate-telemetry.mjs`：门禁、守卫、写保护拦截逐条记录为 JSONL，只含结构字段 | active |
 | `governance.module-inventory` | `scripts/verify-module-inventory.mjs`：**产品**模块盘点（非 Harness），列此以免混淆 | active |
-| `governance.metrics` | Harness 度量的采集与报告 | missing |
+| `governance.metrics` | 基于下列数据源生成度量报告 | missing |
 
-### 度量（定义，采集方式待建）
+### 度量
 
-| 类别 | 指标 |
-|---|---|
-| 产出质量 | 逃逸缺陷数、需求返工次数、红线违规数 |
-| 产出效率 | 任务周期、返工轮次、门禁耗时、每任务人工介入次数 |
-| 体系健康 | 资产数量趋势、门禁误报率、不稳定测试数、过期未复审资产数、`evidence: inferred` 条目数 |
+| 类别 | 指标 | 数据源（已采集） |
+|---|---|---|
+| 产出质量 | 逃逸缺陷数、需求返工次数、红线违规数 | `fix` 提交的 `Harness-Escape:` 说明；门禁遥测中的红线失败 |
+| 产出效率 | 任务周期、返工轮次、门禁耗时、每任务人工介入次数 | 门禁遥测中的 `duration_ms` |
+| 体系健康 | 资产数量趋势、门禁误报率、不稳定测试数、过期未复审资产数、`evidence: inferred` 条目数 | 写保护拦截记录 + `FRICTION_LOG.md`；`inventory.json` |
+
+日志目录：项目内 `.agents/harness/logs/`（已加入 `.gitignore`，不入库）。
 
 ### 复审
 
@@ -34,8 +37,7 @@ F12 体系自身腐化；F6（Harness 文档只写"应当"而无检查）。
 
 ## 缺口
 
-- `governance.inventory-check` 未接入任何门禁或夜间任务，目前需手动运行（`B-GOV-02`）。
-- 度量没有采集机制（`B-GOV-03`）。
+- 数据已开始采集，但还没有把它们汇总成报告的脚本，也没有定期复审代理（`B-GOV-03`）。
 
 ## 归属与变更
 

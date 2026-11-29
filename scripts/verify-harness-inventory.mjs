@@ -6,6 +6,7 @@
  *
  *   node scripts/verify-harness-inventory.mjs
  *   node scripts/verify-harness-inventory.mjs --root <dir> --today 2026-11-28
+ *   node scripts/verify-harness-inventory.mjs --skip-review-dates   # pre-commit: structure only
  *
  * Exit 0 when every check passes, 1 otherwise. Each error line starts with a stable code.
  */
@@ -125,7 +126,7 @@ function checkReview(asset, today, errors) {
     errors.push(`HARNESS_DATE_INVALID ${asset.id}: review_after="${asset.review_after}"`);
     return;
   }
-  if (asset.status !== 'retired' && asset.review_after < today) {
+  if (today !== null && asset.status !== 'retired' && asset.review_after < today) {
     errors.push(`HARNESS_REVIEW_EXPIRED ${asset.id}: review_after ${asset.review_after} < ${today}`);
   }
 }
@@ -237,7 +238,8 @@ function summarize(assets) {
 function main() {
   const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const root = path.resolve(readArg(process.argv, '--root') ?? defaultRoot);
-  const today = readArg(process.argv, '--today') ?? todayIso();
+  // --skip-review-dates: commit-time structural check only; overdue reviews are reported nightly.
+  const today = process.argv.includes('--skip-review-dates') ? null : (readArg(process.argv, '--today') ?? todayIso());
   const { errors, assets } = verifyHarness({ root, today });
   for (const error of errors) console.error(error);
   if (errors.length > 0) {

@@ -4,6 +4,7 @@
 #   zsh -l scripts/nightly-local.sh
 #
 # Runs, in order:
+#   0. Test guardrails and Harness inventory / review-date check
 #   1. Full deterministic gate (--suite all)
 #   2. Server DB contract suite against real Postgres (Docker required)
 #   3. iOS XCUITest UI suite on a dedicated simulator (not the one you work on)
@@ -11,7 +12,7 @@
 set -u
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-LOG_DIR="${PCR_NIGHTLY_LOG_DIR:-$HOME/Library/Logs/pcr-nightly}"
+LOG_DIR="${PCR_NIGHTLY_LOG_DIR:-$REPO_ROOT/.agents/harness/logs/nightly}"
 LOCK_DIR="${TMPDIR:-/tmp}/pcr-nightly.lock"
 UI_SIM_NAME="${PCR_NIGHTLY_SIM_NAME:-iPhone 18 Pro Max}"
 DOCKER_WAIT_SEC=180
@@ -62,6 +63,8 @@ cd "$REPO_ROOT" || exit 1
 echo "[nightly] repo=$REPO_ROOT head=$(git rev-parse --short HEAD) dirty=$(git status --porcelain | wc -l | tr -d ' ')" >>"$LOG"
 
 run_step "guardrails" node scripts/verify-test-guardrails.mjs
+# Fails once any Harness asset passes its review_after date, so overdue reviews surface every night.
+run_step "harness-inventory" node scripts/verify-harness-inventory.mjs
 run_step "full-gate" node scripts/harness/run-gate.mjs --suite all
 
 if ensure_docker; then

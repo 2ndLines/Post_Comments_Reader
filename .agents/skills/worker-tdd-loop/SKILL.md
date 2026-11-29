@@ -29,7 +29,11 @@ description: >-
    * **Dependency Hygiene (`DEPENDENCY_PEER_VARIANT_SPLIT`)**: After adding a dependency run `pnpm dedupe` and the package typecheck; declare native build scripts in `pnpm-workspace.yaml` `allowBuilds`.
    * **Physical Unit Suffixes & Domain Redlines**: Enforce explicit unit suffixes (`Ms`/`_ms`, `Sec`/`_sec`, `Hours`/`_hours`, `Bytes`/`_bytes`, `Lufs`/`_lufs`, `Dbtp`/`_dbtp`, `Mc`/`_mc`, `Micros`/`_micros`), zero banned platform vanity terms, zero `userId` in editorial/LLM/TTS substrates, and modern Swift Testing (`import Testing`, `#expect`, `try #require`) for all iOS unit tests.
 
-4. **Strict Red-Green TDD, Precheck & Worktree Branch Persistence**:
+4. **Harness Feedback (evidence for `.agents/harness/inventory.json` assessments)**:
+   * **Escape analysis**: every `fix` commit carries a `Harness-Escape: <inventory id | none> (<why it got through>)` trailer (enforced by `.githooks/commit-msg`).
+   * **Friction**: when a rule, gate or hook forces clearly worse code, conflicts with another rule, or blocks a legitimate action (false positive), keep complying (or stop) and append a row to `.agents/mistakes/FRICTION_LOG.md`. Never work around it.
+
+5. **Strict Red-Green TDD, Precheck & Worktree Branch Persistence**:
    * Batch write failing tests covering normal paths, adversarial boundary inputs (from the Mandatory Pre-Review Defense Checklist above), and concurrency/persistence invariants; run the target package test once to confirm **RED**.
    * Run `node scripts/verify-test-guardrails.mjs` (< 1 s) before reporting; a new gap must be closed with a test, never added to `scripts/guardrails/baseline.json`.
    * Batch write/edit the minimal clean implementation; run **only the affected module's incremental gate** (`node scripts/harness/run-gate.mjs --suite <suite>` or `pnpm --filter <pkg> run lint && pnpm --filter <pkg> run typecheck && pnpm --filter <pkg> run test` + `node scripts/lint-redlines.mjs`) until exit code is `0` (**GREEN**). Do NOT repeatedly run unrelated full-stack or Simulator suites unless your task touches `ios/` or golden vectors.

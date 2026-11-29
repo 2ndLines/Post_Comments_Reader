@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { recordGateEvent } from './gate-telemetry.mjs';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT_REPO_ROOT = fs.existsSync(path.join(SCRIPT_DIR, '../../package.json'))
@@ -118,8 +119,15 @@ function stripCommitMessageLiterals(cmd) {
     .replace(/(?:-m|--message)(?:\s+|=)'[^']*'/g, "-m ''");
 }
 
+let telemetryTool = '';
+
 function emit(decision, reason) {
   const out = reason ? { decision, reason } : { decision };
+  if (decision === 'deny') {
+    // Policy name only (text before the first colon); the command and paths are never recorded.
+    const policy = String(reason ?? '').split(':')[0].slice(0, 60);
+    recordGateEvent({ source: 'guard', gate: 'pre-tool', status: 'deny', policy, tool: telemetryTool });
+  }
   process.stdout.write(`${JSON.stringify(out)}\n`);
   process.exit(0);
 }
@@ -141,6 +149,7 @@ try {
 }
 
 const toolName = (payload?.toolCall?.name ?? '').toLowerCase();
+telemetryTool = toolName.slice(0, 40);
 const args = payload?.toolCall?.args ?? {};
 const cwd = payload?.cwd || SCRIPT_REPO_ROOT;
 const WORKTREE_ROOT = resolveWorktreeRoot(cwd);

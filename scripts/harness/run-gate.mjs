@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { extractReasonCodes, recordGateEvent } from './gate-telemetry.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const suiteArgIdx = process.argv.indexOf('--suite');
@@ -292,6 +293,15 @@ function runStep(label, cmd, args, cwd = ROOT, customFilter = null) {
   });
   const elapsedMs = Date.now() - start;
   const combined = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
+  recordGateEvent({
+    source: 'run-gate',
+    gate: label,
+    suite: requestedSuite,
+    status: res.status === 0 ? 'pass' : 'fail',
+    duration_ms: elapsedMs,
+    exit: res.status,
+    reason_codes: res.status === 0 ? [] : extractReasonCodes(combined)
+  });
 
   if (res.status === 0) {
     console.log(`[PASS] ${label} (${elapsedMs}ms)`);
@@ -437,6 +447,14 @@ if (suites.has('monorepo-deps') && fs.existsSync(path.join(ROOT, 'scripts/check-
     allPassed =
       runStep('Harness Rules & Guard Self-Tests', process.execPath, ['--test', 'scripts/check-harness-rules.test.mjs']) &&
       allPassed;
+  }
+  if (fs.existsSync(path.join(ROOT, 'scripts/verify-harness-inventory.test.mjs'))) {
+    allPassed =
+      runStep('Harness Inventory & Gate Telemetry Self-Tests', process.execPath, [
+        '--test',
+        'scripts/verify-harness-inventory.test.mjs',
+        'scripts/gate-telemetry.test.mjs'
+      ]) && allPassed;
   }
   if (fs.existsSync(path.join(ROOT, 'packages/contracts/package.json'))) {
     allPassed = runStep('Contracts Codegen Drift Check', 'pnpm', ['contracts:check'], ROOT) && allPassed;

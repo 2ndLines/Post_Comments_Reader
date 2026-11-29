@@ -35,13 +35,13 @@
 
 ### 评估概况（2026-11-28）
 
-effective 1 项、costly 4 项、unproven 64 项。本项目现有做法多数尚无效果数据，**不应直接当作经验借鉴**（方法论 META R1a）。
+effective 1 项、costly 4 项、unproven 68 项。本项目现有做法多数尚无效果数据，**不应直接当作经验借鉴**（方法论 META R1a）。
 
 ### 本项目特有的做法
 
 - **单一策略来源，每个运行时一个适配器**：写保护和红线策略只在 `scripts/harness/guard-pre-tool.mjs` 定义；Antigravity 经 `.agents/hooks.json`、Claude Code 经 `.claude/settings.json` + `scripts/claude-code-hook.mjs` 接入。结构可行，但策略存在只读命令误报（`boundaries.guard-pre-tool` 评估为 `costly`，见 `B-BND-02`）。
 - **只减不增的测试守卫基线**：`scripts/guardrails/baseline.json` 只允许缩小，重写仅限人。
-- 方法论文件在 Claude Code 中按 `paths` 自动加载；Antigravity 等其他运行时需经根 `AGENTS.md` 指向（待用户决定）。
+- 入口：根 `AGENTS.md` §4 指向方法论目录与本目录；`CLAUDE.md` 只导入 `AGENTS.md`（`knowledge.runtime-entries`）；方法论文件另在 Claude Code 中按 `paths` 自动加载。
 
 ### 阅读路由（代理首轮并行读取）
 
@@ -54,7 +54,6 @@ effective 1 项、costly 4 项、unproven 64 项。本项目现有做法多数�
 ## 缺口
 
 - 本实例与 [`docs/arch/ai-dev-playbook.md`](../../docs/arch/ai-dev-playbook.md)（未纳入版本管理）职责重叠，尚未调和（`knowledge.ai-dev-playbook`，`B-GOV-04`）。
-- 没有任何入口把代理引到本目录和方法论目录（待用户决定是否在根 `AGENTS.md` §4 加指针）。
 - 其余缺口见各层文档与 [BACKLOG.md](BACKLOG.md)。
 
 ## 归属与变更

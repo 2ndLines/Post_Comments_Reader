@@ -111,6 +111,12 @@ test('method docs need front matter, the five sections, and no project asset ids
   assert.ok(codes(projectRef).includes('HARNESS_METHOD_PROJECT_REF'));
 });
 
+test('review dates are skipped only when asked (commit-time structural check)', () => {
+  const root = makeRepo([goodAsset({ review_after: '2026-01-01' })]);
+  assert.ok(codes(root).includes('HARNESS_REVIEW_EXPIRED'));
+  assert.deepEqual(verifyHarness({ root, today: null }).errors, []);
+});
+
 test('the real repository inventory passes (CLI exit 0)', () => {
   const res = spawnSync(process.execPath, [SCRIPT, '--today', TODAY], { cwd: ROOT, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
