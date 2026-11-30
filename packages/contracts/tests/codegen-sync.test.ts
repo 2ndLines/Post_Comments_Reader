@@ -532,6 +532,9 @@ describe("@pcr/contracts codegen synchronization", () => {
     expect(diskOpenApi).toBe(generated.openApiJson);
     expect(diskSwift).toBe(generated.swiftSource);
     expect(diskSwiftRoutes).toBe(generated.swiftRoutesSource);
+    for (const [relPath, content] of generated.jsonSchemas) {
+      expect(fs.readFileSync(path.resolve(REPO_ROOT, relPath), "utf8"), relPath).toBe(content);
+    }
 
     const parsedOpenApi = JSON.parse(diskOpenApi) as {
       openapi: string;

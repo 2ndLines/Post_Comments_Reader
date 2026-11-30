@@ -50,8 +50,7 @@ function validateAllContracts() {
     'contracts/inbox_envelope.schema.json',
     'contracts/golden_eval_suite.schema.json',
     'contracts/slo_gates_config.json',
-    'contracts/admin/admin_enums.schema.json',
-    'contracts/admin/sanitized_log_export.schema.json'
+    'contracts/admin/admin_enums.schema.json'
   ];
 
   let gatesConfig = null;

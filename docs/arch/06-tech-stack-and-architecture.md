@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v0.6 草案（2026-11-29；v0.2：D-A、D-B 已决定；v0.3：D-C 已决定；v0.4：D-D、D-F、D-G、D-H、D-I 已决定，新增并决定 D-K；v0.5：D-E 已决定；v0.6：D-J 已决定，全部待决策项已决定；v0.7：§5.1 记录 00–05、playbook 与两份时点分析的同步结果及剩余偏差；v0.8：对齐 02 §3.1/§4.2、00 §3.1、03 §6–§7、01 §8.2 与现行代码，登记仍未对齐项；v0.9：早期任务（jobs）模型改写为现行流式会话，登记改写中发现的未实施项；v1.0：D-K 已实施；v1.1：D-G 与 OpenAPI 合规门禁已实施；v1.2：共享示例数据已实施；v1.3：D-J 删除与红线改查迁移已实施） |
+| 文档版本 | v0.6 草案（2026-11-29；v0.2：D-A、D-B 已决定；v0.3：D-C 已决定；v0.4：D-D、D-F、D-G、D-H、D-I 已决定，新增并决定 D-K；v0.5：D-E 已决定；v0.6：D-J 已决定，全部待决策项已决定；v0.7：§5.1 记录 00–05、playbook 与两份时点分析的同步结果及剩余偏差；v0.8：对齐 02 §3.1/§4.2、00 §3.1、03 §6–§7、01 §8.2 与现行代码，登记仍未对齐项；v0.9：早期任务（jobs）模型改写为现行流式会话，登记改写中发现的未实施项；v1.0：D-K 已实施；v1.1：D-G 与 OpenAPI 合规门禁已实施；v1.2：共享示例数据已实施；v1.3：D-J 删除与红线改查迁移已实施；v1.4：D-J 全部实施，阶段 0 完成） |
 | 状态 | **草案；§5 待决策项已全部由负责人决定（2026-11-29）**。“已决定”不等于“已实施”：实施进度见 §7，与 00–05 的同步状态见 §5.1 |
 | 读者 | 负责人；参与开发的工程师与 AI 编码代理 |
 | 本文范围 | 全栈技术选型现状、契约体系、各端分层、选型冲突与待决策项、演进路线 |
@@ -82,12 +82,12 @@
 | --- | --- | --- | --- |
 | `runtime_params.default.json` + `.schema.json` | JSON / JSON Schema | **在用**（服务端、iOS、eval） | 保留（运行配置，不是接口契约） |
 | `slo_gates_config.json` | JSON | eval 与守卫在用 | 保留（门禁配置） |
-| `domain_enums.schema.json`、`canonical_unit.schema.json`、`golden_eval_suite.schema.json` | JSON Schema / JSON | eval 与守卫在用，部分与 zod 定义重叠 | **改为由 zod 生成**：缺少 zod 定义的先补上，`pnpm contracts:gen` 用 zod 4 的 JSON Schema 导出生成，并纳入 `contracts:check` 漂移检查 |
+| `domain_enums.schema.json`、`canonical_unit.schema.json`、`golden_eval_suite.schema.json` | JSON Schema / JSON | eval 与守卫在用，部分与 zod 定义重叠 | **改为由 zod 生成**：缺少 zod 定义的先补上，`pnpm contracts:gen` 用 zod 4 的 JSON Schema 导出生成，并纳入 `contracts:check` 漂移检查。**已实施（2026-11-29）**：由 `packages/contracts/src/json-schema.ts` 生成；定义名改为 zod 原名（`DirectorMode`→`PlaybackStyle`，`Tier1/Tier2LanguageCode`→`TargetLanguageCode`，`SubscriptionTier`→`TierCode`；旧文件中 zod 没有的 `LanguageTier`、`ar-SA` 随之去掉，`EarconCue` 补齐为 7 个值）；`eval/run_eval.mjs` 经负责人同意改读新定义名；15 个黄金用例与 49 个单元经 Ajv 2020-12 严格模式校验通过 |
 | `bff_streams_v2.openapi.yaml` | OpenAPI YAML | 文件头已标为废弃 | **删除**，同时删除 `lint-redlines` 中只为它存在的检查 |
 | `admin/admin_api_v1.openapi.yaml` | OpenAPI YAML | **自称"Authoritative"，但代码使用 `admin.ts` 的 zod 定义**，两份管理端契约并存 | **删除**：`admin.ts` 是唯一来源，生成的 `converged-v3.openapi.json` 已包含 26 个 `/v3/admin` 路径 |
 | `internal_orchestrator.proto` | Protobuf | 使用方（Python 编排服务）已删除 | **删除**，同时删除对应的结构检查（身份剥离红线仍由源码扫描与守卫执行） |
 | `encrypted_db_schema.sql`、`admin/admin_db_schema.sql` | SQL | 与 `apps/server/drizzle/*.sql` 迁移文件重复维护；**禁止 Cookie 列、禁止截图/OCR 表的 SQL 红线检查的是这两份副本，而不是真正执行的迁移** | **删除**，并把 SQL 红线改为检查 `apps/server/drizzle/*.sql` 与 `schema.ts` |
-| `inbox_envelope.schema.json`、`admin/admin_enums.schema.json`、`admin/sanitized_log_export.schema.json` | JSON Schema | 只被结构检查引用 | **改为由 zod 生成**：收件箱信封、日志导出目前没有 zod 定义，需要先补上（信封格式同时约束 iOS 分享扩展与主程序） |
+| `inbox_envelope.schema.json`、`admin/admin_enums.schema.json`、`admin/sanitized_log_export.schema.json` | JSON Schema | 只被结构检查引用 | **改为由 zod 生成**：收件箱信封、日志导出目前没有 zod 定义，需要先补上（信封格式同时约束 iOS 分享扩展与主程序）。**已实施（2026-11-29）**：收件箱信封新增 zod 定义 `src/inbox.ts`（与 `InboxEnvelopeCrypto.swift` 的 `SealedInboxEnvelope` 字段一致）后生成；`admin_enums` 改由 `admin.ts` 的枚举生成（旧文件的角色 `DEVOPS`/`PM` 等已过时）；`sanitized_log_export` 经负责人决定**删除**——没有任何实现，`service_name` 仍列着已移除的双栈服务，待日志导出功能实现时再在 zod 中定义 |
 
 ## 3. 技术选型总表
 
@@ -238,6 +238,7 @@ callRoute（packages/contracts，约 50 行）：方法、路径、请求和响�
 | OpenTelemetry 指标 | 02 §13.2 | 未接入；指标表为目标清单，`job_*` 名称待改为流式会话命名 |
 | 定时任务（保留期清理、对账、账期滚动、告警升级） | 02 §11.4、§18.6、§19.1 | 无调度器；依赖 D-D（BullMQ） |
 | 机审命中记录 `moderation_hits` | 02 §5.8 | 现行 schema 无此表 |
+| 双人复核（maker-checker）的数据库约束 | D-J 删除的 `admin_db_schema.sql` | 旧副本中的 DDL 检查随文件删除；现行由应用层 `ADMIN_ROUTE_PERMISSIONS`（`supportsMakerChecker`）实施，迁移中没有对应约束 |
 | 字段加密的实现位置 | 02 §10.4 | 现行加密列只有 `users.email_enc`、`sessions.session_key_enc`；`platform/crypto/` 不存在 |
 | 灰度配置版本写入会话 | 03 §9 | `stream_sessions` 无此列 |
 | 早期流水线步骤要求（快轨、语种判定、超前量等）与现行七个阶段的对应 | 02 §7.2 | 未逐项核对 |
@@ -265,7 +266,7 @@ callRoute（packages/contracts，约 50 行）：方法、路径、请求和响�
 
 | 阶段 | 内容 | 依赖的决策 |
 | --- | --- | --- |
-| 0 | 契约加固：① 升级 zod 4（D-K，**已完成**）② 换用 `@asteasolutions/zod-to-openapi`，补齐路径参数与 `x-pcr-hmac-required`（D-G，**已完成**）③ OpenAPI 合规门禁（**已完成**：`@readme/openapi-parser` 校验，随契约包测试进入提交门禁） ④ 共享示例数据（**已完成**：`packages/contracts/fixtures/` 9 个场景，由服务端在进程内生成；契约包测试校验 schema、事件顺序、摘要回显与修订号递增，服务端测试校验漂移；iOS 与 Web 在阶段 2、3W、3i 接入） ⑤ `contracts/` 清理（D-J：删除 5 个文件、SQL 红线改查迁移——**已完成**，提交 `b572ec6`；6 份 JSON Schema 改由 zod 生成——**未完成**，需再次签发授权）。基础版本升级（D-E：Node 26、PG 18、SeaweedFS）可与本阶段并行，在独立提交中完成并跑全量门禁 | 第 ⑤ 项需要签发授权；PG 18 依赖两区托管服务确认 |
+| 0 | 契约加固：① 升级 zod 4（D-K，**已完成**）② 换用 `@asteasolutions/zod-to-openapi`，补齐路径参数与 `x-pcr-hmac-required`（D-G，**已完成**）③ OpenAPI 合规门禁（**已完成**：`@readme/openapi-parser` 校验，随契约包测试进入提交门禁） ④ 共享示例数据（**已完成**：`packages/contracts/fixtures/` 9 个场景，由服务端在进程内生成；契约包测试校验 schema、事件顺序、摘要回显与修订号递增，服务端测试校验漂移；iOS 与 Web 在阶段 2、3W、3i 接入） ⑤ `contracts/` 清理（D-J：删除 5 个文件、SQL 红线改查迁移——**已完成**，提交 `b572ec6`；5 份 JSON Schema 改由 zod 生成、日志导出 schema 删除——**已完成**）。基础版本升级（D-E：Node 26、PG 18、SeaweedFS）可与本阶段并行，在独立提交中完成并跑全量门禁 | 第 ⑤ 项需要签发授权；PG 18 依赖两区托管服务确认 |
 | 1 | Web 接口层：`callRoute`；admin-web 先行，testbench-web 跟进；把禁止路径字面量的规则扩展到 testbench-web | D-C 不影响此阶段 |
 | 2 | iOS 首批接入 Apple 生成器（3 个接口），达到 D-I 的质量门槛 | 负责人确认 SPM 下载 |
 | 3W | Web：TanStack Query → 路由 → 表单；组件测试改用共享示例数据（基于 `@pcr/ui`，D-C 已定） | — |

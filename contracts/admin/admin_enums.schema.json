@@ -1,95 +1,71 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://contracts.reader.internal/v1.0/admin/admin_enums.schema.json",
-  "title": "AdminGovernanceEnums",
-  "description": "Closed enumeration dictionary for Admin Console RBAC, Maker-Checker governance, cost accounting, and compliance tracking (Admin PRD v1.0 / Admin SDD v1.0).",
+  "$id": "https://contracts.reader.internal/v3/admin/admin_enums.schema.json",
+  "title": "AdminEnums",
+  "description": "Closed enumerations of the admin console. Generated from packages/contracts/src/admin.ts.",
   "$defs": {
     "AdminRole": {
       "type": "string",
-      "enum": ["DEVOPS", "PM", "OPERATIONS", "SUPPORT", "APPROVER"]
-    },
-    "ChangeRequestKind": {
-      "type": "string",
       "enum": [
-        "RUNTIME_PARAMS",
-        "PROVIDER_ROUTING",
-        "CLOUD_DEGRADE_SWITCH",
-        "STATIC_SAMPLE_POST",
-        "AB_EXPERIMENT",
-        "QUOTA_COMPENSATION"
+        "viewer",
+        "ops",
+        "compliance",
+        "owner"
       ]
     },
-    "ApprovalStatus": {
-      "type": "string",
-      "enum": ["DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED", "ROLLED_BACK"]
-    },
-    "ExperimentStatus": {
-      "type": "string",
-      "enum": ["DRAFT", "RUNNING", "PAUSED", "CONCLUDED"]
-    },
-    "LlmPipelineStage": {
+    "FeedbackStatus": {
       "type": "string",
       "enum": [
-        "POST_SUMMARY",
-        "COMMENT_SELECTION_AND_TRANSITION",
-        "CROSS_LANG_TRANSLATION",
-        "SANITY_POLARITY_CHECK"
-      ]
-    },
-    "TtsRouteRole": {
-      "type": "string",
-      "enum": ["PRIMARY", "BACKUP_HEDGED"]
-    },
-    "CompensationReason": {
-      "type": "string",
-      "enum": [
-        "SYSTEM_FAULT_DEDUCTION",
-        "STORE_CALLBACK_DELAY",
-        "SLO_DEGRADATION_REDRESS"
-      ]
-    },
-    "ErasureJobStatus": {
-      "type": "string",
-      "enum": [
-        "QUEUED",
+        "OPEN",
         "IN_PROGRESS",
-        "RETRYING_SUBSTEP",
-        "SLA_BREACH_RISK",
-        "COMPLETED"
+        "CLOSED"
       ]
     },
-    "AuditActionKind": {
+    "IncidentSeverity": {
       "type": "string",
       "enum": [
-        "ADMIN_LOGIN",
-        "ADMIN_LOGOUT",
-        "CHANGE_REQUEST_SUBMIT",
-        "CHANGE_REQUEST_APPROVE",
-        "CHANGE_REQUEST_REJECT",
-        "CHANGE_REQUEST_ROLLBACK",
-        "EMERGENCY_TTS_CIRCUIT_BREAK",
-        "PUBLIC_CACHE_PURGE",
-        "SANITIZED_LOG_EXPORT",
-        "RATE_CARD_UPDATE",
-        "SINGLE_ACCOUNT_LOOKUP",
-        "ERASURE_SUBSTEP_RETRY"
+        "P0",
+        "P1",
+        "P2"
       ]
     },
-    "AdminErrorCode": {
+    "IncidentStatus": {
       "type": "string",
       "enum": [
-        "ADMIN_UNAUTHENTICATED",
-        "ADMIN_MFA_REQUIRED",
-        "ADMIN_SESSION_IDLE_EXPIRED",
-        "ADMIN_REGION_MISMATCH",
-        "ADMIN_RBAC_FORBIDDEN",
-        "MAKER_CHECKER_VIOLATION",
-        "SCHEMA_INVARIANT_VIOLATION",
-        "GOLDEN_GATE_REJECTED",
-        "COMPENSATION_CAP_EXCEEDED",
-        "EXPORT_LIMIT_EXCEEDED",
-        "EXACT_CREDENTIAL_REQUIRED",
-        "RESOURCE_NOT_FOUND"
+        "OPEN",
+        "MITIGATED",
+        "RESOLVED"
+      ]
+    },
+    "PublicCacheDenylistReason": {
+      "type": "string",
+      "enum": [
+        "COMPLIANCE_TAKEDOWN",
+        "COPYRIGHT_CLAIM",
+        "CORRUPTED_AUDIO",
+        "LOUDNESS_OUT_OF_SPEC"
+      ]
+    },
+    "QuotaLedgerStage": {
+      "type": "string",
+      "enum": [
+        "grant",
+        "text",
+        "tts",
+        "cache_hit",
+        "compensation",
+        "period_reset",
+        "refund"
+      ]
+    },
+    "RuntimeEmergencyFlagKey": {
+      "type": "string",
+      "enum": [
+        "cloud_degrade_active",
+        "charge_shared_cache_hit",
+        "disable_primary_tts",
+        "disable_hedged_tts",
+        "pause_new_streams"
       ]
     }
   }

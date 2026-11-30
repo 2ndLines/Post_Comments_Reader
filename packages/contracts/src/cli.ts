@@ -28,6 +28,11 @@ function resolveTargets(repoRoot: string): readonly ArtifactTarget[] {
       absPath: path.join(repoRoot, "ios/SharedKit/Protocols/GeneratedConvergedApiRoutes.swift"),
       expectedContent: artifacts.swiftRoutesSource,
     },
+    ...[...artifacts.jsonSchemas].map(([relPath, content]) => ({
+      label: relPath,
+      absPath: path.join(repoRoot, relPath),
+      expectedContent: content,
+    })),
   ];
 }
 

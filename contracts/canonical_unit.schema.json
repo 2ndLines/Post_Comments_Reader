@@ -1,22 +1,97 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://contracts.reader.internal/v2.6/canonical_unit.schema.json",
+  "$id": "https://contracts.reader.internal/v3/canonical_unit.schema.json",
   "title": "CanonicalPostAndUnits",
-  "description": "Deterministically cleaned post, video transcript, and comment units with SHA-256 integrity digests.",
+  "description": "Cleaned post, video transcript and comment units with SHA-256 digests. Generated from packages/contracts/src/streams.ts and routes.ts.",
   "$defs": {
     "VideoChapterDescriptor": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["has_video", "video_chapter_mode", "detected_audio_lang"],
       "properties": {
-        "has_video": { "type": "boolean" },
-        "video_chapter_mode": { "$ref": "domain_enums.schema.json#/$defs/VideoChapterMode" },
-        "detected_audio_lang": { "type": ["string", "null"], "maxLength": 16 }
-      }
+        "has_video": {
+          "type": "boolean"
+        },
+        "video_chapter_mode": {
+          "$ref": "domain_enums.schema.json#/$defs/VideoChapterMode"
+        },
+        "detected_audio_lang": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 16
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "has_video",
+        "video_chapter_mode",
+        "detected_audio_lang"
+      ],
+      "additionalProperties": false
     },
     "CanonicalUnit": {
       "type": "object",
-      "additionalProperties": false,
+      "properties": {
+        "unit_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "unit_kind": {
+          "$ref": "domain_enums.schema.json#/$defs/UnitKind"
+        },
+        "author_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "is_anonymous": {
+          "type": "boolean"
+        },
+        "parent_id": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dom_confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "lineage_degraded": {
+          "type": "boolean"
+        },
+        "media_only_type": {
+          "$ref": "domain_enums.schema.json#/$defs/MediaOnlyType"
+        },
+        "upvotes": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "published_offset_hours": {
+          "type": "number",
+          "minimum": 0
+        },
+        "clean_text": {
+          "type": "string",
+          "maxLength": 32768
+        },
+        "text_sha256": {
+          "$ref": "domain_enums.schema.json#/$defs/Sha256Hex"
+        }
+      },
       "required": [
         "unit_id",
         "unit_kind",
@@ -30,45 +105,62 @@
         "clean_text",
         "text_sha256"
       ],
-      "properties": {
-        "unit_id": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "unit_kind": { "$ref": "domain_enums.schema.json#/$defs/UnitKind" },
-        "author_id": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "is_anonymous": { "type": "boolean" },
-        "parent_id": { "type": ["string", "null"], "maxLength": 128 },
-        "dom_confidence": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
-        "lineage_degraded": { "type": "boolean" },
-        "media_only_type": { "$ref": "domain_enums.schema.json#/$defs/MediaOnlyType" },
-        "upvotes": { "type": "integer" },
-        "published_offset_hours": { "type": "number", "minimum": 0.0 },
-        "clean_text": { "type": "string", "maxLength": 32768 },
-        "text_sha256": { "$ref": "domain_enums.schema.json#/$defs/Sha256Hex" }
-      }
+      "additionalProperties": false
     },
     "CanonicalPost": {
       "type": "object",
-      "additionalProperties": false,
+      "properties": {
+        "post_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "source_url": {
+          "type": "string",
+          "maxLength": 2048,
+          "format": "uri"
+        },
+        "source_domain": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "client_cache_domain": {
+          "$ref": "domain_enums.schema.json#/$defs/CacheDomain"
+        },
+        "detected_source_lang": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 16
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "video_chapter": {
+          "$ref": "#/$defs/VideoChapterDescriptor"
+        },
+        "units": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CanonicalUnit"
+          }
+        }
+      },
       "required": [
         "post_id",
+        "source_url",
         "source_domain",
         "client_cache_domain",
+        "detected_source_lang",
         "video_chapter",
         "units"
       ],
-      "properties": {
-        "post_id": { "type": "string", "minLength": 1, "maxLength": 128 },
-        "source_url": { "type": "string", "format": "uri", "maxLength": 2048 },
-        "source_domain": { "type": "string", "minLength": 1, "maxLength": 255 },
-        "client_cache_domain": { "$ref": "domain_enums.schema.json#/$defs/CacheDomain" },
-        "detected_source_lang": { "type": ["string", "null"], "maxLength": 16 },
-        "video_chapter": { "$ref": "#/$defs/VideoChapterDescriptor" },
-        "units": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 200,
-          "items": { "$ref": "#/$defs/CanonicalUnit" }
-        }
-      }
+      "additionalProperties": false
     }
   }
 }

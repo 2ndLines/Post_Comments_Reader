@@ -63,6 +63,7 @@ import {
   UtteranceKindSchema,
   VideoChapterModeSchema,
 } from "./common.ts";
+import { generateContractJsonSchemas } from "./json-schema.ts";
 import {
   ALL_CONTRACT_ROUTES,
   AccountErasureResponseSchema,
@@ -151,6 +152,8 @@ export interface GeneratedContractArtifacts {
   readonly openApiJson: string;
   readonly swiftSource: string;
   readonly swiftRoutesSource: string;
+  /** `contracts/*.schema.json` files keyed by repository-relative path (D-J). */
+  readonly jsonSchemas: ReadonlyMap<string, string>;
 }
 
 const COMPONENT_SCHEMA_ENTRIES: readonly (readonly [string, AnyZodSchema])[] = [
@@ -460,5 +463,6 @@ export function generateAllContractArtifacts(): GeneratedContractArtifacts {
     openApiJson: `${JSON.stringify(openApiDoc, null, 2)}\n`,
     swiftSource: generateSwiftContractsSource(),
     swiftRoutesSource: generateSwiftApiRoutesSource(),
+    jsonSchemas: generateContractJsonSchemas(),
   };
 }

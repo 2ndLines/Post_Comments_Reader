@@ -1,74 +1,210 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://contracts.reader.internal/v2.6/domain_enums.schema.json",
+  "$id": "https://contracts.reader.internal/v3/domain_enums.schema.json",
   "title": "DomainEnums",
-  "description": "Closed enumeration dictionary shared across iOS, Regional BFF, and AI Orchestrator (PRD v2.5 / SDD v2.6).",
+  "description": "Closed enumerations shared by iOS, the server and the testbench. Generated from packages/contracts/src/common.ts.",
   "$defs": {
-    "RegionCode": {
-      "type": "string",
-      "enum": ["CN-Region", "Global-Region"]
-    },
     "CacheDomain": {
       "type": "string",
-      "enum": ["PUBLIC", "PRIVATE"]
-    },
-    "SubscriptionTier": {
-      "type": "string",
-      "enum": ["FREE", "PLUS", "PRO"]
-    },
-    "Tier1LanguageCode": {
-      "type": "string",
-      "enum": ["zh-CN", "zh-TW", "en-US", "en-GB", "ja-JP", "ko-KR", "es-ES", "fr-FR", "de-DE"]
-    },
-    "Tier2LanguageCode": {
-      "type": "string",
-      "enum": ["pt-BR", "it-IT", "ru-RU", "id-ID", "th-TH", "vi-VN", "ar-SA"]
-    },
-    "TargetLanguageCode": {
-      "oneOf": [
-        { "$ref": "#/$defs/Tier1LanguageCode" },
-        { "$ref": "#/$defs/Tier2LanguageCode" }
+      "enum": [
+        "PUBLIC",
+        "PRIVATE"
       ]
     },
-    "LanguageTier": {
+    "CallerSource": {
       "type": "string",
-      "enum": ["TIER_1", "TIER_2", "TIER_3"]
+      "enum": [
+        "client_stream_plan",
+        "client_stream_tts",
+        "workbench_clean",
+        "workbench_translate",
+        "workbench_script_gen",
+        "workbench_prompt_evolve",
+        "workbench_tts_batch",
+        "workbench_tts_audition",
+        "admin_feed_summarize",
+        "admin_feed_warmup",
+        "ops_llm_probe"
+      ]
     },
-    "PerPostOverride": {
+    "CurrencyCode": {
       "type": "string",
-      "enum": ["AUTO", "TRANSLATED_ONLY", "ORIGINAL_AUDIO"]
-    },
-    "DirectorMode": {
-      "type": "string",
-      "enum": ["SOLO_RADIO", "ROUNDTABLE", "FIRESIDE", "RAPID_FIRE", "CROWDSOURCED_LIST"]
+      "enum": [
+        "CNY",
+        "USD"
+      ]
     },
     "DensityTier": {
       "type": "string",
-      "enum": ["BRIEF", "STANDARD", "DEEP"]
-    },
-    "EmotionTag": {
-      "type": "string",
-      "enum": ["NEUTRAL", "EMPHATIC", "SARCASTIC", "LAUGHING", "DOUBTFUL", "SOLEMN", "EXCITED", "WHISPER"]
-    },
-    "UnitKind": {
-      "type": "string",
-      "enum": ["POST_BODY", "VIDEO_TRANSCRIPT", "COMMENT"]
-    },
-    "MediaOnlyType": {
-      "type": "string",
-      "enum": ["NONE", "IMAGE"]
-    },
-    "VideoChapterMode": {
-      "type": "string",
-      "enum": ["NONE", "SKIP_BGM", "NATIVE_TRACK", "LOCAL_ASR_TRANSLATE"]
-    },
-    "UtteranceKind": {
-      "type": "string",
-      "enum": ["HOST_TRANSITION", "SAME_LANG_VERBATIM", "CROSS_LANG_TRANSLATED", "MEDIA_NOTICE"]
+      "enum": [
+        "BRIEF",
+        "STANDARD",
+        "DEEP"
+      ]
     },
     "EarconCue": {
       "type": "string",
-      "enum": ["TUNING_WAIT", "TOPIC_SWITCH", "BOOKMARK_CONFIRM", "FALLBACK_ALERT"]
+      "enum": [
+        "TUNING_WAIT",
+        "TOPIC_SWITCH",
+        "BOOKMARK_CONFIRM",
+        "FALLBACK_ALERT",
+        "MAIN_POST_OPEN",
+        "DEPTH_SHIFT",
+        "OFFLINE_FALLBACK"
+      ]
+    },
+    "EmotionTag": {
+      "type": "string",
+      "enum": [
+        "NEUTRAL",
+        "EMPHATIC",
+        "SARCASTIC",
+        "LAUGHING",
+        "DOUBTFUL",
+        "SOLEMN",
+        "EXCITED",
+        "WHISPER"
+      ]
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "AUTH_UNAUTHENTICATED",
+        "AUTH_REVOKED",
+        "REGION_MISMATCH",
+        "QUOTA_EXHAUSTED",
+        "TIER_UPGRADE_REQUIRED",
+        "DAILY_FUP_EXCEEDED",
+        "REVISION_CONFLICT",
+        "PRIVATE_CACHE_FORBIDDEN",
+        "SERVER_TTS_UNAVAILABLE_FALLBACK",
+        "INTEGRITY_HASH_MISMATCH",
+        "INVALID_PAYLOAD",
+        "RESOURCE_NOT_FOUND",
+        "ADMIN_UNAUTHENTICATED",
+        "ADMIN_REAUTH_REQUIRED",
+        "ADMIN_SESSION_IDLE_EXPIRED",
+        "ADMIN_REGION_MISMATCH",
+        "ADMIN_RBAC_FORBIDDEN",
+        "MAKER_CHECKER_VIOLATION",
+        "COMPENSATION_CAP_EXCEEDED",
+        "EXPORT_LIMIT_EXCEEDED",
+        "EXACT_CREDENTIAL_REQUIRED",
+        "CONFIG_SIGNATURE_INVALID",
+        "GATE_ATTESTATION_INVALID",
+        "FLAG_DURATION_EXCEEDED",
+        "BUDGET_LIMIT_EXCEEDED",
+        "STAGING_MUTATION_FORBIDDEN",
+        "PRODUCTION_RUNNER_FORBIDDEN",
+        "INVALID_EMAIL",
+        "INVALID_EMAIL_CODE",
+        "EMAIL_CODE_EXPIRED",
+        "AUTH_RATE_LIMITED",
+        "INVALID_CREDENTIALS",
+        "SERVICE_UNAVAILABLE",
+        "CLIENT_UPGRADE_REQUIRED",
+        "SERVICE_MAINTENANCE",
+        "CROSS_LANG_DISABLED",
+        "DATA_EXPORT_IN_PROGRESS",
+        "COMPLAINT_NOT_SUPPORTED_IN_REGION"
+      ]
+    },
+    "EvidenceMode": {
+      "type": "string",
+      "enum": [
+        "MOCK",
+        "REPLAY",
+        "LIVE",
+        "DEVICE"
+      ]
+    },
+    "MediaOnlyType": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "IMAGE"
+      ]
+    },
+    "PerPostOverride": {
+      "type": "string",
+      "enum": [
+        "AUTO",
+        "TRANSLATED_ONLY",
+        "ORIGINAL_AUDIO"
+      ]
+    },
+    "PlaybackStyle": {
+      "type": "string",
+      "enum": [
+        "SOLO_RADIO",
+        "ROUNDTABLE",
+        "FIRESIDE",
+        "RAPID_FIRE",
+        "CROWDSOURCED_LIST"
+      ]
+    },
+    "RegionCode": {
+      "type": "string",
+      "enum": [
+        "CN-Region",
+        "Global-Region"
+      ]
+    },
+    "TargetLanguageCode": {
+      "type": "string",
+      "enum": [
+        "zh-CN",
+        "zh-TW",
+        "en-US",
+        "en-GB",
+        "ja-JP",
+        "ko-KR",
+        "es-ES",
+        "fr-FR",
+        "de-DE",
+        "pt-BR",
+        "it-IT",
+        "ru-RU",
+        "id-ID",
+        "th-TH",
+        "vi-VN",
+        "ar-SA"
+      ]
+    },
+    "TierCode": {
+      "type": "string",
+      "enum": [
+        "FREE",
+        "PLUS",
+        "PRO"
+      ]
+    },
+    "UnitKind": {
+      "type": "string",
+      "enum": [
+        "POST_BODY",
+        "VIDEO_TRANSCRIPT",
+        "COMMENT"
+      ]
+    },
+    "UtteranceKind": {
+      "type": "string",
+      "enum": [
+        "HOST_TRANSITION",
+        "SAME_LANG_VERBATIM",
+        "CROSS_LANG_TRANSLATED",
+        "MEDIA_NOTICE"
+      ]
+    },
+    "VideoChapterMode": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "SKIP_BGM",
+        "NATIVE_TRACK",
+        "LOCAL_ASR_TRANSLATE"
+      ]
     },
     "Sha256Hex": {
       "type": "string",
