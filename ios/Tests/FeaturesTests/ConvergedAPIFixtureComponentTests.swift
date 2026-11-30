@@ -216,4 +216,27 @@ struct ConvergedAPIFixtureComponentTests {
     #expect(director["density_tier"] as? String == "DEEP")
     #expect(director["pitfall_boost"] as? Bool == false)
   }
+
+  @Test
+  func emailCodeVerifyFixtureSignsInAndStoresTheSession() async throws {
+    let harness = try await Harness()
+    await harness.sessionStore.clearSession()
+    let fixture = try ContractFixture.load("auth_email_code_verify.new-account")
+    await harness.transport.serve(fixture)
+    let auth = BffAccountAuthenticator(
+      config: harness.config, transport: harness.transport, sessionStore: harness.sessionStore,
+      signer: RequestHmacSigner(
+        signingKeyProvider: harness.sessionStore, accessTokenProvider: harness.sessionStore),
+      postStore: InMemoryPostStore(), epochMsProvider: { 1_764_250_000_000 })
+
+    let summary = try await auth.confirmEmailCode(email: "fixture_reader@pcr.test", code: "000000")
+
+    let account = try #require(try fixture.json()["account"] as? [String: Any])
+    let session = try #require(try fixture.json()["session"] as? [String: Any])
+    #expect(summary.displayName == account["display_name"] as? String)
+    let stored = try #require(await harness.sessionStore.loadSession())
+    #expect(stored.accountId == account["account_id"] as? String)
+    #expect(stored.accessToken == session["access_token"] as? String)
+    #expect(stored.signInMethod == .email)
+  }
 }

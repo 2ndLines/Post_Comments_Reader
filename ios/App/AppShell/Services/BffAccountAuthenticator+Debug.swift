@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 
@@ -12,7 +13,8 @@ import SharedKit
       guard status == 200 else {
         throw await mapAndRecordSignInFailure(statusCode: status, data: data)
       }
-      guard let decoded = try? decoder.decode(BffAuthOutcomeWire.self, from: data) else {
+      guard let decoded = try? decoder.decode(Components.Schemas.ClientAuthOutcome.self, from: data)
+      else {
         throw .rejected
       }
       let session = decoded.toStoredSession(signInMethod: .email, accountIdentifier: email)

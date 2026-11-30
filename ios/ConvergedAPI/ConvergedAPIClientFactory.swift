@@ -44,9 +44,10 @@ struct DataFetchClientTransport: ClientTransport {
   }
 }
 
-/// Adds the session credentials and region header every authenticated route requires.
+/// Adds the region header every route requires, and the session credentials when signed in.
 struct SessionHeadersMiddleware: ClientMiddleware {
-  let accessToken: String
+  /// `nil` for the unauthenticated sign-in routes.
+  let accessToken: String?
   let regionCode: String
 
   func intercept(
@@ -57,7 +58,9 @@ struct SessionHeadersMiddleware: ClientMiddleware {
     next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
   ) async throws -> (HTTPResponse, HTTPBody?) {
     var request = request
-    request.headerFields[.authorization] = "Bearer \(accessToken)"
+    if let accessToken {
+      request.headerFields[.authorization] = "Bearer \(accessToken)"
+    }
     request.headerFields[.accept] = "application/json"
     if let regionField = HTTPField.Name("X-Region-Code") {
       request.headerFields[regionField] = regionCode
@@ -125,7 +128,7 @@ public enum ConvergedAPIClientFactory {
   /// `ConvergedHTTPError`; classify caught errors with `ConvergedCallFailure(_:)`.
   public static func makeClient(
     serverURL: URL,
-    accessToken: String,
+    accessToken: String?,
     regionCode: String,
     fetch: @escaping ConvergedDataFetch
   ) -> Client {

@@ -18,6 +18,13 @@ export const IOS_GENERATED_OPERATION_IDS: readonly string[] = [
   "account_preferences",
   "compliance_complaints_list",
   "account_data_export_latest",
+  // Phase 3i, batch B (auth_login is debug-only and stays out of release builds)
+  "auth_email_code_send",
+  "auth_email_code_verify",
+  "auth_apple",
+  "auth_refresh",
+  "auth_logout",
+  "client_diagnostics_batch",
 ];
 
 /**

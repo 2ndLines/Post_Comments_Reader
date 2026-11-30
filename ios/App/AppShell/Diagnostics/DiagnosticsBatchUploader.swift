@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 
@@ -95,10 +96,6 @@ struct ClientDiagnosticPayload: Codable, Sendable, Equatable, Identifiable {
   }
 }
 
-private struct ClientDiagnosticsBatchWireRequest: Encodable, Sendable {
-  let events: [ClientDiagnosticPayload]
-}
-
 /// Flushes queued allowlisted diagnostic events in batches of up to 100 every 60 seconds
 /// (`60_000 ms`) and immediately on foreground resume (`IOS-DIAG-02`).
 actor DiagnosticsBatchUploader {
@@ -111,7 +108,6 @@ actor DiagnosticsBatchUploader {
   private let sessionStore: BffSessionStore
   private let flushIntervalMs: Int64
   private let epochMsProvider: @Sendable () -> Int64
-  private let encoder = JSONEncoder()
 
   private var lastFlushEpochMs: Int64?
   private var isFlushing = false
@@ -156,16 +152,14 @@ actor DiagnosticsBatchUploader {
     let token = await sessionStore.currentAccessToken()
     guard !token.isEmpty else { return 0 }
     let region = await sessionStore.currentRegion()
-    let route = ConvergedApiRoute.clientDiagnosticsBatch
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(route.relativePath)
+    let client = makeConvergedAPIClient(
+      config: config, transport: transport, accessToken: token, region: region)
 
     var totalUploaded = 0
     while true {
       let batch = await store.pendingBatch(maxCount: Self.maxBatchSize)
       guard !batch.isEmpty else { break }
-      guard
-        await uploadSingleBatch(batch, to: url, method: route.method, token: token, region: region)
-      else {
+      guard await uploadSingleBatch(batch, client: client) else {
         break
       }
       await store.removeUploaded(eventIds: Set(batch.map(\.eventId)))
@@ -180,28 +174,13 @@ actor DiagnosticsBatchUploader {
     await flushNow()
   }
 
-  private func uploadSingleBatch(
-    _ batch: [ClientDiagnosticPayload],
-    to url: URL,
-    method: String,
-    token: String,
-    region: RegionCode
-  ) async -> Bool {
-    guard let body = try? encoder.encode(ClientDiagnosticsBatchWireRequest(events: batch)) else {
+  private func uploadSingleBatch(_ batch: [ClientDiagnosticPayload], client: Client) async -> Bool {
+    let request = Components.Schemas.ClientDiagnosticsBatchRequest(
+      events: batch.compactMap(\.contractEvent))
+    guard !request.events.isEmpty else { return true }
+    guard case .ok = try? await client.clientDiagnosticsBatch(body: .json(request)) else {
       return false
     }
-    let headers = [
-      "Authorization": "Bearer \(token)",
-      "X-Region-Code": region.rawValue,
-      "Content-Type": "application/json",
-      "Accept": "application/json",
-    ]
-    do {
-      let (statusCode, _) = try await transport.fetchData(
-        url: url, method: method, headers: headers, body: body)
-      return (200...299).contains(statusCode)
-    } catch {
-      return false
-    }
+    return true
   }
 }

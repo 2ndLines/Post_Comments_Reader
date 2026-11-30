@@ -15,11 +15,12 @@ func makeConvergedAPIClient(
     config: config, transport: transport, accessToken: token, region: region)
 }
 
-/// Same client for services that read the token and home region from the stored session.
+/// Same client for services that read the token and home region from the stored session;
+/// `accessToken: nil` for the unauthenticated sign-in routes.
 func makeConvergedAPIClient(
   config: BffRuntimeConfig,
   transport: any StreamingHttpTransport,
-  accessToken: String,
+  accessToken: String?,
   region: RegionCode
 ) -> Client {
   ConvergedAPIClientFactory.makeClient(
@@ -198,5 +199,56 @@ extension Components.Schemas.UpdateAccountPreferencesRequest {
         playbackStyle: style, densityTier: density, opMustRead: director.isOpMustRead,
         pitfallBoost: director.isPitfallBoostEnabled,
         filterLowInfo: director.shouldFilterLowInfo))
+  }
+}
+
+extension RegionCode {
+  /// Exhaustive: a new region case fails compilation instead of falling back silently.
+  var contractValue: Components.Schemas.RegionCode {
+    switch self {
+    case .cnRegion: .cnRegion
+    case .globalRegion: .globalRegion
+    }
+  }
+}
+
+extension Components.Schemas.ClientAuthOutcome {
+  func toStoredSession(signInMethod: AccountSignInMethod, accountIdentifier: String?)
+    -> StoredBffSession
+  {
+    StoredBffSession(
+      accountId: account.accountId, displayName: account.displayName,
+      homeRegion: session.homeRegion.domainValue, tier: account.domainTier,
+      accessToken: session.accessToken, hmacSigningKey: session.hmacSigningKey,
+      signInMethod: signInMethod, accountIdentifier: accountIdentifier,
+      remainingMc: max(0, account.remainingMc), supportCode: account.supportCode)
+  }
+}
+
+extension Components.Schemas.RegionCode {
+  var domainValue: RegionCode {
+    switch self {
+    case .cnRegion: .cnRegion
+    case .globalRegion: .globalRegion
+    }
+  }
+}
+
+extension ClientDiagnosticPayload {
+  /// `nil` when a stored event carries a value the contract no longer accepts; such events are
+  /// dropped from the upload, as the server would reject the whole batch.
+  var contractEvent: Components.Schemas.ClientDiagnosticEventItem? {
+    guard let contractKind = Components.Schemas.DiagnosticEventKind(rawValue: kind.rawValue)
+    else { return nil }
+    return Components.Schemas.ClientDiagnosticEventItem(
+      eventId: eventId, kind: contractKind, occurredAtEpochMs: Int(occurredAtEpochMs),
+      resultCode: resultCode, siteRuleId: siteRuleId, durationMs: durationMs,
+      foreground: foreground, ephemeralTaskId: ephemeralTaskId, unitSeq: unitSeq,
+      progressBucketPct: progressBucketPct.flatMap {
+        Components.Schemas.ClientDiagnosticEventItem.ProgressBucketPctPayload(rawValue: $0)
+      },
+      playbackSource: playbackSource.flatMap {
+        Components.Schemas.ClientDiagnosticEventItem.PlaybackSourcePayload(rawValue: $0)
+      })
   }
 }

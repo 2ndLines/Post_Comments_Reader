@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 
@@ -5,16 +6,16 @@ import SharedKit
 actor BffAccountAuthenticator: AccountAuthenticating {
   static let sessionExpiredMessage = "登录已失效，请重新登录"
 
-  private let config: BffRuntimeConfig
-  private let transport: any StreamingHttpTransport
+  let config: BffRuntimeConfig
+  let transport: any StreamingHttpTransport
   let sessionStore: BffSessionStore
   private let signer: RequestHmacSigner
   private let postStore: any EncryptedPostStoring
   private let epochMsProvider: @Sendable () -> Int64
-  private let networkMonitor: (any NetworkStatusMonitoring)?
-  private let diagnostics: SanitizedDiagnosticsStore?
+  let networkMonitor: (any NetworkStatusMonitoring)?
+  let diagnostics: SanitizedDiagnosticsStore?
   private let siteSessions: (any SiteSessionManaging)?
-  private let storefrontReader: any StorefrontReading
+  let storefrontReader: any StorefrontReading
   private let onEraseLocalState: (@Sendable () async -> Void)?
   private let onSessionExpired: (@Sendable (String) async -> Void)?
   private let encoder = JSONEncoder()
@@ -62,91 +63,41 @@ actor BffAccountAuthenticator: AccountAuthenticating {
 
   func clearSessionExpiredNotice() { sessionExpiredNotice = nil }
 
-  func requestEmailCode(email: String) async throws(SignInFailure) -> EmailCodeChallenge {
-    let country = StoreKitStorefrontReader.normalize(await storefrontReader.currentCountryCode())
-    let req = BffSendEmailCodeRequest(
-      email: email, homeRegion: config.defaultRegion, storefrontCountryCode: country)
-    let (status, data) = try await postJSON(
-      path: ConvergedApiRoute.authEmailCodeSend.rawValue, body: try encodeRequest(req))
-    guard status == 200 else {
-      throw await mapAndRecordSignInFailure(statusCode: status, data: data)
-    }
-    guard let decoded = try? decoder.decode(BffSendEmailCodeResponse.self, from: data) else {
-      throw .rejected
-    }
-    #if DEBUG
-      return EmailCodeChallenge(
-        resendCooldownSec: decoded.resendCooldownSec, issuedAtEpochMs: decoded.issuedAtEpochMs,
-        devPreviewCode: decoded.devPreviewCode)
-    #else
-      return EmailCodeChallenge(
-        resendCooldownSec: decoded.resendCooldownSec, issuedAtEpochMs: decoded.issuedAtEpochMs)
-    #endif
-  }
-
-  func confirmEmailCode(email: String, code: String) async throws(SignInFailure) -> AccountSummary {
-    let country = StoreKitStorefrontReader.normalize(await storefrontReader.currentCountryCode())
-    let req = BffVerifyEmailCodeRequest(
-      email: email, code: code, homeRegion: config.defaultRegion, storefrontCountryCode: country)
-    let (status, data) = try await postJSON(
-      path: ConvergedApiRoute.authEmailCodeVerify.rawValue, body: try encodeRequest(req))
-    return try await handleAuthResponse(
-      statusCode: status, data: data, signInMethod: .email, accountIdentifier: email)
-  }
-
-  func signInWithApple(credential: AppleSignInCredential) async throws(SignInFailure)
-    -> AccountSummary
-  {
-    guard let idToken = String(data: credential.identityToken, encoding: .utf8),
-      let authCode = String(data: credential.authorizationCode, encoding: .utf8),
-      !idToken.isEmpty, !authCode.isEmpty
-    else { throw .rejected }
-    let country = StoreKitStorefrontReader.normalize(await storefrontReader.currentCountryCode())
-    let req = BffAppleSignInRequest(
-      identityToken: idToken, authorizationCode: authCode, homeRegion: config.defaultRegion,
-      storefrontCountryCode: country)
-    let (status, data) = try await postJSON(
-      path: ConvergedApiRoute.authApple.rawValue, body: try encodeRequest(req))
-    return try await handleAuthResponse(
-      statusCode: status, data: data, signInMethod: .apple, accountIdentifier: nil)
-  }
-
   func refreshSessionIfNeeded() async -> Bool {
     guard let existing = await sessionStore.loadSession(), !existing.accessToken.isEmpty else {
       return false
     }
-    let url = routeURL(.authRefresh, region: existing.homeRegion)
-    let headers = BffSignInFailureMapper.bearerHeaders(
-      token: existing.accessToken, region: existing.homeRegion)
-    guard
-      let (status, data) = try? await transport.fetchData(
-        url: url, method: ConvergedApiRoute.authRefresh.method, headers: headers, body: Data())
-    else { return false }
-    if status == 200, let decoded = try? decoder.decode(BffAuthOutcomeWire.self, from: data) {
-      let updated = decoded.toStoredSession(
+    let client = makeConvergedAPIClient(
+      config: config, transport: transport, accessToken: existing.accessToken,
+      region: existing.homeRegion)
+    do {
+      guard case .ok(let success) = try await client.authRefresh() else { return false }
+      let updated = try success.body.json.toStoredSession(
         signInMethod: existing.signInMethod ?? .email, accountIdentifier: existing.accountIdentifier
       )
       guard (try? await sessionStore.saveSession(updated)) != nil else { return false }
       sessionExpiredNotice = nil
       broadcast(.signedIn(updated.summary))
       return true
+    } catch {
+      guard case .http(let status, let body) = ConvergedCallFailure(error) else { return false }
+      let code = (try? decoder.decode(BffErrorWire.self, from: body))?.errorCode ?? ""
+      if status == 401 || code == ConvergedErrorCode.authRevoked.rawValue {
+        sessionExpiredNotice = Self.sessionExpiredMessage
+        await signOut()
+        await onSessionExpired?(Self.sessionExpiredMessage)
+      }
+      return false
     }
-    let code = (try? decoder.decode(BffErrorWire.self, from: data))?.errorCode ?? ""
-    if status == 401 || code == ConvergedErrorCode.authRevoked.rawValue {
-      sessionExpiredNotice = Self.sessionExpiredMessage
-      await signOut()
-      await onSessionExpired?(Self.sessionExpiredMessage)
-    }
-    return false
   }
 
   func signOut() async {
     let token = await sessionStore.currentAccessToken()
     let region = await sessionStore.currentRegion()
     if !token.isEmpty {
-      let headers = BffSignInFailureMapper.bearerHeaders(token: token, region: region)
-      _ = try? await transport.fetchData(
-        url: routeURL(.authLogout, region: region), method: "POST", headers: headers, body: Data())
+      let client = makeConvergedAPIClient(
+        config: config, transport: transport, accessToken: token, region: region)
+      _ = try? await client.authLogout()
     }
     await clearAllSiteSessions()
     try? await postStore.performCryptoShredding(scope: .allLocalUserData)
@@ -198,16 +149,11 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     }
   }
 
-  private func handleAuthResponse(
-    statusCode: Int, data: Data, signInMethod: AccountSignInMethod, accountIdentifier: String?
+  func completeSignIn(
+    _ outcome: Components.Schemas.ClientAuthOutcome, signInMethod: AccountSignInMethod,
+    accountIdentifier: String?
   ) async throws(SignInFailure) -> AccountSummary {
-    guard statusCode == 200 else {
-      throw await mapAndRecordSignInFailure(statusCode: statusCode, data: data)
-    }
-    guard let decoded = try? decoder.decode(BffAuthOutcomeWire.self, from: data) else {
-      throw .rejected
-    }
-    let session = decoded.toStoredSession(
+    let session = outcome.toStoredSession(
       signInMethod: signInMethod, accountIdentifier: accountIdentifier)
     do { try await sessionStore.saveSession(session) } catch { throw .rejected }
     sessionExpiredNotice = nil

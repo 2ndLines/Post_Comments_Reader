@@ -6,6 +6,281 @@
     "description": "Generated deterministically from @pcr/contracts Zod schemas. Prohibits free-text prompts in client contracts and enforces physical unit suffixes."
   },
   "paths": {
+    "/v3/auth/email-code/send": {
+      "post": {
+        "operationId": "auth_email_code_send",
+        "summary": "Request email verification login code",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendEmailCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendEmailCodeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/auth/email-code/verify": {
+      "post": {
+        "operationId": "auth_email_code_verify",
+        "summary": "Verify email login code and issue regional session",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientAuthOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/auth/apple": {
+      "post": {
+        "operationId": "auth_apple",
+        "summary": "Authenticate with Sign in with Apple identity",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleSignInRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientAuthOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/auth/logout": {
+      "post": {
+        "operationId": "auth_logout",
+        "summary": "Revoke current regional client session",
+        "x-pcr-hmac-required": false,
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientLogoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/auth/refresh": {
+      "post": {
+        "operationId": "auth_refresh",
+        "summary": "Silently renew active regional client session credentials",
+        "x-pcr-hmac-required": false,
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientAuthOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v3/account/me": {
       "get": {
         "operationId": "account_me",
@@ -116,6 +391,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DataExportRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/diagnostics/events": {
+      "post": {
+        "operationId": "client_diagnostics_batch",
+        "summary": "Submit content-free whitelisted diagnostic and integrity events in batch",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientDiagnosticsBatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientDiagnosticsBatchResponse"
                 }
               }
             }
@@ -737,6 +1071,104 @@
           "filter_low_info"
         ]
       },
+      "SendEmailCodeRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 320
+          },
+          "home_region": {
+            "$ref": "#/components/schemas/RegionCode"
+          },
+          "storefront_country_code": {
+            "$ref": "#/components/schemas/StorefrontCountryCode"
+          }
+        },
+        "required": [
+          "email",
+          "home_region"
+        ]
+      },
+      "StorefrontCountryCode": {
+        "type": "string",
+        "pattern": "^[A-Z]{2,3}$"
+      },
+      "SendEmailCodeResponse": {
+        "type": "object",
+        "properties": {
+          "resend_cooldown_sec": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "issued_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "dev_preview_code": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 16
+          }
+        },
+        "required": [
+          "resend_cooldown_sec",
+          "issued_at_epoch_ms"
+        ]
+      },
+      "VerifyEmailCodeRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 320
+          },
+          "code": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 16
+          },
+          "home_region": {
+            "$ref": "#/components/schemas/RegionCode"
+          },
+          "storefront_country_code": {
+            "$ref": "#/components/schemas/StorefrontCountryCode"
+          }
+        },
+        "required": [
+          "email",
+          "code",
+          "home_region"
+        ]
+      },
+      "AppleSignInRequest": {
+        "type": "object",
+        "properties": {
+          "identity_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "authorization_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "home_region": {
+            "$ref": "#/components/schemas/RegionCode"
+          },
+          "storefront_country_code": {
+            "$ref": "#/components/schemas/StorefrontCountryCode"
+          }
+        },
+        "required": [
+          "identity_token",
+          "authorization_code",
+          "home_region"
+        ]
+      },
       "ClientAccountSummary": {
         "type": "object",
         "properties": {
@@ -786,6 +1218,58 @@
           "tier",
           "remaining_mc",
           "granted_mc"
+        ]
+      },
+      "ClientSessionCredentials": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 512
+          },
+          "home_region": {
+            "$ref": "#/components/schemas/RegionCode"
+          },
+          "hmac_signing_key": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "access_token",
+          "home_region",
+          "hmac_signing_key"
+        ]
+      },
+      "ClientAuthOutcome": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ClientAccountSummary"
+          },
+          "session": {
+            "$ref": "#/components/schemas/ClientSessionCredentials"
+          }
+        },
+        "required": [
+          "account",
+          "session"
+        ]
+      },
+      "ClientLogoutResponse": {
+        "type": "object",
+        "properties": {
+          "logged_out": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "logged_out"
         ]
       },
       "ClientIosPrefs": {
@@ -1124,6 +1608,108 @@
           "requested_at_epoch_ms",
           "ready_at_epoch_ms",
           "expires_at_epoch_ms"
+        ]
+      },
+      "DiagnosticEventKind": {
+        "type": "string",
+        "enum": [
+          "CAPTURE_RESULT",
+          "INTEGRITY_RESULT",
+          "PLAYBACK_PROGRESS",
+          "FALLBACK"
+        ]
+      },
+      "ClientDiagnosticEventItem": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DiagnosticEventKind"
+          },
+          "occurred_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "result_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "site_rule_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "foreground": {
+            "type": "boolean"
+          },
+          "ephemeral_task_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "unit_seq": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "progress_bucket_pct": {
+            "type": "string",
+            "enum": [
+              "25",
+              "50",
+              "75",
+              "100"
+            ]
+          },
+          "playback_source": {
+            "type": "string",
+            "enum": [
+              "CLOUD_TTS",
+              "LOCAL_TTS"
+            ]
+          }
+        },
+        "required": [
+          "event_id",
+          "kind",
+          "occurred_at_epoch_ms",
+          "result_code"
+        ]
+      },
+      "ClientDiagnosticsBatchRequest": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientDiagnosticEventItem"
+            },
+            "minItems": 1,
+            "maxItems": 100
+          }
+        },
+        "required": [
+          "events"
+        ]
+      },
+      "ClientDiagnosticsBatchResponse": {
+        "type": "object",
+        "properties": {
+          "accepted_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "accepted_count"
         ]
       }
     }
