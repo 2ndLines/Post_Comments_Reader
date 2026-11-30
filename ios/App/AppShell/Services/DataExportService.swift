@@ -72,23 +72,25 @@ actor BffDataExportService: DataExportServicing {
 
   func requestExport() async throws(DataExportFailure) -> DataExportRecord {
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
-    let route = ConvergedApiRoute.accountDataExportCreate
-    let url = config.makeRouter(for: session.homeRegion).baseURL().appendingPathComponent(
-      route.relativePath)
-    let headers = await signer.signRequestAsync(
-      method: route.method,
-      path: route.rawValue,
-      region: session.homeRegion,
-      nowEpochMs: epochMsProvider(),
-      body: Data()
-    )
-    let (status, data) = try await performRequest(
-      url: url, method: route.method, headers: headers, body: Data())
-    guard (200...299).contains(status) else { throw mapStatusFailure(status, data: data) }
-    guard let record = try? decoder.decode(DataExportRecord.self, from: data) else {
+    let client = makeSignedConvergedAPIClient(
+      config: config, transport: transport, session: session, signer: signer,
+      epochMsProvider: epochMsProvider)
+    do {
+      guard case .ok(let success) = try await client.accountDataExportCreate() else {
+        throw DataExportFailure.serverError
+      }
+      return try success.body.json.toDomain()
+    } catch let error as DataExportFailure {
+      throw error
+    } catch is ConvergedAPIMappingError {
       throw .serverError
+    } catch {
+      switch ConvergedCallFailure(error) {
+      case .http(let statusCode, let body): throw mapStatusFailure(statusCode, data: body)
+      case .transport: throw .networkUnavailable
+      case .decoding: throw .serverError
+      }
     }
-    return record
   }
 
   func fetchLatestExport() async throws(DataExportFailure) -> DataExportRecord? {

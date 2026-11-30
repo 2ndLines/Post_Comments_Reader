@@ -91,8 +91,6 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
   private let sessionStore: BffSessionStore
   private let signer: RequestHmacSigner
   private let epochMsProvider: @Sendable () -> Int64
-  private let encoder: JSONEncoder
-  private let decoder: JSONDecoder
 
   init(
     config: BffRuntimeConfig, transport: any StreamingHttpTransport,
@@ -104,12 +102,6 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
     self.sessionStore = sessionStore
     self.signer = signer
     self.epochMsProvider = epochMsProvider
-    let enc = JSONEncoder()
-    enc.keyEncodingStrategy = .convertToSnakeCase
-    self.encoder = enc
-    let dec = JSONDecoder()
-    dec.keyDecodingStrategy = .convertFromSnakeCase
-    self.decoder = dec
   }
 
   func submitFeedback(
@@ -120,21 +112,26 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
       throw .invalidPayload
     }
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
-    let payload = FeedbackSubmitRequestWire(
+    let request = Components.Schemas.ClientFeedbackSubmitRequest(
       content: trimmed, appVersion: appVersion, osVersion: osVersion,
       recentTaskIds: recentTaskIds.isEmpty ? nil : recentTaskIds)
-    guard let body = try? encoder.encode(payload) else { throw .invalidPayload }
-    let (status, data): (Int, Data)
     do {
-      (status, data) = try await sendSignedPost(
-        route: .accountFeedbackSubmit, region: session.homeRegion, body: body)
-    } catch { throw .networkUnavailable }
-    guard (200...299).contains(status) else { throw mapFeedbackHttpError(statusCode: status) }
-    guard let decoded = try? decoder.decode(FeedbackSubmitResponseWire.self, from: data) else {
-      throw .serviceUnavailable
+      guard
+        case .ok(let success) = try await signedClient(session).accountFeedbackSubmit(
+          body: .json(request))
+      else { throw FeedbackServiceError.serviceUnavailable }
+      let decoded = try success.body.json
+      return FeedbackSubmitResult(
+        feedbackId: decoded.feedbackId, submittedAtEpochMs: Int64(decoded.submittedAtEpochMs))
+    } catch let error as FeedbackServiceError {
+      throw error
+    } catch {
+      switch ConvergedCallFailure(error) {
+      case .http(let statusCode, _): throw mapFeedbackHttpError(statusCode: statusCode)
+      case .transport: throw .networkUnavailable
+      case .decoding: throw .serviceUnavailable
+      }
     }
-    return FeedbackSubmitResult(
-      feedbackId: decoded.feedbackId, submittedAtEpochMs: decoded.submittedAtEpochMs)
   }
 
   func submitComplaint(
@@ -145,23 +142,23 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
     let normalizedDesc = description?.trimmingCharacters(in: .whitespacesAndNewlines)
     if let normalizedDesc, normalizedDesc.count > 500 { throw .invalidPayload }
     let normalizedTask = taskId?.trimmingCharacters(in: .whitespacesAndNewlines)
-    let payload = ComplaintSubmitRequestWire(
-      category: category.rawValue,
+    guard
+      let contractCategory = Components.Schemas.ComplianceComplaintCategory(
+        rawValue: category.rawValue)
+    else { throw .invalidPayload }
+    let request = Components.Schemas.ClientComplaintSubmitRequest(
+      category: contractCategory,
       taskId: normalizedTask?.isEmpty == true ? nil : normalizedTask,
       description: normalizedDesc?.isEmpty == true ? nil : normalizedDesc)
-    guard let body = try? encoder.encode(payload) else { throw .invalidPayload }
-    let (status, data): (Int, Data)
     do {
-      (status, data) = try await sendSignedPost(
-        route: .complianceComplaintSubmit, region: session.homeRegion, body: body)
-    } catch { throw .networkUnavailable }
-    guard (200...299).contains(status) else {
-      throw mapComplaintHttpError(statusCode: status, data: data)
+      guard
+        case .ok(let success) = try await signedClient(session).complianceComplaintSubmit(
+          body: .json(request))
+      else { throw ComplaintServiceError.serviceUnavailable }
+      return try success.body.json.toRecord()
+    } catch {
+      throw complaintFailure(from: error)
     }
-    guard let decoded = try? decoder.decode(ComplaintItemWire.self, from: data) else {
-      throw .serviceUnavailable
-    }
-    return decoded.toRecord()
   }
 
   func listComplaints() async throws(ComplaintServiceError) -> [ClientComplaintRecord] {
@@ -175,31 +172,28 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
         throw ComplaintServiceError.serviceUnavailable
       }
       return try success.body.json.items.map { try $0.toRecord() }
-    } catch let error as ComplaintServiceError {
-      throw error
-    } catch is ConvergedAPIMappingError {
-      throw .serviceUnavailable
     } catch {
-      switch ConvergedCallFailure(error) {
-      case .http(let statusCode, let body):
-        throw mapComplaintHttpError(statusCode: statusCode, data: body)
-      case .transport: throw .networkUnavailable
-      case .decoding: throw .serviceUnavailable
-      }
+      throw complaintFailure(from: error)
     }
   }
 
-  private func sendSignedPost(
-    route: ConvergedApiRoute, region: RegionCode, body: Data
-  ) async throws -> (Int, Data) {
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(route.relativePath)
-    var headers = await signer.signRequestAsync(
-      method: route.method, path: route.rawValue, region: region,
-      nowEpochMs: epochMsProvider(), body: body)
-    headers["Content-Type"] = "application/json"
-    headers["Accept"] = "application/json"
-    return try await transport.fetchData(
-      url: url, method: route.method, headers: headers, body: body)
+  private func signedClient(_ session: StoredBffSession) -> Client {
+    makeSignedConvergedAPIClient(
+      config: config, transport: transport, session: session, signer: signer,
+      epochMsProvider: epochMsProvider)
+  }
+
+  /// One mapping for both complaint routes: service errors pass through, HTTP errors by status
+  /// and `error_code`, transport as offline, undecodable or unmappable bodies as unavailable.
+  private func complaintFailure(from error: any Error) -> ComplaintServiceError {
+    if let failure = error as? ComplaintServiceError { return failure }
+    if error is ConvergedAPIMappingError { return .serviceUnavailable }
+    switch ConvergedCallFailure(error) {
+    case .http(let statusCode, let body):
+      return mapComplaintHttpError(statusCode: statusCode, data: body)
+    case .transport: return .networkUnavailable
+    case .decoding: return .serviceUnavailable
+    }
   }
 
   private func mapFeedbackHttpError(statusCode: Int) -> FeedbackServiceError {
@@ -220,39 +214,5 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
     if statusCode == 400 { return .invalidPayload }
     if statusCode == 404 || statusCode == 405 { return .endpointMismatch }
     return .serviceUnavailable
-  }
-}
-
-private struct FeedbackSubmitRequestWire: Encodable, Sendable {
-  let content: String
-  let appVersion: String
-  let osVersion: String
-  let recentTaskIds: [String]?
-}
-
-private struct FeedbackSubmitResponseWire: Decodable, Sendable {
-  let feedbackId: String
-  let submittedAtEpochMs: Int64
-}
-
-private struct ComplaintSubmitRequestWire: Encodable, Sendable {
-  let category: String
-  let taskId: String?
-  let description: String?
-}
-
-private struct ComplaintItemWire: Decodable, Sendable {
-  let complaintId: String
-  let category: ComplianceComplaintCategory
-  let taskId: String?
-  let status: ComplianceComplaintStatus
-  let resolutionSummary: String?
-  let submittedAtEpochMs: Int64
-  let updatedAtEpochMs: Int64
-  func toRecord() -> ClientComplaintRecord {
-    ClientComplaintRecord(
-      complaintId: complaintId, category: category, taskId: taskId, status: status,
-      resolutionSummary: resolutionSummary, submittedAtEpochMs: submittedAtEpochMs,
-      updatedAtEpochMs: updatedAtEpochMs)
   }
 }

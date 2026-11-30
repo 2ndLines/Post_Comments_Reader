@@ -25,6 +25,12 @@ export const IOS_GENERATED_OPERATION_IDS: readonly string[] = [
   "auth_refresh",
   "auth_logout",
   "client_diagnostics_batch",
+  // Phase 3i, batch C (HMAC v3 signed by RequestSigningMiddleware)
+  "account_subscription_sync",
+  "account_feedback_submit",
+  "compliance_complaint_submit",
+  "account_data_export_create",
+  "account_erasure",
 ];
 
 /**

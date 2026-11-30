@@ -1,38 +1,6 @@
 import Foundation
 import SharedKit
 
-struct BffAccountMeSummaryWire: Decodable, Sendable {
-  let accountId: String
-  let displayName: String
-  let homeRegion: RegionCode
-  let tier: SubscriptionTier
-  let supportCode: String?
-  let remainingMc: Int
-  let grantedMc: Int
-  let remainingQuotaPct: Int?
-  let quotaResetAtEpochMs: Int64?
-
-  enum CodingKeys: String, CodingKey {
-    case accountId = "account_id"
-    case displayName = "display_name"
-    case homeRegion = "home_region"
-    case tier
-    case supportCode = "support_code"
-    case remainingMc = "remaining_mc"
-    case grantedMc = "granted_mc"
-    case remainingQuotaPct = "remaining_quota_pct"
-    case quotaResetAtEpochMs = "quota_reset_at_epoch_ms"
-  }
-
-  var resolvedRemainingQuotaPct: Int {
-    guard remainingMc > 0 else { return 0 }
-    if let remainingQuotaPct {
-      return QuotaDisplayFormatter.clampedPercentage(remainingQuotaPct)
-    }
-    return QuotaDisplayFormatter.clampedPercentage(remainingMc: remainingMc, grantedMc: grantedMc)
-  }
-}
-
 struct RemoteAccountProfileSnapshot: Sendable, Equatable {
   let summary: AccountSummary
   let remainingMc: Int

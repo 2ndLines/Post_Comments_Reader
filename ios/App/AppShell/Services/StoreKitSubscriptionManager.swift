@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 import StoreKit
@@ -145,31 +146,6 @@ actor SystemStoreKitSubscriptionManager: StoreKitSubscriptionManaging {
   }
 }
 
-private struct BffSubscriptionSyncRequestWire: Encodable, Sendable {
-  let signedTransactionJws: String
-  let productId: String
-  let transactionId: String
-  let environment: StoreKitEnvironment
-
-  enum CodingKeys: String, CodingKey {
-    case signedTransactionJws = "signed_transaction_jws"
-    case productId = "product_id"
-    case transactionId = "transaction_id"
-    case environment
-  }
-}
-
-private struct BffSubscriptionSyncResponseWire: Decodable, Sendable {
-  let synced: Bool
-  let idempotentReplay: Bool
-  let account: BffAccountMeSummaryWire
-
-  enum CodingKeys: String, CodingKey {
-    case synced, account
-    case idempotentReplay = "idempotent_replay"
-  }
-}
-
 struct BffSubscriptionSyncOutcome: Sendable, Equatable {
   let synced: Bool
   let idempotentReplay: Bool
@@ -185,8 +161,6 @@ actor BffSubscriptionSyncClient {
   private let sessionStore: BffSessionStore
   private let signer: RequestHmacSigner
   private let epochMsProvider: @Sendable () -> Int64
-  private let encoder = JSONEncoder()
-  private let decoder = JSONDecoder()
 
   init(
     config: BffRuntimeConfig, transport: any StreamingHttpTransport,
@@ -206,41 +180,46 @@ actor BffSubscriptionSyncClient {
     guard let session = await sessionStore.loadSession() else {
       throw StoreKitPurchaseError.notSignedIn
     }
-    let route = ConvergedApiRoute.accountSubscriptionSync
-    let body = try encoder.encode(
-      BffSubscriptionSyncRequestWire(
-        signedTransactionJws: transaction.signedTransactionJws, productId: transaction.productId,
-        transactionId: transaction.transactionId, environment: transaction.environment
-      ))
-    let headers = await buildSignedHeaders(route: route, region: session.homeRegion, body: body)
-    let url = config.makeRouter(for: session.homeRegion).baseURL().appendingPathComponent(
-      route.relativePath)
-    let (status, data) = try await transport.fetchData(
-      url: url, method: route.method, headers: headers, body: body)
-    guard status == 200 else { throw StoreKitPurchaseError.syncFailed(statusCode: status) }
-    let decoded = try decoder.decode(BffSubscriptionSyncResponseWire.self, from: data)
+    let client = makeSignedConvergedAPIClient(
+      config: config, transport: transport, session: session, signer: signer,
+      epochMsProvider: epochMsProvider)
+    let environment: Components.Schemas.ClientSubscriptionSyncRequest.EnvironmentPayload =
+      switch transaction.environment {
+      case .sandbox: .sandbox
+      case .production: .production
+      }
+    let request = Components.Schemas.ClientSubscriptionSyncRequest(
+      signedTransactionJws: transaction.signedTransactionJws, productId: transaction.productId,
+      transactionId: transaction.transactionId, environment: environment)
+    let decoded: Components.Schemas.ClientSubscriptionSyncResponse
+    do {
+      let output = try await client.accountSubscriptionSync(body: .json(request))
+      // Documented error statuses never arrive here: HTTPErrorMiddleware throws them first.
+      guard case .ok(let success) = output else {
+        if case .undocumented(let statusCode, _) = output {
+          throw StoreKitPurchaseError.syncFailed(statusCode: statusCode)
+        }
+        throw StoreKitPurchaseError.syncFailed(statusCode: 0)
+      }
+      decoded = try success.body.json
+    } catch let error as StoreKitPurchaseError {
+      throw error
+    } catch {
+      switch ConvergedCallFailure(error) {
+      case .http(let statusCode, _): throw StoreKitPurchaseError.syncFailed(statusCode: statusCode)
+      case .transport(let underlying), .decoding(let underlying): throw underlying
+      }
+    }
     return await persistAndMapOutcome(decoded, session: session)
   }
 
-  private func buildSignedHeaders(
-    route: ConvergedApiRoute, region: RegionCode, body: Data
-  ) async -> [String: String] {
-    var headers = await signer.signRequestAsync(
-      method: route.method, path: route.rawValue, region: region,
-      nowEpochMs: epochMsProvider(), body: body
-    )
-    headers["Content-Type"] = "application/json"
-    headers["Accept"] = "application/json"
-    return headers
-  }
-
   private func persistAndMapOutcome(
-    _ decoded: BffSubscriptionSyncResponseWire, session: StoredBffSession
+    _ decoded: Components.Schemas.ClientSubscriptionSyncResponse, session: StoredBffSession
   ) async -> BffSubscriptionSyncOutcome {
     let remainingMc = max(0, decoded.account.remainingMc)
     let summary = AccountSummary(
-      displayName: decoded.account.displayName, homeRegion: decoded.account.homeRegion,
-      tier: decoded.account.tier, signInMethod: session.signInMethod ?? .email,
+      displayName: decoded.account.displayName, homeRegion: decoded.account.domainHomeRegion,
+      tier: decoded.account.domainTier, signInMethod: session.signInMethod ?? .email,
       accountIdentifier: session.accountIdentifier, remainingMc: remainingMc,
       supportCode: decoded.account.supportCode ?? session.supportCode
     )
@@ -251,7 +230,7 @@ actor BffSubscriptionSyncClient {
     return BffSubscriptionSyncOutcome(
       synced: decoded.synced, idempotentReplay: decoded.idempotentReplay, summary: summary,
       remainingQuotaPct: decoded.account.resolvedRemainingQuotaPct,
-      quotaResetAtEpochMs: decoded.account.quotaResetAtEpochMs
+      quotaResetAtEpochMs: decoded.account.quotaResetAtEpochMs.map(Int64.init)
     )
   }
 }

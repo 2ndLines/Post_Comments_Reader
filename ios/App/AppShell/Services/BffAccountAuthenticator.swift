@@ -106,24 +106,25 @@ actor BffAccountAuthenticator: AccountAuthenticating {
 
   func eraseAccountAndLocalData() async throws(AccountErasureFailure) {
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
-    let url = routeURL(.accountErasure, region: session.homeRegion)
-    let headers = await signer.signRequestAsync(
-      method: "DELETE", path: ConvergedApiRoute.accountErasure.rawValue, region: session.homeRegion,
-      nowEpochMs: epochMsProvider(), body: Data())
-    let status: Int
+    let client = makeSignedConvergedAPIClient(
+      config: config, transport: transport, session: session, signer: signer,
+      epochMsProvider: epochMsProvider)
     do {
-      status = try await transport.fetchData(
-        url: url, method: "DELETE", headers: headers, body: Data()
-      ).statusCode
+      _ = try await client.accountErasure()
     } catch {
-      let isOnline = await networkMonitor?.isConnected() ?? true
-      await diagnostics?.record(
-        module: "account_erasure",
-        fault: AppFaultClassifier.classify(error: error, isNetworkConnected: isOnline))
-      throw .networkUnavailable
-    }
-    guard (200...299).contains(status) else {
-      throw status == 401 ? .notSignedIn : .networkUnavailable
+      switch ConvergedCallFailure(error) {
+      case .http(let statusCode, _):
+        throw statusCode == 401 ? .notSignedIn : .networkUnavailable
+      case .transport(let underlying):
+        let isOnline = await networkMonitor?.isConnected() ?? true
+        await diagnostics?.record(
+          module: "account_erasure",
+          fault: AppFaultClassifier.classify(error: underlying, isNetworkConnected: isOnline))
+        throw .networkUnavailable
+      case .decoding:
+        // 2xx with an unexpected body: the erasure happened; the old code never read the body.
+        break
+      }
     }
     await clearAllSiteSessions()
     do { try await postStore.performCryptoShredding(scope: .allLocalUserData) } catch {
@@ -136,10 +137,6 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     await onEraseLocalState?()
     await sessionStore.clearSession()
     broadcast(.signedOut)
-  }
-
-  private func routeURL(_ route: ConvergedApiRoute, region: RegionCode) -> URL {
-    config.makeRouter(for: region).baseURL().appendingPathComponent(route.relativePath)
   }
 
   private func clearAllSiteSessions() async {

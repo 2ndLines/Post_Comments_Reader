@@ -4,110 +4,10 @@ import Testing
 
 @testable import PostCommentsReader
 
-/// Drives the generated OpenAPI client (D-I) with the server-generated shared fixtures in
-/// `packages/contracts/fixtures/` (bundled as test resources), so a contract change that the
-/// iOS decoders or mappers cannot handle fails here.
-private final class FixtureBundleToken {}
-
-private struct ContractFixture {
-  let path: String
-  let status: Int
-  let body: Data
-
-  static func load(_ name: String) throws -> ContractFixture {
-    let bundle = Bundle(for: FixtureBundleToken.self)
-    let url = try #require(
-      bundle.url(forResource: name, withExtension: "json", subdirectory: "fixtures"),
-      "fixture \(name) is not bundled")
-    let root = try #require(
-      try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-    let request = try #require(root["request"] as? [String: Any])
-    let response = try #require(root["response"] as? [String: Any])
-    let body = try #require(response["body"])
-    return ContractFixture(
-      path: try #require(request["path"] as? String),
-      status: try #require(response["status"] as? Int),
-      body: try JSONSerialization.data(withJSONObject: body))
-  }
-
-  /// The decoded JSON body, for comparing mapped values against what the server sent.
-  func json() throws -> [String: Any] {
-    try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
-  }
-}
-
-private actor FixtureTransport: StreamingHttpTransport {
-  private var responses: [String: (Int, Data)] = [:]
-  private(set) var requestedPaths: [String] = []
-
-  func serve(_ fixture: ContractFixture, body: Data? = nil) {
-    responses[fixture.path] = (fixture.status, body ?? fixture.body)
-  }
-
-  private(set) var requestBodies: [String: Data] = [:]
-
-  func fetchData(url: URL, method: String, headers: [String: String], body: Data?)
-    async throws -> (statusCode: Int, data: Data)
-  {
-    requestedPaths.append(url.path)
-    if let body { requestBodies[url.path] = body }
-    return responses[url.path] ?? (404, Data())
-  }
-
-  func openSseStream(url: URL, headers: [String: String], body: Data)
-    -> AsyncThrowingStream<Data, Error>
-  {
-    AsyncThrowingStream { $0.finish() }
-  }
-}
-
-private actor InMemoryPostStore: EncryptedPostStoring {
-  private var posts: [String: CanonicalPost] = [:]
-  func savePost(_ post: CanonicalPost, nowEpochMs: Int64) async throws(StorageSecurityError) {
-    posts[post.postId] = post
-  }
-  func loadPost(postId: String) async throws(StorageSecurityError) -> CanonicalPost? {
-    posts[postId]
-  }
-  func verifyUnitSha256(postId: String, unitId: String, expectedSha256: String)
-    async throws(StorageSecurityError) -> Bool
-  { false }
-  func recordAudioSegment(_ segment: AudioSegmentRecord) async throws(StorageSecurityError) {}
-  func enforceStoragePolicy(maxAudioBytes: Int64, retentionDays: Int, nowEpochMs: Int64)
-    async throws(StorageSecurityError)
-  {}
-  func performCryptoShredding(scope: WipeScope) async throws(StorageSecurityError) {}
-}
-
 struct ConvergedAPIFixtureComponentTests {
-  private struct Harness {
-    let transport = FixtureTransport()
-    let sessionStore: BffSessionStore
-    let config: BffRuntimeConfig
-
-    init() async throws {
-      let url = try #require(URL(string: "http://127.0.0.1:8787"))
-      config = BffRuntimeConfig(
-        defaultRegion: .globalRegion, baseURL: url, allowsLocalPlaintextHTTP: true)
-      sessionStore = BffSessionStore(
-        keychain: InMemoryKeychainVault(), defaultRegion: .globalRegion)
-      try await sessionStore.saveSession(
-        StoredBffSession(
-          accountId: "usr_fixture_account_01", displayName: "Fixture", homeRegion: .globalRegion,
-          tier: .pro, accessToken: "pcr_at_fixture_access_token_01",
-          hmacSigningKey: "fixture_hmac_signing_key_01"))
-    }
-
-    func library() -> BffPostLibrary {
-      BffPostLibrary(
-        config: config, transport: transport, sessionStore: sessionStore,
-        postStore: InMemoryPostStore(), epochMsProvider: { 1_764_250_000_000 })
-    }
-  }
-
   @Test
   func recommendedFeedFixtureDecodesAndMapsEveryCard() async throws {
-    let harness = try await Harness()
+    let harness = try await ConvergedAPIHarness()
     let fixture = try ContractFixture.load("feed_recommended.default")
     await harness.transport.serve(fixture)
 
@@ -120,7 +20,7 @@ struct ConvergedAPIFixtureComponentTests {
 
   @Test
   func canonicalPostFixturePassesDigestCheckAndMapsUnits() async throws {
-    let harness = try await Harness()
+    let harness = try await ConvergedAPIHarness()
     let fixture = try ContractFixture.load("feed_post_canonical.first-post")
     await harness.transport.serve(fixture)
     let postId = try #require(try fixture.json()["post_id"] as? String)
@@ -134,7 +34,7 @@ struct ConvergedAPIFixtureComponentTests {
 
   @Test
   func tamperedUnitTextIsRejectedByTheDigestCheck() async throws {
-    let harness = try await Harness()
+    let harness = try await ConvergedAPIHarness()
     let fixture = try ContractFixture.load("feed_post_canonical.first-post")
     var json = try fixture.json()
     var units = try #require(json["units"] as? [[String: Any]])
@@ -150,7 +50,7 @@ struct ConvergedAPIFixtureComponentTests {
 
   @Test
   func notFoundFixtureYieldsNoPost() async throws {
-    let harness = try await Harness()
+    let harness = try await ConvergedAPIHarness()
     let fixture = try ContractFixture.load("feed_post_canonical.not-found-404")
     await harness.transport.serve(fixture)
 
@@ -163,7 +63,7 @@ struct ConvergedAPIFixtureComponentTests {
 
   @Test
   func accountMeFixtureMapsSummaryQuotaAndPreferences() async throws {
-    let harness = try await Harness()
+    let harness = try await ConvergedAPIHarness()
     let fixture = try ContractFixture.load("account_me.pro-seed")
     await harness.transport.serve(fixture)
     let account = try #require(try fixture.json()["account"] as? [String: Any])
@@ -182,7 +82,7 @@ struct ConvergedAPIFixtureComponentTests {
 
   @Test
   func accountPostsFixtureDecodes() async throws {
-    let harness = try await Harness()
+    let harness = try await ConvergedAPIHarness()
     let fixture = try ContractFixture.load("account_posts.pro-seed")
     await harness.transport.serve(fixture)
 
@@ -195,7 +95,7 @@ struct ConvergedAPIFixtureComponentTests {
 
   @Test
   func preferencesPatchSendsTheContractBody() async throws {
-    let harness = try await Harness()
+    let harness = try await ConvergedAPIHarness()
     let profileSync = BffAccountProfileSync(
       config: harness.config, transport: harness.transport, sessionStore: harness.sessionStore)
 
@@ -219,7 +119,7 @@ struct ConvergedAPIFixtureComponentTests {
 
   @Test
   func emailCodeVerifyFixtureSignsInAndStoresTheSession() async throws {
-    let harness = try await Harness()
+    let harness = try await ConvergedAPIHarness()
     await harness.sessionStore.clearSession()
     let fixture = try ContractFixture.load("auth_email_code_verify.new-account")
     await harness.transport.serve(fixture)

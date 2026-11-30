@@ -122,6 +122,41 @@ struct HTTPErrorMiddleware: ClientMiddleware {
   }
 }
 
+/// Produces the HMAC v3 headers for one request: method, path (as sent, including `/v3`) and the
+/// exact body bytes. The app passes its `RequestHmacSigner`.
+public typealias ConvergedRequestSigner =
+  @Sendable (_ method: String, _ path: String, _ body: Data) async -> [String: String]
+
+/// Signs the bytes the transport will actually send: collects the body the generated client
+/// serialized, signs it, and forwards the same bytes.
+struct RequestSigningMiddleware: ClientMiddleware {
+  private static let maxSignedBodyBytes = 1_048_576
+  let sign: ConvergedRequestSigner
+
+  func intercept(
+    _ request: HTTPRequest,
+    body: HTTPBody?,
+    baseURL: URL,
+    operationID: String,
+    next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
+  ) async throws -> (HTTPResponse, HTTPBody?) {
+    guard let path = request.path else { throw URLError(.badURL) }
+    let bytes: Data =
+      if let body {
+        try await Data(collecting: body, upTo: Self.maxSignedBodyBytes)
+      } else {
+        Data()
+      }
+    var request = request
+    for (name, value) in await sign(request.method.rawValue, path, bytes) {
+      if let fieldName = HTTPField.Name(name) {
+        request.headerFields[fieldName] = value
+      }
+    }
+    return try await next(request, body == nil ? nil : HTTPBody(bytes), baseURL)
+  }
+}
+
 public enum ConvergedAPIClientFactory {
   /// Builds a client for one region. `serverURL` is the regional base URL without the `/v3` prefix;
   /// operation paths in the generated client already carry it. A non-2xx response throws
@@ -130,15 +165,21 @@ public enum ConvergedAPIClientFactory {
     serverURL: URL,
     accessToken: String?,
     regionCode: String,
+    signRequest: ConvergedRequestSigner? = nil,
     fetch: @escaping ConvergedDataFetch
   ) -> Client {
-    Client(
+    // Order matters: signing is innermost, so it sees the final headers and the sent body.
+    var middlewares: [any ClientMiddleware] = [
+      HTTPErrorMiddleware(),
+      SessionHeadersMiddleware(accessToken: accessToken, regionCode: regionCode),
+    ]
+    if let signRequest {
+      middlewares.append(RequestSigningMiddleware(sign: signRequest))
+    }
+    return Client(
       serverURL: serverURL,
       transport: DataFetchClientTransport(fetch: fetch),
-      middlewares: [
-        HTTPErrorMiddleware(),
-        SessionHeadersMiddleware(accessToken: accessToken, regionCode: regionCode),
-      ]
+      middlewares: middlewares
     )
   }
 }
