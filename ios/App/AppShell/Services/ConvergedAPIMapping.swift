@@ -11,9 +11,20 @@ func makeConvergedAPIClient(
   let token = await sessionStore.currentAccessToken()
   guard !token.isEmpty else { return nil }
   let region = await sessionStore.currentRegion()
-  return ConvergedAPIClientFactory.makeClient(
+  return makeConvergedAPIClient(
+    config: config, transport: transport, accessToken: token, region: region)
+}
+
+/// Same client for services that read the token and home region from the stored session.
+func makeConvergedAPIClient(
+  config: BffRuntimeConfig,
+  transport: any StreamingHttpTransport,
+  accessToken: String,
+  region: RegionCode
+) -> Client {
+  ConvergedAPIClientFactory.makeClient(
     serverURL: config.makeRouter(for: region).baseURL(),
-    accessToken: token,
+    accessToken: accessToken,
     regionCode: region.rawValue,
     fetch: { url, method, headers, body in
       try await transport.fetchData(url: url, method: method, headers: headers, body: body)
@@ -41,7 +52,8 @@ extension Components.Schemas.FeedPostCard {
     PostCardModel(
       postId: postId, title: title, sourceDomain: sourceDomain, sourceUrl: URL(string: sourceUrl),
       excerpt: excerpt, mediaKind: PostMediaKind(rawValue: mediaKind.rawValue) ?? .none,
-      isSample: isSample, isFavorite: isFavoriteOverride || isFavorite)
+      estimatedDurationSec: estimatedDurationSec, isSample: isSample,
+      isFavorite: isFavoriteOverride || isFavorite)
   }
 }
 
@@ -109,12 +121,12 @@ extension Components.Schemas.ClientAccountSummary {
 }
 
 extension Components.Schemas.LanguagePrefs {
-  /// Same fallbacks as the PATCH wire (`BffRemoteLanguagePrefsWire`), which this read path shares.
-  var remoteWire: BffRemoteLanguagePrefsWire {
-    BffRemoteLanguagePrefsWire(
-      targetLang: targetLang.rawValue,
-      passthroughLangs: passthroughLangs.map(\.rawValue),
-      perPostOverride: perPostOverride.rawValue)
+  /// Same fallbacks the hand-written wire used: unknown codes fall back to zh-CN / AUTO.
+  func toAudioLanguagePreferences() -> LanguagePreferences {
+    LanguagePreferences(
+      targetLang: TargetLanguageCode(rawValue: targetLang.rawValue) ?? .zhCn,
+      passthroughLangs: passthroughLangs.compactMap { TargetLanguageCode(rawValue: $0.rawValue) },
+      perPostOverride: PerPostOverride(rawValue: perPostOverride.rawValue) ?? .auto)
   }
 }
 
@@ -134,5 +146,57 @@ extension Components.Schemas.QuotaReferenceRateItem {
   func toDisplay() -> QuotaReferenceRateDisplay {
     QuotaReferenceRateDisplay(
       category: category.rawValue, pointsPerUnit: pointsPerUnit, unitKey: unitKey.rawValue)
+  }
+}
+
+extension Components.Schemas.ClientComplaintItem {
+  func toRecord() throws -> ClientComplaintRecord {
+    ClientComplaintRecord(
+      complaintId: complaintId,
+      category: try domainValue(category, as: ComplianceComplaintCategory.self, field: "category"),
+      taskId: taskId,
+      status: try domainValue(status, as: ComplianceComplaintStatus.self, field: "status"),
+      resolutionSummary: resolutionSummary,
+      submittedAtEpochMs: Int64(submittedAtEpochMs),
+      updatedAtEpochMs: Int64(updatedAtEpochMs))
+  }
+}
+
+extension Components.Schemas.DataExportRecord {
+  func toDomain() throws -> DataExportRecord {
+    DataExportRecord(
+      exportId: exportId,
+      status: try domainValue(status, as: DataExportStatus.self, field: "status"),
+      requestedAtEpochMs: Int64(requestedAtEpochMs),
+      readyAtEpochMs: readyAtEpochMs.map(Int64.init),
+      expiresAtEpochMs: expiresAtEpochMs.map(Int64.init))
+  }
+}
+
+extension Components.Schemas.UpdateAccountPreferencesRequest {
+  /// The PATCH body; `nil` when a code has no contract case (the old wire sent it unchecked).
+  init?(
+    target: TargetLanguageCode,
+    passthrough: [TargetLanguageCode],
+    perPostOverride: PerPostOverride,
+    director: DirectorPreferences
+  ) {
+    guard
+      let targetLang = Components.Schemas.TargetLanguageCode(rawValue: target.rawValue),
+      let override = Components.Schemas.PerPostOverride(rawValue: perPostOverride.rawValue),
+      let style = Components.Schemas.PlaybackStyle(rawValue: director.mode.rawValue),
+      let density = Components.Schemas.DensityTier(rawValue: director.densityTier.rawValue)
+    else { return nil }
+    self.init(
+      languagePrefs: .init(
+        targetLang: targetLang,
+        passthroughLangs: passthrough.compactMap {
+          Components.Schemas.TargetLanguageCode(rawValue: $0.rawValue)
+        },
+        perPostOverride: override),
+      directorPrefs: .init(
+        playbackStyle: style, densityTier: density, opMustRead: director.isOpMustRead,
+        pitfallBoost: director.isPitfallBoostEnabled,
+        filterLowInfo: director.shouldFilterLowInfo))
   }
 }

@@ -55,6 +55,212 @@
         }
       }
     },
+    "/v3/compliance/complaints": {
+      "get": {
+        "operationId": "compliance_complaints_list",
+        "summary": "List authenticated user CN-Region compliance complaints",
+        "x-pcr-hmac-required": false,
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientComplaintsListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/account/data-exports/latest": {
+      "get": {
+        "operationId": "account_data_export_latest",
+        "summary": "Query latest personal data export status for authenticated account",
+        "x-pcr-hmac-required": false,
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/account/preferences": {
+      "patch": {
+        "operationId": "account_preferences",
+        "summary": "Update account language and director preferences",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAccountPreferencesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateAccountPreferencesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/account/posts": {
+      "get": {
+        "operationId": "account_posts",
+        "summary": "List account library posts",
+        "x-pcr-hmac-required": false,
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPostsListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v3/account/posts/{postId}/canonical": {
       "get": {
         "operationId": "account_post_canonical",
@@ -645,6 +851,28 @@
           "unit_key"
         ]
       },
+      "UpdateAccountPreferencesRequest": {
+        "type": "object",
+        "properties": {
+          "language_prefs": {
+            "$ref": "#/components/schemas/LanguagePrefs"
+          },
+          "director_prefs": {
+            "$ref": "#/components/schemas/DirectorPrefs"
+          }
+        }
+      },
+      "UpdateAccountPreferencesResponse": {
+        "type": "object",
+        "properties": {
+          "ios_prefs": {
+            "$ref": "#/components/schemas/ClientIosPrefs"
+          }
+        },
+        "required": [
+          "ios_prefs"
+        ]
+      },
       "FeedMediaKind": {
         "type": "string",
         "enum": [
@@ -770,6 +998,132 @@
           "detected_source_lang",
           "video_chapter",
           "units"
+        ]
+      },
+      "ComplianceComplaintCategory": {
+        "type": "string",
+        "enum": [
+          "ILLEGAL_CONTENT",
+          "INFRINGEMENT",
+          "SYNTHESIS_LABEL",
+          "OTHER"
+        ]
+      },
+      "ComplianceComplaintStatus": {
+        "type": "string",
+        "enum": [
+          "RECEIVED",
+          "IN_REVIEW",
+          "RESOLVED"
+        ]
+      },
+      "ClientComplaintItem": {
+        "type": "object",
+        "properties": {
+          "complaint_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "category": {
+            "$ref": "#/components/schemas/ComplianceComplaintCategory"
+          },
+          "task_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "$ref": "#/components/schemas/ComplianceComplaintStatus"
+          },
+          "resolution_summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "submitted_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "updated_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "complaint_id",
+          "category",
+          "task_id",
+          "status",
+          "resolution_summary",
+          "submitted_at_epoch_ms",
+          "updated_at_epoch_ms"
+        ]
+      },
+      "ClientComplaintsListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientComplaintItem"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "DataExportStatus": {
+        "type": "string",
+        "enum": [
+          "PENDING",
+          "READY",
+          "EXPIRED",
+          "FAILED"
+        ]
+      },
+      "DataExportRecord": {
+        "type": "object",
+        "properties": {
+          "export_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "status": {
+            "$ref": "#/components/schemas/DataExportStatus"
+          },
+          "requested_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ready_at_epoch_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "expires_at_epoch_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "export_id",
+          "status",
+          "requested_at_epoch_ms",
+          "ready_at_epoch_ms",
+          "expires_at_epoch_ms"
         ]
       }
     }

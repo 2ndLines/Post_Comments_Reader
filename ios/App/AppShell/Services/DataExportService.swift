@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 
@@ -92,18 +93,26 @@ actor BffDataExportService: DataExportServicing {
 
   func fetchLatestExport() async throws(DataExportFailure) -> DataExportRecord? {
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
-    let route = ConvergedApiRoute.accountDataExportLatest
-    let url = config.makeRouter(for: session.homeRegion).baseURL().appendingPathComponent(
-      route.relativePath)
-    let headers = bearerHeaders(token: session.accessToken, region: session.homeRegion)
-    let (status, data) = try await performRequest(
-      url: url, method: route.method, headers: headers, body: nil)
-    if status == 404 { return nil }
-    guard (200...299).contains(status) else { throw mapStatusFailure(status, data: data) }
-    guard let record = try? decoder.decode(DataExportRecord.self, from: data) else {
+    let client = makeConvergedAPIClient(
+      config: config, transport: transport, accessToken: session.accessToken,
+      region: session.homeRegion)
+    do {
+      guard case .ok(let success) = try await client.accountDataExportLatest() else {
+        throw DataExportFailure.serverError
+      }
+      return try success.body.json.toDomain()
+    } catch let error as DataExportFailure {
+      throw error
+    } catch is ConvergedAPIMappingError {
       throw .serverError
+    } catch {
+      switch ConvergedCallFailure(error) {
+      case .http(404, _): return nil
+      case .http(let statusCode, let body): throw mapStatusFailure(statusCode, data: body)
+      case .transport: throw .networkUnavailable
+      case .decoding: throw .serverError
+      }
     }
-    return record
   }
 
   func downloadExportToTemporaryFile(exportId: String) async throws(DataExportFailure) -> URL {

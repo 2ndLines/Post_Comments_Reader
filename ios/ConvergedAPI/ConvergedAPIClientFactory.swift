@@ -66,9 +66,63 @@ struct SessionHeadersMiddleware: ClientMiddleware {
   }
 }
 
+/// A non-2xx response, with its raw body so each service keeps its own error mapping.
+public struct ConvergedHTTPError: Error, Sendable, Equatable {
+  public let statusCode: Int
+  public let body: Data
+}
+
+/// How a call through the generated client failed.
+public enum ConvergedCallFailure: Error, Sendable {
+  /// The server answered with a non-2xx status.
+  case http(statusCode: Int, body: Data)
+  /// The request did not complete (connectivity, TLS pinning, cancellation).
+  case transport(any Error)
+  /// A 2xx body did not match the contract.
+  case decoding(any Error)
+
+  /// Classifies an error thrown by a generated `Client` call. `ClientError` wraps errors raised by
+  /// middlewares and the transport, so the underlying error decides the case.
+  public init(_ error: any Error) {
+    let underlying = (error as? ClientError)?.underlyingError ?? error
+    if let http = underlying as? ConvergedHTTPError {
+      self = .http(statusCode: http.statusCode, body: http.body)
+    } else if underlying is DecodingError {
+      self = .decoding(underlying)
+    } else {
+      self = .transport(underlying)
+    }
+  }
+}
+
+/// Turns every non-2xx response into `ConvergedHTTPError`, so callers never branch on the
+/// per-operation output enums for failures.
+struct HTTPErrorMiddleware: ClientMiddleware {
+  private static let maxErrorBodyBytes = 65_536
+
+  func intercept(
+    _ request: HTTPRequest,
+    body: HTTPBody?,
+    baseURL: URL,
+    operationID: String,
+    next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
+  ) async throws -> (HTTPResponse, HTTPBody?) {
+    let (response, responseBody) = try await next(request, body, baseURL)
+    guard response.status.kind != .successful else { return (response, responseBody) }
+    let data: Data =
+      if let responseBody {
+        try await Data(collecting: responseBody, upTo: Self.maxErrorBodyBytes)
+      } else {
+        Data()
+      }
+    throw ConvergedHTTPError(statusCode: response.status.code, body: data)
+  }
+}
+
 public enum ConvergedAPIClientFactory {
   /// Builds a client for one region. `serverURL` is the regional base URL without the `/v3` prefix;
-  /// operation paths in the generated client already carry it.
+  /// operation paths in the generated client already carry it. A non-2xx response throws
+  /// `ConvergedHTTPError`; classify caught errors with `ConvergedCallFailure(_:)`.
   public static func makeClient(
     serverURL: URL,
     accessToken: String,
@@ -78,7 +132,10 @@ public enum ConvergedAPIClientFactory {
     Client(
       serverURL: serverURL,
       transport: DataFetchClientTransport(fetch: fetch),
-      middlewares: [SessionHeadersMiddleware(accessToken: accessToken, regionCode: regionCode)]
+      middlewares: [
+        HTTPErrorMiddleware(),
+        SessionHeadersMiddleware(accessToken: accessToken, regionCode: regionCode),
+      ]
     )
   }
 }

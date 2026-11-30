@@ -13,6 +13,11 @@ export const IOS_GENERATED_OPERATION_IDS: readonly string[] = [
   "feed_recommended",
   "feed_post_canonical",
   "account_post_canonical",
+  // Phase 3i, batch A
+  "account_posts",
+  "account_preferences",
+  "compliance_complaints_list",
+  "account_data_export_latest",
 ];
 
 /**

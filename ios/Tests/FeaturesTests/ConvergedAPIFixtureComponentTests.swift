@@ -44,10 +44,13 @@ private actor FixtureTransport: StreamingHttpTransport {
     responses[fixture.path] = (fixture.status, body ?? fixture.body)
   }
 
+  private(set) var requestBodies: [String: Data] = [:]
+
   func fetchData(url: URL, method: String, headers: [String: String], body: Data?)
     async throws -> (statusCode: Int, data: Data)
   {
     requestedPaths.append(url.path)
+    if let body { requestBodies[url.path] = body }
     return responses[url.path] ?? (404, Data())
   }
 
@@ -175,5 +178,42 @@ struct ConvergedAPIFixtureComponentTests {
     #expect(snapshot.remainingMc == account["remaining_mc"] as? Int)
     #expect(snapshot.summary.supportCode == account["support_code"] as? String)
     #expect(snapshot.quotaReferenceRates.count == rates.count)
+  }
+
+  @Test
+  func accountPostsFixtureDecodes() async throws {
+    let harness = try await Harness()
+    let fixture = try ContractFixture.load("account_posts.pro-seed")
+    await harness.transport.serve(fixture)
+
+    let cards = await harness.library().refreshAccountPosts()
+
+    let items = try #require(try fixture.json()["items"] as? [[String: Any]])
+    #expect(cards.map(\.postId) == items.compactMap { $0["post_id"] as? String })
+    #expect(await harness.transport.requestedPaths.contains(fixture.path))
+  }
+
+  @Test
+  func preferencesPatchSendsTheContractBody() async throws {
+    let harness = try await Harness()
+    let profileSync = BffAccountProfileSync(
+      config: harness.config, transport: harness.transport, sessionStore: harness.sessionStore)
+
+    await profileSync.pushPreferences(
+      targetLanguageCode: "en-US", passthroughLanguageCodes: ["ja-JP"],
+      directorPreferences: DirectorPreferences(
+        mode: .fireside, densityTier: .deep, isOpMustRead: true, isPitfallBoostEnabled: false,
+        shouldFilterLowInfo: true))
+
+    let body = try #require(
+      await harness.transport.requestBodies[ConvergedApiRoute.accountPreferences.rawValue])
+    let json = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+    let language = try #require(json["language_prefs"] as? [String: Any])
+    let director = try #require(json["director_prefs"] as? [String: Any])
+    #expect(language["target_lang"] as? String == "en-US")
+    #expect(language["passthrough_langs"] as? [String] == ["ja-JP"])
+    #expect(director["playback_style"] as? String == "FIRESIDE")
+    #expect(director["density_tier"] as? String == "DEEP")
+    #expect(director["pitfall_boost"] as? Bool == false)
   }
 }

@@ -76,29 +76,20 @@ extension BffPostLibrary {
 
   func refreshAccountPosts() async -> [PostCardModel] {
     await loadPersistedStateIfNeeded()
-    let token = await sessionStore.currentAccessToken()
-    let region = await sessionStore.currentRegion()
-    guard !token.isEmpty else {
+    guard
+      let client = await makeConvergedAPIClient(
+        config: config, transport: transport, sessionStore: sessionStore)
+    else {
       accountCardsById = [:]
       accountOrder = []
       return []
     }
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(
-      ConvergedApiRoute.accountPosts.relativePath)
-    let headers = [
-      "Authorization": "Bearer \(token)",
-      "Accept": "application/json",
-      "X-Region-Code": region.rawValue,
-    ]
-    guard
-      let (status, data) = try? await transport.fetchData(
-        url: url, method: "GET", headers: headers, body: nil),
-      status == 200,
-      let response = try? decoder.decode(BffAccountPostsResponseWire.self, from: data)
+    guard case .ok(let success) = try? await client.accountPosts(),
+      let items = try? success.body.json.items
     else {
       return accountOrder.compactMap { accountCardsById[$0] }
     }
-    let cards = response.items.map { item -> PostCardModel in
+    let cards = items.map { item -> PostCardModel in
       if item.title == item.postId,
         let rec = recommendedCards.first(where: { $0.postId == item.postId })
       {
@@ -141,8 +132,8 @@ extension BffPostLibrary {
 
   enum CanonicalPostSource { case feed, account }
 
-  /// `nil` when signed out or the server has no such post; throws on transport, decoding or digest
-  /// failures, as before the migration to the generated client.
+  /// `nil` when signed out or the server answers non-2xx (e.g. 404); throws on transport,
+  /// decoding or digest failures, as before the migration to the generated client.
   private func fetchRemoteCanonicalPost(postId: String, source: CanonicalPostSource)
     async throws -> CanonicalPost?
   {
@@ -151,16 +142,22 @@ extension BffPostLibrary {
         config: config, transport: transport, sessionStore: sessionStore)
     else { return nil }
     let post: Components.Schemas.ClientCanonicalPost
-    switch source {
-    case .feed:
-      guard case .ok(let success) = try await client.feedPostCanonical(path: .init(postId: postId))
-      else { return nil }
-      post = try success.body.json
-    case .account:
-      guard
-        case .ok(let success) = try await client.accountPostCanonical(path: .init(postId: postId))
-      else { return nil }
-      post = try success.body.json
+    do {
+      switch source {
+      case .feed:
+        guard
+          case .ok(let success) = try await client.feedPostCanonical(path: .init(postId: postId))
+        else { return nil }
+        post = try success.body.json
+      case .account:
+        guard
+          case .ok(let success) = try await client.accountPostCanonical(path: .init(postId: postId))
+        else { return nil }
+        post = try success.body.json
+      }
+    } catch {
+      if case .http = ConvergedCallFailure(error) { return nil }
+      throw error
     }
     return try post.toVerifiedCanonicalPost()
   }

@@ -154,12 +154,46 @@ function stripJsComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 }
 
+// Operations served by the generated Swift client (D-I) must not be called through hand-built
+// `ConvergedApiRoute` requests (ios/AGENTS.md). Source of truth: the iOS OpenAPI subset.
+let iosGeneratedRouteCases = null;
+function generatedIosRouteCases() {
+  if (iosGeneratedRouteCases !== null) return iosGeneratedRouteCases;
+  iosGeneratedRouteCases = new Set();
+  const raw = checkExists('ios/ConvergedAPI/openapi.json');
+  if (!raw) return iosGeneratedRouteCases;
+  for (const item of Object.values(JSON.parse(raw).paths ?? {})) {
+    for (const operation of Object.values(item)) {
+      const parts = String(operation.operationId ?? '').split('_');
+      const camel = parts[0] + parts.slice(1).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');
+      iosGeneratedRouteCases.add(camel);
+    }
+  }
+  return iosGeneratedRouteCases;
+}
+
+function checkIosGeneratedRoutes(rel, lines) {
+  if (!rel.startsWith('ios/App/') || !rel.endsWith('.swift')) return;
+  const cases = generatedIosRouteCases();
+  lines.forEach((line, index) => {
+    if (line.trim().startsWith('//')) return;
+    for (const match of line.matchAll(/ConvergedApiRoute\.([A-Za-z0-9]+)/g)) {
+      if (cases.has(match[1])) {
+        errors.push(
+          `[IOS_GENERATED_ROUTE] ${rel}:${index + 1} ConvergedApiRoute.${match[1]} is served by the generated client; call it through makeConvergedAPIClient instead.`
+        );
+      }
+    }
+  });
+}
+
 function scanProductionSourceFile(rel, gatesConfig) {
   const full = path.join(ROOT, rel);
   if (!fs.existsSync(full)) return;
   const content = fs.readFileSync(full, 'utf8');
   const lines = content.split('\n');
   const isProd = !isTestPath(rel);
+  checkIosGeneratedRoutes(rel, lines);
 
   const bannedUiWords = gatesConfig?.architecture_forbidden_patterns?.banned_ui_platform_jargon ?? [];
   const extBannedImports = gatesConfig?.architecture_forbidden_patterns?.share_extension_banned_imports ?? [];

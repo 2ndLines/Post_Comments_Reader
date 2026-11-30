@@ -100,6 +100,7 @@ describe("shared contract fixtures", () => {
   it("cover the phase 2 first batch, auth, and the sliding-window stream", () => {
     expect([...fixtures.keys()].sort()).toEqual([
       "account_me.pro-seed.json",
+      "account_posts.pro-seed.json",
       "auth_email_code_verify.new-account.json",
       "feed_post_canonical.first-post.json",
       "feed_post_canonical.not-found-404.json",

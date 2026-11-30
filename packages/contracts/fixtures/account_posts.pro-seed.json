@@ -1,0 +1,18 @@
+{
+  "fixture_version": 1,
+  "route_id": "account_posts",
+  "scenario": "The PRO seed account lists its library posts.",
+  "generated_by": "apps/server/tests/contract-fixtures/generator.ts",
+  "placeholders": [],
+  "request": {
+    "method": "GET",
+    "path": "/v3/account/posts"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "items": []
+    }
+  }
+}

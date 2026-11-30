@@ -439,12 +439,21 @@ async function captureAll(): Promise<RawCapture[]> {
     "Canonical payload requested for a post that does not exist.",
     "/v3/feed/posts/post_does_not_exist/canonical",
   );
+  const accountPosts = await captureGet(
+    app,
+    session,
+    "account_posts.pro-seed",
+    "account_posts",
+    "The PRO seed account lists its library posts.",
+    "/v3/account/posts",
+  );
   return [
     await captureEmailCodeVerify(app),
     me,
     feed,
     canonical,
     missing,
+    accountPosts,
     ...(await captureStreamRounds(app, session, postId)),
   ];
 }

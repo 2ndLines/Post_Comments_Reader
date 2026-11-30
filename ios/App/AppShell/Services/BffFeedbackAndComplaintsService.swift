@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 
@@ -166,26 +167,26 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
   func listComplaints() async throws(ComplaintServiceError) -> [ClientComplaintRecord] {
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
     guard session.homeRegion == .cnRegion else { throw .notSupportedInRegion }
-    let route = ConvergedApiRoute.complianceComplaintsList
-    let url = config.makeRouter(for: session.homeRegion).baseURL().appendingPathComponent(
-      route.relativePath)
-    let headers = [
-      "Authorization": "Bearer \(session.accessToken)",
-      "Accept": "application/json",
-      "X-Region-Code": session.homeRegion.rawValue,
-    ]
-    let (status, data): (Int, Data)
+    let client = makeConvergedAPIClient(
+      config: config, transport: transport, accessToken: session.accessToken,
+      region: session.homeRegion)
     do {
-      (status, data) = try await transport.fetchData(
-        url: url, method: route.method, headers: headers, body: nil)
-    } catch { throw .networkUnavailable }
-    guard (200...299).contains(status) else {
-      throw mapComplaintHttpError(statusCode: status, data: data)
-    }
-    guard let decoded = try? decoder.decode(ComplaintsListResponseWire.self, from: data) else {
+      guard case .ok(let success) = try await client.complianceComplaintsList() else {
+        throw ComplaintServiceError.serviceUnavailable
+      }
+      return try success.body.json.items.map { try $0.toRecord() }
+    } catch let error as ComplaintServiceError {
+      throw error
+    } catch is ConvergedAPIMappingError {
       throw .serviceUnavailable
+    } catch {
+      switch ConvergedCallFailure(error) {
+      case .http(let statusCode, let body):
+        throw mapComplaintHttpError(statusCode: statusCode, data: body)
+      case .transport: throw .networkUnavailable
+      case .decoding: throw .serviceUnavailable
+      }
     }
-    return decoded.items.map { $0.toRecord() }
   }
 
   private func sendSignedPost(
@@ -255,5 +256,3 @@ private struct ComplaintItemWire: Decodable, Sendable {
       updatedAtEpochMs: updatedAtEpochMs)
   }
 }
-
-private struct ComplaintsListResponseWire: Decodable, Sendable { let items: [ComplaintItemWire] }

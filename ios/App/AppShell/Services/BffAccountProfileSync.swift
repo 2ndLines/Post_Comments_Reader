@@ -8,7 +8,6 @@ actor BffAccountProfileSync {
   private let transport: any StreamingHttpTransport
   private let sessionStore: BffSessionStore
   private let playbackEngine: PlaybackEngine?
-  private let encoder = JSONEncoder()
 
   init(
     config: BffRuntimeConfig,
@@ -40,32 +39,18 @@ actor BffAccountProfileSync {
     perPostOverride: PerPostOverride = .auto,
     directorPreferences: DirectorPreferences
   ) async {
-    let token = await sessionStore.currentAccessToken()
-    let region = await sessionStore.currentRegion()
-    guard !token.isEmpty else { return }
     let validTarget = TargetLanguageCode(rawValue: targetLanguageCode) ?? .zhCn
     let validPassthrough = passthroughLanguageCodes.compactMap {
       TargetLanguageCode(rawValue: $0)
     }.sorted { $0.rawValue < $1.rawValue }
-    let languageWire = BffRemoteLanguagePrefsWire(
-      targetLang: validTarget.rawValue,
-      passthroughLangs: validPassthrough.map(\.rawValue),
-      perPostOverride: perPostOverride.rawValue
-    )
-    let payload = BffRemoteIosPrefsWire(
-      languagePrefs: languageWire,
-      directorPrefs: BffRemoteDirectorPrefsWire(from: directorPreferences)
-    )
-    guard let body = try? encoder.encode(payload) else { return }
-    let url = config.makeRouter(for: region).baseURL()
-      .appendingPathComponent(ConvergedApiRoute.accountPreferences.relativePath)
-    let headers = [
-      "Authorization": "Bearer \(token)",
-      "Content-Type": "application/json",
-      "Accept": "application/json",
-      "X-Region-Code": region.rawValue,
-    ]
-    _ = try? await transport.fetchData(url: url, method: "PATCH", headers: headers, body: body)
+    guard
+      let body = Components.Schemas.UpdateAccountPreferencesRequest(
+        target: validTarget, passthrough: validPassthrough, perPostOverride: perPostOverride,
+        director: directorPreferences),
+      let client = await makeConvergedAPIClient(
+        config: config, transport: transport, sessionStore: sessionStore)
+    else { return }
+    _ = try? await client.accountPreferences(body: .json(body))
   }
 
   func applyEngineLanguagePreferences(
@@ -106,9 +91,9 @@ actor BffAccountProfileSync {
       remainingMc: remainingMc,
       supportCode: summary.supportCode
     )
-    let languageWire = decoded.iosPrefs?.languagePrefs?.remoteWire
-    if let languageWire, let playbackEngine {
-      await playbackEngine.configureLanguagePreferences(languageWire.toAudioLanguagePreferences())
+    let languagePrefs = decoded.iosPrefs?.languagePrefs
+    if let languagePrefs, let playbackEngine {
+      await playbackEngine.configureLanguagePreferences(languagePrefs.toAudioLanguagePreferences())
     }
     return RemoteAccountProfileSnapshot(
       summary: summary,
@@ -116,9 +101,11 @@ actor BffAccountProfileSync {
       remainingQuotaPct: decoded.account.resolvedRemainingQuotaPct,
       quotaResetAtEpochMs: decoded.account.quotaResetAtEpochMs.map(Int64.init),
       quotaReferenceRates: decoded.quotaReferenceRates?.map { $0.toDisplay() } ?? [],
-      targetLanguageCode: languageWire?.targetLang,
-      passthroughLanguageCodes: languageWire.map { Set($0.passthroughLangs) },
-      perPostOverride: languageWire.flatMap { PerPostOverride(rawValue: $0.perPostOverride) },
+      targetLanguageCode: languagePrefs?.targetLang.rawValue,
+      passthroughLanguageCodes: languagePrefs.map { Set($0.passthroughLangs.map(\.rawValue)) },
+      perPostOverride: languagePrefs.flatMap {
+        PerPostOverride(rawValue: $0.perPostOverride.rawValue)
+      },
       directorPreferences: decoded.iosPrefs?.directorPrefs?.toDirectorPreferences()
     )
   }
