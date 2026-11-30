@@ -2,8 +2,9 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v1.3（2026-11-29） |
+| 文档版本 | v1.4（2026-11-29） |
 | v1.3 变更 | 早期任务（jobs）模型改为现行流式会话（§6 路由参数、依赖容器、§8.4 完整性上报、§13 时序与配额拦截）；按 06 已决定事项同步（D-B、D-F）：`SseStreamingOrchestrationClient`（WebSocket）改为 SSE 流客户端（§8.3）；区域端点去掉 `wsURL`，前缀为 `/v3`（§8.1）；§8.2 改为现行请求链与 D-I 目标中间件 |
+| v1.4 变更 | §8.2 改为 D-I 阶段 2 与 3i 的实际状态：19 个接口经生成客户端调用（含全部 HMAC v3 签名接口），列出仍为手写的接口及原因 |
 | 依据 | 主 PRD v2.7 草案（重点：5、6.1、6.3、7、8、9.1、9.4、10.2、10.3、11.2–11.4）；《iOS 客户端 PRD》v1.3；`00-overview.md` |
 | v1.1 变更 | 完整性失败改为跳过单元（§8.4）；后台刷新任务不再预取内容（§14）；新增首次启动钥匙串清理（§15.3）；新增页面与路由（§6）；新增 §22：支持码、投诉、数据导出、诊断上报、版本门控、内置配置包、交易监听、运行时开关处理、审核演示账号 |
 | v1.2 变更 | 新增 §23：设计风格定位、Liquid Glass 两套外观与分层规则、`PRGlassSurface`、App 图标、场景生命周期、测试要求；统一额度池：`GET /me` 的 `quota` 改为毫点字段，新增 `QuotaInfoScreen`，文案「合成时长」改为「额度」 |
@@ -416,18 +417,26 @@ D1 默认方案下由 xcconfig 固定。登录请求带 `storefront`（StoreKit 
 
 ### 8.2 HTTP 请求链
 
-**现状**：请求由 `App/AppShell/Services/` 中手写的 `Bff*Service` 经 `URLSession` 发出，路径一律取自 `ConvergedApiRoute`。
+**仍为手写的请求**（见本节末尾的清单）沿用下表的约定，路径一律取自 `ConvergedApiRoute`：
 
-| 环节 | 现行实现 |
+| 环节 | 手写请求中的实现 |
 | --- | --- |
-| 鉴权 | `Authorization: Bearer`（客户端会话），`auth_refresh` 续期 |
+| 鉴权 | `Authorization: Bearer`（客户端会话） |
 | 区域 | 每个请求带 `X-Region-Code` |
-| HMAC v3 签名 | 注册表中 `hmacRequired` 的路由（如 `streams_orchestrate`、`account_subscription_sync`、`account_erasure`）由 `App/AudioEngine/RequestHmacSigner.swift` 写入 `X-Timestamp`、`X-Nonce`、`X-Device-Attest`、`X-Payload-HMAC` |
+| HMAC v3 签名 | `streams_orchestrate` 由 `App/AudioEngine/RequestHmacSigner.swift` 写入 `X-Timestamp`、`X-Nonce`、`X-Device-Attest`、`X-Payload-HMAC` |
 | 错误映射 | HTTP 404 / 405 统一映射为 `endpointMismatch`（`ios/AGENTS.md` §3） |
 
-**已接入生成客户端的接口（D-I 阶段 2，2026-11-29）**：`account_me`、`feed_recommended`、`feed_post_canonical`、`account_post_canonical`。生成代码位于 `ConvergedAPI` 框架（仅两个主程序链接，分享扩展不链接），由 swift-openapi-generator 构建插件根据 `ios/ConvergedAPI/openapi.json`（`pnpm contracts:gen` 生成的子集）生成。传输层是包装现有 `StreamingHttpTransport.fetchData` 的 `ClientTransport`，因此证书锁定与测试替身不变；鉴权与区域头由 `SessionHeadersMiddleware` 添加；生成类型只在 `AppShell/Services/ConvergedAPIMapping.swift` 中映射为领域模型，帖子摘要校验（`CanonicalSpecV2`）保留在映射中。
+**已接入生成客户端的接口（D-I 阶段 2 与 3i，2026-11-29）**：19 个，列表以 `packages/contracts/src/ios-openapi.ts` 的 `IOS_GENERATED_OPERATION_IDS` 为准，涵盖账户与推荐流读取、偏好更新、登录（邮箱验证码、Sign in with Apple、续期、退出）、诊断上报，以及全部 HMAC v3 签名接口（订阅同步、反馈、投诉提交、数据导出创建、注销）。生成代码位于 `ConvergedAPI` 框架（仅两个主程序链接，分享扩展不链接），由 swift-openapi-generator 构建插件根据 `ios/ConvergedAPI/openapi.json`（`pnpm contracts:gen` 生成的子集）生成。
 
-**目标（后续批次）**：其余接口逐域迁移，上表各环节改为中间件：单飞刷新、HMAC v3 签名、错误映射。早期设计中针对 `POST /jobs` 的 `AttestMiddleware`、`IdempotencyMiddleware` 在现行契约中没有对应路由，不再沿用；App Attest 结果经 `X-Device-Attest` 随签名请求发送。
+| 环节 | 生成客户端中的实现 |
+| --- | --- |
+| 传输 | `DataFetchClientTransport` 包装现有 `StreamingHttpTransport.fetchData`，证书锁定与测试替身不变 |
+| 鉴权与区域 | `SessionHeadersMiddleware`：`X-Region-Code`，已登录时加 `Authorization: Bearer`（登录类接口不带） |
+| HMAC v3 签名 | `RequestSigningMiddleware`（最内层）：对实际发送的路径与请求体字节调用未修改的 `RequestHmacSigner` |
+| 错误 | `HTTPErrorMiddleware` 把非 2xx 统一抛出为 `ConvergedHTTPError`（状态码 + 原始响应体）；调用方用 `ConvergedCallFailure(_:)` 分为 HTTP / 传输 / 解码三类，再沿用各服务原有的错误映射（含 404/405 → `endpointMismatch`） |
+| 领域映射 | 只在 `AppShell/Services/ConvergedAPIMapping*.swift`；帖子摘要校验（`CanonicalSpecV2`）保留在映射中；区域、档位、StoreKit 环境用穷举 `switch` |
+
+**仍为手写的接口**：SSE 流式编排 `streams_orchestrate`（D-B 规定手写）、二进制下载 `stream_audio_fetch` 与 `account_data_export_download`、`RegionalSecurityAndAuth.swift`（高风险文件）中的 `onboarding_samples`、只在调试构建中存在的 `auth_login`，以及发送查询参数的 `client_config_bundle`（路由注册表尚未建模查询参数）。`scripts/lint-redlines.mjs` 的 `IOS_GENERATED_ROUTE` 检查禁止经 `ConvergedApiRoute` 手写调用已生成的接口。
 
 ### 8.3 `SseStreamingOrchestrationClient`（原 `JobStreamClient`，SSE，D-B）
 
