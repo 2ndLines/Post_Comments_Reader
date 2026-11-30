@@ -161,7 +161,7 @@ packages/contracts/
 │  ├─ routes.ts          # 路由注册表：CLIENT / WEBHOOK / PROBE / ADMIN / TESTBENCH_API_ROUTES 及请求、响应 schema
 │  ├─ admin.ts           # 管理端领域 schema（角色、会话、审计、配置发布等）
 │  ├─ testbench.ts       # 测试台架领域 schema
-│  ├─ zod-to-openapi.ts  # zod → OpenAPI 3.1（手写；D-G 决定改用 @asteasolutions/zod-to-openapi）
+│  ├─ zod-introspection.ts # 读取 zod 4 检查定义（供 swift-emitter 使用）
 │  ├─ swift-emitter.ts   # zod → Swift 结构体（阶段 4 随 D-I 退役）
 │  ├─ codegen.ts         # 汇总生成全部产物
 │  ├─ cli.ts             # `pnpm contracts:gen` / `contracts:check` 入口

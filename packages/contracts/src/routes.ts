@@ -39,7 +39,7 @@ import {
   TestbenchRunReportSchema,
   TestbenchRunRequestBaseSchema,
 } from "./testbench.ts";
-import type { AnyZodSchema } from "./zod-to-openapi.ts";
+import type { AnyZodSchema } from "./zod-introspection.ts";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export type RouteAuthKind = "none" | "bearer" | "admin_bearer" | "webhook_signature" | "testbench";

@@ -1,4 +1,11 @@
 import {
+  OpenAPIRegistry,
+  OpenApiGeneratorV31,
+  type RouteConfig,
+  zodToOpenAPIRegistry,
+} from "@asteasolutions/zod-to-openapi";
+import { z } from "zod";
+import {
   AdminComputeCostReportSchema,
   AdminFeedbackItemSchema,
   AdminFeedbackListResponseSchema,
@@ -138,11 +145,7 @@ import {
   TestbenchStepTraceSchema,
   TestbenchSuiteNameSchema,
 } from "./testbench.ts";
-import {
-  type AnyZodSchema,
-  type OpenApiSchemaObject,
-  convertSchemaNode,
-} from "./zod-to-openapi.ts";
+import type { AnyZodSchema } from "./zod-introspection.ts";
 
 export interface GeneratedContractArtifacts {
   readonly openApiJson: string;
@@ -281,93 +284,174 @@ const COMPONENT_SCHEMA_ENTRIES: readonly (readonly [string, AnyZodSchema])[] = [
   ["ClientDiagnosticsBatchResponse", ClientDiagnosticsBatchResponseSchema],
 ];
 
-function schemaRef(name: string): OpenApiSchemaObject {
-  return { $ref: `#/components/schemas/${name}` };
-}
+const OPENAPI_DOCUMENT_INFO = {
+  title: "Post&Comments Reader Converged Full-Stack Contracts",
+  version: "3.0.0",
+  description:
+    "Generated deterministically from @pcr/contracts Zod schemas. Prohibits free-text prompts in client contracts and enforces physical unit suffixes.",
+} as const;
 
-function jsonContent(schemaName: string): OpenApiSchemaObject {
-  return { "application/json": { schema: schemaRef(schemaName) } };
-}
+const ROUTE_ERROR_RESPONSES = {
+  "400": "Invalid payload",
+  "401": "Unauthenticated",
+  "403": "Forbidden",
+} as const;
 
 function toOpenApiPath(routePath: string): string {
   return routePath.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
 }
 
-function resolveResponseMediaType(route: ApiRouteSpec, schemaName: string): OpenApiSchemaObject {
-  if (route.responseContentType === "text/event-stream") {
-    return { "text/event-stream": { schema: schemaRef(schemaName) } };
-  }
-  if (route.responseContentType === "application/octet-stream") {
-    return { "application/octet-stream": { schema: { type: "string", format: "binary" } } };
-  }
-  return jsonContent(schemaName);
+function pathParameterNames(routePath: string): readonly string[] {
+  return Array.from(routePath.matchAll(/:([A-Za-z0-9_]+)/g), (match) => match[1] ?? "");
 }
 
-function buildOperationForRoute(
-  route: ApiRouteSpec,
-  componentNames: ReadonlyMap<AnyZodSchema, string>,
-): OpenApiSchemaObject {
-  const resName = componentNames.get(route.responseSchema) ?? "GenericJsonPayload";
-  const responses: Record<string, OpenApiSchemaObject> = {
-    "200": {
+function buildPathParamsSchema(routePath: string): z.ZodObject | undefined {
+  const names = pathParameterNames(routePath);
+  if (names.length === 0) {
+    return undefined;
+  }
+  return z.object(Object.fromEntries(names.map((name) => [name, z.string().min(1)])));
+}
+
+function buildSuccessContent(route: ApiRouteSpec): RouteConfig["responses"][string] {
+  if (route.responseContentType === "application/octet-stream") {
+    return {
       description: "Success",
-      content: resolveResponseMediaType(route, resName),
-    },
-    "400": { description: "Invalid payload", content: jsonContent("ApiError") },
-    "401": { description: "Unauthenticated", content: jsonContent("ApiError") },
-    "403": { description: "Forbidden", content: jsonContent("ApiError") },
-  };
-  const operation: OpenApiSchemaObject = {
-    operationId: route.id,
-    summary: route.summary,
-    responses,
-  };
-  if (route.requestSchema !== undefined) {
-    const reqName = componentNames.get(route.requestSchema) ?? "GenericJsonPayload";
-    operation.requestBody = {
-      required: true,
-      content: jsonContent(reqName),
+      content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } },
     };
   }
-  return operation;
+  const mediaType = route.responseContentType ?? "application/json";
+  return { description: "Success", content: { [mediaType]: { schema: route.responseSchema } } };
 }
 
-function buildOpenApiPaths(
-  componentNames: ReadonlyMap<AnyZodSchema, string>,
-): Record<string, OpenApiSchemaObject> {
-  const paths: Record<string, OpenApiSchemaObject> = {};
-  for (const route of ALL_CONTRACT_ROUTES) {
-    const openApiPath = toOpenApiPath(route.path);
-    const methodKey = route.method.toLowerCase();
-    const existing = paths[openApiPath] ?? {};
-    existing[methodKey] = buildOperationForRoute(route, componentNames);
-    paths[openApiPath] = existing;
+function buildErrorResponses(): RouteConfig["responses"] {
+  return Object.fromEntries(
+    Object.entries(ROUTE_ERROR_RESPONSES).map(([status, description]) => [
+      status,
+      { description, content: { "application/json": { schema: ApiErrorSchema } } },
+    ]),
+  );
+}
+
+/**
+ * Converts a registry route into the library's route config. `@hono/zod-openapi` (D-H) takes the
+ * same shape, so the published document and the served routes can share this one mapping.
+ */
+export function toRouteConfig(route: ApiRouteSpec): RouteConfig {
+  const params = buildPathParamsSchema(route.path);
+  const request: NonNullable<RouteConfig["request"]> = {};
+  if (params !== undefined) {
+    request.params = params;
   }
-  return paths;
+  if (route.requestSchema !== undefined) {
+    request.body = {
+      required: true,
+      content: { "application/json": { schema: route.requestSchema } },
+    };
+  }
+  return {
+    method: routeMethodKey(route.method),
+    path: toOpenApiPath(route.path),
+    operationId: route.id,
+    summary: route.summary,
+    "x-pcr-hmac-required": route.hmacRequired,
+    ...(Object.keys(request).length > 0 ? { request } : {}),
+    responses: { "200": buildSuccessContent(route), ...buildErrorResponses() },
+  };
+}
+
+function routeMethodKey(method: ApiRouteSpec["method"]): RouteConfig["method"] {
+  const keys = { GET: "get", POST: "post", PUT: "put", PATCH: "patch", DELETE: "delete" } as const;
+  return keys[method];
+}
+
+/**
+ * Tags each component schema with its name in the library's own metadata registry. This keeps the
+ * schema instances the routes reference (no `.openapi()` clone, no prototype patching via
+ * `extendZodWithOpenApi`, no ids in zod's global registry). The library marks this registry
+ * "use with caution", so the dependency is pinned to ~9.1 and `contracts:check` catches drift.
+ */
+function tagComponentSchemas(): void {
+  for (const [name, schema] of COMPONENT_SCHEMA_ENTRIES) {
+    zodToOpenAPIRegistry.add(schema, { _internal: { refId: name } });
+  }
+}
+
+type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly JsonValue[]
+  | { readonly [key: string]: JsonValue };
+
+function isJsonObject(value: JsonValue): value is { readonly [key: string]: JsonValue } {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function typeIncludesNull(schema: JsonValue): boolean {
+  return isJsonObject(schema) && Array.isArray(schema.type) && schema.type.includes("null");
+}
+
+/**
+ * The library renders a nullable `$ref` as `allOf: [$ref, { type: [T, "null"] }]`, which rejects
+ * `null` (the `$ref` branch cannot match it). Rewrite that exact shape to the correct
+ * `anyOf: [$ref, { type: "null" }]`; any other `allOf` carrying `null` fails generation loudly.
+ */
+function fixNullableRefs(node: JsonValue): JsonValue {
+  if (Array.isArray(node)) {
+    return node.map(fixNullableRefs);
+  }
+  if (!isJsonObject(node)) {
+    return node;
+  }
+  const allOf = node.allOf;
+  if (Array.isArray(allOf) && allOf.some(typeIncludesNull)) {
+    const [ref, nullable, ...rest] = allOf;
+    const isExactShape =
+      rest.length === 0 &&
+      ref !== undefined &&
+      isJsonObject(ref) &&
+      typeof ref.$ref === "string" &&
+      nullable !== undefined &&
+      isJsonObject(nullable) &&
+      Object.keys(nullable).length === 1;
+    if (!isExactShape) {
+      throw new Error(
+        `Unsupported nullable allOf shape in OpenAPI output: ${JSON.stringify(node)}`,
+      );
+    }
+    return { anyOf: [ref, { type: "null" }] };
+  }
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [key, fixNullableRefs(value)]),
+  );
 }
 
 export function generateOpenApiDocument(): Record<string, unknown> {
-  const componentNames = new Map<AnyZodSchema, string>();
-  for (const [name, schema] of COMPONENT_SCHEMA_ENTRIES) {
-    componentNames.set(schema, name);
+  tagComponentSchemas();
+  const registry = new OpenAPIRegistry();
+  for (const route of ALL_CONTRACT_ROUTES) {
+    registry.registerPath(toRouteConfig(route));
   }
-  const schemas: Record<string, OpenApiSchemaObject> = {};
-  for (const [name, schema] of COMPONENT_SCHEMA_ENTRIES) {
-    schemas[name] = convertSchemaNode(schema, { componentNames }, false);
-  }
-  return {
+  const definitions = [
+    ...COMPONENT_SCHEMA_ENTRIES.map(([, schema]) => ({ type: "schema" as const, schema })),
+    ...registry.definitions,
+  ];
+  const generated = new OpenApiGeneratorV31(definitions).generateDocument({
     openapi: "3.1.0",
-    info: {
-      title: "Post&Comments Reader Converged Full-Stack Contracts",
-      version: "3.0.0",
-      description:
-        "Generated deterministically from @pcr/contracts Zod schemas. Prohibits free-text prompts in client contracts and enforces physical unit suffixes.",
-    },
-    paths: buildOpenApiPaths(componentNames),
-    components: {
-      schemas,
-    },
+    info: OPENAPI_DOCUMENT_INFO,
+  });
+  const document = {
+    openapi: generated.openapi,
+    info: generated.info,
+    paths: generated.paths,
+    components: { schemas: generated.components?.schemas ?? {} },
   };
+  return fixNullableRefs(JSON.parse(JSON.stringify(document)) as JsonValue) as Record<
+    string,
+    unknown
+  >;
 }
 
 export function generateAllContractArtifacts(): GeneratedContractArtifacts {

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { compileErrors, validate } from "@readme/openapi-parser";
 import { describe, expect, it } from "vitest";
 import {
   ADMIN_API_ROUTES,
@@ -552,4 +553,44 @@ describe("@pcr/contracts codegen synchronization", () => {
     expect(/swiftlint:disable|@unchecked\s+Sendable/i.test(diskSwift)).toBe(false);
     expect(/swiftlint:disable|@unchecked\s+Sendable/i.test(diskSwiftRoutes)).toBe(false);
   });
+
+  it("publishes a valid OpenAPI 3.1 document (path parameters declared, refs resolvable)", async () => {
+    const result = await validate(OPENAPI_PATH);
+    expect(result.valid ? "" : compileErrors(result)).toBe("");
+  });
+
+  it("marks every operation with the registry's HMAC requirement and declares each path parameter", () => {
+    const document = JSON.parse(fs.readFileSync(OPENAPI_PATH, "utf8")) as {
+      paths: Record<string, Record<string, OpenApiOperationView>>;
+    };
+    for (const route of ALL_CONTRACT_ROUTES) {
+      const operation =
+        document.paths[route.path.replace(/:([A-Za-z0-9_]+)/g, "{$1}")]?.[
+          route.method.toLowerCase()
+        ];
+      expect(operation?.["x-pcr-hmac-required"]).toBe(route.hmacRequired);
+      const declared = (operation?.parameters ?? [])
+        .filter((parameter) => parameter.in === "path")
+        .map((parameter) => parameter.name)
+        .sort();
+      const expected = Array.from(route.path.matchAll(/:([A-Za-z0-9_]+)/g), (m) => m[1]).sort();
+      expect(declared).toEqual(expected);
+    }
+  });
+
+  it("keeps nullable component references nullable (anyOf with null, never allOf)", () => {
+    const raw = fs.readFileSync(OPENAPI_PATH, "utf8");
+    expect(raw).not.toMatch(/"allOf"/);
+    const document = JSON.parse(raw) as {
+      components: { schemas: Record<string, { properties?: Record<string, unknown> }> };
+    };
+    expect(document.components.schemas.UtteranceReadyEvent?.properties?.text_sha256).toEqual({
+      anyOf: [{ $ref: "#/components/schemas/Sha256Hex" }, { type: "null" }],
+    });
+  });
 });
+
+interface OpenApiOperationView {
+  readonly "x-pcr-hmac-required"?: boolean;
+  readonly parameters?: readonly { readonly in: string; readonly name: string }[];
+}

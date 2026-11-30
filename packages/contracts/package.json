@@ -23,11 +23,13 @@
     "check": "node --no-warnings src/cli.ts --check"
   },
   "dependencies": {
+    "@asteasolutions/zod-to-openapi": "~9.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",
     "@pcr/tooling": "workspace:*",
+    "@readme/openapi-parser": "^11.0.0",
     "@types/node": "^22.15.0",
     "typescript": "^5.8.3",
     "vitest": "^3.1.3"

@@ -10,6 +10,7 @@
       "get": {
         "operationId": "healthz",
         "summary": "Service liveness probe",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -58,6 +59,7 @@
       "get": {
         "operationId": "readyz",
         "summary": "Service readiness probe",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -106,6 +108,17 @@
       "post": {
         "operationId": "auth_email_code_send",
         "summary": "Request email verification login code",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendEmailCodeRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -147,16 +160,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SendEmailCodeRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -164,6 +167,17 @@
       "post": {
         "operationId": "auth_email_code_verify",
         "summary": "Verify email login code and issue regional session",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailCodeRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -202,16 +216,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VerifyEmailCodeRequest"
               }
             }
           }
@@ -222,6 +226,17 @@
       "post": {
         "operationId": "auth_apple",
         "summary": "Authenticate with Sign in with Apple identity",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleSignInRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -260,16 +275,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AppleSignInRequest"
               }
             }
           }
@@ -280,6 +285,17 @@
       "post": {
         "operationId": "auth_login",
         "summary": "Local debug password login for development seed accounts",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DebugPasswordLoginRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -321,16 +337,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DebugPasswordLoginRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -338,6 +344,7 @@
       "post": {
         "operationId": "auth_logout",
         "summary": "Revoke current regional client session",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -386,6 +393,7 @@
       "post": {
         "operationId": "auth_refresh",
         "summary": "Silently renew active regional client session credentials",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -434,6 +442,7 @@
       "get": {
         "operationId": "account_me",
         "summary": "Get authenticated client account summary and synced preferences",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -482,6 +491,17 @@
       "post": {
         "operationId": "account_subscription_sync",
         "summary": "Synchronize StoreKit 2 signed subscription transaction for immediate tier update",
+        "x-pcr-hmac-required": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientSubscriptionSyncRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -523,16 +543,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ClientSubscriptionSyncRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -540,6 +550,17 @@
       "post": {
         "operationId": "account_feedback_submit",
         "summary": "Submit in-app user feedback directly to regional backend for admin review",
+        "x-pcr-hmac-required": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientFeedbackSubmitRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -581,16 +602,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ClientFeedbackSubmitRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -598,6 +609,17 @@
       "post": {
         "operationId": "compliance_complaint_submit",
         "summary": "Submit CN-Region compliance complaint",
+        "x-pcr-hmac-required": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientComplaintSubmitRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -639,21 +661,12 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ClientComplaintSubmitRequest"
-              }
-            }
-          }
         }
       },
       "get": {
         "operationId": "compliance_complaints_list",
         "summary": "List authenticated user CN-Region compliance complaints",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -702,6 +715,7 @@
       "post": {
         "operationId": "account_data_export_create",
         "summary": "Request personal data export package (single in-flight per account)",
+        "x-pcr-hmac-required": true,
         "responses": {
           "200": {
             "description": "Success",
@@ -750,6 +764,7 @@
       "get": {
         "operationId": "account_data_export_latest",
         "summary": "Query latest personal data export status for authenticated account",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -798,6 +813,18 @@
       "get": {
         "operationId": "account_data_export_download",
         "summary": "Download personal data export archive owned by authenticated account",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "exportId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -847,6 +874,7 @@
       "get": {
         "operationId": "client_config_bundle",
         "summary": "Fetch signed client config bundle, upgrade gate policy, and runtime flags",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -895,6 +923,17 @@
       "post": {
         "operationId": "client_diagnostics_batch",
         "summary": "Submit content-free whitelisted diagnostic and integrity events in batch",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientDiagnosticsBatchRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -936,16 +975,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ClientDiagnosticsBatchRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -953,6 +982,17 @@
       "patch": {
         "operationId": "account_preferences",
         "summary": "Update account language and director preferences",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAccountPreferencesRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -994,16 +1034,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateAccountPreferencesRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -1011,6 +1041,7 @@
       "delete": {
         "operationId": "account_erasure",
         "summary": "Cryptographically erase account DEK, private objects, preferences, and sessions",
+        "x-pcr-hmac-required": true,
         "responses": {
           "200": {
             "description": "Success",
@@ -1059,6 +1090,7 @@
       "get": {
         "operationId": "account_posts",
         "summary": "List account library posts",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -1107,6 +1139,18 @@
       "get": {
         "operationId": "account_post_canonical",
         "summary": "Fetch canonical post payload for an account library post",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "postId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -1155,6 +1199,7 @@
       "get": {
         "operationId": "feed_recommended",
         "summary": "List regional recommended feed posts without counts or rankings",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -1203,6 +1248,18 @@
       "get": {
         "operationId": "feed_post_canonical",
         "summary": "Fetch canonical post payload for a recommended feed post",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "postId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -1251,6 +1308,7 @@
       "get": {
         "operationId": "onboarding_samples",
         "summary": "Fetch static public onboarding sample posts",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -1299,6 +1357,17 @@
       "post": {
         "operationId": "streams_orchestrate",
         "summary": "Initiate or resume versioned sliding-window SSE audio orchestration",
+        "x-pcr-hmac-required": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrchestrateStreamRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -1340,16 +1409,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OrchestrateStreamRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -1357,6 +1416,18 @@
       "get": {
         "operationId": "stream_audio_fetch",
         "summary": "Fetch region-bound verified audio slice bytes for active playback",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "cacheKey",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -1406,6 +1477,17 @@
       "post": {
         "operationId": "apple_iap_webhook",
         "summary": "Verify Apple IAP server notification and grant idempotent millicredits",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleIapWebhookRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -1447,16 +1529,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AppleIapWebhookRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -1464,6 +1536,17 @@
       "post": {
         "operationId": "admin_auth_challenge",
         "summary": "Issue Passkey challenge for admin authentication or reauth",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -1502,16 +1585,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -1522,6 +1595,17 @@
       "post": {
         "operationId": "admin_auth_passkey_login",
         "summary": "Authenticate admin session via Passkey",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPasskeyAuthRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -1560,16 +1644,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminPasskeyAuthRequest"
               }
             }
           }
@@ -1580,6 +1654,17 @@
       "post": {
         "operationId": "admin_auth_recovery_bind_passkey",
         "summary": "Bind new Passkey credential using offline recovery code",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -1621,16 +1706,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -1638,6 +1713,7 @@
       "get": {
         "operationId": "admin_session_me",
         "summary": "Get current admin session profile",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -1686,6 +1762,17 @@
       "post": {
         "operationId": "admin_auth_reauth",
         "summary": "Verify hardware Passkey re-authentication window",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminPasskeyReauthRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -1727,16 +1814,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminPasskeyReauthRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -1744,6 +1821,17 @@
       "post": {
         "operationId": "admin_session_switch_role",
         "summary": "Switch active single-operator multi-role session",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRoleSwitchRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -1785,16 +1873,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminRoleSwitchRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -1802,6 +1880,17 @@
       "post": {
         "operationId": "admin_support_lookup",
         "summary": "Exact support-code or masked-account lookup",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportCodeLookupRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -1843,16 +1932,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SupportCodeLookupRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -1860,6 +1939,7 @@
       "get": {
         "operationId": "admin_metrics_compute_cost",
         "summary": "Query regional compute costs including tts_hedged_extra_cost",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -1908,6 +1988,17 @@
       "post": {
         "operationId": "admin_quota_compensate",
         "summary": "Issue incident-linked batch millicredit compensation",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchCompensationRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -1949,16 +2040,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BatchCompensationRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -1966,6 +2047,28 @@
       "post": {
         "operationId": "admin_approval_approve",
         "summary": "Approve maker-checker ticket",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "approvalId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -2007,16 +2110,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -2024,6 +2117,7 @@
       "get": {
         "operationId": "admin_compliance_interceptions",
         "summary": "List CN compliance interception records",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -2072,6 +2166,7 @@
       "get": {
         "operationId": "admin_compliance_complaints",
         "summary": "List CN compliance complaint records",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -2120,6 +2215,7 @@
       "get": {
         "operationId": "admin_audit_logs",
         "summary": "List admin HMAC audit logs",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -2168,6 +2264,7 @@
       "get": {
         "operationId": "admin_config_releases_list",
         "summary": "List active and historical regional config releases",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -2216,6 +2313,17 @@
       "post": {
         "operationId": "admin_config_releases_publish",
         "summary": "Publish Ed25519-signed config bundle with JWS gate attestation",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigCanaryPublishRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -2254,16 +2362,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ConfigCanaryPublishRequest"
               }
             }
           }
@@ -2274,6 +2372,17 @@
       "post": {
         "operationId": "admin_config_releases_rollback",
         "summary": "Atomically roll back active regional config bundle",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigRollbackRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -2315,16 +2424,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ConfigRollbackRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -2332,6 +2431,7 @@
       "get": {
         "operationId": "admin_flags_list",
         "summary": "List regional runtime emergency flags",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -2380,6 +2480,17 @@
       "post": {
         "operationId": "admin_flags_set",
         "summary": "Toggle time-bounded runtime emergency flag",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRuntimeFlagRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -2421,16 +2532,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetRuntimeFlagRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -2438,6 +2539,7 @@
       "get": {
         "operationId": "admin_incidents_list",
         "summary": "List regional incidents",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -2484,6 +2586,17 @@
       "post": {
         "operationId": "admin_incidents_create",
         "summary": "Create regional incident",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -2522,16 +2635,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -2542,6 +2645,28 @@
       "post": {
         "operationId": "admin_incident_status_transition",
         "summary": "Transition incident status",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "incidentId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -2583,16 +2708,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -2600,6 +2715,7 @@
       "get": {
         "operationId": "admin_cache_denylist_list",
         "summary": "List regional public cache denylist entries",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -2646,6 +2762,17 @@
       "post": {
         "operationId": "admin_cache_denylist_add",
         "summary": "Add content digest to regional public cache denylist",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicCacheDenylistAddRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -2687,16 +2814,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PublicCacheDenylistAddRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -2704,6 +2821,28 @@
       "post": {
         "operationId": "admin_compliance_complaint_resolve",
         "summary": "Resolve CN compliance complaint",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "complaintId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -2745,16 +2884,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -2762,6 +2891,7 @@
       "get": {
         "operationId": "admin_recommended_feed_list",
         "summary": "List curated regional recommended feed items",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -2810,6 +2940,17 @@
       "post": {
         "operationId": "admin_recommended_feed_curate",
         "summary": "Curate public recommended feed entry and trigger audio warmup",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecommendedFeedCurateRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -2851,16 +2992,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecommendedFeedCurateRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -2868,6 +2999,7 @@
       "get": {
         "operationId": "admin_feedback_list",
         "summary": "List regional in-app user feedback submissions for ops and owner review",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -2916,6 +3048,28 @@
       "patch": {
         "operationId": "admin_feedback_update",
         "summary": "Update regional user feedback status, internal note, or redact repro link",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "feedbackId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminFeedbackUpdateRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -2957,16 +3111,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AdminFeedbackUpdateRequest"
-              }
-            }
-          }
         }
       }
     },
@@ -2974,6 +3118,27 @@
       "get": {
         "operationId": "tb_run_artifact_get",
         "summary": "Get or download run artifact",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -3022,6 +3187,18 @@
       "get": {
         "operationId": "tb_artifact_get",
         "summary": "Download signed artifact",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -3070,6 +3247,17 @@
       "post": {
         "operationId": "tb_inspect_run",
         "summary": "Run inspect pipeline",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -3108,16 +3296,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -3128,6 +3306,17 @@
       "post": {
         "operationId": "tb_e2e_run",
         "summary": "Run e2e pipeline",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -3169,16 +3358,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -3186,6 +3365,17 @@
       "post": {
         "operationId": "tb_runs_create",
         "summary": "Trigger testbench pipeline run",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestbenchRunRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -3227,21 +3417,12 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TestbenchRunRequest"
-              }
-            }
-          }
         }
       },
       "get": {
         "operationId": "tb_runs_list",
         "summary": "List testbench runs",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -3290,6 +3471,28 @@
       "post": {
         "operationId": "tb_run_rerun",
         "summary": "Rerun testbench run",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -3331,16 +3534,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -3348,6 +3541,7 @@
       "get": {
         "operationId": "tb_v1_runs_list",
         "summary": "List testbench runs (v1)",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -3396,6 +3590,18 @@
       "get": {
         "operationId": "tb_run_detail",
         "summary": "Get testbench run detail",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -3444,6 +3650,18 @@
       "get": {
         "operationId": "tb_v1_run_detail",
         "summary": "Get testbench run detail (v1)",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "runId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -3492,6 +3710,27 @@
       "get": {
         "operationId": "tb_run_step_detail",
         "summary": "Get run step detail",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "step",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -3540,6 +3779,27 @@
       "get": {
         "operationId": "tb_v1_run_step_detail",
         "summary": "Get run step detail (v1)",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "runId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "stepName",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -3588,6 +3848,18 @@
       "get": {
         "operationId": "tb_v1_run_artifacts_list",
         "summary": "List run artifacts (v1)",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "runId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -3636,6 +3908,7 @@
       "get": {
         "operationId": "tb_suites_list",
         "summary": "List suite runs",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -3684,6 +3957,7 @@
       "get": {
         "operationId": "tb_v1_suites_list",
         "summary": "List suite runs (v1)",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -3732,6 +4006,18 @@
       "get": {
         "operationId": "tb_suite_detail",
         "summary": "Get suite run detail",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "runId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -3780,6 +4066,18 @@
       "get": {
         "operationId": "tb_v1_suite_detail",
         "summary": "Get suite run detail (v1)",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "suiteRunId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -3828,6 +4126,28 @@
       "post": {
         "operationId": "tb_suite_launch",
         "summary": "Launch named suite",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "name",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -3866,16 +4186,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -3886,6 +4196,28 @@
       "post": {
         "operationId": "tb_suite_cancel",
         "summary": "Cancel suite run",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "runId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -3927,16 +4259,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -3944,6 +4266,7 @@
       "get": {
         "operationId": "tb_compare_get",
         "summary": "Compare runs or suites",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -3992,6 +4315,17 @@
       "post": {
         "operationId": "tb_v1_compare_post",
         "summary": "Compare runs or suites (v1)",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -4030,16 +4364,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -4050,6 +4374,17 @@
       "post": {
         "operationId": "tb_local_prompt_compare",
         "summary": "Compare local prompt variants",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -4091,16 +4426,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -4108,6 +4433,7 @@
       "get": {
         "operationId": "tb_v1_fixtures_list",
         "summary": "List fixtures (v1)",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -4156,6 +4482,7 @@
       "get": {
         "operationId": "tb_fixtures_list",
         "summary": "List fixtures",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -4204,6 +4531,18 @@
       "get": {
         "operationId": "tb_v1_fixture_detail",
         "summary": "Get fixture detail (v1)",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "fixtureId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -4252,6 +4591,18 @@
       "get": {
         "operationId": "tb_fixture_detail",
         "summary": "Get fixture detail",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "fixtureId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -4300,6 +4651,17 @@
       "post": {
         "operationId": "tb_gates_run",
         "summary": "Run gate evaluation",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -4338,16 +4700,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -4358,6 +4710,17 @@
       "post": {
         "operationId": "tb_v1_gates_run",
         "summary": "Run gate evaluation (v1)",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -4399,16 +4762,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -4416,6 +4769,7 @@
       "get": {
         "operationId": "tb_gates_dashboard",
         "summary": "Get gates dashboard",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -4464,6 +4818,7 @@
       "get": {
         "operationId": "tb_v1_gates_dashboard",
         "summary": "Get gates dashboard (v1)",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -4512,6 +4867,18 @@
       "get": {
         "operationId": "tb_gate_report_get",
         "summary": "Get gate report",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -4560,6 +4927,18 @@
       "get": {
         "operationId": "tb_v1_gate_report_get",
         "summary": "Get gate report (v1)",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -4608,6 +4987,7 @@
       "get": {
         "operationId": "tb_v1_attestations_list",
         "summary": "List gate attestations (v1)",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -4656,6 +5036,7 @@
       "get": {
         "operationId": "tb_attestations_list",
         "summary": "List gate attestations",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -4704,6 +5085,18 @@
       "get": {
         "operationId": "tb_v1_attestation_detail",
         "summary": "Get attestation (v1)",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "attestationId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -4752,6 +5145,18 @@
       "get": {
         "operationId": "tb_attestation_detail",
         "summary": "Get attestation",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "attestationId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -4800,6 +5205,17 @@
       "post": {
         "operationId": "tb_v1_attestations_issue",
         "summary": "Issue attestation (v1)",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -4838,16 +5254,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -4858,6 +5264,17 @@
       "post": {
         "operationId": "tb_attestations_issue",
         "summary": "Issue attestation",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -4896,16 +5313,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -4916,6 +5323,17 @@
       "post": {
         "operationId": "tb_v1_attestations_verify",
         "summary": "Verify attestation (v1)",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -4954,16 +5372,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -4974,6 +5382,17 @@
       "post": {
         "operationId": "tb_attestations_verify",
         "summary": "Verify attestation",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5015,16 +5434,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -5032,6 +5441,7 @@
       "get": {
         "operationId": "tb_v1_gate_status",
         "summary": "Get gate status (v1)",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -5080,6 +5490,7 @@
       "get": {
         "operationId": "tb_gate_status",
         "summary": "Get gate status",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -5128,6 +5539,7 @@
       "get": {
         "operationId": "tb_v1_client_results_list",
         "summary": "List client results (v1)",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -5174,6 +5586,17 @@
       "post": {
         "operationId": "tb_v1_client_results_import",
         "summary": "Import client results (v1)",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5215,16 +5638,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -5232,6 +5645,7 @@
       "get": {
         "operationId": "tb_client_results_list",
         "summary": "List client results",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -5278,6 +5692,17 @@
       "post": {
         "operationId": "tb_client_results_import",
         "summary": "Import client results",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5319,16 +5744,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -5336,6 +5751,7 @@
       "get": {
         "operationId": "tb_v1_failures_list",
         "summary": "List failures",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -5384,6 +5800,7 @@
       "get": {
         "operationId": "tb_v1_failures_overdue",
         "summary": "List overdue failures",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -5432,6 +5849,17 @@
       "post": {
         "operationId": "tb_v1_failures_ingest",
         "summary": "Ingest failure",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5470,16 +5898,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -5490,6 +5908,28 @@
       "post": {
         "operationId": "tb_v1_failure_claim",
         "summary": "Claim failure",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "failureId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5528,16 +5968,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -5548,6 +5978,28 @@
       "post": {
         "operationId": "tb_v1_failure_triage",
         "summary": "Triage failure",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "failureId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5586,16 +6038,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -5606,6 +6048,28 @@
       "post": {
         "operationId": "tb_v1_failure_close",
         "summary": "Close failure",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "failureId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5647,16 +6111,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -5664,6 +6118,7 @@
       "get": {
         "operationId": "tb_v1_waivers_list",
         "summary": "List waivers",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -5710,6 +6165,17 @@
       "post": {
         "operationId": "tb_v1_waivers_create",
         "summary": "Create waiver",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5748,16 +6214,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -5768,6 +6224,28 @@
       "post": {
         "operationId": "tb_v1_waiver_decision",
         "summary": "Decide waiver",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "waiverId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5806,16 +6284,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -5826,6 +6294,28 @@
       "post": {
         "operationId": "tb_v1_waiver_retest",
         "summary": "Retest waiver",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "waiverId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5867,16 +6357,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -5884,6 +6364,7 @@
       "get": {
         "operationId": "tb_v1_baselines_list",
         "summary": "List baselines",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -5930,6 +6411,17 @@
       "post": {
         "operationId": "tb_v1_baselines_create",
         "summary": "Create baseline",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -5968,16 +6460,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -5988,6 +6470,17 @@
       "post": {
         "operationId": "tb_v1_baselines_regression_check",
         "summary": "Check regression",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -6029,16 +6522,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -6046,6 +6529,7 @@
       "get": {
         "operationId": "tb_v1_recordings_list",
         "summary": "List recordings",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -6094,6 +6578,17 @@
       "post": {
         "operationId": "tb_v1_recordings_rerecord",
         "summary": "Trigger monthly vendor rerecord",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -6135,16 +6630,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -6152,6 +6637,7 @@
       "get": {
         "operationId": "tb_v1_reviews_list",
         "summary": "List reviews",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -6198,6 +6684,17 @@
       "post": {
         "operationId": "tb_v1_reviews_create",
         "summary": "Create review task",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -6239,16 +6736,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -6256,6 +6743,18 @@
       "get": {
         "operationId": "tb_v1_review_detail",
         "summary": "Get review detail",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "taskId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -6304,6 +6803,28 @@
       "post": {
         "operationId": "tb_v1_review_scores_submit",
         "summary": "Submit review scores",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "taskId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -6342,16 +6863,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -6362,6 +6873,17 @@
       "post": {
         "operationId": "tb_v1_thresholds_calibrate",
         "summary": "Calibrate thresholds",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -6403,16 +6925,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -6420,6 +6932,7 @@
       "get": {
         "operationId": "tb_v1_audit_list",
         "summary": "List testbench audit entries",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -6468,6 +6981,7 @@
       "get": {
         "operationId": "tb_v1_sample_packs_list",
         "summary": "List sample packs",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -6514,6 +7028,17 @@
       "post": {
         "operationId": "tb_v1_sample_packs_generate",
         "summary": "Generate sample pack",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -6555,16 +7080,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -6572,6 +7087,18 @@
       "get": {
         "operationId": "tb_v1_sample_pack_detail",
         "summary": "Get sample pack detail",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "packId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -6620,6 +7147,18 @@
       "get": {
         "operationId": "tb_v1_sample_pack_download",
         "summary": "Download sample pack",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "packId",
+            "in": "path"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success",
@@ -6668,6 +7207,7 @@
       "get": {
         "operationId": "tb_v1_qual_list",
         "summary": "List qual records",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -6714,6 +7254,17 @@
       "post": {
         "operationId": "tb_v1_qual_create",
         "summary": "Create qual record",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -6755,16 +7306,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -6772,6 +7313,7 @@
       "get": {
         "operationId": "tb_v1_budget_ledger",
         "summary": "Get budget ledger",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -6820,6 +7362,7 @@
       "get": {
         "operationId": "tb_v1_budget_overrides_list",
         "summary": "List budget overrides",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -6866,6 +7409,17 @@
       "post": {
         "operationId": "tb_v1_budget_overrides_create",
         "summary": "Create budget override",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -6907,16 +7461,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -6924,6 +7468,7 @@
       "get": {
         "operationId": "tb_v1_cost_breakdown",
         "summary": "Get cost breakdown",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -6972,6 +7517,7 @@
       "get": {
         "operationId": "tb_v1_reconciliation_list",
         "summary": "List reconciliations",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -7018,6 +7564,17 @@
       "post": {
         "operationId": "tb_v1_reconciliation_submit",
         "summary": "Submit reconciliation",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -7056,16 +7613,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -7076,6 +7623,17 @@
       "post": {
         "operationId": "tb_calibrator_voices",
         "summary": "Inspect calibrator voices",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -7114,16 +7672,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -7134,6 +7682,17 @@
       "post": {
         "operationId": "tb_calibrator_voices_compare",
         "summary": "Compare calibrator voices",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -7172,16 +7731,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -7192,6 +7741,17 @@
       "post": {
         "operationId": "tb_asr_backcheck",
         "summary": "Run ASR backcheck",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -7230,16 +7790,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -7250,6 +7800,17 @@
       "post": {
         "operationId": "tb_local_export_to_config",
         "summary": "Export local overrides to config",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -7291,16 +7852,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -7308,6 +7859,7 @@
       "get": {
         "operationId": "tb_v1_thresholds_list",
         "summary": "List thresholds",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -7356,6 +7908,28 @@
       "post": {
         "operationId": "tb_v1_threshold_approve",
         "summary": "Approve threshold",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "thresholdId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -7397,16 +7971,6 @@
               }
             }
           }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
-              }
-            }
-          }
         }
       }
     },
@@ -7414,6 +7978,7 @@
       "get": {
         "operationId": "tb_v1_vendors_catalog",
         "summary": "Get region vendor catalog and pricing (read-only)",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -7462,6 +8027,7 @@
       "get": {
         "operationId": "tb_local_vendors_get",
         "summary": "Get local vendor config and secret status",
+        "x-pcr-hmac-required": false,
         "responses": {
           "200": {
             "description": "Success",
@@ -7510,6 +8076,17 @@
       "put": {
         "operationId": "tb_local_vendor_secrets_put",
         "summary": "Update local vendor secrets file (.workbench.secrets.json)",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -7548,16 +8125,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -7568,6 +8135,17 @@
       "post": {
         "operationId": "tb_local_vendor_probe",
         "summary": "Probe vendor model connectivity (local)",
+        "x-pcr-hmac-required": false,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenericJsonPayload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Success",
@@ -7606,16 +8184,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
                 }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GenericJsonPayload"
               }
             }
           }
@@ -7833,7 +8401,6 @@
       },
       "ApiError": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "error_code": {
             "$ref": "#/components/schemas/ErrorCode"
@@ -7853,11 +8420,11 @@
           "error_code",
           "message",
           "trace_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "VideoChapterDescriptor": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "has_video": {
             "type": "boolean"
@@ -7878,11 +8445,11 @@
           "has_video",
           "video_chapter_mode",
           "detected_audio_lang"
-        ]
+        ],
+        "additionalProperties": false
       },
       "CanonicalUnit": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "unit_id": {
             "type": "string",
@@ -7946,11 +8513,11 @@
           "published_offset_hours",
           "clean_text",
           "text_sha256"
-        ]
+        ],
+        "additionalProperties": false
       },
       "LanguagePrefs": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "target_lang": {
             "$ref": "#/components/schemas/TargetLanguageCode"
@@ -7970,11 +8537,11 @@
           "target_lang",
           "passthrough_langs",
           "per_post_override"
-        ]
+        ],
+        "additionalProperties": false
       },
       "DirectorPrefs": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "playback_style": {
             "$ref": "#/components/schemas/PlaybackStyle"
@@ -7998,11 +8565,11 @@
           "op_must_read",
           "pitfall_boost",
           "filter_low_info"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ResumeCursor": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "ephemeral_task_id": {
             "type": [
@@ -8030,11 +8597,11 @@
           "last_ack_utterance_seq",
           "controller_epoch",
           "demand_revision"
-        ]
+        ],
+        "additionalProperties": false
       },
       "OrchestrateStreamRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "post_id": {
             "type": "string",
@@ -8093,16 +8660,16 @@
           "controller_epoch",
           "demand_revision",
           "units"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AudioDescriptor": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "stream_url": {
             "type": "string",
-            "format": "uri",
-            "maxLength": 2048
+            "maxLength": 2048,
+            "format": "uri"
           },
           "audio_duration_ms": {
             "type": "integer",
@@ -8127,7 +8694,8 @@
           "audio_bytes",
           "audio_sha256",
           "audio_codec_profile"
-        ]
+        ],
+        "additionalProperties": false
       },
       "OverrideRejectedReason": {
         "type": "string",
@@ -8137,10 +8705,12 @@
       },
       "SessionOpenedEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
-            "const": "session_opened"
+            "type": "string",
+            "enum": [
+              "session_opened"
+            ]
           },
           "ephemeral_task_id": {
             "type": "string",
@@ -8189,14 +8759,17 @@
           "effective_target_lang",
           "need_translation",
           "effective_cache_domain"
-        ]
+        ],
+        "additionalProperties": false
       },
       "SessionMetaEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
-            "const": "session_meta"
+            "type": "string",
+            "enum": [
+              "session_meta"
+            ]
           },
           "ephemeral_task_id": {
             "type": "string",
@@ -8254,14 +8827,17 @@
           "ai_generated_disclosure",
           "deep_synthesis_watermark",
           "override_rejected_reason"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ChapterOpenEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
-            "const": "chapter_open"
+            "type": "string",
+            "enum": [
+              "chapter_open"
+            ]
           },
           "chapter_id": {
             "type": "string",
@@ -8287,14 +8863,17 @@
           "chapter_index",
           "title",
           "earcon_cue"
-        ]
+        ],
+        "additionalProperties": false
       },
       "UtteranceReadyEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
-            "const": "utterance_ready"
+            "type": "string",
+            "enum": [
+              "utterance_ready"
+            ]
           },
           "utterance_seq": {
             "type": "integer",
@@ -8384,14 +8963,17 @@
           "emotion",
           "pause_before_ms",
           "audio_descriptor"
-        ]
+        ],
+        "additionalProperties": false
       },
       "WindowPausedEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
-            "const": "window_paused"
+            "type": "string",
+            "enum": [
+              "window_paused"
+            ]
           },
           "resume_cursor": {
             "$ref": "#/components/schemas/ResumeCursor"
@@ -8425,7 +9007,8 @@
           "buffered_audio_sec",
           "emitted_utterance_count",
           "remaining_utterance_count"
-        ]
+        ],
+        "additionalProperties": false
       },
       "MeteringStage": {
         "type": "string",
@@ -8438,10 +9021,12 @@
       },
       "MeteringCheckpointEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
-            "const": "metering_checkpoint"
+            "type": "string",
+            "enum": [
+              "metering_checkpoint"
+            ]
           },
           "remaining_mc": {
             "type": "integer",
@@ -8465,11 +9050,11 @@
           "delta_mc",
           "billed_duration_ms",
           "stage"
-        ]
+        ],
+        "additionalProperties": false
       },
       "HandoverUnit": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "unit_id": {
             "type": "string",
@@ -8499,21 +9084,27 @@
           "utterance_kind",
           "text_sha256",
           "translated_tts_text"
-        ]
+        ],
+        "additionalProperties": false
       },
       "QuotaExhaustedHandoverEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
-            "const": "quota_exhausted_handover"
+            "type": "string",
+            "enum": [
+              "quota_exhausted_handover"
+            ]
           },
           "completed_utterance_seq": {
             "type": "integer",
             "minimum": 0
           },
           "remaining_mc": {
-            "const": 0
+            "type": "number",
+            "enum": [
+              0
+            ]
           },
           "controller_epoch": {
             "type": "integer",
@@ -8537,14 +9128,17 @@
           "controller_epoch",
           "demand_revision",
           "handover_units"
-        ]
+        ],
+        "additionalProperties": false
       },
       "StreamCompleteEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
-            "const": "stream_complete"
+            "type": "string",
+            "enum": [
+              "stream_complete"
+            ]
           },
           "ephemeral_task_id": {
             "type": "string",
@@ -8580,14 +9174,17 @@
           "resume_cursor",
           "support_code",
           "emitted_utterance_count"
-        ]
+        ],
+        "additionalProperties": false
       },
       "StreamErrorEvent": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event": {
-            "const": "stream_error"
+            "type": "string",
+            "enum": [
+              "stream_error"
+            ]
           },
           "error_code": {
             "$ref": "#/components/schemas/ErrorCode"
@@ -8618,7 +9215,8 @@
           "support_code",
           "controller_epoch",
           "demand_revision"
-        ]
+        ],
+        "additionalProperties": false
       },
       "StreamEvent": {
         "oneOf": [
@@ -8651,12 +9249,22 @@
           }
         ],
         "discriminator": {
-          "propertyName": "event"
+          "propertyName": "event",
+          "mapping": {
+            "session_opened": "#/components/schemas/SessionOpenedEvent",
+            "session_meta": "#/components/schemas/SessionMetaEvent",
+            "chapter_open": "#/components/schemas/ChapterOpenEvent",
+            "utterance_ready": "#/components/schemas/UtteranceReadyEvent",
+            "window_paused": "#/components/schemas/WindowPausedEvent",
+            "metering_checkpoint": "#/components/schemas/MeteringCheckpointEvent",
+            "quota_exhausted_handover": "#/components/schemas/QuotaExhaustedHandoverEvent",
+            "stream_complete": "#/components/schemas/StreamCompleteEvent",
+            "stream_error": "#/components/schemas/StreamErrorEvent"
+          }
         }
       },
       "OnboardingSampleItem": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "post_id": {
             "type": "string",
@@ -8670,8 +9278,8 @@
           },
           "manifest_url": {
             "type": "string",
-            "format": "uri",
-            "maxLength": 2048
+            "maxLength": 2048,
+            "format": "uri"
           },
           "estimated_duration_sec": {
             "type": "integer",
@@ -8683,11 +9291,11 @@
           "title",
           "manifest_url",
           "estimated_duration_sec"
-        ]
+        ],
+        "additionalProperties": false
       },
       "OnboardingSamplesResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "samples": {
             "type": "array",
@@ -8698,7 +9306,8 @@
         },
         "required": [
           "samples"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminRole": {
         "type": "string",
@@ -8711,7 +9320,6 @@
       },
       "PasskeyAssertion": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "credential_id": {
             "type": "string",
@@ -8745,11 +9353,11 @@
           "authenticator_data_b64",
           "signature_b64",
           "challenge_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminPasskeyAuthRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "region_code": {
             "$ref": "#/components/schemas/RegionCode"
@@ -8761,11 +9369,11 @@
         "required": [
           "region_code",
           "assertion"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminPasskeyReauthRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "region_code": {
             "$ref": "#/components/schemas/RegionCode"
@@ -8783,11 +9391,11 @@
           "region_code",
           "target_action",
           "assertion"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminPasskeyReauthResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "reauth_token_id": {
             "type": "string",
@@ -8807,11 +9415,11 @@
           "reauth_token_id",
           "verified_at_epoch_ms",
           "valid_for_sec"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminSessionProfile": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "admin_id": {
             "type": "string",
@@ -8856,11 +9464,11 @@
           "active_role",
           "reauth_valid_until_epoch_ms",
           "idle_timeout_sec"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminRoleSwitchRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "target_role": {
             "$ref": "#/components/schemas/AdminRole"
@@ -8880,11 +9488,11 @@
           "target_role",
           "reason",
           "reauth_token_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminRoleSwitchResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "previous_role": {
             "$ref": "#/components/schemas/AdminRole"
@@ -8907,11 +9515,11 @@
           "active_role",
           "switched_at_epoch_ms",
           "audit_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "SupportCodeLookupRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "region_code": {
             "$ref": "#/components/schemas/RegionCode"
@@ -8940,11 +9548,11 @@
         "required": [
           "region_code",
           "ticket_ref_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "SupportAccountSummary": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "masked_account_id": {
             "type": "string",
@@ -8991,7 +9599,8 @@
           "daily_calls_used",
           "last_error_code",
           "erased"
-        ]
+        ],
+        "additionalProperties": false
       },
       "QuotaLedgerStage": {
         "type": "string",
@@ -9007,7 +9616,6 @@
       },
       "QuotaLedgerEntry": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "ledger_id": {
             "type": "string",
@@ -9052,11 +9660,11 @@
           "vendor_cost_micros",
           "caller_source",
           "created_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "QuotaLedgerQueryResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "account_scope_hash": {
             "$ref": "#/components/schemas/Sha256Hex"
@@ -9076,11 +9684,11 @@
           "account_scope_hash",
           "current_balance_mc",
           "entries"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ConfigCanaryPublishRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "bundle_id": {
             "type": "string",
@@ -9144,11 +9752,11 @@
           "min_observation_sec",
           "reason",
           "reauth_token_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ConfigRollbackRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "region_code": {
             "$ref": "#/components/schemas/RegionCode"
@@ -9179,11 +9787,11 @@
           "target_config_version",
           "reason",
           "reauth_token_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ConfigReleaseState": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "release_id": {
             "type": "string",
@@ -9228,7 +9836,8 @@
           "canary_percent",
           "min_observation_sec",
           "updated_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "RuntimeEmergencyFlagKey": {
         "type": "string",
@@ -9242,7 +9851,6 @@
       },
       "SetRuntimeFlagRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "region_code": {
             "$ref": "#/components/schemas/RegionCode"
@@ -9281,11 +9889,11 @@
           "ttl_hours",
           "reason",
           "reauth_token_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "RuntimeFlagState": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "flag_key": {
             "$ref": "#/components/schemas/RuntimeEmergencyFlagKey"
@@ -9316,7 +9924,8 @@
           "expires_at_epoch_ms",
           "applied_instance_count",
           "apply_latency_sec"
-        ]
+        ],
+        "additionalProperties": false
       },
       "IncidentSeverity": {
         "type": "string",
@@ -9336,7 +9945,6 @@
       },
       "AdminIncident": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "incident_id": {
             "type": "string",
@@ -9385,11 +9993,11 @@
           "linked_flag_keys",
           "linked_release_id",
           "created_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "BatchCompensationRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "region_code": {
             "$ref": "#/components/schemas/RegionCode"
@@ -9435,11 +10043,11 @@
           "target_account_scope_hashes",
           "reason",
           "reauth_token_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "BatchCompensationResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "batch_id": {
             "type": "string",
@@ -9471,7 +10079,8 @@
           "credited_account_count",
           "total_comp_mc",
           "audit_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "PublicCacheDenylistReason": {
         "type": "string",
@@ -9484,7 +10093,6 @@
       },
       "PublicCacheDenylistAddRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "region_code": {
             "$ref": "#/components/schemas/RegionCode"
@@ -9512,11 +10120,11 @@
           "reason_code",
           "reason",
           "reauth_token_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "PublicCacheDenylistEntry": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "content_sha256": {
             "$ref": "#/components/schemas/Sha256Hex"
@@ -9542,11 +10150,11 @@
           "reason_code",
           "enforced_at_epoch_ms",
           "purge_sla_sec"
-        ]
+        ],
+        "additionalProperties": false
       },
       "RecommendedFeedItem": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "post_id": {
             "type": "string",
@@ -9588,11 +10196,11 @@
           "estimated_duration_sec",
           "warmed_audio_ready",
           "published"
-        ]
+        ],
+        "additionalProperties": false
       },
       "RecommendedFeedCurateRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "region_code": {
             "$ref": "#/components/schemas/RegionCode"
@@ -9646,11 +10254,11 @@
           "trigger_audio_warmup",
           "reason",
           "reauth_token_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "TtsHedgedExtraCost": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "amount_micros": {
             "type": "integer",
@@ -9668,11 +10276,11 @@
           "amount_micros",
           "currency",
           "extra_chars"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminComputeCostReport": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "region_code": {
             "$ref": "#/components/schemas/RegionCode"
@@ -9720,7 +10328,8 @@
           "tts_primary_chars_total",
           "tts_hedged_extra_chars_total",
           "tts_hedged_extra_cost"
-        ]
+        ],
+        "additionalProperties": false
       },
       "TestbenchEnvMode": {
         "type": "string",
@@ -9763,7 +10372,6 @@
       },
       "TestbenchBudgetLimits": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "run_max_micros": {
             "type": "integer",
@@ -9786,11 +10394,11 @@
           "suite_max_micros",
           "day_max_micros",
           "currency"
-        ]
+        ],
+        "additionalProperties": false
       },
       "TestbenchRunRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "run_kind": {
             "$ref": "#/components/schemas/TestbenchRunKind"
@@ -9830,11 +10438,11 @@
           "region_code",
           "evidence_mode",
           "budget_limits"
-        ]
+        ],
+        "additionalProperties": false
       },
       "TestbenchStepTrace": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "step_name": {
             "$ref": "#/components/schemas/PipelineStepName"
@@ -9878,11 +10486,11 @@
           "model_id",
           "cost_micros",
           "passed"
-        ]
+        ],
+        "additionalProperties": false
       },
       "TestbenchRunReport": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "run_id": {
             "type": "string",
@@ -9950,14 +10558,17 @@
           "must_fail_catch_rate",
           "steps",
           "report_sha256"
-        ]
+        ],
+        "additionalProperties": false
       },
       "GateAttestationPayload": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "attestation_version": {
-            "const": "1"
+            "type": "string",
+            "enum": [
+              "1"
+            ]
           },
           "issuer": {
             "type": "string",
@@ -10019,11 +10630,11 @@
           "all_required_gates_passed",
           "issued_at_epoch_ms",
           "expires_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "SignedGateAttestation": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "jws_compact": {
             "type": "string",
@@ -10036,16 +10647,15 @@
         "required": [
           "jws_compact",
           "payload"
-        ]
+        ],
+        "additionalProperties": false
       },
       "GenericJsonPayload": {
         "type": "object",
-        "additionalProperties": true,
         "properties": {}
       },
       "ProbeResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "status": {
             "type": "string",
@@ -10076,11 +10686,11 @@
           "service",
           "region_code",
           "version"
-        ]
+        ],
+        "additionalProperties": false
       },
       "SendEmailCodeRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "email": {
             "type": "string",
@@ -10097,11 +10707,15 @@
         "required": [
           "email",
           "home_region"
-        ]
+        ],
+        "additionalProperties": false
+      },
+      "StorefrontCountryCode": {
+        "type": "string",
+        "pattern": "^[A-Z]{2,3}$"
       },
       "SendEmailCodeResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "resend_cooldown_sec": {
             "type": "integer",
@@ -10120,11 +10734,11 @@
         "required": [
           "resend_cooldown_sec",
           "issued_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "VerifyEmailCodeRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "email": {
             "type": "string",
@@ -10147,11 +10761,11 @@
           "email",
           "code",
           "home_region"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AppleSignInRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "identity_token": {
             "type": "string",
@@ -10174,11 +10788,11 @@
           "identity_token",
           "authorization_code",
           "home_region"
-        ]
+        ],
+        "additionalProperties": false
       },
       "DebugPasswordLoginRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "email": {
             "type": "string",
@@ -10194,11 +10808,11 @@
         "required": [
           "email",
           "password"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientAccountSummary": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "account_id": {
             "type": "string",
@@ -10249,11 +10863,11 @@
           "granted_mc",
           "remaining_quota_pct",
           "quota_reset_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientSessionCredentials": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "access_token": {
             "type": "string",
@@ -10273,11 +10887,11 @@
           "access_token",
           "home_region",
           "hmac_signing_key"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientAuthOutcome": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "account": {
             "$ref": "#/components/schemas/ClientAccountSummary"
@@ -10289,23 +10903,26 @@
         "required": [
           "account",
           "session"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientLogoutResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "logged_out": {
-            "const": true
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         },
         "required": [
           "logged_out"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientIosPrefs": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "language_prefs": {
             "anyOf": [
@@ -10331,11 +10948,11 @@
         "required": [
           "language_prefs",
           "director_prefs"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AccountMeResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "account": {
             "$ref": "#/components/schemas/ClientAccountSummary"
@@ -10361,11 +10978,43 @@
           "account",
           "ios_prefs",
           "quota_reference_rates"
-        ]
+        ],
+        "additionalProperties": false
+      },
+      "QuotaReferenceRateItem": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "TEXT_GENERATION",
+              "TRANSLATION",
+              "TTS",
+              "NEURAL_TTS"
+            ]
+          },
+          "points_per_unit": {
+            "type": "number",
+            "minimum": 0
+          },
+          "unit_key": {
+            "type": "string",
+            "enum": [
+              "PER_AUDIO_MIN",
+              "PER_1K_CHARS",
+              "PER_POST"
+            ]
+          }
+        },
+        "required": [
+          "category",
+          "points_per_unit",
+          "unit_key"
+        ],
+        "additionalProperties": false
       },
       "UpdateAccountPreferencesRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "language_prefs": {
             "$ref": "#/components/schemas/LanguagePrefs"
@@ -10373,11 +11022,11 @@
           "director_prefs": {
             "$ref": "#/components/schemas/DirectorPrefs"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "UpdateAccountPreferencesResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "ios_prefs": {
             "$ref": "#/components/schemas/ClientIosPrefs"
@@ -10385,11 +11034,11 @@
         },
         "required": [
           "ios_prefs"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AccountErasureResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "receipt_id": {
             "type": "string",
@@ -10433,7 +11082,8 @@
           "deleted_private_objects",
           "revoked_sessions",
           "completed_at"
-        ]
+        ],
+        "additionalProperties": false
       },
       "FeedMediaKind": {
         "type": "string",
@@ -10445,7 +11095,6 @@
       },
       "FeedPostCard": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "post_id": {
             "type": "string",
@@ -10464,8 +11113,8 @@
           },
           "source_url": {
             "type": "string",
-            "format": "uri",
-            "maxLength": 2048
+            "maxLength": 2048,
+            "format": "uri"
           },
           "excerpt": {
             "type": "string",
@@ -10497,11 +11146,11 @@
           "media_kind",
           "is_sample",
           "is_favorite"
-        ]
+        ],
+        "additionalProperties": false
       },
       "FeedPostsListResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -10512,11 +11161,11 @@
         },
         "required": [
           "items"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientCanonicalPost": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "post_id": {
             "type": "string",
@@ -10525,8 +11174,8 @@
           },
           "source_url": {
             "type": "string",
-            "format": "uri",
-            "maxLength": 2048
+            "maxLength": 2048,
+            "format": "uri"
           },
           "source_domain": {
             "type": "string",
@@ -10563,11 +11212,11 @@
           "detected_source_lang",
           "video_chapter",
           "units"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AppleIapWebhookRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "notification_uuid": {
             "type": "string",
@@ -10614,11 +11263,11 @@
           "product_id",
           "notification_type",
           "environment"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AppleIapWebhookResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "accepted": {
             "type": "boolean"
@@ -10641,47 +11290,11 @@
           "idempotent_replay",
           "transaction_id",
           "granted_mc"
-        ]
-      },
-      "StorefrontCountryCode": {
-        "type": "string",
-        "pattern": "^[A-Z]{2,3}$"
-      },
-      "QuotaReferenceRateItem": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "category": {
-            "type": "string",
-            "enum": [
-              "TEXT_GENERATION",
-              "TRANSLATION",
-              "TTS",
-              "NEURAL_TTS"
-            ]
-          },
-          "points_per_unit": {
-            "type": "number",
-            "minimum": 0
-          },
-          "unit_key": {
-            "type": "string",
-            "enum": [
-              "PER_AUDIO_MIN",
-              "PER_1K_CHARS",
-              "PER_POST"
-            ]
-          }
-        },
-        "required": [
-          "category",
-          "points_per_unit",
-          "unit_key"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientSubscriptionSyncRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "signed_transaction_jws": {
             "type": "string",
@@ -10711,11 +11324,11 @@
           "product_id",
           "transaction_id",
           "environment"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientSubscriptionSyncResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "synced": {
             "type": "boolean"
@@ -10731,11 +11344,11 @@
           "synced",
           "idempotent_replay",
           "account"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientFeedbackSubmitRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "content": {
             "type": "string",
@@ -10766,11 +11379,11 @@
           "content",
           "app_version",
           "os_version"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientFeedbackSubmitResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "feedback_id": {
             "type": "string",
@@ -10785,7 +11398,8 @@
         "required": [
           "feedback_id",
           "submitted_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "FeedbackStatus": {
         "type": "string",
@@ -10797,7 +11411,6 @@
       },
       "AdminFeedbackItem": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "feedback_id": {
             "type": "string",
@@ -10882,11 +11495,11 @@
           "repro_url_redacted",
           "created_at_epoch_ms",
           "updated_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminFeedbackListResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -10897,11 +11510,11 @@
         },
         "required": [
           "items"
-        ]
+        ],
+        "additionalProperties": false
       },
       "AdminFeedbackUpdateRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "status": {
             "$ref": "#/components/schemas/FeedbackStatus"
@@ -10931,7 +11544,8 @@
         },
         "required": [
           "reason"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ComplianceComplaintCategory": {
         "type": "string",
@@ -10952,7 +11566,6 @@
       },
       "ClientComplaintSubmitRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "category": {
             "$ref": "#/components/schemas/ComplianceComplaintCategory"
@@ -10969,11 +11582,11 @@
         },
         "required": [
           "category"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientComplaintItem": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "complaint_id": {
             "type": "string",
@@ -11018,11 +11631,11 @@
           "resolution_summary",
           "submitted_at_epoch_ms",
           "updated_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientComplaintsListResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "items": {
             "type": "array",
@@ -11033,7 +11646,8 @@
         },
         "required": [
           "items"
-        ]
+        ],
+        "additionalProperties": false
       },
       "DataExportStatus": {
         "type": "string",
@@ -11046,7 +11660,6 @@
       },
       "DataExportRecord": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "export_id": {
             "type": "string",
@@ -11081,7 +11694,8 @@
           "requested_at_epoch_ms",
           "ready_at_epoch_ms",
           "expires_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientUpgradePolicy": {
         "type": "string",
@@ -11093,7 +11707,6 @@
       },
       "ClientConfigBundleResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "region_code": {
             "$ref": "#/components/schemas/RegionCode"
@@ -11151,7 +11764,8 @@
           "disabled_site_rule_ids",
           "signed_bundle_jws",
           "issued_at_epoch_ms"
-        ]
+        ],
+        "additionalProperties": false
       },
       "DiagnosticEventKind": {
         "type": "string",
@@ -11164,7 +11778,6 @@
       },
       "ClientDiagnosticEventItem": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "event_id": {
             "type": "string",
@@ -11226,11 +11839,11 @@
           "kind",
           "occurred_at_epoch_ms",
           "result_code"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientDiagnosticsBatchRequest": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "events": {
             "type": "array",
@@ -11243,11 +11856,11 @@
         },
         "required": [
           "events"
-        ]
+        ],
+        "additionalProperties": false
       },
       "ClientDiagnosticsBatchResponse": {
         "type": "object",
-        "additionalProperties": false,
         "properties": {
           "accepted_count": {
             "type": "integer",
@@ -11256,7 +11869,8 @@
         },
         "required": [
           "accepted_count"
-        ]
+        ],
+        "additionalProperties": false
       }
     }
   }

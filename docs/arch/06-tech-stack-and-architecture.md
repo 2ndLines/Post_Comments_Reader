@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v0.6 草案（2026-11-29；v0.2：D-A、D-B 已决定；v0.3：D-C 已决定；v0.4：D-D、D-F、D-G、D-H、D-I 已决定，新增并决定 D-K；v0.5：D-E 已决定；v0.6：D-J 已决定，全部待决策项已决定；v0.7：§5.1 记录 00–05、playbook 与两份时点分析的同步结果及剩余偏差；v0.8：对齐 02 §3.1/§4.2、00 §3.1、03 §6–§7、01 §8.2 与现行代码，登记仍未对齐项；v0.9：早期任务（jobs）模型改写为现行流式会话，登记改写中发现的未实施项；v1.0：D-K 已实施） |
+| 文档版本 | v0.6 草案（2026-11-29；v0.2：D-A、D-B 已决定；v0.3：D-C 已决定；v0.4：D-D、D-F、D-G、D-H、D-I 已决定，新增并决定 D-K；v0.5：D-E 已决定；v0.6：D-J 已决定，全部待决策项已决定；v0.7：§5.1 记录 00–05、playbook 与两份时点分析的同步结果及剩余偏差；v0.8：对齐 02 §3.1/§4.2、00 §3.1、03 §6–§7、01 §8.2 与现行代码，登记仍未对齐项；v0.9：早期任务（jobs）模型改写为现行流式会话，登记改写中发现的未实施项；v1.0：D-K 已实施；v1.1：D-G 与 OpenAPI 合规门禁已实施） |
 | 状态 | **草案；§5 待决策项已全部由负责人决定（2026-11-29）**。“已决定”不等于“已实施”：实施进度见 §7，与 00–05 的同步状态见 §5.1 |
 | 读者 | 负责人；参与开发的工程师与 AI 编码代理 |
 | 本文范围 | 全栈技术选型现状、契约体系、各端分层、选型冲突与待决策项、演进路线 |
@@ -68,7 +68,7 @@
 | 环节 | 现状 | 建议 |
 | --- | --- | --- |
 | 事实源 | `packages/contracts/src/*.ts` 的 zod schema 与路由注册表（客户端 25 个、管理端 28 个、测试台架 89 个路由；每个路由声明方法、路径、鉴权、`hmacRequired`、请求和响应 schema） | 保持 |
-| OpenAPI 导出 | 自写转换器 `zod-to-openapi.ts`（190 行）生成 OpenAPI 3.1（132 个路径、145 个操作）。**36 个带路径参数的操作没有声明 `parameters`，不符合规范** | **已决定（D-G、D-K）**：升级到 zod 4 后，换成 `@asteasolutions/zod-to-openapi`（9.x）；加 OpenAPI 合规门禁；把 `hmacRequired` 导出为扩展字段 `x-pcr-hmac-required` |
+| OpenAPI 导出 | 自写转换器 `zod-to-openapi.ts`（190 行）生成 OpenAPI 3.1（132 个路径、145 个操作）。**36 个带路径参数的操作没有声明 `parameters`，不符合规范** | **已实施（D-G、D-K，2026-11-29）**：生成器改用 `@asteasolutions/zod-to-openapi`；36 个操作补齐路径参数，文档通过 OpenAPI 3.1 校验（此前 36 个错误）；每个操作带 `x-pcr-hmac-required`。查询参数仍未建模（注册表中没有查询参数定义） |
 | 服务端 | 路径取自注册表，但方法、schema 与路由的对应在每个处理函数里手写；请求体手动 `safeParse` | **已决定（D-H）**：使用 `@hono/zod-openapi`（1.x）由契约驱动注册路由并自动校验 |
 | Web 端 | admin-web 用注册表路径 + 手动选择 schema（772 行客户端）；**testbench-web 未依赖 `@pcr/contracts`，有 70 处手写路径字面量，响应不做校验** | 通用 `callRoute`：从注册表读方法、路径和 schema，类型自动推导（§4.3） |
 | iOS | 只用生成的路由常量和枚举；生成的 11 个 Swift 类型里只用了 1 个；请求和响应依赖 33 个手写 `*Wire` 结构体 | **已决定（D-I）**：OpenAPI → Apple `swift-openapi-generator`，从 3 个接口的首批接入开始 |
@@ -196,7 +196,7 @@ callRoute（packages/contracts，约 50 行）：方法、路径、请求和响�
 | D-D | 异步任务队列 | **已决定（2026-11-29，负责人）：引入 BullMQ** | 用于架构文档规划的重生成、删除、审计导出等异步场景；热路径（流式合成）仍在进程内处理。BullMQ 6.x 要求 `ioredis >=5`，项目满足（2026-11-29 核对 npm 元数据）。**实施时须验证**：国内 Tair 与海外 ElastiCache Valkey 对 BullMQ 命令集的兼容性（`ai-dev-playbook.md` P10-SRV-01）；随第一个异步场景引入，不提前空置 | — |
 | D-E | 基础版本 | **已决定（2026-11-29，负责人）：Node 26 LTS；PostgreSQL 18（前提是阿里云 RDS 与 AWS RDS 均已提供，否则取两区都支持的最高版本）；本地对象存储改为 SeaweedFS** | Node：nodejs.org 发布索引显示 26.x（Lithium）已是 LTS（2026-11-29 最新 26.13.1），支持期最长。PG：`postgres:18-alpine` 镜像已存在；本地、Testcontainers 与 CI 跟随最终确定的版本。SeaweedFS：服务端只用基础 S3 操作（读写、删除、预签名），只影响本地开发和测试。**实施时须验证**：Node 26 下 `--experimental-transform-types` 与全量门禁；两区 RDS 对 PG 18 的支持；SeaweedFS 跑通对象存储相关测试；“MinIO 社区版停止发布镜像”这一说法本文未独立核实 | — |
 | D-F | 客户端接口前缀 | **已决定（2026-11-29，负责人）：保持 `/v3`** | `/v3` 已贯穿契约、iOS 生成代码与测试；架构文档中的 `/v1` 需同步修改（§5.1） | — |
-| D-G | zod → OpenAPI 转换 | **已决定（2026-11-29，负责人）：换成成熟库 `@asteasolutions/zod-to-openapi`（9.x）** | 去掉 190 行自研转换器，路径参数缺失这类不合规问题随之消失。9.x 要求 `zod ^4`，因此以 D-K（升级 zod 4）为前提；`@hono/zod-openapi` 1.x 内部也基于它，两者的 schema 元数据写法一致。**实施时须验证**：逐项对比新旧导出结果，尤其是 SSE 事件的可辨识联合 | — |
+| D-G | zod → OpenAPI 转换 | **已决定（2026-11-29，负责人）：换成成熟库 `@asteasolutions/zod-to-openapi`（9.x）** | 去掉 190 行自研转换器，路径参数缺失这类不合规问题随之消失。9.x 要求 `zod ^4`，因此以 D-K（升级 zod 4）为前提；`@hono/zod-openapi` 1.x 内部也基于它，两者的 schema 元数据写法一致。**实施时须验证**：逐项对比新旧导出结果，尤其是 SSE 事件的可辨识联合。**已实施（2026-11-29）**：逐项结构对比结果为 145 个操作与 `operationId`、127 个组件名、请求与响应引用均不变；预期内差异为 36 个操作新增路径参数、6 个操作 `x-pcr-hmac-required: true`、12 处单值 `const` 改为单值 `enum`、SSE 事件联合新增 `discriminator.mapping`、1 处冗余 `additionalProperties: true` 消失。库把可空引用输出为 `allOf: [$ref, {type: [T, null]}]`（会拒绝 `null`），生成器把这一形态改写为 `anyOf: [$ref, {type: null}]`，遇到其他带 `null` 的 `allOf` 直接报错 | — |
 | D-H | 服务端路由注册 | **已决定（2026-11-29，负责人）：`@hono/zod-openapi`（1.x）** | 路由定义（`createRoute`）仍放在 `packages/contracts`，三个进程用 `app.openapi(route, handler)` 注册，自动校验参数与请求体。1.x 要求 `zod ^4`、`hono >=4.10.0`（项目为 4.13.22），以 D-K 为前提。**实施时须处理**：HMAC v3 签名中间件必须在 zod 解析之前读取原始请求体；SSE 接口（`/v3/streams/orchestrate`）的响应需手动处理；142 个路由按进程、按业务域分批迁移 | — |
 | D-I | iOS 网络层 | **已决定（2026-11-29，负责人）：Apple `swift-openapi-generator`** | 首批接入 3 个接口（feed、canonical、account/me），质量门槛：Swift 6 严格并发与警告即错误下编译通过、CN 包二进制隔离门禁通过、胶水代码不超过约 200 行；不达标时先修正契约导出或胶水代码，不回退到手写。引入 3 个 SPM 包（generator、runtime、urlsession）**实施前需负责人确认下载** | — |
 | D-J | `contracts/` 遗留文件 | **已决定（2026-11-29，负责人）** | 废弃的 v2 OpenAPI、proto、自称权威的管理端 YAML、两份 SQL 副本：删除；SQL 红线改为检查真正的 Drizzle 迁移；6 份 JSON Schema 改为由 zod 生成并纳入漂移检查；运行配置保留。逐文件处理见 §2.2。**实施需要签发授权**（`contracts/`、`scripts/lint-redlines.mjs` 为受保护路径） | — |
@@ -264,7 +264,7 @@ callRoute（packages/contracts，约 50 行）：方法、路径、请求和响�
 
 | 阶段 | 内容 | 依赖的决策 |
 | --- | --- | --- |
-| 0 | 契约加固：① 升级 zod 4（D-K，**已完成**）② 换用 `@asteasolutions/zod-to-openapi`，补齐路径参数与 `x-pcr-hmac-required`（D-G）③ OpenAPI 合规门禁 ④ 共享示例数据 ⑤ `contracts/` 清理（D-J：删除 5 个文件、SQL 红线改查迁移、6 份 JSON Schema 改由 zod 生成）。基础版本升级（D-E：Node 26、PG 18、SeaweedFS）可与本阶段并行，在独立提交中完成并跑全量门禁 | 第 ⑤ 项需要签发授权；PG 18 依赖两区托管服务确认 |
+| 0 | 契约加固：① 升级 zod 4（D-K，**已完成**）② 换用 `@asteasolutions/zod-to-openapi`，补齐路径参数与 `x-pcr-hmac-required`（D-G，**已完成**）③ OpenAPI 合规门禁（**已完成**：`@readme/openapi-parser` 校验，随契约包测试进入提交门禁） ④ 共享示例数据 ⑤ `contracts/` 清理（D-J：删除 5 个文件、SQL 红线改查迁移、6 份 JSON Schema 改由 zod 生成）。基础版本升级（D-E：Node 26、PG 18、SeaweedFS）可与本阶段并行，在独立提交中完成并跑全量门禁 | 第 ⑤ 项需要签发授权；PG 18 依赖两区托管服务确认 |
 | 1 | Web 接口层：`callRoute`；admin-web 先行，testbench-web 跟进；把禁止路径字面量的规则扩展到 testbench-web | D-C 不影响此阶段 |
 | 2 | iOS 首批接入 Apple 生成器（3 个接口），达到 D-I 的质量门槛 | 负责人确认 SPM 下载 |
 | 3W | Web：TanStack Query → 路由 → 表单；组件测试改用共享示例数据（基于 `@pcr/ui`，D-C 已定） | — |

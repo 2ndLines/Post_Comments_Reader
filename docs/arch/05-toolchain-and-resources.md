@@ -312,7 +312,7 @@ CI 每次运行 `pnpm licenses list --json` 并与允许列表比对；iOS 依�
 | `knip` | 未使用的文件、导出、依赖 | 根 | P0 | 已定 | CI 每周运行；报告进 Issue |
 | `tsx` | 运行 TS 脚本 | 根 | P0 | 已定 | 仅脚本与开发；生产镜像运行编译产物 |
 | `zod` | schema 唯一来源 | `packages/contracts`、`packages/config-schema` | P1 | 已定 | 前后端共用；schema 只在 `contracts` 定义 |
-| `@asteasolutions/zod-to-openapi` | zod → `openapi.yaml` | `packages/contracts` | P1 | 默认（V3） | 生成产物入库，CI 校验与源一致 |
+| `@asteasolutions/zod-to-openapi` | zod → `generated/converged-v3.openapi.json` | `packages/contracts` | P1 | 已引入（D-G，`~9.1`） | 生成产物入库，`contracts:check` 校验与源一致 |
 | ~~`openapi-typescript`~~ | （已撤销，D-C：管理端类型直接由 zod 契约推导，经 `callRoute` 调用） | — | — | — | — |
 
 ### 4.2 后端（`apps/server`）
@@ -321,7 +321,8 @@ CI 每次运行 `pnpm licenses list --json` 并与允许列表比对；iOS 依�
 | --- | --- | --- | --- | --- |
 | `hono`、`@hono/node-server` | HTTP 框架与 Node 适配（D-A） | P2 | 已引入 | 中间件顺序见 `02-backend.md` §4.1；路由路径只取自契约注册表 |
 | `@hono/zod-openapi` 1.x | 路由类型与校验（D-H） | P2 | 已决定，未引入 | 路由定义留在 `packages/contracts`；HMAC 校验先于 zod 解析读取原始请求体；SSE 路由手工处理 |
-| `@asteasolutions/zod-to-openapi` 9.x | zod → OpenAPI（D-G） | P1 | 已决定，未引入 | 替换手写 `zod-to-openapi.ts`；依赖 zod 4（D-K） |
+| `@asteasolutions/zod-to-openapi` ~9.1 | zod → OpenAPI（D-G） | P1 | 已引入（2026-11-29） | 已替换手写转换器；组件名经库自带的元数据表登记（不调用 `extendZodWithOpenApi`、不写 zod 全局表），该接口库方标注“谨慎使用”，因此锁定次版本，升级须复核 `contracts:check` 差异 |
+| `@readme/openapi-parser` | OpenAPI 3.1 合规校验（开发依赖） | P1 | 已引入（2026-11-29） | `packages/contracts` 测试校验生成的文档，随契约包单元测试进入提交门禁与 CI |
 | `zod` | 契约与校验 | P1 | 已引入 4.x（D-K，2026-11-29） | 全仓库只允许一个 zod 版本；以枚举为键的 `z.record` 在 zod 4 中要求覆盖全部键，需要部分键时用 `z.partialRecord` |
 | 安全头 / CORS | `hono/secure-headers`、`hono/cors` | P2 / P9 | 建议 | `admin-api` 额外收紧 CSP；CORS 只允许本区后台域名，`bff` 不开 CORS |
 | `drizzle-orm`、`drizzle-kit` | ORM 与迁移 | P2 | 已定 | 迁移只用 `drizzle-kit generate`；已发布迁移不改；禁止把外部输入拼进 `sql.raw` |

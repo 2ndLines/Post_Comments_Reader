@@ -22,7 +22,7 @@ import {
   UtteranceReadyEventSchema,
   WindowPausedEventSchema,
 } from "./streams.ts";
-import { type ZodNode, readCheckDefs } from "./zod-to-openapi.ts";
+import { type ZodNode, readCheckDefs } from "./zod-introspection.ts";
 
 interface SwiftEnumSpec {
   readonly name: string;
