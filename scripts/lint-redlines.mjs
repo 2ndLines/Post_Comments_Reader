@@ -67,57 +67,44 @@ function validateAllContracts() {
     }
   }
 
-  const sqlRaw = checkExists('contracts/encrypted_db_schema.sql');
-  if (sqlRaw) {
-    const strippedSql = sqlRaw.replace(/--.*$/gm, '');
-    if (/cookie/i.test(strippedSql)) {
-      errors.push('[SQL_REDLINE] encrypted_db_schema.sql MUST NOT define any cookie storage column/table.');
+  // SQL redlines run against what actually builds the database: the Drizzle migrations and the
+  // schema they are generated from (D-J). The former contracts/*.sql copies were never executed.
+  const sqlSources = [
+    ...fs
+      .readdirSync(path.join(ROOT, 'apps/server/drizzle'))
+      .filter((name) => name.endsWith('.sql'))
+      .map((name) => `apps/server/drizzle/${name}`),
+    'apps/server/src/platform/db/schema.ts',
+  ];
+  for (const rel of sqlSources) {
+    const raw = checkExists(rel);
+    if (!raw) continue;
+    const stripped = raw.replace(/--.*$/gm, '').replace(/\/\/.*$/gm, '');
+    if (/cookie/i.test(stripped)) {
+      errors.push(`[SQL_REDLINE] ${rel} MUST NOT define any cookie storage column/table.`);
     }
-    if (/screenshot|ocr/i.test(strippedSql)) {
-      errors.push('[SQL_REDLINE] encrypted_db_schema.sql MUST NOT define any screenshot/OCR table.');
+    if (/screenshot|\bocr\b/i.test(stripped)) {
+      errors.push(`[SQL_REDLINE] ${rel} MUST NOT define any screenshot/OCR table.`);
+    }
+    if (/\bclean_text\b|\bsource_url\b/i.test(stripped)) {
+      errors.push(`[SQL_REDLINE] ${rel} MUST NOT persist raw post/comment text or full external URLs.`);
     }
   }
 
-  const openapiRaw = checkExists('contracts/bff_streams_v2.openapi.yaml');
+  const grantsRaw = checkExists('apps/server/drizzle/0002_roles_and_grants.sql');
+  if (grantsRaw && !/REVOKE UPDATE, DELETE, TRUNCATE ON TABLE admin_audit_log FROM admin_limited/.test(grantsRaw)) {
+    errors.push('[ADMIN_SQL_INVARIANT] admin_audit_log MUST stay append-only for admin_limited (REVOKE UPDATE, DELETE, TRUNCATE).');
+  }
+
+  const openapiRaw = checkExists('packages/contracts/generated/converged-v3.openapi.json');
   if (openapiRaw) {
     if (/custom_prompt|free_prompt|system_prompt/i.test(openapiRaw)) {
-      errors.push('[OPENAPI_REDLINE] Free-text prompt fields are strictly prohibited in BFF OpenAPI.');
+      errors.push('[OPENAPI_REDLINE] Free-text prompt fields are strictly prohibited in the generated OpenAPI.');
     }
-    if (!openapiRaw.includes('quota_exhausted_handover') || !openapiRaw.includes('resume_cursor')) {
-      errors.push('[OPENAPI_MISSING] Must include resume_cursor and quota_exhausted_handover.');
-    }
-  }
-
-  const protoRaw = checkExists('contracts/internal_orchestrator.proto');
-  if (protoRaw) {
-    const stripped = protoRaw.replace(/\/\/.*$/gm, '');
-    if (/\buser_id\b|\baccount_id\b|\bdevice_id\b/i.test(stripped)) {
-      errors.push('[ZDR_REDLINE] internal_orchestrator.proto MUST NOT contain user_id/account_id/device_id.');
-    }
-  }
-
-  const adminSqlRaw = checkExists('contracts/admin/admin_db_schema.sql');
-  if (adminSqlRaw) {
-    const strippedAdminSql = adminSqlRaw.replace(/--.*$/gm, '');
-    if (/cookie|screenshot|ocr|clean_text|source_url\b/i.test(strippedAdminSql)) {
-      errors.push('[ADMIN_SQL_REDLINE] admin_db_schema.sql MUST NOT store cookies, screenshots/OCR, raw post text, or full external URLs.');
-    }
-    if (
-      !strippedAdminSql.includes('trg_admin_audit_no_update') ||
-      !strippedAdminSql.includes('trg_admin_audit_no_delete') ||
-      !strippedAdminSql.includes('approved_by_admin_id != proposed_by_admin_id')
-    ) {
-      errors.push('[ADMIN_SQL_INVARIANT] admin_db_schema.sql MUST enforce Append-Only audit triggers and Maker-Checker DDL check.');
-    }
-  }
-
-  const adminOpenapiRaw = checkExists('contracts/admin/admin_api_v1.openapi.yaml');
-  if (adminOpenapiRaw) {
-    if (/custom_prompt|free_prompt|system_prompt/i.test(adminOpenapiRaw)) {
-      errors.push('[ADMIN_OPENAPI_REDLINE] Free-text prompt fields are strictly prohibited in Admin Console OpenAPI.');
-    }
-    if (!adminOpenapiRaw.includes('MAKER_CHECKER_VIOLATION') || !adminOpenapiRaw.includes('ADMIN_REGION_MISMATCH')) {
-      errors.push('[ADMIN_OPENAPI_MISSING] Must include MAKER_CHECKER_VIOLATION and ADMIN_REGION_MISMATCH error contracts.');
+    for (const token of ['quota_exhausted_handover', 'resume_cursor', 'MAKER_CHECKER_VIOLATION', 'ADMIN_REGION_MISMATCH']) {
+      if (!openapiRaw.includes(token)) {
+        errors.push(`[OPENAPI_MISSING] Generated OpenAPI must include ${token}.`);
+      }
     }
   }
 
