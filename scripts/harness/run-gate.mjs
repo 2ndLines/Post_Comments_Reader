@@ -595,6 +595,8 @@ if (suites.has('ios') && fs.existsSync(iosProjectYml)) {
           `platform=iOS Simulator,name=${simName}`,
           '-derivedDataPath',
           'DerivedData',
+          // Build-tool plugin (swift-openapi-generator, D-I); owner-approved.
+          '-skipPackagePluginValidation',
           'CODE_SIGNING_ALLOWED=NO',
           '-quiet'
         ],

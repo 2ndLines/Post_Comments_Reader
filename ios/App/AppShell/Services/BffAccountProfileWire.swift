@@ -142,38 +142,6 @@ struct BffAccountMeSummaryWire: Decodable, Sendable {
   }
 }
 
-struct BffQuotaReferenceRateWire: Decodable, Sendable, Equatable {
-  let category: String
-  let pointsPerUnit: Double
-  let unitKey: String
-
-  enum CodingKeys: String, CodingKey {
-    case category
-    case pointsPerUnit = "points_per_unit"
-    case unitKey = "unit_key"
-  }
-
-  func toDisplay() -> QuotaReferenceRateDisplay {
-    QuotaReferenceRateDisplay(
-      category: category,
-      pointsPerUnit: pointsPerUnit,
-      unitKey: unitKey
-    )
-  }
-}
-
-struct BffAccountMeFullWire: Decodable, Sendable {
-  let account: BffAccountMeSummaryWire
-  let iosPrefs: BffRemoteIosPrefsWire?
-  let quotaReferenceRates: [BffQuotaReferenceRateWire]?
-
-  enum CodingKeys: String, CodingKey {
-    case account
-    case iosPrefs = "ios_prefs"
-    case quotaReferenceRates = "quota_reference_rates"
-  }
-}
-
 struct RemoteAccountProfileSnapshot: Sendable, Equatable {
   let summary: AccountSummary
   let remainingMc: Int

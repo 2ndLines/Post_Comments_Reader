@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 
@@ -13,7 +14,6 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
   private let audioCache: EncryptedAudioCacheStore?
   private let languagePrefsProvider: @Sendable () async -> LanguagePreferences
   private let notices: AppNoticeStore
-  private let decoder = JSONDecoder()
 
   private var cachedRemainingMc: Int?
   private var cachedGrantedMc: Int?
@@ -102,34 +102,24 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
   }
 
   private func refreshAccountSnapshot() async -> AccountQuotaSnapshot {
-    let token = await sessionStore.currentAccessToken()
-    let region = await sessionStore.currentRegion()
-    guard !token.isEmpty else {
+    guard
+      let client = await makeConvergedAPIClient(
+        config: config, transport: transport, sessionStore: sessionStore)
+    else {
       return AccountQuotaSnapshot(
         remainingMc: cachedRemainingMc ?? Int.max,
         grantedMc: cachedGrantedMc ?? Int.max,
         tier: cachedTier)
     }
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(
-      ConvergedApiRoute.accountMe.relativePath)
-    let headers = [
-      "Authorization": "Bearer \(token)",
-      "Accept": "application/json",
-      "X-Region-Code": region.rawValue,
-    ]
-    if let (status, data) = try? await transport.fetchData(
-      url: url, method: "GET", headers: headers, body: nil),
-      status == 200,
-      let decoded = try? decoder.decode(BffAccountMeWire.self, from: data)
-    {
+    if case .ok(let success) = try? await client.accountMe(), let decoded = try? success.body.json {
       let remainingMc = max(0, decoded.account.remainingMc)
       let grantedMc = max(0, decoded.account.grantedMc)
+      let tier = decoded.account.domainTier
       cachedRemainingMc = remainingMc
       cachedGrantedMc = grantedMc
-      cachedTier = decoded.account.tier
-      await sessionStore.updateTier(decoded.account.tier)
-      return AccountQuotaSnapshot(
-        remainingMc: remainingMc, grantedMc: grantedMc, tier: decoded.account.tier)
+      cachedTier = tier
+      await sessionStore.updateTier(tier)
+      return AccountQuotaSnapshot(remainingMc: remainingMc, grantedMc: grantedMc, tier: tier)
     }
     return AccountQuotaSnapshot(
       remainingMc: cachedRemainingMc ?? Int.max,

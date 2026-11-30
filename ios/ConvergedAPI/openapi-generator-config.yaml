@@ -1,0 +1,7 @@
+# swift-openapi-generator configuration (D-I). The input openapi.json is written by `pnpm contracts:gen`
+# (packages/contracts/src/ios-openapi.ts): only migrated operations, no additionalProperties: false.
+generate:
+  - types
+  - client
+accessModifier: public
+namingStrategy: idiomatic

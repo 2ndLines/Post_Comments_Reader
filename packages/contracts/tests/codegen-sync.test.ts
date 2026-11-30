@@ -33,6 +33,7 @@ import {
   WEBHOOK_API_ROUTES,
   generateAllContractArtifacts,
 } from "../src/index.ts";
+import { IOS_GENERATED_OPERATION_IDS } from "../src/ios-openapi.ts";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(THIS_DIR, "../../..");
@@ -579,6 +580,21 @@ describe("@pcr/contracts codegen synchronization", () => {
       const expected = Array.from(route.path.matchAll(/:([A-Za-z0-9_]+)/g), (m) => m[1]).sort();
       expect(declared).toEqual(expected);
     }
+  });
+
+  it("hands the iOS generator a subset it can decode leniently and completely", () => {
+    const raw = fs.readFileSync(path.resolve(REPO_ROOT, "ios/ConvergedAPI/openapi.json"), "utf8");
+    // swift-openapi-generator skips `{ type: "null" }` (dropping the property) and rejects unknown
+    // keys when `additionalProperties: false`; the iOS copy must contain neither.
+    expect(raw).not.toMatch(/"type": "null"/);
+    expect(raw).not.toMatch(/"additionalProperties": false/);
+    const document = JSON.parse(raw) as {
+      paths: Record<string, Record<string, { operationId: string }>>;
+    };
+    const operationIds = Object.values(document.paths).flatMap((item) =>
+      Object.values(item).map((operation) => operation.operationId),
+    );
+    expect(operationIds.sort()).toEqual([...IOS_GENERATED_OPERATION_IDS].sort());
   });
 
   it("keeps nullable component references nullable (anyOf with null, never allOf)", () => {

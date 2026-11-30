@@ -425,9 +425,11 @@ D1 默认方案下由 xcconfig 固定。登录请求带 `storefront`（StoreKit 
 | HMAC v3 签名 | 注册表中 `hmacRequired` 的路由（如 `streams_orchestrate`、`account_subscription_sync`、`account_erasure`）由 `App/AudioEngine/RequestHmacSigner.swift` 写入 `X-Timestamp`、`X-Nonce`、`X-Device-Attest`、`X-Payload-HMAC` |
 | 错误映射 | HTTP 404 / 405 统一映射为 `endpointMismatch`（`ios/AGENTS.md` §3） |
 
-**目标（D-I，阶段 2 起）**：swift-openapi-generator 生成的 `Client` 使用 `URLSessionTransport`（保留证书锁定），上表各环节改为中间件：鉴权与单飞刷新、区域头、HMAC v3 签名、错误映射。早期设计中针对 `POST /jobs` 的 `AttestMiddleware`、`IdempotencyMiddleware` 在现行契约中没有对应路由，不再沿用；App Attest 结果经 `X-Device-Attest` 随签名请求发送。
+**已接入生成客户端的接口（D-I 阶段 2，2026-11-29）**：`account_me`、`feed_recommended`、`feed_post_canonical`、`account_post_canonical`。生成代码位于 `ConvergedAPI` 框架（仅两个主程序链接，分享扩展不链接），由 swift-openapi-generator 构建插件根据 `ios/ConvergedAPI/openapi.json`（`pnpm contracts:gen` 生成的子集）生成。传输层是包装现有 `StreamingHttpTransport.fetchData` 的 `ClientTransport`，因此证书锁定与测试替身不变；鉴权与区域头由 `SessionHeadersMiddleware` 添加；生成类型只在 `AppShell/Services/ConvergedAPIMapping.swift` 中映射为领域模型，帖子摘要校验（`CanonicalSpecV2`）保留在映射中。
 
-### 8.3 `SseStreamingOrchestrationClient`（原 `SseStreamingOrchestrationClient`，SSE，D-B）
+**目标（后续批次）**：其余接口逐域迁移，上表各环节改为中间件：单飞刷新、HMAC v3 签名、错误映射。早期设计中针对 `POST /jobs` 的 `AttestMiddleware`、`IdempotencyMiddleware` 在现行契约中没有对应路由，不再沿用；App Attest 结果经 `X-Device-Attest` 随签名请求发送。
+
+### 8.3 `SseStreamingOrchestrationClient`（原 `JobStreamClient`，SSE，D-B）
 
 原 WebSocket 状态机已由 [06 §5](06-tech-stack-and-architecture.md#5-待决策项) D-B 取代。现行机制：
 

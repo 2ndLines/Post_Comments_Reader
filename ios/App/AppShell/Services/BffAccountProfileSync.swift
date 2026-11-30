@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 
@@ -8,7 +9,6 @@ actor BffAccountProfileSync {
   private let sessionStore: BffSessionStore
   private let playbackEngine: PlaybackEngine?
   private let encoder = JSONEncoder()
-  private let decoder = JSONDecoder()
 
   init(
     config: BffRuntimeConfig,
@@ -23,21 +23,11 @@ actor BffAccountProfileSync {
   }
 
   func fetchRemoteProfile() async -> RemoteAccountProfileSnapshot? {
-    let token = await sessionStore.currentAccessToken()
-    let region = await sessionStore.currentRegion()
-    guard !token.isEmpty else { return nil }
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(
-      ConvergedApiRoute.accountMe.relativePath)
-    let headers = [
-      "Authorization": "Bearer \(token)",
-      "Accept": "application/json",
-      "X-Region-Code": region.rawValue,
-    ]
     guard
-      let (status, data) = try? await transport.fetchData(
-        url: url, method: "GET", headers: headers, body: nil),
-      status == 200,
-      let decoded = try? decoder.decode(BffAccountMeFullWire.self, from: data)
+      let client = await makeConvergedAPIClient(
+        config: config, transport: transport, sessionStore: sessionStore),
+      case .ok(let success) = try? await client.accountMe(),
+      let decoded = try? success.body.json
     else {
       return nil
     }
@@ -95,15 +85,15 @@ actor BffAccountProfileSync {
     )
   }
 
-  private func applyDecodedProfile(_ decoded: BffAccountMeFullWire) async
+  private func applyDecodedProfile(_ decoded: Components.Schemas.AccountMeResponse) async
     -> RemoteAccountProfileSnapshot
   {
     let existing = await sessionStore.loadSession()
     let remainingMc = max(0, decoded.account.remainingMc)
     let summary = AccountSummary(
       displayName: decoded.account.displayName,
-      homeRegion: decoded.account.homeRegion,
-      tier: decoded.account.tier,
+      homeRegion: decoded.account.domainHomeRegion,
+      tier: decoded.account.domainTier,
       signInMethod: existing?.signInMethod ?? .email,
       accountIdentifier: existing?.accountIdentifier,
       remainingMc: remainingMc,
@@ -116,20 +106,19 @@ actor BffAccountProfileSync {
       remainingMc: remainingMc,
       supportCode: summary.supportCode
     )
-    if let langWire = decoded.iosPrefs?.languagePrefs, let playbackEngine {
-      await playbackEngine.configureLanguagePreferences(langWire.toAudioLanguagePreferences())
+    let languageWire = decoded.iosPrefs?.languagePrefs?.remoteWire
+    if let languageWire, let playbackEngine {
+      await playbackEngine.configureLanguagePreferences(languageWire.toAudioLanguagePreferences())
     }
     return RemoteAccountProfileSnapshot(
       summary: summary,
       remainingMc: remainingMc,
       remainingQuotaPct: decoded.account.resolvedRemainingQuotaPct,
-      quotaResetAtEpochMs: decoded.account.quotaResetAtEpochMs,
+      quotaResetAtEpochMs: decoded.account.quotaResetAtEpochMs.map(Int64.init),
       quotaReferenceRates: decoded.quotaReferenceRates?.map { $0.toDisplay() } ?? [],
-      targetLanguageCode: decoded.iosPrefs?.languagePrefs?.targetLang,
-      passthroughLanguageCodes: decoded.iosPrefs?.languagePrefs.map { Set($0.passthroughLangs) },
-      perPostOverride: decoded.iosPrefs?.languagePrefs.flatMap {
-        PerPostOverride(rawValue: $0.perPostOverride)
-      },
+      targetLanguageCode: languageWire?.targetLang,
+      passthroughLanguageCodes: languageWire.map { Set($0.passthroughLangs) },
+      perPostOverride: languageWire.flatMap { PerPostOverride(rawValue: $0.perPostOverride) },
       directorPreferences: decoded.iosPrefs?.directorPrefs?.toDirectorPreferences()
     )
   }

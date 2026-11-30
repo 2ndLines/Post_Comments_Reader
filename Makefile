@@ -128,6 +128,7 @@ test-ios-ui: generate-ios
 		-scheme PostCommentsReaderUITests \
 		-destination "platform=iOS Simulator,name=$(IOS_SIM_NAME)" \
 		-derivedDataPath DerivedData \
+		-skipPackagePluginValidation \
 		CODE_SIGNING_ALLOWED=NO \
 		-quiet
 
@@ -141,6 +142,7 @@ coverage-ios: generate-ios
 		-scheme PostCommentsReaderCN \
 		-destination "platform=iOS Simulator,name=$(IOS_SIM_NAME)" \
 		-derivedDataPath DerivedData \
+		-skipPackagePluginValidation \
 		-enableCodeCoverage YES \
 		-resultBundlePath build/coverage/cn.xcresult \
 		CODE_SIGNING_ALLOWED=NO \

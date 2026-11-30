@@ -1,0 +1,777 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Post&Comments Reader Converged Full-Stack Contracts",
+    "version": "3.0.0",
+    "description": "Generated deterministically from @pcr/contracts Zod schemas. Prohibits free-text prompts in client contracts and enforces physical unit suffixes."
+  },
+  "paths": {
+    "/v3/account/me": {
+      "get": {
+        "operationId": "account_me",
+        "summary": "Get authenticated client account summary and synced preferences",
+        "x-pcr-hmac-required": false,
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountMeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/account/posts/{postId}/canonical": {
+      "get": {
+        "operationId": "account_post_canonical",
+        "summary": "Fetch canonical post payload for an account library post",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "postId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientCanonicalPost"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/feed/recommended": {
+      "get": {
+        "operationId": "feed_recommended",
+        "summary": "List regional recommended feed posts without counts or rankings",
+        "x-pcr-hmac-required": false,
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPostsListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v3/feed/posts/{postId}/canonical": {
+      "get": {
+        "operationId": "feed_post_canonical",
+        "summary": "Fetch canonical post payload for a recommended feed post",
+        "x-pcr-hmac-required": false,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "postId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientCanonicalPost"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "RegionCode": {
+        "type": "string",
+        "enum": [
+          "CN-Region",
+          "Global-Region"
+        ]
+      },
+      "TierCode": {
+        "type": "string",
+        "enum": [
+          "FREE",
+          "PLUS",
+          "PRO"
+        ]
+      },
+      "CacheDomain": {
+        "type": "string",
+        "enum": [
+          "PUBLIC",
+          "PRIVATE"
+        ]
+      },
+      "DensityTier": {
+        "type": "string",
+        "enum": [
+          "BRIEF",
+          "STANDARD",
+          "DEEP"
+        ]
+      },
+      "PlaybackStyle": {
+        "type": "string",
+        "enum": [
+          "SOLO_RADIO",
+          "ROUNDTABLE",
+          "FIRESIDE",
+          "RAPID_FIRE",
+          "CROWDSOURCED_LIST"
+        ]
+      },
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "AUTH_UNAUTHENTICATED",
+          "AUTH_REVOKED",
+          "REGION_MISMATCH",
+          "QUOTA_EXHAUSTED",
+          "TIER_UPGRADE_REQUIRED",
+          "DAILY_FUP_EXCEEDED",
+          "REVISION_CONFLICT",
+          "PRIVATE_CACHE_FORBIDDEN",
+          "SERVER_TTS_UNAVAILABLE_FALLBACK",
+          "INTEGRITY_HASH_MISMATCH",
+          "INVALID_PAYLOAD",
+          "RESOURCE_NOT_FOUND",
+          "ADMIN_UNAUTHENTICATED",
+          "ADMIN_REAUTH_REQUIRED",
+          "ADMIN_SESSION_IDLE_EXPIRED",
+          "ADMIN_REGION_MISMATCH",
+          "ADMIN_RBAC_FORBIDDEN",
+          "MAKER_CHECKER_VIOLATION",
+          "COMPENSATION_CAP_EXCEEDED",
+          "EXPORT_LIMIT_EXCEEDED",
+          "EXACT_CREDENTIAL_REQUIRED",
+          "CONFIG_SIGNATURE_INVALID",
+          "GATE_ATTESTATION_INVALID",
+          "FLAG_DURATION_EXCEEDED",
+          "BUDGET_LIMIT_EXCEEDED",
+          "STAGING_MUTATION_FORBIDDEN",
+          "PRODUCTION_RUNNER_FORBIDDEN",
+          "INVALID_EMAIL",
+          "INVALID_EMAIL_CODE",
+          "EMAIL_CODE_EXPIRED",
+          "AUTH_RATE_LIMITED",
+          "INVALID_CREDENTIALS",
+          "SERVICE_UNAVAILABLE",
+          "CLIENT_UPGRADE_REQUIRED",
+          "SERVICE_MAINTENANCE",
+          "CROSS_LANG_DISABLED",
+          "DATA_EXPORT_IN_PROGRESS",
+          "COMPLAINT_NOT_SUPPORTED_IN_REGION"
+        ]
+      },
+      "TargetLanguageCode": {
+        "type": "string",
+        "enum": [
+          "zh-CN",
+          "zh-TW",
+          "en-US",
+          "en-GB",
+          "ja-JP",
+          "ko-KR",
+          "es-ES",
+          "fr-FR",
+          "de-DE",
+          "pt-BR",
+          "it-IT",
+          "ru-RU",
+          "id-ID",
+          "th-TH",
+          "vi-VN",
+          "ar-SA"
+        ]
+      },
+      "PerPostOverride": {
+        "type": "string",
+        "enum": [
+          "AUTO",
+          "TRANSLATED_ONLY",
+          "ORIGINAL_AUDIO"
+        ]
+      },
+      "UnitKind": {
+        "type": "string",
+        "enum": [
+          "POST_BODY",
+          "VIDEO_TRANSCRIPT",
+          "COMMENT"
+        ]
+      },
+      "MediaOnlyType": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "IMAGE"
+        ]
+      },
+      "VideoChapterMode": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "SKIP_BGM",
+          "NATIVE_TRACK",
+          "LOCAL_ASR_TRANSLATE"
+        ]
+      },
+      "Sha256Hex": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "error_code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "trace_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "error_code",
+          "message",
+          "trace_id"
+        ]
+      },
+      "VideoChapterDescriptor": {
+        "type": "object",
+        "properties": {
+          "has_video": {
+            "type": "boolean"
+          },
+          "video_chapter_mode": {
+            "$ref": "#/components/schemas/VideoChapterMode"
+          },
+          "detected_audio_lang": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 2,
+            "maxLength": 16
+          }
+        },
+        "required": [
+          "has_video",
+          "video_chapter_mode",
+          "detected_audio_lang"
+        ]
+      },
+      "CanonicalUnit": {
+        "type": "object",
+        "properties": {
+          "unit_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "unit_kind": {
+            "$ref": "#/components/schemas/UnitKind"
+          },
+          "author_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "is_anonymous": {
+            "type": "boolean"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "dom_confidence": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "lineage_degraded": {
+            "type": "boolean"
+          },
+          "media_only_type": {
+            "$ref": "#/components/schemas/MediaOnlyType"
+          },
+          "upvotes": {
+            "type": "integer"
+          },
+          "published_offset_hours": {
+            "type": "number",
+            "minimum": 0
+          },
+          "clean_text": {
+            "type": "string",
+            "maxLength": 32768
+          },
+          "text_sha256": {
+            "$ref": "#/components/schemas/Sha256Hex"
+          }
+        },
+        "required": [
+          "unit_id",
+          "unit_kind",
+          "author_id",
+          "is_anonymous",
+          "parent_id",
+          "lineage_degraded",
+          "media_only_type",
+          "upvotes",
+          "published_offset_hours",
+          "clean_text",
+          "text_sha256"
+        ]
+      },
+      "LanguagePrefs": {
+        "type": "object",
+        "properties": {
+          "target_lang": {
+            "$ref": "#/components/schemas/TargetLanguageCode"
+          },
+          "passthrough_langs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TargetLanguageCode"
+            },
+            "maxItems": 16
+          },
+          "per_post_override": {
+            "$ref": "#/components/schemas/PerPostOverride"
+          }
+        },
+        "required": [
+          "target_lang",
+          "passthrough_langs",
+          "per_post_override"
+        ]
+      },
+      "DirectorPrefs": {
+        "type": "object",
+        "properties": {
+          "playback_style": {
+            "$ref": "#/components/schemas/PlaybackStyle"
+          },
+          "density_tier": {
+            "$ref": "#/components/schemas/DensityTier"
+          },
+          "op_must_read": {
+            "type": "boolean"
+          },
+          "pitfall_boost": {
+            "type": "boolean"
+          },
+          "filter_low_info": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "playback_style",
+          "density_tier",
+          "op_must_read",
+          "pitfall_boost",
+          "filter_low_info"
+        ]
+      },
+      "ClientAccountSummary": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "support_code": {
+            "type": "string",
+            "minLength": 6,
+            "maxLength": 64
+          },
+          "display_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "home_region": {
+            "$ref": "#/components/schemas/RegionCode"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/TierCode"
+          },
+          "remaining_mc": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "granted_mc": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "remaining_quota_pct": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "quota_reset_at_epoch_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "account_id",
+          "display_name",
+          "home_region",
+          "tier",
+          "remaining_mc",
+          "granted_mc"
+        ]
+      },
+      "ClientIosPrefs": {
+        "type": "object",
+        "properties": {
+          "language_prefs": {
+            "$ref": "#/components/schemas/LanguagePrefs"
+          },
+          "director_prefs": {
+            "$ref": "#/components/schemas/DirectorPrefs"
+          }
+        },
+        "required": []
+      },
+      "AccountMeResponse": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ClientAccountSummary"
+          },
+          "ios_prefs": {
+            "$ref": "#/components/schemas/ClientIosPrefs"
+          },
+          "quota_reference_rates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuotaReferenceRateItem"
+            }
+          }
+        },
+        "required": [
+          "account"
+        ]
+      },
+      "QuotaReferenceRateItem": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "TEXT_GENERATION",
+              "TRANSLATION",
+              "TTS",
+              "NEURAL_TTS"
+            ]
+          },
+          "points_per_unit": {
+            "type": "number",
+            "minimum": 0
+          },
+          "unit_key": {
+            "type": "string",
+            "enum": [
+              "PER_AUDIO_MIN",
+              "PER_1K_CHARS",
+              "PER_POST"
+            ]
+          }
+        },
+        "required": [
+          "category",
+          "points_per_unit",
+          "unit_key"
+        ]
+      },
+      "FeedMediaKind": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "IMAGE",
+          "VIDEO"
+        ]
+      },
+      "FeedPostCard": {
+        "type": "object",
+        "properties": {
+          "post_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "source_domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "source_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "format": "uri"
+          },
+          "excerpt": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "media_kind": {
+            "$ref": "#/components/schemas/FeedMediaKind"
+          },
+          "is_sample": {
+            "type": "boolean"
+          },
+          "is_favorite": {
+            "type": "boolean"
+          },
+          "estimated_duration_sec": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          }
+        },
+        "required": [
+          "post_id",
+          "title",
+          "source_domain",
+          "source_url",
+          "excerpt",
+          "media_kind",
+          "is_sample",
+          "is_favorite"
+        ]
+      },
+      "FeedPostsListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedPostCard"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ClientCanonicalPost": {
+        "type": "object",
+        "properties": {
+          "post_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "source_url": {
+            "type": "string",
+            "maxLength": 2048,
+            "format": "uri"
+          },
+          "source_domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "client_cache_domain": {
+            "$ref": "#/components/schemas/CacheDomain"
+          },
+          "detected_source_lang": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 2,
+            "maxLength": 16
+          },
+          "video_chapter": {
+            "$ref": "#/components/schemas/VideoChapterDescriptor"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CanonicalUnit"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "post_id",
+          "source_url",
+          "source_domain",
+          "client_cache_domain",
+          "detected_source_lang",
+          "video_chapter",
+          "units"
+        ]
+      }
+    }
+  }
+}

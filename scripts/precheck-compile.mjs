@@ -157,6 +157,7 @@ if (hasIos && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
         'xcodebuild',
         [
           'build-for-testing',
+          '-skipPackagePluginValidation',
           '-project',
           'PostCommentsReader.xcodeproj',
           '-scheme',

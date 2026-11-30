@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 
@@ -58,17 +59,11 @@ extension BffPostLibrary {
     if let local = try? await postStore.loadPost(postId: postId) {
       return local
     }
-    if let remote = try await fetchRemoteCanonicalPost(
-      relativePath: ConvergedApiRoute.feedPostCanonical.relativePath(
-        substituting: ["postId": postId])
-    ) {
+    if let remote = try await fetchRemoteCanonicalPost(postId: postId, source: .feed) {
       try await postStore.savePost(remote, nowEpochMs: epochMsProvider())
       return remote
     }
-    if let accountPost = try await fetchRemoteCanonicalPost(
-      relativePath: ConvergedApiRoute.accountPostCanonical.relativePath(
-        substituting: ["postId": postId])
-    ) {
+    if let accountPost = try await fetchRemoteCanonicalPost(postId: postId, source: .account) {
       try await postStore.savePost(accountPost, nowEpochMs: epochMsProvider())
       return accountPost
     }
@@ -122,26 +117,17 @@ extension BffPostLibrary {
     await loadPersistedStateIfNeeded()
     guard !hasFetchedRemoteFeed else { return }
     hasFetchedRemoteFeed = true
-    let token = await sessionStore.currentAccessToken()
-    let region = await sessionStore.currentRegion()
-    guard !token.isEmpty else {
+    guard
+      let client = await makeConvergedAPIClient(
+        config: config, transport: transport, sessionStore: sessionStore)
+    else {
       if recommendedCards.isEmpty { recommendedCards = StubPostLibrary.defaultRecommended }
       return
     }
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(
-      ConvergedApiRoute.feedRecommended.relativePath)
-    let headers = [
-      "Authorization": "Bearer \(token)",
-      "Accept": "application/json",
-      "X-Region-Code": region.rawValue,
-    ]
-    if let (status, data) = try? await transport.fetchData(
-      url: url, method: "GET", headers: headers, body: nil),
-      status == 200,
-      let response = try? decoder.decode(BffRecommendedFeedResponseWire.self, from: data),
-      !response.items.isEmpty
+    if case .ok(let success) = try? await client.feedRecommended(),
+      let items = try? success.body.json.items, !items.isEmpty
     {
-      recommendedCards = response.items.map { item in
+      recommendedCards = items.map { item in
         item.toPostCardModel(isFavoriteOverride: favoritePostIds.contains(item.postId))
       }
       await persistState()
@@ -153,28 +139,30 @@ extension BffPostLibrary {
     }
   }
 
-  private func fetchRemoteCanonicalPost(relativePath: String) async throws -> CanonicalPost? {
-    let token = await sessionStore.currentAccessToken()
-    guard !token.isEmpty else { return nil }
-    let region = await sessionStore.currentRegion()
-    let url = config.makeRouter(for: region).baseURL().appendingPathComponent(relativePath)
-    let headers = [
-      "Authorization": "Bearer \(token)",
-      "Accept": "application/json",
-      "X-Region-Code": region.rawValue,
-    ]
-    let (status, data) = try await transport.fetchData(
-      url: url, method: "GET", headers: headers, body: nil)
-    guard status == 200 else { return nil }
-    let wire = try decoder.decode(BffCanonicalPostWire.self, from: data)
-    for unit in wire.units {
-      let expected = CanonicalSpecV2.computeUnitHashV2(
-        unitId: unit.unitId, authorId: unit.authorId, cleanText: unit.cleanText)
-      if expected.lowercased() != unit.textSha256.lowercased() {
-        throw AudioEngineError.integrityViolation(postId: wire.postId, unitId: unit.unitId)
-      }
+  enum CanonicalPostSource { case feed, account }
+
+  /// `nil` when signed out or the server has no such post; throws on transport, decoding or digest
+  /// failures, as before the migration to the generated client.
+  private func fetchRemoteCanonicalPost(postId: String, source: CanonicalPostSource)
+    async throws -> CanonicalPost?
+  {
+    guard
+      let client = await makeConvergedAPIClient(
+        config: config, transport: transport, sessionStore: sessionStore)
+    else { return nil }
+    let post: Components.Schemas.ClientCanonicalPost
+    switch source {
+    case .feed:
+      guard case .ok(let success) = try await client.feedPostCanonical(path: .init(postId: postId))
+      else { return nil }
+      post = try success.body.json
+    case .account:
+      guard
+        case .ok(let success) = try await client.accountPostCanonical(path: .init(postId: postId))
+      else { return nil }
+      post = try success.body.json
     }
-    return wire.toCanonicalPost()
+    return try post.toVerifiedCanonicalPost()
   }
 
   private static func offlineFallbackSamplePost(for postId: String) -> CanonicalPost? {

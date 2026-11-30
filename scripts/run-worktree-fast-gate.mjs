@@ -193,6 +193,7 @@ if (checks.has('ios-compile-only') && fs.existsSync(path.join(ROOT, 'ios/project
       'xcodebuild',
       [
         'build-for-testing',
+        '-skipPackagePluginValidation',
         '-project',
         'PostCommentsReader.xcodeproj',
         '-scheme',

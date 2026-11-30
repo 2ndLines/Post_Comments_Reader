@@ -24,6 +24,16 @@ packages:
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk.git
     from: 13.2.0
+  swift-openapi-generator:
+    url: https://github.com/apple/swift-openapi-generator.git
+    exactVersion: 1.14.4
+  swift-openapi-runtime:
+    url: https://github.com/apple/swift-openapi-runtime.git
+    exactVersion: 1.13.4
+  # Already a transitive dependency of swift-openapi-runtime; declared so ConvergedAPI can import HTTPTypes.
+  swift-http-types:
+    url: https://github.com/apple/swift-http-types.git
+    exactVersion: 1.8.0
 
 targets:
   SharedKit:
@@ -34,6 +44,26 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.SharedKit
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+
+  # Generated OpenAPI client and types (D-I). Only the two app targets link it; the Share Extension does not.
+  ConvergedAPI:
+    type: framework
+    platform: iOS
+    sources:
+      - path: ConvergedAPI
+    dependencies:
+      - package: swift-openapi-runtime
+        product: OpenAPIRuntime
+      - package: swift-http-types
+        product: HTTPTypes
+    buildToolPlugins:
+      - plugin: OpenAPIGenerator
+        package: swift-openapi-generator
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.ConvergedAPI
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
 
@@ -143,6 +173,7 @@ targets:
       - target: SharedKit
       - target: ShareExtensionCore
       - target: IngestKit
+      - target: ConvergedAPI
       - target: PostCommentsShareExtensionCN
     entitlements:
       path: App/PostCommentsReader.entitlements
@@ -199,6 +230,7 @@ targets:
       - target: SharedKit
       - target: ShareExtensionCore
       - target: IngestKit
+      - target: ConvergedAPI
       - target: PostCommentsShareExtensionIntl
       - package: Firebase
         product: FirebaseCore
@@ -304,6 +336,10 @@ targets:
     platform: iOS
     sources:
       - path: Tests/FeaturesTests
+      # Server-generated shared contract fixtures (packages/contracts/fixtures), bundled as fixtures/*.json.
+      - path: ../packages/contracts/fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: SharedKit
       - target: PostCommentsReaderCN
@@ -365,6 +401,10 @@ targets:
     platform: iOS
     sources:
       - path: Tests/FeaturesTests
+      # Server-generated shared contract fixtures (packages/contracts/fixtures), bundled as fixtures/*.json.
+      - path: ../packages/contracts/fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: SharedKit
       - target: PostCommentsReaderIntl

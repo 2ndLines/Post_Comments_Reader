@@ -63,6 +63,7 @@ import {
   UtteranceKindSchema,
   VideoChapterModeSchema,
 } from "./common.ts";
+import { generateIosOpenApiDocument } from "./ios-openapi.ts";
 import { generateContractJsonSchemas } from "./json-schema.ts";
 import {
   ALL_CONTRACT_ROUTES,
@@ -154,6 +155,8 @@ export interface GeneratedContractArtifacts {
   readonly swiftRoutesSource: string;
   /** `contracts/*.schema.json` files keyed by repository-relative path (D-J). */
   readonly jsonSchemas: ReadonlyMap<string, string>;
+  /** OpenAPI subset consumed by the iOS client generator (D-I). */
+  readonly iosOpenApiJson: string;
 }
 
 const COMPONENT_SCHEMA_ENTRIES: readonly (readonly [string, AnyZodSchema])[] = [
@@ -464,5 +467,6 @@ export function generateAllContractArtifacts(): GeneratedContractArtifacts {
     swiftSource: generateSwiftContractsSource(),
     swiftRoutesSource: generateSwiftApiRoutesSource(),
     jsonSchemas: generateContractJsonSchemas(),
+    iosOpenApiJson: generateIosOpenApiDocument(openApiDoc),
   };
 }

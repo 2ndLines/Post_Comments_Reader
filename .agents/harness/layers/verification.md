@@ -30,7 +30,7 @@ F5 做错而不自知；F6 声称做对。
 | `verification.contracts` | `packages/contracts`、`contracts/`、`pnpm contracts:gen` | active |
 | `verification.route-alignment` | `scripts/verify-api-route-alignment.mjs`（`make verify-api-routes`） | active |
 | `verification.golden-vectors` | `packages/canonical-spec/vectors/golden-vectors.json` + `tests/vectors.test.ts` | active |
-| `verification.contract-fixtures` | `packages/contracts/fixtures/`：服务端生成的示例请求与响应（含滑动窗口 SSE）；`fixtures.test.ts` 校验 schema 与语义，服务端 `contract-fixtures.test.ts` 校验漂移。只覆盖正常与少数错误响应，不替代 `verification.boundary-fixtures` 的边界输入集；iOS 与 Web 尚未接入 | active |
+| `verification.contract-fixtures` | `packages/contracts/fixtures/`：服务端生成的示例请求与响应（含滑动窗口 SSE）；`fixtures.test.ts` 校验 schema 与语义，服务端 `contract-fixtures.test.ts` 校验漂移。只覆盖正常与少数错误响应，不替代 `verification.boundary-fixtures` 的边界输入集；iOS 已由 `ConvergedAPIFixtureComponentTests` 接入（CN、Intl 双宿主），Web 尚未接入 | active |
 | `verification.test-guardrails` | `scripts/verify-test-guardrails.mjs` G1–G11：测试诚实性、必败用例、禁 skip/focus；基线**只减不增**，`--write-baseline` 仅限人 | active |
 | `verification.anti-false-green` | `scripts/harness/verify-anti-false-green.mjs`：服务端覆盖率下限 + 变异与故障注入金丝雀 | active |
 | `verification.gate-runner` | `scripts/harness/run-gate.mjs`：`--suite <模块>` 增量、`--suite all` 全量 | active |

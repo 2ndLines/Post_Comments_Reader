@@ -77,6 +77,7 @@ if needs_build_for_app "${CN_APP}"; then
       -scheme PostCommentsReaderCN \
       -destination "generic/platform=iOS Simulator" \
       -derivedDataPath DerivedData \
+      -skipPackagePluginValidation \
       CODE_SIGNING_ALLOWED=NO \
       -quiet
   )
@@ -91,6 +92,7 @@ if needs_build_for_app "${INTL_APP}"; then
       -scheme PostCommentsReaderIntl \
       -destination "generic/platform=iOS Simulator" \
       -derivedDataPath DerivedData \
+      -skipPackagePluginValidation \
       CODE_SIGNING_ALLOWED=NO \
       -quiet
   )

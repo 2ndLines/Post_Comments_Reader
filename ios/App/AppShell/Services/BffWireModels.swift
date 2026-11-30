@@ -152,10 +152,6 @@ struct BffAuthOutcomeWire: Decodable, Sendable {
   }
 #endif
 
-struct BffAccountMeWire: Decodable, Sendable {
-  let account: BffAccountSummaryWire
-}
-
 struct BffErrorWire: Decodable, Sendable {
   let errorCode: String
   let message: String?
@@ -165,76 +161,5 @@ struct BffErrorWire: Decodable, Sendable {
     case errorCode = "error_code"
     case message
     case traceId = "trace_id"
-  }
-}
-
-struct BffRecommendedFeedResponseWire: Decodable, Sendable {
-  let items: [BffRecommendedFeedItemWire]
-}
-
-struct BffRecommendedFeedItemWire: Decodable, Sendable {
-  let postId: String
-  let title: String
-  let sourceDomain: String
-  let sourceUrl: String
-  let excerpt: String
-  let mediaKind: PostMediaKind
-  let isSample: Bool
-  let isFavorite: Bool
-
-  enum CodingKeys: String, CodingKey {
-    case postId = "post_id"
-    case title
-    case sourceDomain = "source_domain"
-    case sourceUrl = "source_url"
-    case excerpt
-    case mediaKind = "media_kind"
-    case isSample = "is_sample"
-    case isFavorite = "is_favorite"
-  }
-
-  func toPostCardModel(isFavoriteOverride: Bool) -> PostCardModel {
-    PostCardModel(
-      postId: postId, title: title, sourceDomain: sourceDomain, sourceUrl: URL(string: sourceUrl),
-      excerpt: excerpt, mediaKind: mediaKind, isSample: isSample,
-      isFavorite: isFavoriteOverride || isFavorite)
-  }
-}
-
-struct BffCanonicalPostWire: Decodable, Sendable {
-  let postId: String
-  let sourceUrl: String
-  let sourceDomain: String
-  let clientCacheDomain: CacheDomain
-  let detectedSourceLang: String?
-  let videoChapter: VideoChapterWire
-  let units: [CanonicalUnitWire]
-
-  enum CodingKeys: String, CodingKey {
-    case postId = "post_id"
-    case sourceUrl = "source_url"
-    case sourceDomain = "source_domain"
-    case clientCacheDomain = "client_cache_domain"
-    case detectedSourceLang = "detected_source_lang"
-    case videoChapter = "video_chapter"
-    case units
-  }
-
-  func toCanonicalPost() -> CanonicalPost {
-    let mappedUnits = units.map { unit in
-      CanonicalUnit(
-        verifiedUnitId: unit.unitId, unitKind: unit.unitKind, authorId: unit.authorId,
-        isAnonymous: unit.isAnonymous, parentId: unit.parentId,
-        lineageDegraded: unit.lineageDegraded, mediaOnlyType: unit.mediaOnlyType,
-        upvotes: unit.upvotes, publishedOffsetHours: unit.publishedOffsetHours,
-        cleanText: unit.cleanText, textSha256: unit.textSha256)
-    }
-    return CanonicalPost(
-      postId: postId, sourceUrl: sourceUrl, sourceDomain: sourceDomain,
-      clientCacheDomain: clientCacheDomain, detectedSourceLang: detectedSourceLang,
-      videoChapter: VideoChapterDescriptor(
-        hasVideo: videoChapter.hasVideo, videoChapterMode: videoChapter.videoChapterMode,
-        detectedAudioLang: videoChapter.detectedAudioLang),
-      units: mappedUnits)
   }
 }

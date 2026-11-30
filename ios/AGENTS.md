@@ -17,7 +17,8 @@
 * **长度前缀指纹与双重摘要硬断言**：文本清洗与单元指纹计算严格遵循 `packages/canonical-spec/SPEC.md` 的 `computeUnitHashV2`（`uint32_be` 字节长度前缀 `SHA-256`，与黄金测试向量 `100%` 逐字节对齐）；解码播放前必须校验文本摘要与音频分片 `audio_sha256`，失配立即阻断会话。
 * **滑动窗口续拉、暂停断流与离线混音**：本地待播缓冲跌至低水位阈值时携带 `resumeCursor` 与 `controllerEpoch / demandRevision` 自动续拉下一窗口，暂停超过阈值主动断开流连接；外语离线兜底接入 `iOS 18` 原生 `TranslationSession`，本机 `AVSpeechSynthesizer.write` 输出 PCM 须汇入同一 `AVAudioEngine` 混音器对齐响度。
 * **剪贴板显式授权**：外链读取仅允许响应用户显式点击控件，严禁应用激活时静默读取 `UIPasteboard`。
-* **生成式路由常量与 v3 契约对齐**：所有端云 HTTP/SSE 路径必须严格引用契约生成的 `ConvergedApiRoute`（`ios/SharedKit/Protocols/GeneratedConvergedApiRoutes.swift`），严禁在源码或测试中手写 `/v[0-9]+/` 路径字面量；导播偏好线端键名统一为 `playback_style`，额度判断与展示统一以整数毫点（`remaining_mc` / `granted_mc`）为准；HTTP `404`/`405` 统一映射为 `SignInFailure.endpointMismatch`。
+* **生成式客户端（D-I）**：已列入 `packages/contracts/src/ios-openapi.ts` 的 `IOS_GENERATED_OPERATION_IDS` 的接口只能经 `ConvergedAPI` 生成的 `Client` 调用（`makeConvergedAPIClient`），严禁为它们手写 `*Wire` 或请求代码；生成类型只在 `AppShell/Services/ConvergedAPIMapping.swift` 映射为领域模型，不得进入 `SharedKit` 或 `AudioEngine`。命令行 `xcodebuild` 须带 `-skipPackagePluginValidation`（负责人已同意，用于构建插件）。
+* **生成式路由常量与 v3 契约对齐**：其余端云 HTTP/SSE 路径必须严格引用契约生成的 `ConvergedApiRoute`（`ios/SharedKit/Protocols/GeneratedConvergedApiRoutes.swift`），严禁在源码或测试中手写 `/v[0-9]+/` 路径字面量；导播偏好线端键名统一为 `playback_style`，额度判断与展示统一以整数毫点（`remaining_mc` / `granted_mc`）为准；HTTP `404`/`405` 统一映射为 `SignInFailure.endpointMismatch`。
 
 ## 4. 单元测试规范（Swift Testing）
 * **测试目标与双宿主**：单元测试 target 为 `SharedKitTests`、`IngestKitTests`（无宿主）、`AudioEngineTests`、`FeaturesTests`、`StoreKitTests`；除 `IngestKitTests` 外，每个以 CN App 为宿主的 target 都有同源码、以 Intl App 为宿主的 `*Intl` 孪生 target，并分别加入两个 scheme（守卫 G5）。两个 App 的 `PRODUCT_MODULE_NAME` 均为 `PostCommentsReader`，因此测试统一 `@testable import PostCommentsReader`。
