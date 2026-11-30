@@ -1,0 +1,41 @@
+{
+  "fixture_version": 1,
+  "route_id": "feed_recommended",
+  "scenario": "The regional recommended feed (no counts or rankings).",
+  "generated_by": "apps/server/tests/contract-fixtures/generator.ts",
+  "placeholders": [],
+  "request": {
+    "method": "GET",
+    "path": "/v3/feed/recommended"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "items": [
+        {
+          "post_id": "sample_global_water_filter_01",
+          "title": "Six-Month Alpine Water Filter Field Notes",
+          "source_domain": "samples.global.pcr.local",
+          "source_url": "https://samples.global.pcr.local/posts/sample_global_water_filter_01",
+          "excerpt": "Field observations on hollow-fiber flow rates in glacial silt and overnight freeze protection.",
+          "media_kind": "NONE",
+          "is_sample": true,
+          "is_favorite": false,
+          "estimated_duration_sec": 90
+        },
+        {
+          "post_id": "sample_global_espresso_02",
+          "title": "Portable Camp Espresso Durability Discussion",
+          "source_domain": "samples.global.pcr.local",
+          "source_url": "https://samples.global.pcr.local/posts/sample_global_espresso_02",
+          "excerpt": "Practical comparison of silicone gasket wear, thermal preheating, and manual grinder steps outdoors.",
+          "media_kind": "IMAGE",
+          "is_sample": true,
+          "is_favorite": false,
+          "estimated_duration_sec": 105
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "fixture_version": 1,
+  "route_id": "feed_post_canonical",
+  "scenario": "Canonical payload of the first recommended post.",
+  "generated_by": "apps/server/tests/contract-fixtures/generator.ts",
+  "placeholders": [],
+  "request": {
+    "method": "GET",
+    "path": "/v3/feed/posts/sample_global_water_filter_01/canonical"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "post_id": "sample_global_water_filter_01",
+      "source_url": "https://samples.global.pcr.local/posts/sample_global_water_filter_01",
+      "source_domain": "samples.global.pcr.local",
+      "client_cache_domain": "PUBLIC",
+      "detected_source_lang": "en-US",
+      "video_chapter": {
+        "has_video": false,
+        "video_chapter_mode": "NONE",
+        "detected_audio_lang": null
+      },
+      "units": [
+        {
+          "unit_id": "u_gl_wf_body",
+          "unit_kind": "POST_BODY",
+          "author_id": "author_gl_wf_op",
+          "is_anonymous": false,
+          "parent_id": null,
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 112,
+          "published_offset_hours": 1,
+          "clean_text": "After six months of mountain backpacking, clean stream flow stayed steady and a simple bandana prefilter doubled cartridge throughput in silty snowmelt.",
+          "text_sha256": "70a6bdb3810d9b4f6357427e5c594cf0de4b48a5dc3176def78c60ce92b124bc"
+        },
+        {
+          "unit_id": "u_gl_wf_c1",
+          "unit_kind": "COMMENT",
+          "author_id": "author_gl_wf_c1",
+          "is_anonymous": false,
+          "parent_id": "u_gl_wf_body",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 49,
+          "published_offset_hours": 2,
+          "clean_text": "Always backflush with clean water before storage and keep the wet element inside an insulated pocket whenever overnight temperatures drop below freezing.",
+          "text_sha256": "d007e8d16714eb04981af16270547a3a8f447f36dea02ab8ce71c0e22a270e39"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "fixture_version": 1,
+  "route_id": "auth_email_code_verify",
+  "scenario": "A new Global-Region account signs in with an emailed code (code shown as a placeholder).",
+  "generated_by": "apps/server/tests/contract-fixtures/generator.ts",
+  "placeholders": [
+    "SUP-FIXTURE_01",
+    "fixture_hmac_signing_key_01",
+    "pcr_at_fixture_access_token_01",
+    "usr_fixture_account_01"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/v3/auth/email-code/verify",
+    "body": {
+      "email": "fixture_reader@pcr.test",
+      "code": "000000",
+      "home_region": "Global-Region"
+    }
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "account": {
+        "account_id": "usr_fixture_account_01",
+        "support_code": "SUP-FIXTURE_01",
+        "display_name": "f***",
+        "home_region": "Global-Region",
+        "tier": "FREE",
+        "remaining_mc": 30000,
+        "granted_mc": 30000,
+        "remaining_quota_pct": 100,
+        "quota_reset_at_epoch_ms": 1764547200000
+      },
+      "session": {
+        "access_token": "pcr_at_fixture_access_token_01",
+        "home_region": "Global-Region",
+        "hmac_signing_key": "fixture_hmac_signing_key_01"
+      }
+    }
+  }
+}

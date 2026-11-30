@@ -24,6 +24,8 @@
     "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts drizzle.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "fixtures:gen": "node --no-warnings tests/contract-fixtures/cli.ts --write",
+    "fixtures:check": "node --no-warnings tests/contract-fixtures/cli.ts --check",
     "dev": "node --experimental-transform-types --no-warnings src/entry/bff.ts",
     "dev:local": "APP_ENV=local PCR_DEV_EXPOSE_EMAIL_CODE=1 PCR_ENABLE_DEBUG_PASSWORD_LOGIN=1 PCR_DEV_SEED_ACCOUNTS=1 node --experimental-transform-types --no-warnings src/entry/bff.ts",
     "test:coverage": "vitest run --coverage --coverage.provider=v8 --coverage.include=src/** --coverage.reporter=text-summary --coverage.reporter=json-summary --coverage.reporter=html"

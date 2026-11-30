@@ -1,0 +1,49 @@
+{
+  "fixture_version": 1,
+  "route_id": "account_me",
+  "scenario": "The PRO seed account reads its summary.",
+  "generated_by": "apps/server/tests/contract-fixtures/generator.ts",
+  "placeholders": [
+    "SUP-FIXTURE_02",
+    "usr_fixture_account_02"
+  ],
+  "request": {
+    "method": "GET",
+    "path": "/v3/account/me"
+  },
+  "response": {
+    "status": 200,
+    "content_type": "application/json",
+    "body": {
+      "account": {
+        "account_id": "usr_fixture_account_02",
+        "support_code": "SUP-FIXTURE_02",
+        "display_name": "t***",
+        "home_region": "Global-Region",
+        "tier": "PRO",
+        "remaining_mc": 1000000,
+        "granted_mc": 1000000,
+        "remaining_quota_pct": 100,
+        "quota_reset_at_epoch_ms": 1764547200000
+      },
+      "ios_prefs": null,
+      "quota_reference_rates": [
+        {
+          "category": "TTS",
+          "points_per_unit": 1.5,
+          "unit_key": "PER_AUDIO_MIN"
+        },
+        {
+          "category": "TRANSLATION",
+          "points_per_unit": 0.4,
+          "unit_key": "PER_1K_CHARS"
+        },
+        {
+          "category": "TEXT_GENERATION",
+          "points_per_unit": 0.3,
+          "unit_key": "PER_POST"
+        }
+      ]
+    }
+  }
+}

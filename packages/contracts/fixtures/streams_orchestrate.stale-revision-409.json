@@ -1,0 +1,263 @@
+{
+  "fixture_version": 1,
+  "route_id": "streams_orchestrate",
+  "scenario": "A request that reuses an older demand_revision is rejected.",
+  "generated_by": "apps/server/tests/contract-fixtures/generator.ts",
+  "placeholders": [
+    "trc_fixture_02",
+    "tsk_fixture_task_01"
+  ],
+  "request": {
+    "method": "POST",
+    "path": "/v3/streams/orchestrate",
+    "body": {
+      "post_id": "sample_global_water_filter_01",
+      "source_domain": "forum.example.com",
+      "client_cache_domain": "PUBLIC",
+      "language_prefs": {
+        "target_lang": "en-US",
+        "passthrough_langs": [],
+        "per_post_override": "AUTO"
+      },
+      "director_prefs": {
+        "playback_style": "SOLO_RADIO",
+        "density_tier": "DEEP",
+        "op_must_read": true,
+        "pitfall_boost": true,
+        "filter_low_info": false
+      },
+      "video_chapter": {
+        "has_video": false,
+        "video_chapter_mode": "NONE",
+        "detected_audio_lang": null
+      },
+      "controller_epoch": 1,
+      "demand_revision": 1,
+      "units": [
+        {
+          "unit_id": "u_post",
+          "unit_kind": "POST_BODY",
+          "author_id": "op_1",
+          "is_anonymous": false,
+          "parent_id": null,
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Six months of testing this filter showed steady flow and no leaks.",
+          "text_sha256": "5ef3e67aa7f5d26fc3b962d35f88aef44af0fdbd97850d9b885798e209053a0e"
+        },
+        {
+          "unit_id": "u_c1",
+          "unit_kind": "COMMENT",
+          "author_id": "c_1",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Drain the cartridge completely before freezing nights or it cracks.",
+          "text_sha256": "ea7f231889ae0540e12a29fd674c706fdefd5875236987b3c0222e36b7b5ee67"
+        },
+        {
+          "unit_id": "u_c2",
+          "unit_kind": "COMMENT",
+          "author_id": "c_2",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "A prefilter cloth in silty runoff doubled the cartridge life for me.",
+          "text_sha256": "76665e6f7843fa3a6509e3db0c824176f3fb7feedd3d66d008fcb88fceaefafc"
+        },
+        {
+          "unit_id": "u_c3",
+          "unit_kind": "COMMENT",
+          "author_id": "c_3",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Backflush with the syringe every evening to keep the flow rate up.",
+          "text_sha256": "9656084d354fc394af16e18a37f9df430e1b31e97a94977ae78bb87027501726"
+        },
+        {
+          "unit_id": "u_c4",
+          "unit_kind": "COMMENT",
+          "author_id": "c_4",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "The squeeze pouch tore after forty days, so carry a spare bottle.",
+          "text_sha256": "8ab284c2deb972ecbb334edd048440622bac3503e67a3b3628fcd704b235e562"
+        },
+        {
+          "unit_id": "u_c5",
+          "unit_kind": "COMMENT",
+          "author_id": "c_5",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Store it in a ziplock bag inside your sleeping bag when it is cold.",
+          "text_sha256": "b7599846b1943a2fcecb1d3e6c83cbdd7da2f4dd3b58c32142b90e99408fefd5"
+        },
+        {
+          "unit_id": "u_c6",
+          "unit_kind": "COMMENT",
+          "author_id": "c_6",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Flow dropped by half at altitude until I cleaned the hollow fibers.",
+          "text_sha256": "e2be9df63b15b68d3b1f4127b63305cb2dc180f91ac9840d2eb6fcd2903c5ee6"
+        },
+        {
+          "unit_id": "u_c7",
+          "unit_kind": "COMMENT",
+          "author_id": "c_7",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Mark the dirty and clean sides with tape so you never mix them up.",
+          "text_sha256": "8fbb978058a94b59bad8324baf2fcdeed776bcd3e3ebad8019a76016d592b030"
+        },
+        {
+          "unit_id": "u_c8",
+          "unit_kind": "COMMENT",
+          "author_id": "c_8",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Boil water from cattle pastures anyway, the filter skips viruses.",
+          "text_sha256": "516fd4296dadf8b2111b052dea1b705fabb12dc47d61e8b1788303af732ea171"
+        },
+        {
+          "unit_id": "u_c9",
+          "unit_kind": "COMMENT",
+          "author_id": "c_9",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Replace the O-ring yearly, mine started weeping at the threads.",
+          "text_sha256": "17b40c55700dd0364834defd2ff68d1244250b05b4a4faf6a8b1cd99e579216f"
+        },
+        {
+          "unit_id": "u_c10",
+          "unit_kind": "COMMENT",
+          "author_id": "c_10",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Gravity mode with a two litre bag is faster than squeezing by hand.",
+          "text_sha256": "4a928b2fd89f8e362121044dfee4521ba9ad4a726acde144e5e485df926a3c0a"
+        },
+        {
+          "unit_id": "u_c11",
+          "unit_kind": "COMMENT",
+          "author_id": "c_11",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Do not let it dry out with sediment inside, it never recovers fully.",
+          "text_sha256": "f3c8b6a3a80e0e15b39962b90f459ad525294c50d2475431572dbc67d10bdebc"
+        },
+        {
+          "unit_id": "u_c12",
+          "unit_kind": "COMMENT",
+          "author_id": "c_12",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Rinse with bottled water before storage to stop mould in the cap.",
+          "text_sha256": "61eef17e2162a0d73931c08179194298154b9f463536cc843338ef06ed79b464"
+        },
+        {
+          "unit_id": "u_c13",
+          "unit_kind": "COMMENT",
+          "author_id": "c_13",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "The inline adapter fits most hydration tubes with a firm push.",
+          "text_sha256": "0e2dcd6c816fefca9db230e8b974fd0adb3388f6dfd22a42aa18c9b29d2a7e7d"
+        },
+        {
+          "unit_id": "u_c14",
+          "unit_kind": "COMMENT",
+          "author_id": "c_14",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Pre-settle glacial meltwater in a pot for ten minutes before use.",
+          "text_sha256": "a87517b5115e22eb7815f8a5c5535efa613a5513d6bb908118c3cb2ff5050b3f"
+        },
+        {
+          "unit_id": "u_c15",
+          "unit_kind": "COMMENT",
+          "author_id": "c_15",
+          "is_anonymous": false,
+          "parent_id": "u_post",
+          "lineage_degraded": false,
+          "media_only_type": "NONE",
+          "upvotes": 10,
+          "published_offset_hours": 1,
+          "clean_text": "Carry purification tablets as a backup in case the filter freezes.",
+          "text_sha256": "47d6572d9d00393f25864902d2bab08f8c2d348cbb02d7bcf56c710ebc67e8f7"
+        }
+      ],
+      "resume_cursor": {
+        "ephemeral_task_id": "tsk_fixture_task_01",
+        "last_ack_utterance_seq": 12,
+        "controller_epoch": 1,
+        "demand_revision": 1
+      }
+    }
+  },
+  "response": {
+    "status": 409,
+    "content_type": "application/json",
+    "body": {
+      "error_code": "REVISION_CONFLICT",
+      "message": "Stream controller revision conflict",
+      "trace_id": "trc_fixture_02"
+    }
+  }
+}
