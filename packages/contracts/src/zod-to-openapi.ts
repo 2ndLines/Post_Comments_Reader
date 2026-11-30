@@ -1,34 +1,48 @@
 import { z } from "zod";
 
 export type OpenApiSchemaObject = Record<string, unknown>;
-export type AnyZodSchema = z.ZodType<unknown, z.ZodTypeDef, unknown>;
+/** A schema as route specs and callers see it (classic API, e.g. `safeParse`). */
+export type AnyZodSchema = z.ZodType;
 
-export interface ConversionContext {
-  readonly componentNames: ReadonlyMap<AnyZodSchema, string>;
+/** Any schema node, including the core types `unwrap()` returns; used by the converters. */
+export type ZodNode = z.core.$ZodType;
+
+/** A schema check's definition as a plain record (zod 4 keeps it at `check._zod.def`). */
+export type ZodCheckDefRecord = Readonly<Record<string, unknown>>;
+
+/** Returns the definitions of the checks attached to a schema, in declaration order. */
+export function readCheckDefs(schema: ZodNode): readonly ZodCheckDefRecord[] {
+  const checks = schema._zod.def.checks ?? [];
+  return checks.map((check) => check._zod.def as unknown as ZodCheckDefRecord);
 }
 
-function unwrapSchema(schema: AnyZodSchema): {
-  readonly inner: AnyZodSchema;
+function numberField(def: ZodCheckDefRecord, key: string): number | undefined {
+  const value = def[key];
+  return typeof value === "number" ? value : undefined;
+}
+
+export interface ConversionContext {
+  readonly componentNames: ReadonlyMap<ZodNode, string>;
+}
+
+function unwrapSchema(schema: ZodNode): {
+  readonly inner: ZodNode;
   readonly optional: boolean;
   readonly nullable: boolean;
 } {
-  let current: AnyZodSchema = schema;
+  let current: ZodNode = schema;
   let optional = false;
   let nullable = false;
 
   while (true) {
     if (current instanceof z.ZodOptional) {
       optional = true;
-      current = current._def.innerType;
+      current = current.unwrap();
       continue;
     }
     if (current instanceof z.ZodNullable) {
       nullable = true;
-      current = current._def.innerType;
-      continue;
-    }
-    if (current instanceof z.ZodEffects) {
-      current = current._def.schema;
+      current = current.unwrap();
       continue;
     }
     break;
@@ -37,17 +51,23 @@ function unwrapSchema(schema: AnyZodSchema): {
   return { inner: current, optional, nullable };
 }
 
+function applyStringFormatCheck(result: OpenApiSchemaObject, def: ZodCheckDefRecord): void {
+  if (def.format === "regex" && def.pattern instanceof RegExp) {
+    result.pattern = def.pattern.source;
+  } else if (def.format === "url") {
+    result.format = "uri";
+  }
+}
+
 function convertStringSchema(schema: z.ZodString): OpenApiSchemaObject {
   const result: OpenApiSchemaObject = { type: "string" };
-  for (const check of schema._def.checks) {
-    if (check.kind === "min") {
-      result.minLength = check.value;
-    } else if (check.kind === "max") {
-      result.maxLength = check.value;
-    } else if (check.kind === "regex") {
-      result.pattern = check.regex.source;
-    } else if (check.kind === "url") {
-      result.format = "uri";
+  for (const def of readCheckDefs(schema)) {
+    if (def.check === "min_length") {
+      result.minLength = numberField(def, "minimum");
+    } else if (def.check === "max_length") {
+      result.maxLength = numberField(def, "maximum");
+    } else if (def.check === "string_format") {
+      applyStringFormatCheck(result, def);
     }
   }
   return result;
@@ -55,22 +75,20 @@ function convertStringSchema(schema: z.ZodString): OpenApiSchemaObject {
 
 function convertNumberSchema(schema: z.ZodNumber): OpenApiSchemaObject {
   const result: OpenApiSchemaObject = { type: "number" };
-  for (const check of schema._def.checks) {
-    if (check.kind === "int") {
+  // Read explicit bound checks only: zod 4 reports safe-integer limits through `minValue`/`maxValue` for `.int()`.
+  for (const def of readCheckDefs(schema)) {
+    if (def.check === "number_format" && (def.format === "safeint" || def.format === "int32")) {
       result.type = "integer";
-    } else if (check.kind === "min") {
-      result.minimum = check.value;
-    } else if (check.kind === "max") {
-      result.maximum = check.value;
+    } else if (def.check === "greater_than") {
+      result.minimum = numberField(def, "value");
+    } else if (def.check === "less_than") {
+      result.maximum = numberField(def, "value");
     }
   }
   return result;
 }
 
-function convertObjectSchema(
-  schema: z.ZodObject<z.ZodRawShape>,
-  ctx: ConversionContext,
-): OpenApiSchemaObject {
+function convertObjectSchema(schema: z.ZodObject, ctx: ConversionContext): OpenApiSchemaObject {
   const shape = schema.shape;
   const properties: Record<string, OpenApiSchemaObject> = {};
   const required: string[] = [];
@@ -89,7 +107,7 @@ function convertObjectSchema(
 
   const out: OpenApiSchemaObject = {
     type: "object",
-    additionalProperties: schema._def.unknownKeys !== "strict",
+    additionalProperties: !(schema._zod.def.catchall instanceof z.ZodNever),
     properties,
   };
   if (required.length > 0) {
@@ -98,38 +116,33 @@ function convertObjectSchema(
   return out;
 }
 
-function convertArraySchema(
-  schema: z.ZodArray<AnyZodSchema>,
-  ctx: ConversionContext,
-): OpenApiSchemaObject {
+function convertArraySchema(schema: z.ZodArray, ctx: ConversionContext): OpenApiSchemaObject {
   const out: OpenApiSchemaObject = {
     type: "array",
     items: convertSchemaNode(schema.element, ctx, true),
   };
-  if (schema._def.minLength !== null) {
-    out.minItems = schema._def.minLength.value;
-  }
-  if (schema._def.maxLength !== null) {
-    out.maxItems = schema._def.maxLength.value;
+  for (const def of readCheckDefs(schema)) {
+    if (def.check === "min_length") {
+      out.minItems = numberField(def, "minimum");
+    } else if (def.check === "max_length") {
+      out.maxItems = numberField(def, "maximum");
+    }
   }
   return out;
 }
 
 function convertDiscriminatedUnion(
-  schema: z.ZodDiscriminatedUnion<string, z.ZodDiscriminatedUnionOption<string>[]>,
+  schema: z.ZodDiscriminatedUnion,
   ctx: ConversionContext,
 ): OpenApiSchemaObject {
   const options = schema.options.map((opt) => convertSchemaNode(opt, ctx, true));
   return {
     oneOf: options,
-    discriminator: { propertyName: schema.discriminator },
+    discriminator: { propertyName: schema._zod.def.discriminator },
   };
 }
 
-function convertPrimitiveOrComposite(
-  inner: AnyZodSchema,
-  ctx: ConversionContext,
-): OpenApiSchemaObject {
+function convertPrimitiveOrComposite(inner: ZodNode, ctx: ConversionContext): OpenApiSchemaObject {
   if (inner instanceof z.ZodString) {
     return convertStringSchema(inner);
   }
@@ -140,7 +153,7 @@ function convertPrimitiveOrComposite(
     return { type: "boolean" };
   }
   if (inner instanceof z.ZodLiteral) {
-    return { const: inner._def.value };
+    return { const: inner.value };
   }
   if (inner instanceof z.ZodEnum) {
     return { type: "string", enum: [...inner.options] };
@@ -168,7 +181,7 @@ function applyNullableWrapper(base: OpenApiSchemaObject, nullable: boolean): Ope
 }
 
 export function convertSchemaNode(
-  schema: AnyZodSchema,
+  schema: ZodNode,
   ctx: ConversionContext,
   allowRef: boolean,
 ): OpenApiSchemaObject {

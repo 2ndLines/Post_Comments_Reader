@@ -130,7 +130,7 @@ import {
   GateAttestationPayloadSchema,
   PipelineStepNameSchema,
   SignedGateAttestationSchema,
-  TestbenchBudgetLimitsBaseSchema,
+  TestbenchBudgetLimitsSchema,
   TestbenchEnvModeSchema,
   TestbenchRunKindSchema,
   TestbenchRunReportSchema,
@@ -227,7 +227,8 @@ const COMPONENT_SCHEMA_ENTRIES: readonly (readonly [string, AnyZodSchema])[] = [
   ["TestbenchRunKind", TestbenchRunKindSchema],
   ["PipelineStepName", PipelineStepNameSchema],
   ["TestbenchSuiteName", TestbenchSuiteNameSchema],
-  ["TestbenchBudgetLimits", TestbenchBudgetLimitsBaseSchema],
+  // The refined schema, not its base: zod 4 refinements are clones, and fields reference the refined one.
+  ["TestbenchBudgetLimits", TestbenchBudgetLimitsSchema],
   ["TestbenchRunRequest", TestbenchRunRequestBaseSchema],
   ["TestbenchStepTrace", TestbenchStepTraceSchema],
   ["TestbenchRunReport", TestbenchRunReportSchema],

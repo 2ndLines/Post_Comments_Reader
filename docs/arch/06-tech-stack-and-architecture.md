@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v0.6 草案（2026-11-29；v0.2：D-A、D-B 已决定；v0.3：D-C 已决定；v0.4：D-D、D-F、D-G、D-H、D-I 已决定，新增并决定 D-K；v0.5：D-E 已决定；v0.6：D-J 已决定，全部待决策项已决定；v0.7：§5.1 记录 00–05、playbook 与两份时点分析的同步结果及剩余偏差；v0.8：对齐 02 §3.1/§4.2、00 §3.1、03 §6–§7、01 §8.2 与现行代码，登记仍未对齐项；v0.9：早期任务（jobs）模型改写为现行流式会话，登记改写中发现的未实施项） |
+| 文档版本 | v0.6 草案（2026-11-29；v0.2：D-A、D-B 已决定；v0.3：D-C 已决定；v0.4：D-D、D-F、D-G、D-H、D-I 已决定，新增并决定 D-K；v0.5：D-E 已决定；v0.6：D-J 已决定，全部待决策项已决定；v0.7：§5.1 记录 00–05、playbook 与两份时点分析的同步结果及剩余偏差；v0.8：对齐 02 §3.1/§4.2、00 §3.1、03 §6–§7、01 §8.2 与现行代码，登记仍未对齐项；v0.9：早期任务（jobs）模型改写为现行流式会话，登记改写中发现的未实施项；v1.0：D-K 已实施） |
 | 状态 | **草案；§5 待决策项已全部由负责人决定（2026-11-29）**。“已决定”不等于“已实施”：实施进度见 §7，与 00–05 的同步状态见 §5.1 |
 | 读者 | 负责人；参与开发的工程师与 AI 编码代理 |
 | 本文范围 | 全栈技术选型现状、契约体系、各端分层、选型冲突与待决策项、演进路线 |
@@ -99,7 +99,7 @@
 | --- | --- | --- | --- |
 | 运行时 | Node.js，`engines >=22`，镜像 `node:22-slim`；以 `--experimental-transform-types` 直接运行 TS | Node.js 26 LTS | **已决定：Node 26 LTS**（D-E），尚未实施 |
 | Web 框架 | Hono 4.13（`@hono/node-server`） | Fastify 5 + zod 类型提供器 | **已决定：保持 Hono**（D-A） |
-| 校验 | zod 3.25，处理函数里手动 `safeParse` | zod（Fastify 类型提供器） | **已决定：升级 zod 4（D-K）+ `@hono/zod-openapi`（D-H）** |
+| 校验 | zod 4.6（D-K 已实施），处理函数里手动 `safeParse` | zod（Fastify 类型提供器） | **已决定：升级 zod 4（D-K）+ `@hono/zod-openapi`（D-H）** |
 | 客户端流式通道 | SSE（`POST /v3/streams/orchestrate`），按窗口续拉，含 `controllerEpoch` / `demandRevision` | WebSocket 任务通道 | **已决定：保持 SSE**（D-B） |
 | 接口前缀 | `/v3` | `/v1` | **已决定：保持 `/v3`**（D-F） |
 | ORM / 数据库 | Drizzle + `pg`；PostgreSQL 16 | Drizzle；PostgreSQL 18 | **已决定：PostgreSQL 18（以两区托管服务支持为前提）**（D-E），尚未实施 |
@@ -200,7 +200,7 @@ callRoute（packages/contracts，约 50 行）：方法、路径、请求和响�
 | D-H | 服务端路由注册 | **已决定（2026-11-29，负责人）：`@hono/zod-openapi`（1.x）** | 路由定义（`createRoute`）仍放在 `packages/contracts`，三个进程用 `app.openapi(route, handler)` 注册，自动校验参数与请求体。1.x 要求 `zod ^4`、`hono >=4.10.0`（项目为 4.13.22），以 D-K 为前提。**实施时须处理**：HMAC v3 签名中间件必须在 zod 解析之前读取原始请求体；SSE 接口（`/v3/streams/orchestrate`）的响应需手动处理；142 个路由按进程、按业务域分批迁移 | — |
 | D-I | iOS 网络层 | **已决定（2026-11-29，负责人）：Apple `swift-openapi-generator`** | 首批接入 3 个接口（feed、canonical、account/me），质量门槛：Swift 6 严格并发与警告即错误下编译通过、CN 包二进制隔离门禁通过、胶水代码不超过约 200 行；不达标时先修正契约导出或胶水代码，不回退到手写。引入 3 个 SPM 包（generator、runtime、urlsession）**实施前需负责人确认下载** | — |
 | D-J | `contracts/` 遗留文件 | **已决定（2026-11-29，负责人）** | 废弃的 v2 OpenAPI、proto、自称权威的管理端 YAML、两份 SQL 副本：删除；SQL 红线改为检查真正的 Drizzle 迁移；6 份 JSON Schema 改为由 zod 生成并纳入漂移检查；运行配置保留。逐文件处理见 §2.2。**实施需要签发授权**（`contracts/`、`scripts/lint-redlines.mjs` 为受保护路径） | — |
-| D-K | zod 版本 | **已决定（2026-11-29，负责人）：升级到 zod 4** | 由 D-G、D-H 引出：两个库的当前大版本都要求 `zod ^4`（支持 zod 3 的最后版本分别是 `@asteasolutions/zod-to-openapi` 7.3.4、`@hono/zod-openapi` 0.19.10，均已停止演进）。影响范围：全仓库 40 处 `from "zod"`，以及契约包中读取 zod 内部结构的代码（`zod-to-openapi.ts` 11 处，随 D-G 移除；`swift-emitter.ts` 4 处，随 D-I 逐步退役）。放在阶段 0 最先执行 | — |
+| D-K | zod 版本 | **已决定（2026-11-29，负责人）：升级到 zod 4** | 由 D-G、D-H 引出：两个库的当前大版本都要求 `zod ^4`（支持 zod 3 的最后版本分别是 `@asteasolutions/zod-to-openapi` 7.3.4、`@hono/zod-openapi` 0.19.10，均已停止演进）。影响范围：全仓库 40 处 `from "zod"`，以及契约包中读取 zod 内部结构的代码（`zod-to-openapi.ts` 11 处，随 D-G 移除；`swift-emitter.ts` 4 处，随 D-I 逐步退役）。放在阶段 0 最先执行。**已实施（2026-11-29）**：4 个包升级到 `zod ^4.6.7`，锁文件只剩一个版本；两个转换器改读 zod 4 的检查定义，生成的 OpenAPI 与 Swift 产物逐字节不变；以枚举为键的两处记录改为 `z.partialRecord`，保持原有的部分键语义 | — |
 
 ### 5.1 已决定事项的同步状态
 
@@ -264,7 +264,7 @@ callRoute（packages/contracts，约 50 行）：方法、路径、请求和响�
 
 | 阶段 | 内容 | 依赖的决策 |
 | --- | --- | --- |
-| 0 | 契约加固：① 升级 zod 4（D-K）② 换用 `@asteasolutions/zod-to-openapi`，补齐路径参数与 `x-pcr-hmac-required`（D-G）③ OpenAPI 合规门禁 ④ 共享示例数据 ⑤ `contracts/` 清理（D-J：删除 5 个文件、SQL 红线改查迁移、6 份 JSON Schema 改由 zod 生成）。基础版本升级（D-E：Node 26、PG 18、SeaweedFS）可与本阶段并行，在独立提交中完成并跑全量门禁 | 第 ⑤ 项需要签发授权；PG 18 依赖两区托管服务确认 |
+| 0 | 契约加固：① 升级 zod 4（D-K，**已完成**）② 换用 `@asteasolutions/zod-to-openapi`，补齐路径参数与 `x-pcr-hmac-required`（D-G）③ OpenAPI 合规门禁 ④ 共享示例数据 ⑤ `contracts/` 清理（D-J：删除 5 个文件、SQL 红线改查迁移、6 份 JSON Schema 改由 zod 生成）。基础版本升级（D-E：Node 26、PG 18、SeaweedFS）可与本阶段并行，在独立提交中完成并跑全量门禁 | 第 ⑤ 项需要签发授权；PG 18 依赖两区托管服务确认 |
 | 1 | Web 接口层：`callRoute`；admin-web 先行，testbench-web 跟进；把禁止路径字面量的规则扩展到 testbench-web | D-C 不影响此阶段 |
 | 2 | iOS 首批接入 Apple 生成器（3 个接口），达到 D-I 的质量门槛 | 负责人确认 SPM 下载 |
 | 3W | Web：TanStack Query → 路由 → 表单；组件测试改用共享示例数据（基于 `@pcr/ui`，D-C 已定） | — |

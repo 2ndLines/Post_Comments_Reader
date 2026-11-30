@@ -322,7 +322,7 @@ CI 每次运行 `pnpm licenses list --json` 并与允许列表比对；iOS 依�
 | `hono`、`@hono/node-server` | HTTP 框架与 Node 适配（D-A） | P2 | 已引入 | 中间件顺序见 `02-backend.md` §4.1；路由路径只取自契约注册表 |
 | `@hono/zod-openapi` 1.x | 路由类型与校验（D-H） | P2 | 已决定，未引入 | 路由定义留在 `packages/contracts`；HMAC 校验先于 zod 解析读取原始请求体；SSE 路由手工处理 |
 | `@asteasolutions/zod-to-openapi` 9.x | zod → OpenAPI（D-G） | P1 | 已决定，未引入 | 替换手写 `zod-to-openapi.ts`；依赖 zod 4（D-K） |
-| `zod` | 契约与校验 | P1 | 现为 3.x；已决定升级到 4（D-K），未实施 | 升级后统一 4.x |
+| `zod` | 契约与校验 | P1 | 已引入 4.x（D-K，2026-11-29） | 全仓库只允许一个 zod 版本；以枚举为键的 `z.record` 在 zod 4 中要求覆盖全部键，需要部分键时用 `z.partialRecord` |
 | 安全头 / CORS | `hono/secure-headers`、`hono/cors` | P2 / P9 | 建议 | `admin-api` 额外收紧 CSP；CORS 只允许本区后台域名，`bff` 不开 CORS |
 | `drizzle-orm`、`drizzle-kit` | ORM 与迁移 | P2 | 已定 | 迁移只用 `drizzle-kit generate`；已发布迁移不改；禁止把外部输入拼进 `sql.raw` |
 | `postgres` | PG 驱动 | P2 | 已定 | 每角色一个连接池，池大小写进配置；语句超时在连接参数中设置 |

@@ -23,7 +23,7 @@
     "check": "node --no-warnings src/cli.ts --check"
   },
   "dependencies": {
-    "zod": "^3.24.4"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "1.9.4",

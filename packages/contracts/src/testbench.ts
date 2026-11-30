@@ -459,7 +459,7 @@ export const GateAttestationV1PayloadSchema = z
     suite_name: TestbenchSuiteNameSchema,
     evidence_mode: EvidenceModeSchema,
     result: z.enum(["pass", "fail", "incomplete"]),
-    gates: z.record(TestbenchGateIdSchema, GateConclusionSchema),
+    gates: z.partialRecord(TestbenchGateIdSchema, GateConclusionSchema),
     waivers: z.array(AttestationWaiverItemSchema),
     report_sha256: Sha256HexSchema,
     must_fail_caught_count: z.number().int().min(0),
@@ -498,7 +498,7 @@ export const GateStatusResponseSchema = z
     overall_conclusion: z.enum(["pass", "fail", "incomplete"]),
     release_allowed: z.boolean(),
     enabled_regions: z.array(RegionCodeSchema),
-    attestations_by_region: z.record(
+    attestations_by_region: z.partialRecord(
       RegionCodeSchema,
       SignedGateAttestationV1RecordSchema.nullable(),
     ),

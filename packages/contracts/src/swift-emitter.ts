@@ -22,20 +22,20 @@ import {
   UtteranceReadyEventSchema,
   WindowPausedEventSchema,
 } from "./streams.ts";
-import type { AnyZodSchema } from "./zod-to-openapi.ts";
+import { type ZodNode, readCheckDefs } from "./zod-to-openapi.ts";
 
 interface SwiftEnumSpec {
   readonly name: string;
-  readonly schema: z.ZodEnum<[string, ...string[]]>;
+  readonly schema: z.ZodEnum;
 }
 
 interface SwiftStructSpec {
   readonly name: string;
-  readonly schema: z.ZodObject<z.ZodRawShape>;
+  readonly schema: z.ZodObject;
   readonly emitPublicInit: boolean;
 }
 
-const SWIFT_TYPE_BY_SCHEMA = new Map<AnyZodSchema, string>([
+const SWIFT_TYPE_BY_SCHEMA = new Map<ZodNode, string>([
   [RegionCodeSchema, "ConvergedRegionCode"],
   [TierCodeSchema, "ConvergedTierCode"],
   [CacheDomainSchema, "ConvergedCacheDomain"],
@@ -107,20 +107,16 @@ function toSwiftCamelCase(raw: string): string {
   return camel;
 }
 
-function unwrapSwiftField(schema: AnyZodSchema): {
-  readonly inner: AnyZodSchema;
+function unwrapSwiftField(schema: ZodNode): {
+  readonly inner: ZodNode;
   readonly optional: boolean;
 } {
-  let current: AnyZodSchema = schema;
+  let current: ZodNode = schema;
   let optional = false;
   while (true) {
     if (current instanceof z.ZodOptional || current instanceof z.ZodNullable) {
       optional = true;
-      current = current._def.innerType;
-      continue;
-    }
-    if (current instanceof z.ZodEffects) {
-      current = current._def.schema;
+      current = current.unwrap();
       continue;
     }
     break;
@@ -129,10 +125,12 @@ function unwrapSwiftField(schema: AnyZodSchema): {
 }
 
 function isIntegerNumberSchema(schema: z.ZodNumber): boolean {
-  return schema._def.checks.some((check) => check.kind === "int");
+  return readCheckDefs(schema).some(
+    (def) => def.check === "number_format" && (def.format === "safeint" || def.format === "int32"),
+  );
 }
 
-function resolveSwiftScalarType(inner: AnyZodSchema): string {
+function resolveSwiftScalarType(inner: ZodNode): string {
   const mapped = SWIFT_TYPE_BY_SCHEMA.get(inner);
   if (mapped) {
     return mapped;
@@ -141,7 +139,7 @@ function resolveSwiftScalarType(inner: AnyZodSchema): string {
     return "String";
   }
   if (inner instanceof z.ZodLiteral) {
-    return typeof inner._def.value === "number" ? "Int" : "String";
+    return typeof inner.value === "number" ? "Int" : "String";
   }
   if (inner instanceof z.ZodNumber) {
     return isIntegerNumberSchema(inner) ? "Int" : "Double";
@@ -155,7 +153,7 @@ function resolveSwiftScalarType(inner: AnyZodSchema): string {
   throw new Error(`Unsupported Zod type for Swift emitter: ${inner.constructor.name}`);
 }
 
-function resolveSwiftType(schema: AnyZodSchema): string {
+function resolveSwiftType(schema: ZodNode): string {
   const { inner, optional } = unwrapSwiftField(schema);
   const baseType = resolveSwiftScalarType(inner);
   return optional ? `${baseType}?` : baseType;
@@ -166,7 +164,7 @@ function emitSwiftEnum(spec: SwiftEnumSpec): string {
     `public enum ${spec.name}: String, Codable, Sendable, Equatable, CaseIterable {`,
   ];
   for (const rawValue of spec.schema.options) {
-    const caseName = toSwiftCamelCase(rawValue);
+    const caseName = toSwiftCamelCase(String(rawValue));
     lines.push(`  case ${caseName} = "${rawValue}"`);
   }
   lines.push("}");
