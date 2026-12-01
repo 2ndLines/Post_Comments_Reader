@@ -1,6 +1,6 @@
 # 0011 iOS 网络层采用 Apple `swift-openapi-generator`，按官方用法集成（D-I）
 
-* 状态：已采纳（2026-11-29，负责人）；2026-12-01 负责人要求按官方规范与最佳工程实践选型，修订本文“集成方式”。19 个接口已迁入生成客户端。下表“目标”一列中，传输层、测试替身、依赖锁定、错误响应（契约部分）、二进制下载已于 2026-12-01 实施；SSE 有待决事项，暂缓。
+* 状态：已采纳（2026-11-29，负责人）；2026-12-01 负责人要求按官方规范与最佳工程实践选型，修订本文“集成方式”。19 个接口已迁入生成客户端。下表“目标”一列中，传输层、依赖锁定、二进制下载已于 2026-12-01 实施；错误响应只完成契约部分；测试替身未实施；SSE 有待决事项，暂缓。
 * 适用路径：`ios/ConvergedAPI/**`、`ios/App/AppShell/Services/**`、`ios/App/AudioEngine/**`（网络部分）、`ios/project.yml`
 * 依据：官方文档 swift-openapi-generator 1.14（Configuring the generator、FAQ、Examples）、swift-openapi-runtime 1.13（EventStreams）、swift-openapi-urlsession 1.4（README、Configuration），2026-12-01 经 Context7 查阅。版本号为同日 GitHub 最新发布标签。
 
@@ -16,8 +16,8 @@
 | 传输层 | `swift-openapi-urlsession` 的 `URLSessionTransport`；可传入自定义 `URLSession`（含 delegate） | 自写 `DataFetchClientTransport` 包装 `fetchData`：响应头被丢弃并固定写成 `application/json`，响应体整体缓冲 | **已实施（2026-12-01）**：`StreamingHttpTransport.generatedClientTransport(streamingBodies:)` 由生产与本地回环传输实现，返回 `ConvergedAPIClientFactory.transport(session:)`，即官方 `URLSessionTransport`（`.buffered`）包住各自的 `URLSession`。生产代码中已没有自写 `ClientTransport` 和 `fetch` 路径 |
 | SSE | 运行时提供 `asDecodedServerSentEventsWithJSONData(of:)`，对 `text/event-stream` 响应体做流式解码；需要支持流式的传输层（`URLSessionTransport` 在 iOS 15+ 支持） | `SseStreamingOrchestrationClient` 手写请求编码与帧解析 | `streams_orchestrate` 迁入生成客户端，用运行时解码 `StreamEvent`；续传、epoch / revision 与播放映射逻辑保留在 `AudioEngine`。**暂缓，待负责人决定**（见下节“SSE 迁移的待决事项”） |
 | 二进制下载 | `application/octet-stream` 响应体为 `HTTPBody` 字节流 | 手写 | **已实施（2026-12-01）**：`account_data_export_download` 走生成客户端，`DataExportService` 用 `ConvergedBinaryBody.data(_:upTo:)` 读取（上限 64 MiB）；`SessionHeadersMiddleware` 不再覆盖生成客户端按操作设置的 `Accept`。音频切片不迁：播放引擎按 SSE 事件 `audio_descriptor.stream_url` 给出的地址（含主备地址并行请求）下载，不是按操作调用，仍用锁定的 `URLSession` 直连 |
-| 错误响应 | 在 OpenAPI 中声明错误响应，按生成的 `Output` 枚举分支处理；未声明的状态落入 `.undocumented` | 契约只声明 200、400、401、403；`HTTPErrorMiddleware` 把所有非 2xx 转为 `ConvergedHTTPError` | **契约部分已实施（2026-12-01）**：`ApiRouteSpec.errorStatuses` 声明路由专属状态（402、404、409、429，取自服务端处理函数），OpenAPI 与 iOS 子集随之输出。**iOS 处理方式有调整**：仍由 `HTTPErrorMiddleware` 统一抛出、调用方经 `ConvergedCallFailure` 按状态与 `error_code` 映射，不改为按 `Output` 分支。原因：中间件要放行已声明状态就得知道每个操作声明了哪些状态，而调用方现在用 `guard case .ok` 取结果，改动后已声明的错误会落入通用失败分支，需逐个改写调用方；统一失败路径已能区分全部状态 |
-| 测试替身 | 生成的 `Client` 遵循 `APIProtocol`，单元测试可实现该协议做替身；也可替换 `ClientTransport` | 服务每次调用 `makeConvergedAPIClient` 新建客户端，测试在 `fetch` 闭包层打桩 | **已实施，做法有调整（2026-12-01）**：替身在传输层替换，不做 `APIProtocol` 注入。测试 target 的 `Tests/TestSupport/FetchDataClientTransport.swift` 为测试用 `StreamingHttpTransport` 提供 `generatedClientTransport`，把请求交给替身的 `fetchData`。理由：现有测试用服务端生成的共享 fixture 驱动生成的解码器与映射，并断言实际发出的路径、请求头与签名字节；改成 `APIProtocol` 替身会失去这层契约覆盖，且每个替身要实现全部操作。新服务若只需替换业务结果，可直接依赖 `any APIProtocol` |
+| 错误响应 | 在 OpenAPI 中声明错误响应，按生成的 `Output` 枚举分支处理；未声明的状态落入 `.undocumented` | 契约已用 `errorStatuses` 声明客户端路由的 402、404、409、429（2026-12-01）；`HTTPErrorMiddleware` 仍把所有非 2xx 转为 `ConvergedHTTPError` | 调用方按 `Output` 处理已声明错误；中间件只保留给未声明状态作兜底。**未实施**（2026-12-01 负责人确认按此目标实施） |
+| 测试替身 | 生成的 `Client` 遵循 `APIProtocol`，单元测试实现该协议做替身 | 服务每次调用 `makeConvergedAPIClient` 新建客户端；测试替身实现 `fetchData`，经测试 target 的 `FetchDataClientTransport` 接到生成客户端（生产代码已无 `fetch` 路径） | 服务依赖注入 `any APIProtocol`（生产注入 `Client`，测试注入替身）；`fetch` 层打桩只保留给中间件与传输层自身的测试。**未实施**（2026-12-01 负责人确认按此目标实施） |
 | 依赖锁定 | 应用应提交 `Package.resolved` | `.xcodeproj` 整体被 `.gitignore` 忽略，`Package.resolved` 不入库；Firebase 用 `from:` 浮动 | **已实施（2026-12-01）**：`.gitignore` 只放行 `project.xcworkspace/xcshareddata/swiftpm/Package.resolved`，该文件入库；Firebase 改为 `exactVersion: 13.2.0`（与锁文件一致）。门禁构建尚未加 `-onlyUsePackageVersionsFromResolvedFile`：门禁脚本受保护，需负责人解锁后补 |
 
 固定版本（2026-12-01 均为最新）：generator 1.14.4、runtime 1.13.4、swift-http-types 1.8.0；新增 urlsession 1.4.0。

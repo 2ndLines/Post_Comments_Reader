@@ -220,7 +220,7 @@ D-G 选择成熟库 `@asteasolutions/zod-to-openapi` 而不是自写转换器：
 | 安装包     | CN（`com.pcr.app.cn`，MetricKit，不含 Firebase 符号）与 Intl（`com.pcr.app`，Firebase Crashlytics），共享源码与模块名                 | R5：两区账户与上游服务独立；CN 包二进制隔离由门禁检查                                                                                                   |
 | 界面状态   | MVVM：`@MainActor @Observable` 模型；视图用 `@State` / `let` / `@Bindable`                                                           | 由 SwiftLint 规则 `no_legacy_observable_object` 强制                                                                                                  |
 | 组合根     | `AppServiceContainer` 按环境装配（生产、`--uitest` 桩、模拟器 Keychain 降级）                                                          | UI 测试不依赖真实服务                                                                                                                                   |
-| 网络层     | Apple `swift-openapi-generator`（构建插件，生成代码不入库）+ `swift-openapi-runtime` + `swift-openapi-urlsession`（D-I，按官方用法集成，见 [ADR 0011](../adr/0011-ios-network-swift-openapi-generator.md)） | 请求与响应类型由 OpenAPI 生成，不手写 `*Wire` 结构体；传输层用官方 `URLSessionTransport`，注入带 SPKI 锁定 delegate 的 `URLSession`；测试替身在测试 target 中替换传输层，继续用共享 fixture 驱动生成的解码器 |
+| 网络层     | Apple `swift-openapi-generator`（构建插件，生成代码不入库）+ `swift-openapi-runtime` + `swift-openapi-urlsession`（D-I，按官方用法集成，见 [ADR 0011](../adr/0011-ios-network-swift-openapi-generator.md)） | 请求与响应类型由 OpenAPI 生成，不手写 `*Wire` 结构体；传输层用官方 `URLSessionTransport`，注入带 SPKI 锁定 delegate 的 `URLSession`；服务依赖 `APIProtocol`，测试注入替身 |
 | 网络胶水   | 带锁定 delegate 的 `URLSession` 构造；中间件：鉴权与刷新、HMAC v3 签名（对实际发送的路径与请求体字节调用 `RequestHmacSigner`）、区域头、`HTTPErrorMiddleware` 统一抛出非 2xx；生成类型到领域模型的转换与摘要校验 | R9；签名放在中间件可保证签名对象就是线上字节                                                                                                            |
 | 流式通道   | `streams_orchestrate` 经生成客户端发出，响应体用运行时 `asDecodedServerSentEventsWithJSONData` 解码为 `StreamEvent`；续传与事件到播放引擎的映射在 `SseStreamingOrchestrationClient` | 官方运行时支持 `text/event-stream` 流式解码，需流式传输层（`URLSessionTransport`，iOS 15+） |
 | 音频       | `AVAudioEngine` 渲染后端、加密音频缓存、本地朗读（`AVSpeechSynthesizer`）与 Apple Translation 离线兜底                                   | R2、R13；渲染后端是唯一的播放位置来源                                                                                                                   |
@@ -239,7 +239,7 @@ App/AppShell/Services（生成客户端 + 胶水）   App/AudioEngine（Playback
 SharedKit（领域模型、协议、加密存储、CanonicalSpecV2）   IngestKit / ShareExtensionCore（抓取、清洗、SSRF 防护）
 ```
 
-不使用 Apple 生成器的接口：仅调试构建的接口。非 2xx 响应统一由 `HTTPErrorMiddleware` 转为带状态码与 `ApiError` 正文的失败，调用方按状态与错误码映射到领域错误（ADR 0011 记录了不改为按 `Output` 分支的原因）。
+不使用 Apple 生成器的接口：仅调试构建的接口。错误响应按契约声明的状态在生成的 `Output` 枚举中处理，`HTTPErrorMiddleware` 只兜底未声明的状态。
 
 ### 6.4 工程与质量工具
 
