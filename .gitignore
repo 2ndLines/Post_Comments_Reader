@@ -15,7 +15,15 @@
 .swarm_role
 
 # iOS / Xcode / Swift (PostCommentsReader.xcodeproj is generated from ios/project.yml via XcodeGen)
-ios/*.xcodeproj/
+ios/*.xcodeproj/*
+# Package.resolved is the SPM lock file and is committed (ADR 0011); XcodeGen leaves it in place.
+!ios/*.xcodeproj/project.xcworkspace/
+ios/*.xcodeproj/project.xcworkspace/*
+!ios/*.xcodeproj/project.xcworkspace/xcshareddata/
+ios/*.xcodeproj/project.xcworkspace/xcshareddata/*
+!ios/*.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
+ios/*.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/*
+!ios/*.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 ios/*.xcworkspace/xcuserdata/
 ios/DerivedData/
 ios/build/

@@ -295,7 +295,6 @@ SharedKit（领域模型、协议、加密存储、CanonicalSpecV2）   IngestKi
 
 | 事项                                     | 说明与影响                                                                                                                                             |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| iOS 依赖锁定                             | 已决定提交 `Package.resolved`、所有依赖用 `exactVersion`（ADR 0011）；待验证 XcodeGen 重新生成工程时不会覆盖或删除它 |
 | 双人复核的存储层约束                     | 目前只在应用层执行；是否在数据库层增加约束待定                                                                                                         |
 | 生成安全审计的存储与访问控制细节         | 国内写 SLS；海外区审计落点、访问角色与保留期执行方式由 [02](02-backend.md) 承接                                                                        |
 
@@ -315,5 +314,5 @@ SharedKit（领域模型、协议、加密存储、CanonicalSpecV2）   IngestKi
 | `R_daily` 每日次数上限                                   | —        | 限流器已实现，未接入编排路由                                                                 |
 | OpenTelemetry 指标                                         | §7       | 未接入                                                                                       |
 | 机审命中记录、灰度配置版本写入会话                         | —        | 现行 schema 无对应表或列                                                                     |
-| iOS：SSE 与二进制下载迁入生成客户端、服务依赖 `APIProtocol`、提交 `Package.resolved` | §6.3 | 官方 `URLSessionTransport` 已用于生产（2026-12-01）；SSE 与二进制下载手写；服务每次调用新建 `Client`，测试替身仍在 `fetchData` 层；`Package.resolved` 未入库 |
+| iOS：SSE 与二进制下载迁入生成客户端、服务依赖 `APIProtocol` | §6.3 | 官方 `URLSessionTransport` 已用于生产（2026-12-01）；SSE 与二进制下载手写；服务每次调用新建 `Client`，测试替身仍在 `fetchData` 层；`Package.resolved` 已入库，门禁构建尚未强制只用锁文件版本 |
 | 退役 `swift-emitter`；iOS 连接真实 `bff` 的每晚冒烟；快照测试 | §8、§6.4 | 未开始                                                                                       |

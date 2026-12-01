@@ -18,7 +18,7 @@
 | 二进制下载 | `application/octet-stream` 响应体为 `HTTPBody` 字节流 | 手写 | 随传输层一并迁移 |
 | 错误响应 | 在 OpenAPI 中声明错误响应，按生成的 `Output` 枚举分支处理；未声明的状态落入 `.undocumented` | 契约只声明 200、400、401、403；`HTTPErrorMiddleware` 把所有非 2xx 转为 `ConvergedHTTPError` | 契约声明路由错误状态（402、404、409 等）后，调用方按 `Output` 处理已声明错误；中间件只保留给未声明状态作兜底 |
 | 测试替身 | 生成的 `Client` 遵循 `APIProtocol`，单元测试实现该协议做替身 | 服务每次调用 `makeConvergedAPIClient` 新建客户端，测试在 `fetch` 闭包层打桩 | 服务依赖注入 `any APIProtocol`（生产注入 `Client`，测试注入替身）；`fetch` 层打桩只保留给中间件与传输层自身的测试 |
-| 依赖锁定 | 应用应提交 `Package.resolved` | `.xcodeproj` 整体被 `.gitignore` 忽略，`Package.resolved` 不入库；Firebase 用 `from:` 浮动 | 提交 `Package.resolved`；所有 SPM 依赖用 `exactVersion`（含 Firebase） |
+| 依赖锁定 | 应用应提交 `Package.resolved` | `.xcodeproj` 整体被 `.gitignore` 忽略，`Package.resolved` 不入库；Firebase 用 `from:` 浮动 | **已实施（2026-12-01）**：`.gitignore` 只放行 `project.xcworkspace/xcshareddata/swiftpm/Package.resolved`，该文件入库；Firebase 改为 `exactVersion: 13.2.0`（与锁文件一致）。门禁构建尚未加 `-onlyUsePackageVersionsFromResolvedFile`：门禁脚本受保护，需负责人解锁后补 |
 
 固定版本（2026-12-01 均为最新）：generator 1.14.4、runtime 1.13.4、swift-http-types 1.8.0；新增 urlsession 1.4.0。
 
@@ -32,7 +32,7 @@
 ## 实施前须验证
 
 * ~~流式模式下证书锁定仍生效~~ **已验证（2026-12-01）**：`ConvergedAPITransportPinningTests` 用本机 TLS 服务器（自签名证书）在 `.buffered` 与流式两种模式下各跑一次：接受证书的会话 delegate 被调用且请求完成（正向对照），`SpkiPinnedSessionDelegate` 拒绝同一服务器（反例）。流式模式虽为任务安装 `BidirectionalStreamingURLSessionDelegate`，但它不处理认证质询，质询回落到会话 delegate。破坏验证：让生产传输不交出会话、或让对照 delegate 不接受证书，测试均失败。普通接口仍用 `.buffered`（与原 `session.data(for:)` 行为一致），流式模式留给 SSE 迁移。
-* **XcodeGen 重新生成工程时 `Package.resolved` 不被覆盖或删除**。
+* ~~XcodeGen 重新生成工程时 `Package.resolved` 不被覆盖或删除~~ **已验证（2026-12-01）**：`xcodegen generate` 前后文件逐字节相同；随后 `xcodebuild -resolvePackageDependencies -onlyUsePackageVersionsFromResolvedFile` 成功且文件不变。
 * CN 包二进制隔离（`scripts/verify-ios-cn-binary.sh`）在引入 urlsession 后仍通过。
 
 ## 备选

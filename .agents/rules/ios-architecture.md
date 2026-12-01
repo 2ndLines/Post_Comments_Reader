@@ -50,9 +50,9 @@ description: >-
 
 ## 依赖与两个安装包
 
-- 新增 SPM 包须负责人先确认，用 `exactVersion` 锁定，写入 `project.yml`；`Package.resolved` 要入库（ADR 0011，尚未实施）。
+- 新增 SPM 包须负责人先确认，用 `exactVersion` 锁定，写入 `project.yml`；改依赖后提交 `ios/PostCommentsReader.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`（`.xcodeproj` 中唯一入库的文件）。
 - CN 包不得带 Firebase 或任何海外遥测符号；引入依赖后运行 `scripts/verify-ios-cn-binary.sh`。只给 Intl 包用的代码按现有方式按 target 隔离。
 
 ## 尚未实现
 
-- ADR 0011 目标一列中尚未实施的：SSE 与二进制下载迁入生成客户端、`APIProtocol` 注入、`Package.resolved` 入库、Firebase 改 `exactVersion`。
+- ADR 0011 目标一列中尚未实施的：SSE 与二进制下载迁入生成客户端、`APIProtocol` 注入。
