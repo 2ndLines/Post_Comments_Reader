@@ -2,6 +2,7 @@
   "version": 1,
   "task_id": "example-maintenance-task",
   "type": "maintenance",
+  "priority": 100,
   "goal": "简洁描述可验证的目标行为变更（不含模糊形容词）",
   "allowed_write_paths": [
     "apps/admin-web/src/views/",
@@ -9,6 +10,12 @@
   ],
   "locked_contracts": [],
   "depends_on": [],
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "description": "给出一条具体、可由自动化测试证伪的行为验收标准"
+    }
+  ],
   "acceptance_commands": [
     {
       "label": "Admin Web Lint & Typecheck & Tests",

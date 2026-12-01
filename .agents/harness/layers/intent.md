@@ -16,6 +16,7 @@ F1 不理解意图。
 | `intent.adr` | `docs/adr/` 架构决策记录 | active |
 | `intent.task-card` | `.agents/specs/task_card.template.json` + `scripts/harness/validate-task-card.mjs`：无人值守任务卡模板与准入预检 | active |
 | `intent.unattended-protocol` | `.agents/specs/UNATTENDED_PROTOCOL.md`：无人值守运行协议、歧义分级与需求空白上报规范 | active |
+| `intent.definition-of-done` | `.agents/specs/DEFINITION_OF_DONE.md`：全仓通用完成定义（全局底线、按目录叠加的领域底线与任务 AC / 风险分级准出闭环） | active |
 
 ## 缺口
 

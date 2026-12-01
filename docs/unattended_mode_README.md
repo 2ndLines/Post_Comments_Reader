@@ -63,7 +63,9 @@
 | 组件路径 | 职责说明 | 归口与自测 |
 | :--- | :--- | :--- |
 | `.agents/specs/UNATTENDED_PROTOCOL.md` | 面向代理的无人值守运行协议、歧义分级与需求空白上报规程 | 规则文档 |
+| `.agents/specs/DEFINITION_OF_DONE.md` | 全仓通用完成定义（全局硬底线、领域底线与任务 AC 证据闭环） | 规则文档 |
 | `.agents/specs/task_card.template.json` | 结构化任务卡标准模板 | `scripts/harness-batch2.test.mjs` |
+| `scripts/unattended.mjs` | 面向日常运维的极简无头入口（支持 `agy`/`claude`/`codex`/`gemini`）与 Task CRUD CLI | `scripts/unattended-cli.test.mjs` |
 | `scripts/harness/validate-task-card.mjs` | 任务卡准入预检（校验验收命令、白名单、禁受保护路径与已锁契约） | `scripts/harness-batch2.test.mjs` |
 | `.agents/harness/risk-map.json` | 模块风险分级单一事实源与自动合入策略（默认写锁保护） | `scripts/harness-batch2.test.mjs` |
 | `scripts/harness/score-risk.mjs` | 基于真实 `diff` 的只升不降风险打分与断言缩减检测 | `scripts/harness-batch2.test.mjs` |
@@ -157,7 +159,36 @@ cat .agents/harness/runs/<task_id>/handoff.json
   ```
 * **`NEEDS_HUMAN` / `BLOCKED`**：读取 `handoff.json` 中的 `blocker` 字段，补齐规格或解阻后重新运行。
 
-### 多任务队列批跑（推荐）
+### 极简 Make 命令与 Task CRUD（推荐入口）
+
+日常操作直接通过 `Makefile` 封装（底层调用 `scripts/unattended.mjs`），默认使用 Antigravity CLI（`AGENT=agy`），也可通过 `AGENT=claude|codex|gemini`、`MODEL=...`、`EFFORT=...` 按需切换：
+
+```bash
+# 查看队列状态与预演校验
+make unattended-status
+make unattended-dry-run
+
+# 单次执行 1 张就绪卡（支持指定 AGENT / MODEL / EFFORT / CARD）
+make unattended-once
+make unattended-once AGENT=agy MODEL=<模型名> EFFORT=high
+make unattended-once AGENT=claude MODEL=sonnet
+make unattended-once CARD=web-antd6-ui-foundation
+
+# 连续批跑队列中全部就绪卡
+make unattended-run MAX_TASKS=20 MAX_MIN=180
+
+# Task CRUD 队列管理
+make task-list                                 # 列出全部桶（可传 BUCKET=pending|review|blocked|done）
+make task-show ID=web-antd6-ui-foundation      # 查看任务卡详情与最近一次 handoff
+make task-create ID=<id> GOAL="..." PATHS="dir1/,dir2/" CMD="..." PRIORITY=50 DEPENDS="" CONTRACTS="" AC="AC-1:描述;AC-2:描述"
+make task-update ID=<id> PRIORITY=10 DEPENDS="upstream-id"
+make task-delete ID=<id>                       # 删除任务卡（多桶重名时传 BUCKET=）
+make task-merged ID=web-antd6-ui-foundation    # 人工审阅合入分支后移至 done/ 解锁下游
+make task-requeue ID=<id>                      # 将 blocked/ 任务卡移回 pending/
+make task-validate                             # 校验 pending/ 中全部任务卡（可传 ID= 单卡校验）
+```
+
+### 多任务队列批跑（底层命令）
 
 将待执行任务卡放入 `.scratch/tasks/pending/`（按 `priority` 升序、文件名次序调度；可用 `depends_on` 声明前置任务 ID）：
 

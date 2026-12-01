@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify clean
+.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify unattended-status unattended-dry-run unattended-once unattended-run task-list task-show task-create task-update task-delete task-merged task-requeue task-validate clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
@@ -27,6 +27,18 @@ help:
 	@echo "  make coverage-ios            - iOS CN unit-test line coverage report via xccov (ios/build/coverage)"
 	@echo "  make test                    - Run all workspace unit/integration tests and iOS simulator tests"
 	@echo "  make harness-verify          - Full deterministic verification gate for Agents & CI (--suite all)"
+	@echo "  make unattended-status       - Inspect unattended queue status and dependency readiness"
+	@echo "  make unattended-dry-run      - Validate queue admission and dependency graph without running agent"
+	@echo "  make unattended-once         - Run 1 ready task (AGENT=agy|claude|codex|gemini, MODEL=, EFFORT=, CARD=)"
+	@echo "  make unattended-run          - Drain ready queue sequentially (AGENT=, MODEL=, MAX_TASKS=, MAX_MIN=)"
+	@echo "  make task-list               - List unattended task cards (optional BUCKET=pending|review|blocked|done)"
+	@echo "  make task-show ID=<id>       - Show task card details and latest handoff"
+	@echo "  make task-create ID=<id> GOAL=\"...\" PATHS=\"...\" CMD=\"...\" - Create validated task card in pending/"
+	@echo "  make task-update ID=<id>     - Update task card fields (GOAL=, PRIORITY=, DEPENDS=, PATHS=, CONTRACTS=, AC=, CMD=)"
+	@echo "  make task-delete ID=<id>     - Delete task card (optional BUCKET=)"
+	@echo "  make task-merged ID=<id>     - Move human-merged review card to done/ to unlock dependents"
+	@echo "  make task-requeue ID=<id>    - Move blocked card back to pending/"
+	@echo "  make task-validate           - Validate pending task cards (optional ID=<id>)"
 
 check-contracts:
 	@node scripts/lint-redlines.mjs --contracts-only
@@ -153,6 +165,77 @@ test: test-packages test-server test-admin test-testbench test-ios
 
 harness-verify:
 	@node scripts/harness/run-gate.mjs --suite all
+
+AGENT ?= agy
+
+unattended-status:
+	@node scripts/unattended.mjs status
+
+unattended-dry-run:
+	@node scripts/unattended.mjs run --dry-run
+
+unattended-once:
+	@node scripts/unattended.mjs once \
+		--agent "$(AGENT)" \
+		$(if $(MODEL),--model "$(MODEL)",) \
+		$(if $(EFFORT),--effort "$(EFFORT)",) \
+		$(if $(CARD),--card "$(CARD)",) \
+		$(if $(BASE),--base "$(BASE)",)
+
+unattended-run:
+	@node scripts/unattended.mjs run \
+		--agent "$(AGENT)" \
+		$(if $(MODEL),--model "$(MODEL)",) \
+		$(if $(EFFORT),--effort "$(EFFORT)",) \
+		$(if $(MAX_TASKS),--max-tasks "$(MAX_TASKS)",) \
+		$(if $(MAX_MIN),--max-total-min "$(MAX_MIN)",) \
+		$(if $(BASE),--base "$(BASE)",)
+
+task-list:
+	@node scripts/unattended.mjs task list $(if $(BUCKET),--bucket "$(BUCKET)",)
+
+task-show:
+	@node scripts/unattended.mjs task show "$(ID)" $(if $(BUCKET),--bucket "$(BUCKET)",)
+
+task-create:
+	@node scripts/unattended.mjs task create \
+		--id "$(ID)" \
+		--goal "$(GOAL)" \
+		--paths "$(PATHS)" \
+		--cmd "$(CMD)" \
+		$(if $(TYPE),--type "$(TYPE)",) \
+		$(if $(PRIORITY),--priority "$(PRIORITY)",) \
+		$(if $(DEPENDS),--depends-on "$(DEPENDS)",) \
+		$(if $(CONTRACTS),--contracts "$(CONTRACTS)",) \
+		$(if $(AC),--ac "$(AC)",) \
+		$(if $(MAX_MIN),--max-min "$(MAX_MIN)",) \
+		$(if $(MAX_FILES),--max-files "$(MAX_FILES)",)
+
+task-update:
+	@node scripts/unattended.mjs task update "$(ID)" \
+		$(if $(BUCKET),--bucket "$(BUCKET)",) \
+		$(if $(GOAL),--goal "$(GOAL)",) \
+		$(if $(TYPE),--type "$(TYPE)",) \
+		$(if $(PRIORITY),--priority "$(PRIORITY)",) \
+		$(if $(DEPENDS),--depends-on "$(DEPENDS)",) \
+		$(if $(PATHS),--paths "$(PATHS)",) \
+		$(if $(CONTRACTS),--contracts "$(CONTRACTS)",) \
+		$(if $(AC),--ac "$(AC)",) \
+		$(if $(CMD),--cmd "$(CMD)",) \
+		$(if $(MAX_MIN),--max-min "$(MAX_MIN)",) \
+		$(if $(MAX_FILES),--max-files "$(MAX_FILES)",)
+
+task-delete:
+	@node scripts/unattended.mjs task delete "$(ID)" $(if $(BUCKET),--bucket "$(BUCKET)",)
+
+task-merged:
+	@node scripts/unattended.mjs task merged "$(ID)"
+
+task-requeue:
+	@node scripts/unattended.mjs task requeue "$(ID)"
+
+task-validate:
+	@node scripts/unattended.mjs task validate $(if $(ID),"$(ID)",)
 
 clean:
 	@rm -rf .turbo ios/DerivedData ios/build apps/admin-web/dist apps/testbench/web/dist

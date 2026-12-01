@@ -21,6 +21,7 @@ F3 能力与任务不匹配；F8 协作冲突；F9 卡住或空转；F10 低效�
 | `orchestration.agent-definitions` | Claude Code 子代理定义（`.claude/agents/`），用工具权限实现角色隔离 | missing |
 | `orchestration.stop-escalation` | `scripts/harness/circuit-breaker.mjs` + `scripts/harness/unattended-runner.mjs`：外置熔断与无人值守状态机调度器 | active |
 | `orchestration.unattended-queue` | `scripts/harness/unattended-queue.mjs`：多任务无人值守目录队列调度器（`pending`/`done`/`review`/`blocked` 流转、`depends_on` 防空跑与环检测、全局预算熔断与晨间汇总报告） | active |
+| `orchestration.unattended-cli` | `scripts/unattended.mjs` + `Makefile`（`unattended-*` / `task-*`）：多代理无头入口（`agy`/`claude`/`codex`/`gemini`）与任务卡 CRUD 命令封装 | active |
 
 注：`/swarm`、`Workspace: "share"`、`flash_lite` 等术语来自 Antigravity 运行时，Claude Code 中的对应方式见 `B-ORC-02`。
 
