@@ -1,5 +1,7 @@
 # iOS 客户端编码与安全规约（Swift 6 / iOS 18.0+）
 
+> 代码归属、端侧数据归属与适用的架构决定见 `.agents/rules/ios-architecture.md`（决策索引：`.agents/rules/architecture-decisions.md`）。
+
 ## 1. 部署基线、双独立安装包与模块单向依赖
 * **系统基线与双 Bundle ID 物理隔离**：最低部署目标统一为 `iOS 18.0`；工程按区域拆分为两个共享源码但编译期物理隔离的独立安装包：`PostCommentsReaderCN`（`com.pcr.app.cn`，固定 `CN-Region` 域名、启用系统原生 `MetricKit`、内置模型与算法备案公示页，**编译链接期严禁残留任何 `Firebase` / `Crashlytics` 符号**）与 `PostCommentsReaderIntl`（`com.pcr.app`，固定 `Global-Region` 域名）。
 * **单向模块依赖**：`ShareExtension` ──▶ `SharedKit`；`IngestKit`、`App/AudioEngine`、`App/Features` 各自仅依赖 `SharedKit`（兄弟模块严禁横向互相 `import`），顶层由 `App/AppShell` 统一通过构造器协议注入装配（禁止可变全局单例，时钟、网络与存储均经协议注入以便确定性单测）。

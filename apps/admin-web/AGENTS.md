@@ -1,5 +1,7 @@
 # Admin Web 区域管理后台前端规约（`apps/admin-web`）
 
+> 边界、授权归属、接口调用现状与适用的架构决定见 `.agents/rules/admin-web-architecture.md`（决策索引：`.agents/rules/architecture-decisions.md`）。
+
 ## 1. 组件复用与布局约束
 * 统一复用 `@pcr/ui` 共享组件库与 `@pcr/contracts/admin` 强类型契约，禁止复制独立样式令牌副本或编写内联未校验请求。
 * 顶栏必须常驻不可隐藏的当前部署区域标识（`RegionBadge`）与角色切换器（`RoleSwitcher`）；双栏与宽表格容器统一使用 `minmax(0, 1fr)` 与 `min-w-0` 防止水平溢出，数值列启用等宽对齐 `tabular-nums`。

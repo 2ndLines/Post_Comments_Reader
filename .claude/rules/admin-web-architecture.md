@@ -1,0 +1,1 @@
+../../.agents/rules/admin-web-architecture.md

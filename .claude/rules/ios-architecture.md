@@ -1,0 +1,1 @@
+../../.agents/rules/ios-architecture.md
