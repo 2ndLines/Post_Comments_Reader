@@ -33,6 +33,7 @@ import {
   WEBHOOK_API_ROUTES,
   generateAllContractArtifacts,
 } from "../src/index.ts";
+import { generateIosDeclaredErrorsSwift } from "../src/ios-declared-errors.ts";
 import { IOS_GENERATED_OPERATION_IDS } from "../src/ios-openapi.ts";
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -596,6 +597,26 @@ describe("@pcr/contracts codegen synchronization", () => {
     }
     const orchestrate = CLIENT_API_ROUTES.find((route) => route.id === "streams_orchestrate");
     expect(orchestrate?.errorStatuses).toEqual([402, 409]);
+  });
+
+  it("emits the iOS declared-error table and one Output conformance per operation", () => {
+    const files = generateAllContractArtifacts().iosDeclaredErrorsSwift;
+    const table = files.get("ios/ConvergedAPI/ConvergedDeclaredErrors.swift") ?? "";
+    for (const id of IOS_GENERATED_OPERATION_IDS) {
+      const route = ALL_CONTRACT_ROUTES.find((candidate) => candidate.id === id);
+      const statuses = [400, 401, 403, ...(route?.errorStatuses ?? [])].sort((a, b) => a - b);
+      expect(table).toContain(`"${id}": [${statuses.join(", ")}],`);
+    }
+    const conformances =
+      [...files.values()].join("\n").match(/: ConvergedOperationOutput \{/g) ?? [];
+    expect(conformances.length).toBe(IOS_GENERATED_OPERATION_IDS.length);
+    for (const content of files.values()) {
+      expect(content.split("\n").length).toBeLessThan(260);
+    }
+    const unknownStatus = JSON.stringify({
+      paths: { "/x": { get: { operationId: "x", responses: { "200": {}, "418": {} } } } },
+    });
+    expect(() => generateIosDeclaredErrorsSwift(unknownStatus)).toThrow(/418/);
   });
 
   it("hands the iOS generator a subset it can decode leniently and completely", () => {

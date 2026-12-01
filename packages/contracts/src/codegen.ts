@@ -63,6 +63,7 @@ import {
   UtteranceKindSchema,
   VideoChapterModeSchema,
 } from "./common.ts";
+import { generateIosDeclaredErrorsSwift } from "./ios-declared-errors.ts";
 import { generateIosOpenApiDocument } from "./ios-openapi.ts";
 import { generateContractJsonSchemas } from "./json-schema.ts";
 import {
@@ -158,6 +159,8 @@ export interface GeneratedContractArtifacts {
   readonly jsonSchemas: ReadonlyMap<string, string>;
   /** OpenAPI subset consumed by the iOS client generator (D-I). */
   readonly iosOpenApiJson: string;
+  /** Declared error statuses and `Output` conformances for the iOS generated client (D-I). */
+  readonly iosDeclaredErrorsSwift: ReadonlyMap<string, string>;
 }
 
 const COMPONENT_SCHEMA_ENTRIES: readonly (readonly [string, AnyZodSchema])[] = [
@@ -477,11 +480,13 @@ export function generateOpenApiDocument(): Record<string, unknown> {
 
 export function generateAllContractArtifacts(): GeneratedContractArtifacts {
   const openApiDoc = generateOpenApiDocument();
+  const iosOpenApiJson = generateIosOpenApiDocument(openApiDoc);
   return {
     openApiJson: `${JSON.stringify(openApiDoc, null, 2)}\n`,
     swiftSource: generateSwiftContractsSource(),
     swiftRoutesSource: generateSwiftApiRoutesSource(),
     jsonSchemas: generateContractJsonSchemas(),
-    iosOpenApiJson: generateIosOpenApiDocument(openApiDoc),
+    iosOpenApiJson,
+    iosDeclaredErrorsSwift: generateIosDeclaredErrorsSwift(iosOpenApiJson),
   };
 }

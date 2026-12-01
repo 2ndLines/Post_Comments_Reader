@@ -194,12 +194,12 @@ actor BffSubscriptionSyncClient {
     let decoded: Components.Schemas.ClientSubscriptionSyncResponse
     do {
       let output = try await client.accountSubscriptionSync(body: .json(request))
-      // Documented error statuses never arrive here: HTTPErrorMiddleware throws them first.
+      // Declared errors (400/401/403/409) and undocumented statuses carry their status code.
       guard case .ok(let success) = output else {
-        if case .undocumented(let statusCode, _) = output {
-          throw StoreKitPurchaseError.syncFailed(statusCode: statusCode)
+        guard case .http(let statusCode, _) = output.failure else {
+          throw StoreKitPurchaseError.syncFailed(statusCode: 0)
         }
-        throw StoreKitPurchaseError.syncFailed(statusCode: 0)
+        throw StoreKitPurchaseError.syncFailed(statusCode: statusCode)
       }
       decoded = try success.body.json
     } catch let error as StoreKitPurchaseError {

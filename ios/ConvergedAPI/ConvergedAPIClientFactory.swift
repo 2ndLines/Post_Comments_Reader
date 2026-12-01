@@ -55,7 +55,9 @@ public enum ConvergedCallFailure: Error, Sendable {
   /// middlewares and the transport, so the underlying error decides the case.
   public init(_ error: any Error) {
     let underlying = (error as? ClientError)?.underlyingError ?? error
-    if let http = underlying as? ConvergedHTTPError {
+    if let failure = underlying as? ConvergedCallFailure {
+      self = failure
+    } else if let http = underlying as? ConvergedHTTPError {
       self = .http(statusCode: http.statusCode, body: http.body)
     } else if underlying is DecodingError {
       self = .decoding(underlying)
@@ -65,8 +67,41 @@ public enum ConvergedCallFailure: Error, Sendable {
   }
 }
 
-/// Turns every non-2xx response into `ConvergedHTTPError`, so callers never branch on the
-/// per-operation output enums for failures.
+/// A non-2xx `Output` case: a declared error status with its `ApiError` body, or an undocumented
+/// status (`error` is `nil`).
+public struct ConvergedErrorResponse: Sendable, Equatable {
+  public let statusCode: Int
+  public let error: Components.Schemas.ApiError?
+
+  public init(_ statusCode: Int, _ error: Components.Schemas.ApiError?) {
+    self.statusCode = statusCode
+    self.error = error
+  }
+}
+
+/// A generated operation `Output` (conformances in the generated `ConvergedOperationOutputs*.swift`).
+/// Callers switch on the cases they handle and throw `failure` for every other case (ADR 0011).
+public protocol ConvergedOperationOutput: Sendable {
+  /// The error case this output carries; `nil` for a success case.
+  var errorResponse: ConvergedErrorResponse? { get }
+}
+
+/// An output the caller treated as a failure although it was a success case.
+public struct ConvergedUnexpectedOutputError: Error, Sendable {}
+
+extension ConvergedOperationOutput {
+  /// The failure to throw for a case the caller does not handle itself. It keeps the status and
+  /// carries the `ApiError` re-encoded as JSON, so status-and-body mappers keep working.
+  public var failure: ConvergedCallFailure {
+    guard let response = errorResponse else { return .decoding(ConvergedUnexpectedOutputError()) }
+    let body = response.error.flatMap { try? JSONEncoder().encode($0) } ?? Data()
+    return .http(statusCode: response.statusCode, body: body)
+  }
+}
+
+/// Passes an error status the operation declares through to the generated `Output` when its body
+/// is a valid `ApiError`; every other non-2xx response (undeclared status, or a body that is not an
+/// `ApiError`, e.g. a proxy page) becomes `ConvergedHTTPError` (ADR 0011).
 struct HTTPErrorMiddleware: ClientMiddleware {
   private static let maxErrorBodyBytes = 65_536
 
@@ -85,6 +120,14 @@ struct HTTPErrorMiddleware: ClientMiddleware {
       } else {
         Data()
       }
+    let declared =
+      ConvergedDeclaredErrors.statusesByOperationID[operationID]?.contains(response.status.code)
+      ?? false
+    if declared, (try? JSONDecoder().decode(Components.Schemas.ApiError.self, from: data)) != nil {
+      var response = response
+      response.headerFields[.contentType] = "application/json"
+      return (response, HTTPBody(data))
+    }
     throw ConvergedHTTPError(statusCode: response.status.code, body: data)
   }
 }

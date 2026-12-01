@@ -71,7 +71,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
       config: config, transport: transport, accessToken: existing.accessToken,
       region: existing.homeRegion)
     do {
-      guard case .ok(let success) = try await client.authRefresh() else { return false }
+      let output = try await client.authRefresh()
+      guard case .ok(let success) = output else { throw output.failure }
       let updated = try success.body.json.toStoredSession(
         signInMethod: existing.signInMethod ?? .email, accountIdentifier: existing.accountIdentifier
       )
@@ -110,7 +111,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
       config: config, transport: transport, session: session, signer: signer,
       epochMsProvider: epochMsProvider)
     do {
-      _ = try await client.accountErasure()
+      let output = try await client.accountErasure()
+      guard case .ok = output else { throw output.failure }
     } catch {
       switch ConvergedCallFailure(error) {
       case .http(let statusCode, _):

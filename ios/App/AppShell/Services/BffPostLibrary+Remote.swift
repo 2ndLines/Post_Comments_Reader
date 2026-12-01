@@ -144,6 +144,7 @@ extension BffPostLibrary {
     let post: Components.Schemas.ClientCanonicalPost
     do {
       switch source {
+      // Any non-2xx (declared 404 included) falls back to the local copy: `nil` here.
       case .feed:
         guard
           case .ok(let success) = try await client.feedPostCanonical(path: .init(postId: postId))

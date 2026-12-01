@@ -11,8 +11,8 @@ extension BffAccountAuthenticator {
       storefrontCountryCode: country)
     let decoded: Components.Schemas.SendEmailCodeResponse
     do {
-      guard case .ok(let success) = try await signInClient().authEmailCodeSend(body: .json(request))
-      else { throw SignInFailure.rejected }
+      let output = try await signInClient().authEmailCodeSend(body: .json(request))
+      guard case .ok(let success) = output else { throw output.failure }
       decoded = try success.body.json
     } catch {
       throw await signInFailure(from: error)
@@ -35,9 +35,8 @@ extension BffAccountAuthenticator {
       storefrontCountryCode: country)
     let outcome: Components.Schemas.ClientAuthOutcome
     do {
-      guard
-        case .ok(let success) = try await signInClient().authEmailCodeVerify(body: .json(request))
-      else { throw SignInFailure.rejected }
+      let output = try await signInClient().authEmailCodeVerify(body: .json(request))
+      guard case .ok(let success) = output else { throw output.failure }
       outcome = try success.body.json
     } catch {
       throw await signInFailure(from: error)
@@ -58,8 +57,8 @@ extension BffAccountAuthenticator {
       homeRegion: config.defaultRegion.contractValue, storefrontCountryCode: country)
     let outcome: Components.Schemas.ClientAuthOutcome
     do {
-      guard case .ok(let success) = try await signInClient().authApple(body: .json(request))
-      else { throw SignInFailure.rejected }
+      let output = try await signInClient().authApple(body: .json(request))
+      guard case .ok(let success) = output else { throw output.failure }
       outcome = try success.body.json
     } catch {
       throw await signInFailure(from: error)

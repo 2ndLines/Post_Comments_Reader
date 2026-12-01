@@ -116,10 +116,8 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
       content: trimmed, appVersion: appVersion, osVersion: osVersion,
       recentTaskIds: recentTaskIds.isEmpty ? nil : recentTaskIds)
     do {
-      guard
-        case .ok(let success) = try await signedClient(session).accountFeedbackSubmit(
-          body: .json(request))
-      else { throw FeedbackServiceError.serviceUnavailable }
+      let output = try await signedClient(session).accountFeedbackSubmit(body: .json(request))
+      guard case .ok(let success) = output else { throw output.failure }
       let decoded = try success.body.json
       return FeedbackSubmitResult(
         feedbackId: decoded.feedbackId, submittedAtEpochMs: Int64(decoded.submittedAtEpochMs))
@@ -151,10 +149,8 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
       taskId: normalizedTask?.isEmpty == true ? nil : normalizedTask,
       description: normalizedDesc?.isEmpty == true ? nil : normalizedDesc)
     do {
-      guard
-        case .ok(let success) = try await signedClient(session).complianceComplaintSubmit(
-          body: .json(request))
-      else { throw ComplaintServiceError.serviceUnavailable }
+      let output = try await signedClient(session).complianceComplaintSubmit(body: .json(request))
+      guard case .ok(let success) = output else { throw output.failure }
       return try success.body.json.toRecord()
     } catch {
       throw complaintFailure(from: error)
@@ -168,9 +164,8 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
       config: config, transport: transport, accessToken: session.accessToken,
       region: session.homeRegion)
     do {
-      guard case .ok(let success) = try await client.complianceComplaintsList() else {
-        throw ComplaintServiceError.serviceUnavailable
-      }
+      let output = try await client.complianceComplaintsList()
+      guard case .ok(let success) = output else { throw output.failure }
       return try success.body.json.items.map { try $0.toRecord() }
     } catch {
       throw complaintFailure(from: error)

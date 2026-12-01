@@ -76,9 +76,8 @@ actor BffDataExportService: DataExportServicing {
       config: config, transport: transport, session: session, signer: signer,
       epochMsProvider: epochMsProvider)
     do {
-      guard case .ok(let success) = try await client.accountDataExportCreate() else {
-        throw DataExportFailure.serverError
-      }
+      let output = try await client.accountDataExportCreate()
+      guard case .ok(let success) = output else { throw output.failure }
       return try success.body.json.toDomain()
     } catch let error as DataExportFailure {
       throw error
@@ -99,21 +98,15 @@ actor BffDataExportService: DataExportServicing {
       config: config, transport: transport, accessToken: session.accessToken,
       region: session.homeRegion)
     do {
-      guard case .ok(let success) = try await client.accountDataExportLatest() else {
-        throw DataExportFailure.serverError
+      switch try await client.accountDataExportLatest() {
+      case .ok(let success): return try success.body.json.toDomain()
+      case .notFound: return nil
+      case let output: throw output.failure
       }
-      return try success.body.json.toDomain()
-    } catch let error as DataExportFailure {
-      throw error
-    } catch is ConvergedAPIMappingError {
-      throw .serverError
     } catch {
-      switch ConvergedCallFailure(error) {
-      case .http(404, _): return nil
-      case .http(let statusCode, let body): throw mapStatusFailure(statusCode, data: body)
-      case .transport: throw .networkUnavailable
-      case .decoding: throw .serverError
-      }
+      // A 404 whose body is not an `ApiError` never reaches `.notFound`; it still means "none".
+      if case .http(404, _) = ConvergedCallFailure(error) { return nil }
+      throw failure(from: error)
     }
   }
 
@@ -124,10 +117,8 @@ actor BffDataExportService: DataExportServicing {
       region: session.homeRegion)
     let data: Data
     do {
-      guard
-        case .ok(let success) = try await client.accountDataExportDownload(
-          path: .init(exportId: exportId))
-      else { throw DataExportFailure.serverError }
+      let output = try await client.accountDataExportDownload(path: .init(exportId: exportId))
+      guard case .ok(let success) = output else { throw output.failure }
       data = try await ConvergedBinaryBody.data(
         success.body.binary, upTo: Self.maxArchiveBytes)
     } catch let error as DataExportFailure {
@@ -150,6 +141,16 @@ actor BffDataExportService: DataExportServicing {
 
   /// Upper bound for a downloaded archive (a sanitized JSON document of one account's data).
   private static let maxArchiveBytes = 67_108_864
+
+  private func failure(from error: any Error) -> DataExportFailure {
+    if let failure = error as? DataExportFailure { return failure }
+    if error is ConvergedAPIMappingError { return .serverError }
+    switch ConvergedCallFailure(error) {
+    case .http(let statusCode, let body): return mapStatusFailure(statusCode, data: body)
+    case .transport: return .networkUnavailable
+    case .decoding: return .serverError
+    }
+  }
 
   private func mapStatusFailure(_ statusCode: Int, data: Data) -> DataExportFailure {
     let wire = try? decoder.decode(BffErrorWire.self, from: data)
