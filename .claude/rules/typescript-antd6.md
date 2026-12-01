@@ -1,0 +1,1 @@
+../../.agents/rules/typescript-antd6.md

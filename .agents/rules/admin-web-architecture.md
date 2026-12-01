@@ -26,4 +26,4 @@ description: >-
 
 ## 组件
 
-- 新页面先复用 `@pcr/ui`（统一封装 `antd@6` 的 `StyleProvider layer`、`ConfigProvider(zhCN)`、主题与业务组件）；缺的通用组件加到 `packages/ui`，不在本应用另建组件体系。禁止引入 Refine、`react-hook-form` 与 `antd` 非 6 主版本（依赖检查拦截）。
+- 新页面先复用 `@pcr/ui`（统一封装 `antd@6` 的 `StyleProvider layer`、`ConfigProvider(zhCN)`、主题与业务组件）；缺的通用组件加到 `packages/ui`，不在本应用另建组件体系。TypeScript + `antd@6` 具体 API、样式层级、表单与交互测试细则见 [typescript-antd6.md](typescript-antd6.md)；禁止引入 Refine、`react-hook-form` 与 `antd` 非 6 主版本（依赖检查拦截）。

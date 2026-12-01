@@ -20,6 +20,7 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 | `knowledge.rule-server-architecture` | `.agents/rules/server-architecture.md`（`.claude/rules/` 符号链接）：`apps/server/**` 按路径加载的模块边界与适用决策 | active |
 | `knowledge.rule-ios-architecture` | `.agents/rules/ios-architecture.md`（`.claude/rules/` 符号链接）：`ios/` 按路径加载的代码归属、端侧数据归属与适用决策 | active |
 | `knowledge.rule-admin-web-architecture` | `.agents/rules/admin-web-architecture.md`（`.claude/rules/` 符号链接）：`apps/admin-web/**` 按路径加载的边界、授权归属与适用决策 | active |
+| `knowledge.rule-typescript-antd6` | `.agents/rules/typescript-antd6.md`（`.claude/rules/` 符号链接）：`packages/ui/**`、`apps/admin-web/**`、`apps/testbench/web/**` 按路径加载的 TypeScript + `antd@6` 官方规范与工程实践 | active |
 | `knowledge.skill-worker-tdd-loop` | 开发代理的 TDD 与提交前防御清单 | active |
 | `knowledge.skill-verifier-audit` | 审查代理的验收与证据标准 | active |
 | `knowledge.skills-other` | `.agents/skills/`、`.claude/skills/` 中的其他技能（PRD、设计、动画等） | active |
