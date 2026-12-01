@@ -67,6 +67,37 @@ function touchesProtectedRefereePath(relPath) {
   return false;
 }
 
+function validateDependsOn(dependsOn, taskId, errors) {
+  if (dependsOn === undefined) return;
+  if (!Array.isArray(dependsOn)) {
+    errors.push('TASK_DEPENDS_ON_INVALID: depends_on must be an array of task_id strings');
+    return;
+  }
+  const seen = new Set();
+  for (const dep of dependsOn) {
+    if (typeof dep !== 'string' || !TASK_ID_RE.test(dep)) {
+      errors.push(`TASK_DEPENDS_ON_INVALID: dependency "${String(dep)}" is not a valid task_id`);
+      continue;
+    }
+    if (dep === taskId) {
+      errors.push(`TASK_DEPENDS_ON_SELF: task "${taskId}" cannot depend on itself`);
+      continue;
+    }
+    if (seen.has(dep)) {
+      errors.push(`TASK_DEPENDS_ON_DUPLICATE: duplicate dependency "${dep}"`);
+      continue;
+    }
+    seen.add(dep);
+  }
+}
+
+function validatePriority(priority, errors) {
+  if (priority === undefined) return;
+  if (!Number.isSafeInteger(priority)) {
+    errors.push('TASK_PRIORITY_INVALID: priority must be a safe integer');
+  }
+}
+
 function validateBudgets(budgets, errors) {
   if (budgets === undefined) return;
   if (!budgets || typeof budgets !== 'object' || Array.isArray(budgets)) {
@@ -142,6 +173,8 @@ export function validateTaskCard(card, { repoDir = ROOT } = {}) {
     }
   }
 
+  validateDependsOn(card.depends_on, card.task_id, errors);
+  validatePriority(card.priority, errors);
   validateBudgets(card.budgets, errors);
   return { ok: errors.length === 0, errors };
 }

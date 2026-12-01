@@ -106,6 +106,43 @@ describe("@pcr/contracts Zod schema invariants", () => {
     expect(OrchestrateStreamRequestSchema.safeParse(withPrompt).success).toBe(false);
   });
 
+  it("reads omitted nullable orchestrate-request keys as null", () => {
+    const parsed = OrchestrateStreamRequestSchema.parse({
+      post_id: "post_omitted_nulls",
+      source_domain: "forum.example.com",
+      client_cache_domain: "PUBLIC",
+      language_prefs: { target_lang: "en-US", passthrough_langs: [], per_post_override: "AUTO" },
+      director_prefs: {
+        playback_style: "SOLO_RADIO",
+        density_tier: "STANDARD",
+        op_must_read: true,
+        pitfall_boost: false,
+        filter_low_info: false,
+      },
+      video_chapter: { has_video: false, video_chapter_mode: "NONE" },
+      controller_epoch: 1,
+      demand_revision: 1,
+      resume_cursor: { last_ack_utterance_seq: 0, controller_epoch: 1, demand_revision: 1 },
+      units: [
+        {
+          unit_id: "u1",
+          unit_kind: "POST_BODY",
+          author_id: "op",
+          is_anonymous: false,
+          lineage_degraded: false,
+          media_only_type: "NONE",
+          upvotes: 0,
+          published_offset_hours: 0,
+          clean_text: "body",
+          text_sha256: "a".repeat(64),
+        },
+      ],
+    });
+    expect(parsed.video_chapter.detected_audio_lang).toBeNull();
+    expect(parsed.units[0]?.parent_id).toBeNull();
+    expect(parsed.resume_cursor?.ephemeral_task_id).toBeNull();
+  });
+
   it("validates converged SSE events and blocks comment text leakage in SAME_LANG_VERBATIM", () => {
     const validUtterance = {
       event: "utterance_ready" as const,

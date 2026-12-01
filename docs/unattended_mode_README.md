@@ -71,6 +71,7 @@
 | `scripts/harness/circuit-breaker.mjs` | 外置硬熔断控制器（同错、震荡、爆炸半径、超时） | `scripts/harness-batch3.test.mjs` |
 | `scripts/harness/merge-queue.mjs` | 低风险串行自动合入本地 `main` 队列（独占锁、隔离复验、失败回滚） | `scripts/harness-batch3.test.mjs` |
 | `scripts/harness/unattended-runner.mjs` | 确定性外置状态机调度器与最终状态签发器 | `scripts/harness-batch3.test.mjs` |
+| `scripts/harness/unattended-queue.mjs` | 多任务无人值守目录队列调度器（`pending`/`done`/`review`/`blocked` 流转、`depends_on` 防空跑与晨间汇总报告） | `scripts/harness-batch4.test.mjs` |
 | `scripts/harness/guard-pre-tool.mjs` | 跨运行时统一前置硬拦截（裁判只读、无人值守禁 `push`、Fail-Closed） | `scripts/check-harness-rules.test.mjs` |
 | `scripts/nightly-local.sh` | 夜间本地全量回归（基于 `HEAD` 隔离只读 worktree + 单步超时保护） | `scripts/harness-batch3.test.mjs` |
 
@@ -156,6 +157,32 @@ cat .agents/harness/runs/<task_id>/handoff.json
   ```
 * **`NEEDS_HUMAN` / `BLOCKED`**：读取 `handoff.json` 中的 `blocker` 字段，补齐规格或解阻后重新运行。
 
+### 多任务队列批跑（推荐）
+
+将待执行任务卡放入 `.scratch/tasks/pending/`（按 `priority` 升序、文件名次序调度；可用 `depends_on` 声明前置任务 ID）：
+
+```bash
+# 查看当前队列各目录状态、就绪任务与依赖挂起原因
+node scripts/harness/unattended-queue.mjs status
+
+# 预演检查（不启动执行器，仅校验准入与依赖图）
+node scripts/harness/unattended-queue.mjs run --dry-run
+
+# 启动串行批跑（自动按 pending -> done / review / blocked 归档并输出晨间报告）
+node scripts/harness/unattended-queue.mjs run \
+  --executor-cmd "<你的代理执行命令>" \
+  --max-tasks 20 \
+  --max-total-min 180
+
+# 人工审阅并合入 review 中的分支到 main 后，一键标记完成以解锁下游依赖任务
+node scripts/harness/unattended-queue.mjs mark-merged <task_id>
+
+# 修复阻塞原因后，将 blocked 中的任务卡重新放回 pending
+node scripts/harness/unattended-queue.mjs requeue <task_id>
+```
+
+批跑结束后会在 `.agents/harness/runs/` 生成 `queue-<run_id>.json` 与 `queue-<run_id>.md` 汇总报告。当上游任务为 `MEDIUM`/`CRITICAL` 并停留在 `review/` 待审时，声明了 `depends_on` 的下游任务会自动保持在 `pending/` 挂起不空跑；若上游为 `LOW` 风险并在本轮自动合入本地 `main`，同批次会自动解锁并继续执行下游任务。
+
 ### 辅助查询与验证命令
 
 ```bash
@@ -209,5 +236,5 @@ make lock-referee
 
 ## 8. 当前边界与后续可选扩展
 
-* **已具备能力**：单任务准入预检、隔离执行、多类外置硬熔断、基于真实 `diff` 的分级风险打分、自动化先红校验、标准范围低风险串行本地合入、双宿主 Worktree 快检与隔离夜间回归。
-* **尚未内置（后续按需扩展）**：面向多任务批跑的目录队列管理 CLI（例如扫描 `.scratch/tasks/pending/` 顺序消费、支持任务 CRUD 与统一晨间汇总报告）。在引入批处理队列前，可按本文档标准操作流程章节直接驱动单任务执行。
+* **已具备能力**：单任务准入预检、多任务目录队列循环调度（含 `depends_on` 前置依赖与环检测、独占锁、全局耗时/数量预算及晨间汇总报告）、隔离执行、多类外置硬熔断、基于真实 `diff` 的分级风险打分、自动化先红校验、标准范围低风险串行本地合入、双宿主 Worktree 快检与隔离夜间回归。
+* **后续可选扩展**：接入定时拉起（如 launchd/cron）或飞书/Slack 晨间报告推送通知。

@@ -8,6 +8,7 @@
     "apps/admin-web/tests/"
   ],
   "locked_contracts": [],
+  "depends_on": [],
   "acceptance_commands": [
     {
       "label": "Admin Web Lint & Typecheck & Tests",

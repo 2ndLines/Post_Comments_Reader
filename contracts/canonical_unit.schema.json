@@ -14,6 +14,7 @@
           "$ref": "domain_enums.schema.json#/$defs/VideoChapterMode"
         },
         "detected_audio_lang": {
+          "default": null,
           "anyOf": [
             {
               "type": "string",
@@ -53,6 +54,7 @@
           "type": "boolean"
         },
         "parent_id": {
+          "default": null,
           "anyOf": [
             {
               "type": "string",

@@ -8558,13 +8558,13 @@
               "null"
             ],
             "minLength": 2,
-            "maxLength": 16
+            "maxLength": 16,
+            "default": null
           }
         },
         "required": [
           "has_video",
-          "video_chapter_mode",
-          "detected_audio_lang"
+          "video_chapter_mode"
         ],
         "additionalProperties": false
       },
@@ -8593,7 +8593,8 @@
               "null"
             ],
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "default": null
           },
           "dom_confidence": {
             "type": "number",
@@ -8626,7 +8627,6 @@
           "unit_kind",
           "author_id",
           "is_anonymous",
-          "parent_id",
           "lineage_degraded",
           "media_only_type",
           "upvotes",
@@ -8697,7 +8697,8 @@
               "null"
             ],
             "minLength": 8,
-            "maxLength": 64
+            "maxLength": 64,
+            "default": null
           },
           "last_ack_utterance_seq": {
             "type": "integer",
@@ -8713,7 +8714,6 @@
           }
         },
         "required": [
-          "ephemeral_task_id",
           "last_ack_utterance_seq",
           "controller_epoch",
           "demand_revision"

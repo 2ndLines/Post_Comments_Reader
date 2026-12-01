@@ -16,11 +16,13 @@ import {
   VideoChapterModeSchema,
 } from "./common.ts";
 
+// Nullable fields of the orchestrate request accept a missing key as `null` (`.default(null)`):
+// the iOS generated client omits nil values (ADR 0011); the parsed value is still `string | null`.
 export const VideoChapterDescriptorSchema = z
   .object({
     has_video: z.boolean(),
     video_chapter_mode: VideoChapterModeSchema,
-    detected_audio_lang: z.string().min(2).max(16).nullable(),
+    detected_audio_lang: z.string().min(2).max(16).nullable().default(null),
   })
   .strict();
 export type VideoChapterDescriptor = z.infer<typeof VideoChapterDescriptorSchema>;
@@ -31,7 +33,7 @@ export const CanonicalUnitSchema = z
     unit_kind: UnitKindSchema,
     author_id: z.string().min(1).max(128),
     is_anonymous: z.boolean(),
-    parent_id: z.string().min(1).max(128).nullable(),
+    parent_id: z.string().min(1).max(128).nullable().default(null),
     dom_confidence: z.number().min(0).max(1).optional(),
     lineage_degraded: z.boolean(),
     media_only_type: MediaOnlyTypeSchema,
@@ -65,7 +67,7 @@ export type DirectorPrefs = z.infer<typeof DirectorPrefsSchema>;
 
 export const ResumeCursorSchema = z
   .object({
-    ephemeral_task_id: z.string().min(8).max(64).nullable(),
+    ephemeral_task_id: z.string().min(8).max(64).nullable().default(null),
     last_ack_utterance_seq: z.number().int().min(0),
     controller_epoch: z.number().int().min(1),
     demand_revision: z.number().int().min(1),

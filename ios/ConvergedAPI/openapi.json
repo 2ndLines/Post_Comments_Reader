@@ -1369,13 +1369,13 @@
               "null"
             ],
             "minLength": 2,
-            "maxLength": 16
+            "maxLength": 16,
+            "default": null
           }
         },
         "required": [
           "has_video",
-          "video_chapter_mode",
-          "detected_audio_lang"
+          "video_chapter_mode"
         ]
       },
       "CanonicalUnit": {
@@ -1403,7 +1403,8 @@
               "null"
             ],
             "minLength": 1,
-            "maxLength": 128
+            "maxLength": 128,
+            "default": null
           },
           "dom_confidence": {
             "type": "number",
@@ -1436,7 +1437,6 @@
           "unit_kind",
           "author_id",
           "is_anonymous",
-          "parent_id",
           "lineage_degraded",
           "media_only_type",
           "upvotes",

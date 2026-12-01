@@ -119,6 +119,11 @@ function unwrapSwiftField(schema: ZodNode): {
       current = current.unwrap();
       continue;
     }
+    // `.default(...)` only changes what a missing key parses to; the Swift field type is unchanged.
+    if (current instanceof z.ZodDefault) {
+      current = current.unwrap();
+      continue;
+    }
     break;
   }
   return { inner: current, optional };

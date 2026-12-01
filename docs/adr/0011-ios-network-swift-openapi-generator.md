@@ -47,7 +47,7 @@
 
 ## SSE 迁移的待决事项（2026-12-01）
 
-* **请求体中的 null**：契约中 `parent_id`、`detected_audio_lang` 等字段是 `.nullable()`（键必须出现，值可为 null）。生成类型用合成的 `Codable`，值为 nil 时省略该键（实测：同形结构体编码 `parent_id: nil` 得到 `{"unit_id":"u_1"}`），服务端会以 400 拒绝。可选做法：服务端把这些字段改为接受缺省即 null（`.nullish()`），或请求体继续手写编码、只把响应改为生成解码。
+* ~~**请求体中的 null**~~ **已决定并实施（2026-12-01，负责人：服务端接受缺省）**：编排请求里的三个可空字段（`units[].parent_id`、`video_chapter.detected_audio_lang`、`resume_cursor.ephemeral_task_id`）改为 `.nullable().default(null)`，即缺省键按 null 解析，解析结果仍是 `string | null`，服务端处理代码不变。生成类型省略 nil 键的请求因此可被接受（`bff-hardening-regressions` 的 HTTP 用例与契约用例覆盖）。
 * **`video_chapter_directive` 事件**：只有 iOS 解析它，契约与服务端都没有。删除，或补进契约。
 * **宽松解码**：手写解析对旁白文本、服务端文本摘要有回退（如 `noticeText ?? hostText`、摘要缺失时取 `audio_descriptor` 中的值）；生成解码严格按契约，回退会消失。
 * **重连**（推断，未经测试证实）：重连循环只在 `AudioEngineError.streamInterrupted` 时重试，但生产代码中没有任何地方抛出该错误，真实断流可能不会触发续传。迁移时应补“注入 `URLError(.networkConnectionLost)`”的用例。

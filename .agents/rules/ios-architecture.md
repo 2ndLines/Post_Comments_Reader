@@ -55,4 +55,4 @@ description: >-
 
 ## 尚未实现
 
-- ADR 0011 目标一列中尚未实施的：SSE 迁入生成客户端。它有待负责人决定的事项（请求体 null 编码、`video_chapter_directive`、宽松解码、重连触发条件，见 ADR 0011），决定前不要动 `SseStreamingOrchestrationClient` 的请求编码与帧解析。
+- ADR 0011 目标一列中尚未实施的：SSE 迁入生成客户端。它有待负责人决定的事项（`video_chapter_directive`、宽松解码、重连触发条件，见 ADR 0011；请求体 null 已由服务端接受缺省解决），决定前不要动 `SseStreamingOrchestrationClient` 的请求编码与帧解析。

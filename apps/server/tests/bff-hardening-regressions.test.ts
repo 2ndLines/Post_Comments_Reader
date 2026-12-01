@@ -487,6 +487,51 @@ describe("BFF & pipeline security hardening regressions (P0/P1/P2)", () => {
     }
   });
 
+  it("accepts an orchestrate request that omits null-valued keys (iOS generated client)", async () => {
+    const clockMs = 1_732_680_000_000;
+    const signingKey = "omitted-null-keys-signing-key-v3";
+    const fixture = await createHardeningFixture({
+      requestSigningKey: signingKey,
+      hmacClockSkewSec: 60,
+      nowMs: () => clockMs,
+    });
+    const payload = buildStreamPayload();
+    const { detected_audio_lang: _droppedLang, ...videoChapter } = payload.video_chapter as Record<
+      string,
+      unknown
+    >;
+    const units = (payload.units as Record<string, unknown>[]).map(
+      ({ parent_id: _droppedParent, ...unit }) => unit,
+    );
+    const rawBody = JSON.stringify({ ...payload, video_chapter: videoChapter, units });
+    expect(rawBody).not.toContain("parent_id");
+    expect(rawBody).not.toContain("detected_audio_lang");
+    const timestampSec = String(Math.floor(clockMs / 1000));
+    const nonce = "nonce_omitted_null_keys_01";
+    const res = await fixture.app.request("/v3/streams/orchestrate", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${fixture.sessionA}`,
+        "content-type": "application/json",
+        "x-region-code": "Global-Region",
+        "x-payload-hmac": computeClientRequestHmacV3({
+          signingKey,
+          method: "POST",
+          path: "/v3/streams/orchestrate",
+          regionCode: "Global-Region",
+          timestampSec,
+          nonce,
+          rawBody,
+        }),
+        "x-timestamp": timestampSec,
+        "x-nonce": nonce,
+      },
+      body: rawBody,
+    });
+    expect(res.status).toBe(200);
+    expect(parseSseBody(await res.text())[0]?.event).toBe("session_opened");
+  });
+
   it("rejects non-digit HMAC timestamps and blocks replay across full 2*maxSkewSec window", async () => {
     let clockMs = 1_732_680_000_000;
     const signingKey = "strict-hmac-ttl-signing-key-v3";
