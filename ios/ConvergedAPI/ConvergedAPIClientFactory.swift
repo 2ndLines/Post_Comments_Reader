@@ -1,13 +1,15 @@
 import Foundation
 import HTTPTypes
 import OpenAPIRuntime
+import OpenAPIURLSession
 
-/// Performs one HTTP exchange; the app passes its pinned `StreamingHttpTransport.fetchData`.
+/// Performs one HTTP exchange. Only test doubles that stub `StreamingHttpTransport.fetchData` use
+/// it; production clients run on `URLSessionTransport` (ADR 0011).
 public typealias ConvergedDataFetch =
   @Sendable (URL, String, [String: String], Data?) async throws -> (statusCode: Int, data: Data)
 
-/// `ClientTransport` over the app's existing transport, so the generated client keeps certificate
-/// pinning and the test doubles that already wrap `fetchData`.
+/// `ClientTransport` over a `fetchData` closure, kept only for the test doubles that stub at that
+/// level until services depend on `APIProtocol` (ADR 0011). Do not use it in production code.
 struct DataFetchClientTransport: ClientTransport {
   /// Request bodies of the migrated operations are small JSON documents.
   private static let maxRequestBodyBytes = 1_048_576
@@ -158,9 +160,37 @@ struct RequestSigningMiddleware: ClientMiddleware {
 }
 
 public enum ConvergedAPIClientFactory {
-  /// Builds a client for one region. `serverURL` is the regional base URL without the `/v3` prefix;
-  /// operation paths in the generated client already carry it. A non-2xx response throws
-  /// `ConvergedHTTPError`; classify caught errors with `ConvergedCallFailure(_:)`.
+  /// Builds a client for one region on the official `URLSessionTransport` (ADR 0011). `session` is
+  /// the caller's `URLSession`: in production it carries `SpkiPinnedSessionDelegate`, so certificate
+  /// pinning and the TLS 1.3 floor stay in that session. `serverURL` is the regional base URL without
+  /// the `/v3` prefix; operation paths in the generated client already carry it. A non-2xx response
+  /// throws `ConvergedHTTPError`; classify caught errors with `ConvergedCallFailure(_:)`.
+  ///
+  /// Bodies are buffered: in that mode the session delegate receives the server-trust challenge.
+  /// `streamingBodies` exists so `ConvergedAPITransportPinningTests` can check the streaming mode,
+  /// which installs its own task delegate; do not enable it in production until that test proves
+  /// pinning still applies.
+  public static func makeClient(
+    serverURL: URL,
+    accessToken: String?,
+    regionCode: String,
+    signRequest: ConvergedRequestSigner? = nil,
+    session: URLSession,
+    streamingBodies: Bool = false
+  ) -> Client {
+    let mode: URLSessionTransport.Configuration.HTTPBodyProcessingMode =
+      streamingBodies ? .platformDefault : .buffered
+    let transport = URLSessionTransport(
+      configuration: .init(session: session, httpBodyProcessingMode: mode))
+    return Client(
+      serverURL: serverURL,
+      transport: transport,
+      middlewares: middlewares(
+        accessToken: accessToken, regionCode: regionCode, signRequest: signRequest)
+    )
+  }
+
+  /// Same client over a `fetchData` closure. Test doubles only (see `DataFetchClientTransport`).
   public static func makeClient(
     serverURL: URL,
     accessToken: String?,
@@ -168,6 +198,17 @@ public enum ConvergedAPIClientFactory {
     signRequest: ConvergedRequestSigner? = nil,
     fetch: @escaping ConvergedDataFetch
   ) -> Client {
+    Client(
+      serverURL: serverURL,
+      transport: DataFetchClientTransport(fetch: fetch),
+      middlewares: middlewares(
+        accessToken: accessToken, regionCode: regionCode, signRequest: signRequest)
+    )
+  }
+
+  private static func middlewares(
+    accessToken: String?, regionCode: String, signRequest: ConvergedRequestSigner?
+  ) -> [any ClientMiddleware] {
     // Order matters: signing is innermost, so it sees the final headers and the sent body.
     var middlewares: [any ClientMiddleware] = [
       HTTPErrorMiddleware(),
@@ -176,10 +217,6 @@ public enum ConvergedAPIClientFactory {
     if let signRequest {
       middlewares.append(RequestSigningMiddleware(sign: signRequest))
     }
-    return Client(
-      serverURL: serverURL,
-      transport: DataFetchClientTransport(fetch: fetch),
-      middlewares: middlewares
-    )
+    return middlewares
   }
 }

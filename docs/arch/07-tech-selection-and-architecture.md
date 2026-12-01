@@ -220,9 +220,9 @@ D-G 选择成熟库 `@asteasolutions/zod-to-openapi` 而不是自写转换器：
 | 安装包     | CN（`com.pcr.app.cn`，MetricKit，不含 Firebase 符号）与 Intl（`com.pcr.app`，Firebase Crashlytics），共享源码与模块名                 | R5：两区账户与上游服务独立；CN 包二进制隔离由门禁检查                                                                                                   |
 | 界面状态   | MVVM：`@MainActor @Observable` 模型；视图用 `@State` / `let` / `@Bindable`                                                           | 由 SwiftLint 规则 `no_legacy_observable_object` 强制                                                                                                  |
 | 组合根     | `AppServiceContainer` 按环境装配（生产、`--uitest` 桩、模拟器 Keychain 降级）                                                          | UI 测试不依赖真实服务                                                                                                                                   |
-| 网络层     | Apple `swift-openapi-generator`（构建插件）+ `swift-openapi-runtime`（D-I）                                                            | 请求与响应类型由 OpenAPI 生成，不手写 `*Wire` 结构体                                                                                                  |
-| 网络胶水   | 传输层（SPKI 证书锁定）；中间件：鉴权与刷新、HMAC v3 签名（对实际发送的路径与请求体字节调用 `RequestHmacSigner`）、区域头、`HTTPErrorMiddleware` 统一抛出非 2xx；生成类型到领域模型的转换与摘要校验 | R9；签名放在中间件可保证签名对象就是线上字节                                                                                                            |
-| 流式通道   | 手写 SSE 帧解析与事件到播放引擎的映射（`SseStreamingOrchestrationClient`）                                                               | Apple 生成器不处理 SSE 流                                                                                                                               |
+| 网络层     | Apple `swift-openapi-generator`（构建插件，生成代码不入库）+ `swift-openapi-runtime` + `swift-openapi-urlsession`（D-I，按官方用法集成，见 [ADR 0011](../adr/0011-ios-network-swift-openapi-generator.md)） | 请求与响应类型由 OpenAPI 生成，不手写 `*Wire` 结构体；传输层用官方 `URLSessionTransport`，注入带 SPKI 锁定 delegate 的 `URLSession`；服务依赖 `APIProtocol`，测试注入替身 |
+| 网络胶水   | 带锁定 delegate 的 `URLSession` 构造；中间件：鉴权与刷新、HMAC v3 签名（对实际发送的路径与请求体字节调用 `RequestHmacSigner`）、区域头、`HTTPErrorMiddleware` 统一抛出非 2xx；生成类型到领域模型的转换与摘要校验 | R9；签名放在中间件可保证签名对象就是线上字节                                                                                                            |
+| 流式通道   | `streams_orchestrate` 经生成客户端发出，响应体用运行时 `asDecodedServerSentEventsWithJSONData` 解码为 `StreamEvent`；续传与事件到播放引擎的映射在 `SseStreamingOrchestrationClient` | 官方运行时支持 `text/event-stream` 流式解码，需流式传输层（`URLSessionTransport`，iOS 15+） |
 | 音频       | `AVAudioEngine` 渲染后端、加密音频缓存、本地朗读（`AVSpeechSynthesizer`）与 Apple Translation 离线兜底                                   | R2、R13；渲染后端是唯一的播放位置来源                                                                                                                   |
 | 内购       | StoreKit 2，`purchase(confirmIn:)`                                                                                                       | SwiftLint 规则 `no_sceneless_storekit_purchase`                                                                                                       |
 | 测试       | Swift Testing；CN 与 Intl 双宿主；XCUITest 使用 `--uitest` 桩服务                                                                        | 两个安装包都必须通过同一套单元测试                                                                                                                      |
@@ -239,7 +239,7 @@ App/AppShell/Services（生成客户端 + 胶水）   App/AudioEngine（Playback
 SharedKit（领域模型、协议、加密存储、CanonicalSpecV2）   IngestKit / ShareExtensionCore（抓取、清洗、SSRF 防护）
 ```
 
-不使用 Apple 生成器的接口：SSE 编排、二进制音频下载（走签名 URL）、仅调试构建的接口。
+不使用 Apple 生成器的接口：仅调试构建的接口。错误响应按契约声明的状态在生成的 `Output` 枚举中处理，`HTTPErrorMiddleware` 只兜底未声明的状态。
 
 ### 6.4 工程与质量工具
 
@@ -295,8 +295,7 @@ SharedKit（领域模型、协议、加密存储、CanonicalSpecV2）   IngestKi
 
 | 事项                                     | 说明与影响                                                                                                                                             |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| iOS 依赖锁定                             | `.xcodeproj` 与其中的 `Package.resolved` 被 `.gitignore` 忽略；直接依赖用 `exactVersion` 锁定，传递依赖与 Firebase（`from:`）的版本不在版本库中。需决定是否单独纳管 `Package.resolved` |
-| iOS 传输层实现                           | 生成客户端目前复用自有传输层承载 SPKI 锁定；是否改用官方 `swift-openapi-urlsession`（需确认锁定能经 `URLSessionDelegate` 实现）待定                   |
+| iOS 依赖锁定                             | 已决定提交 `Package.resolved`、所有依赖用 `exactVersion`（ADR 0011）；待验证 XcodeGen 重新生成工程时不会覆盖或删除它 |
 | 双人复核的存储层约束                     | 目前只在应用层执行；是否在数据库层增加约束待定                                                                                                         |
 | 生成安全审计的存储与访问控制细节         | 国内写 SLS；海外区审计落点、访问角色与保留期执行方式由 [02](02-backend.md) 承接                                                                        |
 
@@ -316,4 +315,5 @@ SharedKit（领域模型、协议、加密存储、CanonicalSpecV2）   IngestKi
 | `R_daily` 每日次数上限                                   | —        | 限流器已实现，未接入编排路由                                                                 |
 | OpenTelemetry 指标                                         | §7       | 未接入                                                                                       |
 | 机审命中记录、灰度配置版本写入会话                         | —        | 现行 schema 无对应表或列                                                                     |
+| iOS：SSE 与二进制下载迁入生成客户端、服务依赖 `APIProtocol`、提交 `Package.resolved` | §6.3 | 官方 `URLSessionTransport` 已用于生产（2026-12-01）；SSE 与二进制下载手写；服务每次调用新建 `Client`，测试替身仍在 `fetchData` 层；`Package.resolved` 未入库 |
 | 退役 `swift-emitter`；iOS 连接真实 `bff` 的每晚冒烟；快照测试 | §8、§6.4 | 未开始                                                                                       |

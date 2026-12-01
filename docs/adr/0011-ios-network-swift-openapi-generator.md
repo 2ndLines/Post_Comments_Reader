@@ -1,14 +1,50 @@
-# 0011 iOS 网络层采用 Apple `swift-openapi-generator`（D-I）
+# 0011 iOS 网络层采用 Apple `swift-openapi-generator`，按官方用法集成（D-I）
 
-* 状态：已采纳（2026-11-29，负责人）；19 个接口已迁入生成客户端
-* 适用路径：`ios/ConvergedAPI/**`、`ios/App/AppShell/Services/**`
-* 背景：手写 `*Wire` 结构体与请求代码随契约变化需要人工同步。
-* 决定：由 OpenAPI 经构建插件生成客户端（generator 与 runtime 用 `exactVersion` 锁定）。保留的胶水：传输层（SPKI 证书锁定）、中间件（鉴权与刷新、HMAC v3 签名、区域头、`HTTPErrorMiddleware`）、错误映射、生成类型到领域模型的转换与摘要校验。
-* 必须保持：
-  * 签名中间件对实际发送的路径与请求体字节调用 `RequestHmacSigner`。
-  * 不新增手写 `*Wire`；新接口一律走生成客户端。
-  * 向前兼容：契约导出不输出 `additionalProperties: false`。
-* 仍为手写的接口：SSE 编排（[0004](0004-client-stream-channel-sse.md)）、两个二进制下载、`onboarding_samples`、仅调试构建的 `auth_login`、依赖查询参数的 `client_config_bundle`（注册表支持查询参数后迁移）。
-* 后果：命令行构建须带 `-skipPackagePluginValidation`；Xcode 中需一次性信任插件。
-* 待定：传输层是否改用官方 `swift-openapi-urlsession`；`Package.resolved` 是否纳入版本库。
-* 机器检查：`scripts/lint-redlines.mjs` 的 `IOS_GENERATED_ROUTE`（已迁移接口不得走手写路径）。
+* 状态：已采纳（2026-11-29，负责人）；2026-12-01 负责人要求按官方规范与最佳工程实践选型，修订本文“集成方式”。19 个接口已迁入生成客户端。下表“目标”一列中，传输层已于 2026-12-01 实施，其余尚未实施。
+* 适用路径：`ios/ConvergedAPI/**`、`ios/App/AppShell/Services/**`、`ios/App/AudioEngine/**`（网络部分）、`ios/project.yml`
+* 依据：官方文档 swift-openapi-generator 1.14（Configuring the generator、FAQ、Examples）、swift-openapi-runtime 1.13（EventStreams）、swift-openapi-urlsession 1.4（README、Configuration），2026-12-01 经 Context7 查阅。版本号为同日 GitHub 最新发布标签。
+
+## 决定
+
+由 `packages/contracts` 导出的 OpenAPI 生成 Swift 客户端，不手写 `*Wire` 结构体与请求代码。
+
+| 方面 | 官方做法 | 现状 | 目标 |
+| --- | --- | --- | --- |
+| 代码生成方式 | 首选构建插件，生成代码不入库；必须入库时才用命令插件或 CLI | 构建插件（`OpenAPIGenerator`） | 保持。命令行构建带 `-skipPackagePluginValidation`，Xcode 中一次性信任插件 |
+| 生成代码的模块 | 生成代码放独立 framework 时，`accessModifier` 用 `public` 或 `package` | 独立 framework `ConvergedAPI`，`public` | 保持 |
+| 配置 | `generate`、`accessModifier`、`namingStrategy`（`idiomatic` 出现命名冲突时退回 `defensive`）等 | `types` + `client`、`public`、`idiomatic` | 保持；接口子集仍由 `ios-openapi.ts` 生成（同时负责去掉 `additionalProperties: false` 与可空引用降级），不改用配置中的 `filter` |
+| 传输层 | `swift-openapi-urlsession` 的 `URLSessionTransport`；可传入自定义 `URLSession`（含 delegate） | 自写 `DataFetchClientTransport` 包装 `fetchData`：响应头被丢弃并固定写成 `application/json`，响应体整体缓冲 | **已实施（2026-12-01）**：生产与本地回环传输把自己的 `URLSession` 交给 `ConvergedAPIClientFactory.makeClient(session:)`，后者用 `URLSessionTransport`（`.buffered`）。`DataFetchClientTransport` 只剩 `fetchData` 层的测试替身使用，随“测试替身”一行删除 |
+| SSE | 运行时提供 `asDecodedServerSentEventsWithJSONData(of:)`，对 `text/event-stream` 响应体做流式解码；需要支持流式的传输层（`URLSessionTransport` 在 iOS 15+ 支持） | `SseStreamingOrchestrationClient` 手写帧解析 | 传输层改完后，`streams_orchestrate` 迁入生成客户端，用运行时解码 `StreamEvent`；续传、epoch / revision 与播放映射逻辑保留在 `AudioEngine` |
+| 二进制下载 | `application/octet-stream` 响应体为 `HTTPBody` 字节流 | 手写 | 随传输层一并迁移 |
+| 错误响应 | 在 OpenAPI 中声明错误响应，按生成的 `Output` 枚举分支处理；未声明的状态落入 `.undocumented` | 契约只声明 200、400、401、403；`HTTPErrorMiddleware` 把所有非 2xx 转为 `ConvergedHTTPError` | 契约声明路由错误状态（402、404、409 等）后，调用方按 `Output` 处理已声明错误；中间件只保留给未声明状态作兜底 |
+| 测试替身 | 生成的 `Client` 遵循 `APIProtocol`，单元测试实现该协议做替身 | 服务每次调用 `makeConvergedAPIClient` 新建客户端，测试在 `fetch` 闭包层打桩 | 服务依赖注入 `any APIProtocol`（生产注入 `Client`，测试注入替身）；`fetch` 层打桩只保留给中间件与传输层自身的测试 |
+| 依赖锁定 | 应用应提交 `Package.resolved` | `.xcodeproj` 整体被 `.gitignore` 忽略，`Package.resolved` 不入库；Firebase 用 `from:` 浮动 | 提交 `Package.resolved`；所有 SPM 依赖用 `exactVersion`（含 Firebase） |
+
+固定版本（2026-12-01 均为最新）：generator 1.14.4、runtime 1.13.4、swift-http-types 1.8.0；新增 urlsession 1.4.0。
+
+## 必须保持
+
+* SPKI 证书锁定与 TLS 1.3：锁定在 `URLSession` 的 delegate 中，不能因换传输层而失效。
+* HMAC v3：`RequestSigningMiddleware` 对实际发送的路径与请求体字节调用未修改的 `RequestHmacSigner`。
+* 向前兼容：iOS 用的 OpenAPI 不输出 `additionalProperties: false`。
+* 生成类型只在 `AppShell/Services/ConvergedAPIMapping*.swift` 转为领域模型，不进入 `SharedKit` 或 `AudioEngine` 的公开接口。
+
+## 实施前须验证
+
+* ~~流式模式下证书锁定仍生效~~ **已验证（2026-12-01）**：`ConvergedAPITransportPinningTests` 用本机 TLS 服务器（自签名证书）在 `.buffered` 与流式两种模式下各跑一次：接受证书的会话 delegate 被调用且请求完成（正向对照），`SpkiPinnedSessionDelegate` 拒绝同一服务器（反例）。流式模式虽为任务安装 `BidirectionalStreamingURLSessionDelegate`，但它不处理认证质询，质询回落到会话 delegate。破坏验证：让生产传输不交出会话、或让对照 delegate 不接受证书，测试均失败。普通接口仍用 `.buffered`（与原 `session.data(for:)` 行为一致），流式模式留给 SSE 迁移。
+* **XcodeGen 重新生成工程时 `Package.resolved` 不被覆盖或删除**。
+* CN 包二进制隔离（`scripts/verify-ios-cn-binary.sh`）在引入 urlsession 后仍通过。
+
+## 备选
+
+* 继续用自写传输层：能保留现有测试替身，但响应头丢失、无法流式，SSE 与二进制下载无法迁入生成客户端。
+* 改用命令插件并提交生成代码：便于审查生成物，但与官方首选做法不同，且需在每次契约变更后手动运行。
+
+## 后果
+
+* 新增依赖 `swift-openapi-urlsession` 1.4.0（2026-12-01 负责人确认下载并引入）。
+* 迁移后手写网络代码只剩：`URLSession` 与锁定 delegate 的构造、中间件、错误映射、生成类型到领域模型的映射、SSE 事件到播放引擎的映射。
+
+## 机器检查
+
+`scripts/lint-redlines.mjs` 的 `IOS_GENERATED_ROUTE`（已迁移接口不得走手写路径）。以上目标落地后补充：禁止新建 `ClientTransport` 实现、禁止 `*Wire` 新增的检查。

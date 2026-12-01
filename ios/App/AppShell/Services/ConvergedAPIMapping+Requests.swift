@@ -12,17 +12,15 @@ func makeSignedConvergedAPIClient(
   epochMsProvider: @escaping @Sendable () -> Int64
 ) -> Client {
   let region = session.homeRegion
-  return ConvergedAPIClientFactory.makeClient(
+  return makeConvergedClient(
     serverURL: config.makeRouter(for: region).baseURL(),
     accessToken: session.accessToken,
-    regionCode: region.rawValue,
+    region: region,
     signRequest: { method, path, body in
       await signer.signRequestAsync(
         method: method, path: path, region: region, nowEpochMs: epochMsProvider(), body: body)
     },
-    fetch: { url, method, headers, body in
-      try await transport.fetchData(url: url, method: method, headers: headers, body: body)
-    }
+    transport: transport
   )
 }
 

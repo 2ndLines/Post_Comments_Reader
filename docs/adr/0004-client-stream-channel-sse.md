@@ -6,6 +6,6 @@
 * 决定：`POST /v3/streams/orchestrate` 返回 `text/event-stream`，按窗口续传。续传、跳转、改偏好都是新的签名 HTTP 请求，携带 `resume_cursor` 与 `controller_epoch` / `demand_revision`，过期请求返回 409。事件定义只在 `packages/contracts/src/streams.ts`。
 * 理由：复用 HMAC v3、Bearer 鉴权与 SPKI 证书锁定；移动网络切换后的恢复就是重发一个带游标的请求。
 * 备选：WebSocket——双向，但需要另行设计鉴权、签名与重连语义，现有需求不需要上行通道。
-* 后果：流内没有客户端上行消息；iOS 与 Web 手写 SSE 帧解析（Apple 生成器不处理 SSE 流）。
+* 后果：流内没有客户端上行消息。iOS 目前手写 SSE 帧解析；Apple 运行时支持 `text/event-stream` 流式解码，传输层改为官方 `URLSessionTransport` 后迁入生成客户端（见 [0011](0011-ios-network-swift-openapi-generator.md)）。
 * 重新评估条件：出现需要在流内低延迟上行指令的功能（例如实时语音交互），或需要在一条连接上复用多个任务。
 * 机器检查：`scripts/check-workspace-deps.test.mjs` 禁止 `apps/server` 直接依赖 `ws`、`socket.io`、`@hono/node-ws`。

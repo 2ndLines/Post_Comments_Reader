@@ -30,6 +30,10 @@ packages:
   swift-openapi-runtime:
     url: https://github.com/apple/swift-openapi-runtime.git
     exactVersion: 1.13.4
+  # Official ClientTransport for the generated client (ADR 0011); runs on the app's SPKI-pinned URLSession.
+  swift-openapi-urlsession:
+    url: https://github.com/apple/swift-openapi-urlsession.git
+    exactVersion: 1.4.0
   # Already a transitive dependency of swift-openapi-runtime; declared so ConvergedAPI can import HTTPTypes.
   swift-http-types:
     url: https://github.com/apple/swift-http-types.git
@@ -56,6 +60,8 @@ targets:
     dependencies:
       - package: swift-openapi-runtime
         product: OpenAPIRuntime
+      - package: swift-openapi-urlsession
+        product: OpenAPIURLSession
       - package: swift-http-types
         product: HTTPTypes
     buildToolPlugins:

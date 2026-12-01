@@ -6,6 +6,13 @@ public protocol StreamingHttpTransport: Sendable {
     -> (statusCode: Int, data: Data)
   func openSseStream(url: URL, headers: [String: String], body: Data) async
     -> AsyncThrowingStream<Data, Error>
+  /// The `URLSession` the generated OpenAPI client runs on (ADR 0011). The production transport
+  /// returns its SPKI-pinned session; `nil` keeps test doubles on their `fetchData` stub.
+  var generatedClientSession: URLSession? { get }
+}
+
+extension StreamingHttpTransport {
+  public var generatedClientSession: URLSession? { nil }
 }
 
 public final class SpkiPinnedSessionDelegate: NSObject, URLSessionDelegate, Sendable {
@@ -46,6 +53,9 @@ public final class SpkiPinnedSessionDelegate: NSObject, URLSessionDelegate, Send
 /// TLS 1.3 + SPKI-pinned URLSession streaming transport.
 public actor URLSessionStreamingTransport: StreamingHttpTransport {
   private let session: URLSession
+
+  /// The pinned session, shared with the generated client so its requests keep the same pinning.
+  public nonisolated var generatedClientSession: URLSession? { session }
 
   public init(evaluator: SpkiPinningEvaluator, region: RegionCode) {
     let config = URLSessionConfiguration.ephemeral

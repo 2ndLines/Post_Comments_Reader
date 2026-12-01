@@ -87,6 +87,8 @@ struct BffRuntimeConfig: Sendable, Equatable {
 actor LocalLoopbackStreamingTransport: StreamingHttpTransport {
   private let session: URLSession
 
+  nonisolated var generatedClientSession: URLSession? { session }
+
   init() {
     let config = URLSessionConfiguration.ephemeral
     config.waitsForConnectivity = false
