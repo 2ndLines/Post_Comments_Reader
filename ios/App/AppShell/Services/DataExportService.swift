@@ -43,7 +43,7 @@ protocol DataExportServicing: Sendable {
 }
 
 /// Regional BFF client for personal data export (`IOS-PRIV-03`).
-/// All endpoints are sourced from `ConvergedApiRoute`; downloaded temporary files are removed
+/// All calls go through the generated client (ADR 0011); downloaded temporary files are removed
 /// immediately upon share completion via `cleanupTemporaryExportFile(at:)`.
 actor BffDataExportService: DataExportServicing {
   private let config: BffRuntimeConfig
@@ -119,14 +119,26 @@ actor BffDataExportService: DataExportServicing {
 
   func downloadExportToTemporaryFile(exportId: String) async throws(DataExportFailure) -> URL {
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
-    let route = ConvergedApiRoute.accountDataExportDownload
-    let relativePath = route.relativePath(substituting: ["exportId": exportId])
-    let url = config.makeRouter(for: session.homeRegion).baseURL().appendingPathComponent(
-      relativePath)
-    let headers = bearerHeaders(token: session.accessToken, region: session.homeRegion)
-    let (status, data) = try await performRequest(
-      url: url, method: route.method, headers: headers, body: nil)
-    guard (200...299).contains(status) else { throw mapStatusFailure(status, data: data) }
+    let client = makeConvergedAPIClient(
+      config: config, transport: transport, accessToken: session.accessToken,
+      region: session.homeRegion)
+    let data: Data
+    do {
+      guard
+        case .ok(let success) = try await client.accountDataExportDownload(
+          path: .init(exportId: exportId))
+      else { throw DataExportFailure.serverError }
+      data = try await ConvergedBinaryBody.data(
+        success.body.binary, upTo: Self.maxArchiveBytes)
+    } catch let error as DataExportFailure {
+      throw error
+    } catch {
+      switch ConvergedCallFailure(error) {
+      case .http(let statusCode, let body): throw mapStatusFailure(statusCode, data: body)
+      case .transport: throw .networkUnavailable
+      case .decoding: throw .serverError
+      }
+    }
     return try writeTemporaryArchive(data: data, exportId: exportId)
   }
 
@@ -136,23 +148,8 @@ actor BffDataExportService: DataExportServicing {
 
   // MARK: - Private Helpers
 
-  private func bearerHeaders(token: String, region: RegionCode) -> [String: String] {
-    [
-      "Authorization": "Bearer \(token)",
-      "X-Region-Code": region.rawValue,
-      "Accept": "application/json",
-    ]
-  }
-
-  private func performRequest(
-    url: URL, method: String, headers: [String: String], body: Data?
-  ) async throws(DataExportFailure) -> (statusCode: Int, data: Data) {
-    do {
-      return try await transport.fetchData(url: url, method: method, headers: headers, body: body)
-    } catch {
-      throw .networkUnavailable
-    }
-  }
+  /// Upper bound for a downloaded archive (a sanitized JSON document of one account's data).
+  private static let maxArchiveBytes = 67_108_864
 
   private func mapStatusFailure(_ statusCode: Int, data: Data) -> DataExportFailure {
     let wire = try? decoder.decode(BffErrorWire.self, from: data)

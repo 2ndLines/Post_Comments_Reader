@@ -314,5 +314,5 @@ SharedKit（领域模型、协议、加密存储、CanonicalSpecV2）   IngestKi
 | `R_daily` 每日次数上限                                   | —        | 限流器已实现，未接入编排路由                                                                 |
 | OpenTelemetry 指标                                         | §7       | 未接入                                                                                       |
 | 机审命中记录、灰度配置版本写入会话                         | —        | 现行 schema 无对应表或列                                                                     |
-| iOS：SSE 与二进制下载迁入生成客户端 | §6.3 | 官方 `URLSessionTransport` 已用于生产，生产代码已无 `fetch` 路径，`Package.resolved` 已入库（2026-12-01）；SSE 与二进制下载仍手写；门禁构建尚未强制只用锁文件版本 |
+| iOS：SSE 迁入生成客户端 | §6.3 | 官方 `URLSessionTransport` 已用于生产，生产代码已无 `fetch` 路径，`Package.resolved` 已入库，数据导出下载已走生成客户端（2026-12-01）；SSE 仍手写解析；门禁构建尚未强制只用锁文件版本 |
 | 退役 `swift-emitter`；iOS 连接真实 `bff` 的每晚冒烟；快照测试 | §8、§6.4 | 未开始                                                                                       |

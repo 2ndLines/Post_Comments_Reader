@@ -25,7 +25,10 @@ struct SessionHeadersMiddleware: ClientMiddleware {
     if let accessToken {
       request.headerFields[.authorization] = "Bearer \(accessToken)"
     }
-    request.headerFields[.accept] = "application/json"
+    // The generated client sets each operation's own Accept (JSON or octet-stream); keep it.
+    if request.headerFields[.accept] == nil {
+      request.headerFields[.accept] = "application/json"
+    }
     if let regionField = HTTPField.Name("X-Region-Code") {
       request.headerFields[regionField] = regionCode
     }
@@ -118,6 +121,15 @@ struct RequestSigningMiddleware: ClientMiddleware {
       }
     }
     return try await next(request, body == nil ? nil : HTTPBody(bytes), baseURL)
+  }
+}
+
+/// Reads binary response bodies (`application/octet-stream`) for app code, which does not import
+/// OpenAPIRuntime.
+public enum ConvergedBinaryBody {
+  /// Collects `body`, throwing if it exceeds `maxBytes`.
+  public static func data(_ body: HTTPBody, upTo maxBytes: Int) async throws -> Data {
+    try await Data(collecting: body, upTo: maxBytes)
   }
 }
 

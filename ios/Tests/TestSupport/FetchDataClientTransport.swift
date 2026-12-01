@@ -43,9 +43,10 @@ struct FetchDataClientTransport: ClientTransport {
       }
     let (statusCode, data) = try await transport.fetchData(
       url: url, method: request.method.rawValue, headers: headers, body: requestData)
-    // `fetchData` does not surface response headers; every operation the doubles serve is JSON.
+    // `fetchData` does not surface response headers: answer in the media type the operation asked
+    // for (JSON, or octet-stream for binary downloads).
     var responseHeaders = HTTPFields()
-    responseHeaders[.contentType] = "application/json"
+    responseHeaders[.contentType] = request.headerFields[.accept] ?? "application/json"
     return (
       HTTPResponse(status: .init(code: statusCode), headerFields: responseHeaders), HTTPBody(data)
     )

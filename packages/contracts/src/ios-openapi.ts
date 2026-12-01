@@ -31,6 +31,8 @@ export const IOS_GENERATED_OPERATION_IDS: readonly string[] = [
   "compliance_complaint_submit",
   "account_data_export_create",
   "account_erasure",
+  // Binary download (`application/octet-stream`, read as `HTTPBody`).
+  "account_data_export_download",
 ];
 
 /**
