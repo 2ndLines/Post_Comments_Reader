@@ -1,6 +1,6 @@
 # 0011 iOS 网络层采用 Apple `swift-openapi-generator`，按官方用法集成（D-I）
 
-* 状态：已采纳（2026-11-29，负责人）；2026-12-01 负责人要求按官方规范与最佳工程实践选型，修订本文“集成方式”。19 个接口已迁入生成客户端。下表“目标”一列中，传输层、测试替身、依赖锁定、错误响应（契约部分）、二进制下载已于 2026-12-01 实施，SSE 尚未实施。
+* 状态：已采纳（2026-11-29，负责人）；2026-12-01 负责人要求按官方规范与最佳工程实践选型，修订本文“集成方式”。19 个接口已迁入生成客户端。下表“目标”一列中，传输层、测试替身、依赖锁定、错误响应（契约部分）、二进制下载已于 2026-12-01 实施；SSE 有待决事项，暂缓。
 * 适用路径：`ios/ConvergedAPI/**`、`ios/App/AppShell/Services/**`、`ios/App/AudioEngine/**`（网络部分）、`ios/project.yml`
 * 依据：官方文档 swift-openapi-generator 1.14（Configuring the generator、FAQ、Examples）、swift-openapi-runtime 1.13（EventStreams）、swift-openapi-urlsession 1.4（README、Configuration），2026-12-01 经 Context7 查阅。版本号为同日 GitHub 最新发布标签。
 
@@ -14,7 +14,7 @@
 | 生成代码的模块 | 生成代码放独立 framework 时，`accessModifier` 用 `public` 或 `package` | 独立 framework `ConvergedAPI`，`public` | 保持 |
 | 配置 | `generate`、`accessModifier`、`namingStrategy`（`idiomatic` 出现命名冲突时退回 `defensive`）等 | `types` + `client`、`public`、`idiomatic` | 保持；接口子集仍由 `ios-openapi.ts` 生成（同时负责去掉 `additionalProperties: false` 与可空引用降级），不改用配置中的 `filter` |
 | 传输层 | `swift-openapi-urlsession` 的 `URLSessionTransport`；可传入自定义 `URLSession`（含 delegate） | 自写 `DataFetchClientTransport` 包装 `fetchData`：响应头被丢弃并固定写成 `application/json`，响应体整体缓冲 | **已实施（2026-12-01）**：`StreamingHttpTransport.generatedClientTransport(streamingBodies:)` 由生产与本地回环传输实现，返回 `ConvergedAPIClientFactory.transport(session:)`，即官方 `URLSessionTransport`（`.buffered`）包住各自的 `URLSession`。生产代码中已没有自写 `ClientTransport` 和 `fetch` 路径 |
-| SSE | 运行时提供 `asDecodedServerSentEventsWithJSONData(of:)`，对 `text/event-stream` 响应体做流式解码；需要支持流式的传输层（`URLSessionTransport` 在 iOS 15+ 支持） | `SseStreamingOrchestrationClient` 手写帧解析 | 传输层改完后，`streams_orchestrate` 迁入生成客户端，用运行时解码 `StreamEvent`；续传、epoch / revision 与播放映射逻辑保留在 `AudioEngine` |
+| SSE | 运行时提供 `asDecodedServerSentEventsWithJSONData(of:)`，对 `text/event-stream` 响应体做流式解码；需要支持流式的传输层（`URLSessionTransport` 在 iOS 15+ 支持） | `SseStreamingOrchestrationClient` 手写请求编码与帧解析 | `streams_orchestrate` 迁入生成客户端，用运行时解码 `StreamEvent`；续传、epoch / revision 与播放映射逻辑保留在 `AudioEngine`。**暂缓，待负责人决定**（见下节“SSE 迁移的待决事项”） |
 | 二进制下载 | `application/octet-stream` 响应体为 `HTTPBody` 字节流 | 手写 | **已实施（2026-12-01）**：`account_data_export_download` 走生成客户端，`DataExportService` 用 `ConvergedBinaryBody.data(_:upTo:)` 读取（上限 64 MiB）；`SessionHeadersMiddleware` 不再覆盖生成客户端按操作设置的 `Accept`。音频切片不迁：播放引擎按 SSE 事件 `audio_descriptor.stream_url` 给出的地址（含主备地址并行请求）下载，不是按操作调用，仍用锁定的 `URLSession` 直连 |
 | 错误响应 | 在 OpenAPI 中声明错误响应，按生成的 `Output` 枚举分支处理；未声明的状态落入 `.undocumented` | 契约只声明 200、400、401、403；`HTTPErrorMiddleware` 把所有非 2xx 转为 `ConvergedHTTPError` | **契约部分已实施（2026-12-01）**：`ApiRouteSpec.errorStatuses` 声明路由专属状态（402、404、409、429，取自服务端处理函数），OpenAPI 与 iOS 子集随之输出。**iOS 处理方式有调整**：仍由 `HTTPErrorMiddleware` 统一抛出、调用方经 `ConvergedCallFailure` 按状态与 `error_code` 映射，不改为按 `Output` 分支。原因：中间件要放行已声明状态就得知道每个操作声明了哪些状态，而调用方现在用 `guard case .ok` 取结果，改动后已声明的错误会落入通用失败分支，需逐个改写调用方；统一失败路径已能区分全部状态 |
 | 测试替身 | 生成的 `Client` 遵循 `APIProtocol`，单元测试可实现该协议做替身；也可替换 `ClientTransport` | 服务每次调用 `makeConvergedAPIClient` 新建客户端，测试在 `fetch` 闭包层打桩 | **已实施，做法有调整（2026-12-01）**：替身在传输层替换，不做 `APIProtocol` 注入。测试 target 的 `Tests/TestSupport/FetchDataClientTransport.swift` 为测试用 `StreamingHttpTransport` 提供 `generatedClientTransport`，把请求交给替身的 `fetchData`。理由：现有测试用服务端生成的共享 fixture 驱动生成的解码器与映射，并断言实际发出的路径、请求头与签名字节；改成 `APIProtocol` 替身会失去这层契约覆盖，且每个替身要实现全部操作。新服务若只需替换业务结果，可直接依赖 `any APIProtocol` |
@@ -45,6 +45,16 @@
 * 新增依赖 `swift-openapi-urlsession` 1.4.0（2026-12-01 负责人确认下载并引入）。
 * 迁移后手写网络代码只剩：`URLSession` 与锁定 delegate 的构造、中间件、错误映射、生成类型到领域模型的映射、SSE 事件到播放引擎的映射。
 
+## SSE 迁移的待决事项（2026-12-01）
+
+* **请求体中的 null**：契约中 `parent_id`、`detected_audio_lang` 等字段是 `.nullable()`（键必须出现，值可为 null）。生成类型用合成的 `Codable`，值为 nil 时省略该键（实测：同形结构体编码 `parent_id: nil` 得到 `{"unit_id":"u_1"}`），服务端会以 400 拒绝。可选做法：服务端把这些字段改为接受缺省即 null（`.nullish()`），或请求体继续手写编码、只把响应改为生成解码。
+* **`video_chapter_directive` 事件**：只有 iOS 解析它，契约与服务端都没有。删除，或补进契约。
+* **宽松解码**：手写解析对旁白文本、服务端文本摘要有回退（如 `noticeText ?? hostText`、摘要缺失时取 `audio_descriptor` 中的值）；生成解码严格按契约，回退会消失。
+* **重连**（推断，未经测试证实）：重连循环只在 `AudioEngineError.streamInterrupted` 时重试，但生产代码中没有任何地方抛出该错误，真实断流可能不会触发续传。迁移时应补“注入 `URLError(.networkConnectionLost)`”的用例。
+* 该改动属于流式状态机，按 `AGENTS.md` §5 需独立对抗审查。
+
 ## 机器检查
 
-`scripts/lint-redlines.mjs` 的 `IOS_GENERATED_ROUTE`（已迁移接口不得走手写路径）。以上目标落地后补充：禁止新建 `ClientTransport` 实现、禁止 `*Wire` 新增的检查。
+* `scripts/lint-redlines.mjs` 的 `IOS_GENERATED_ROUTE`：已迁移接口不得走手写路径。
+* `scripts/check-workspace-deps.test.mjs`（门禁 `monorepo-deps` 套件）：`ios/App`、`ios/ConvergedAPI`、`ios/SharedKit`、`ios/IngestKit`、`ios/ShareExtension` 中不得出现 `ClientTransport` 实现；`*Wire` 类型只允许清单 `IOS_LEGACY_WIRE_TYPES` 中的 9 个，清单只减不增（新增类型或删除类型后未更新清单都会失败）。`ios/Tests` 不在扫描范围内。
+* 门禁构建尚未加 `-onlyUsePackageVersionsFromResolvedFile`（门禁脚本受保护，需负责人解锁）。

@@ -23,4 +23,4 @@ description: >-
 | D-J | 接口契约只在 `packages/contracts` 的 zod 中定义；`contracts/` 只放运行与门禁配置 | [0012](../../docs/adr/0012-contracts-dir-legacy-files.md) |
 | D-K | 全仓库 zod 4，单一版本 | [0013](../../docs/adr/0013-zod-4.md) |
 
-依赖层面的禁令由 `scripts/check-workspace-deps.test.mjs` 检查；其余各项的机器检查见对应 ADR 的“机器检查”一行。
+依赖层面的禁令，以及 iOS 生产代码不得实现 `ClientTransport`、不得新增 `*Wire` 类型（D-I），由 `scripts/check-workspace-deps.test.mjs` 检查；其余各项的机器检查见对应 ADR 的“机器检查”一行。

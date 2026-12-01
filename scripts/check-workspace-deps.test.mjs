@@ -317,3 +317,94 @@ test("workspace dependencies follow architecture decisions (docs/adr)", () => {
     `Dependencies conflict with accepted architecture decisions (change the ADR first, see .agents/rules/architecture-decisions.md):\n  ${violations.join("\n  ")}`,
   );
 });
+
+// ADR 0011 (D-I): production iOS code runs the generated client on the official URLSessionTransport
+// and adds no hand-written request/response structs. Test targets (ios/Tests) may define doubles.
+const IOS_ADR = "docs/adr/0011-ios-network-swift-openapi-generator.md";
+const IOS_PRODUCTION_ROOTS = [
+  "ios/App",
+  "ios/ConvergedAPI",
+  "ios/SharedKit",
+  "ios/IngestKit",
+  "ios/ShareExtension",
+];
+// Hand-written wire types that predate the generated client. The list may only shrink: a new
+// `*Wire` type fails, and a removed one must be deleted here.
+const IOS_LEGACY_WIRE_TYPES = [
+  "BffErrorWire",
+  "CanonicalUnitWire",
+  "ClientConfigBundleWire",
+  "DirectorPrefsWire",
+  "JwsHeaderWire",
+  "OrchestrateRequestWire",
+  "RawUtteranceWire",
+  "ResumeCursorWire",
+  "VideoChapterWire",
+];
+const CLIENT_TRANSPORT_CONFORMANCE =
+  /^\s*(?:(?:public|internal|private|fileprivate|package|final|nonisolated)\s+)*(?:struct|class|actor|enum|extension)\s+[\w.]+(?:<[^>{]*>)?\s*:[^{=]*\b(?:ClientTransport|ConvergedClientTransport)\b/m;
+const WIRE_TYPE_DECLARATION = /\b(?:struct|class|enum|actor)\s+([A-Za-z]\w*Wire)\b/g;
+
+function collectSwiftSources(relDir, results = []) {
+  const absDir = path.join(ROOT, relDir);
+  if (!fs.existsSync(absDir)) return results;
+  for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+    const relPath = path.join(relDir, entry.name);
+    if (entry.isDirectory()) {
+      collectSwiftSources(relPath, results);
+    } else if (entry.name.endsWith(".swift")) {
+      results.push(relPath);
+    }
+  }
+  return results;
+}
+
+function findIosNetworkViolations(sources) {
+  const transports = sources
+    .filter((source) => CLIENT_TRANSPORT_CONFORMANCE.test(source.text))
+    .map((source) => `${source.path}: ClientTransport implementation`);
+  const wireNames = new Set(
+    sources.flatMap((source) =>
+      Array.from(source.text.matchAll(WIRE_TYPE_DECLARATION), (m) => m[1]),
+    ),
+  );
+  const newWires = [...wireNames]
+    .filter((name) => !IOS_LEGACY_WIRE_TYPES.includes(name))
+    .map((name) => `${name}: new hand-written *Wire type`);
+  const staleAllowlist = IOS_LEGACY_WIRE_TYPES.filter((name) => !wireNames.has(name)).map(
+    (name) => `${name}: removed; delete it from IOS_LEGACY_WIRE_TYPES`,
+  );
+  return [...transports, ...newWires, ...staleAllowlist];
+}
+
+test("iOS network check rejects ClientTransport implementations and new *Wire types (negative cases)", () => {
+  const legacy = IOS_LEGACY_WIRE_TYPES.map((name) => ({
+    path: `legacy/${name}.swift`,
+    text: `struct ${name}: Decodable {}`,
+  }));
+  const offending = [
+    { path: "a.swift", text: "struct StubTransport: ClientTransport {\n}" },
+    { path: "b.swift", text: "  public final class X: NSObject, ConvergedClientTransport {}" },
+    { path: "c.swift", text: "extension Foo: Sendable, ClientTransport {}" },
+    { path: "d.swift", text: "struct AccountMeWire: Codable {}" },
+  ];
+  const allowed = [
+    { path: "e.swift", text: "public typealias ConvergedClientTransport = ClientTransport" },
+    { path: "f.swift", text: "func make() -> any ConvergedClientTransport { t }" },
+  ];
+  assert.equal(findIosNetworkViolations([...legacy, ...allowed]).length, 0);
+  assert.equal(findIosNetworkViolations([...legacy, ...allowed, ...offending]).length, 4);
+  assert.equal(findIosNetworkViolations(legacy.slice(1)).length, 1);
+});
+
+test("production iOS code follows ADR 0011 (no ClientTransport implementations, no new *Wire)", () => {
+  assert.ok(fs.existsSync(path.join(ROOT, IOS_ADR)), `${IOS_ADR} is missing`);
+  const sources = IOS_PRODUCTION_ROOTS.flatMap((root) => collectSwiftSources(root)).map(
+    (relPath) => ({
+      path: relPath,
+      text: fs.readFileSync(path.join(ROOT, relPath), "utf8"),
+    }),
+  );
+  assert.ok(sources.length > 0, "no Swift sources found under the iOS production roots");
+  assert.deepEqual(findIosNetworkViolations(sources), [], `violates ${IOS_ADR}`);
+});

@@ -40,7 +40,7 @@ description: >-
 - **可空**：照常写 `.nullable()`。`fixNullableRefs()` 会把可空引用改写为 `anyOf: [$ref, {type: "null"}]`，遇到无法识别的带 `null` 的 `allOf` 会报错；报错时改 schema 写法，不要手改生成物。
 - **以枚举为键的部分映射**用 `z.partialRecord(enumSchema, valueSchema)`；`z.record` 要求全部枚举键必填。
 - **新路由**：在 `routes.ts` 的对应注册表中加 `ApiRouteSpec`。路径参数写成 `:param`，`toRouteConfig()` 会自动推导参数与 `x-pcr-hmac-required`。
-- **错误状态**：400、401、403 每个路由都有；路由处理函数还会返回 402、404、409、429 时，写进该路由的 `errorStatuses`（只写处理函数真实返回的）。
+- **错误状态**：400、401、403 每个路由都有。客户端路由的处理函数还会返回 402、404、409、429 时，写进该路由的 `errorStatuses`（只写处理函数真实返回的）。目前只建模了客户端路由；管理端的 404、409、422 与各处的 503 尚未建模，要声明时先扩展 `RouteErrorStatus`。
 - **需要查询参数时**：先扩展 `ApiRouteSpec` 与 `toRouteConfig()`，再写路由。这是跨端改动，单独提交。
 - `@asteasolutions/zod-to-openapi` 用 `~9.1.x` 锁定小版本：生成器依赖它的内部注册表，升级前先跑完整的契约测试。
 
