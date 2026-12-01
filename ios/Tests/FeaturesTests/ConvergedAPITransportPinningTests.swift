@@ -1,6 +1,7 @@
 import ConvergedAPI
 import Foundation
 import Network
+import OpenAPIURLSession
 import SharedKit
 import Synchronization
 import Testing
@@ -66,8 +67,9 @@ struct ConvergedAPITransportPinningTests {
     let transport = URLSessionStreamingTransport(
       evaluator: SpkiPinningEvaluator(), region: .cnRegion)
     let session = transport.generatedClientSession
-    #expect(session?.delegate is SpkiPinnedSessionDelegate)
-    #expect(session?.configuration.tlsMinimumSupportedProtocolVersion == .TLSv13)
+    #expect(session.delegate is SpkiPinnedSessionDelegate)
+    #expect(session.configuration.tlsMinimumSupportedProtocolVersion == .TLSv13)
+    #expect(transport.generatedClientTransport(streamingBodies: false) is URLSessionTransport)
   }
 
   private func callAccountMe(port: UInt16, session: URLSession, streamingBodies: Bool)

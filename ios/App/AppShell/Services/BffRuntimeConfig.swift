@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 
@@ -87,7 +88,9 @@ struct BffRuntimeConfig: Sendable, Equatable {
 actor LocalLoopbackStreamingTransport: StreamingHttpTransport {
   private let session: URLSession
 
-  nonisolated var generatedClientSession: URLSession? { session }
+  nonisolated func generatedClientTransport(streamingBodies: Bool) -> any ConvergedClientTransport {
+    ConvergedAPIClientFactory.transport(session: session, streamingBodies: streamingBodies)
+  }
 
   init() {
     let config = URLSessionConfiguration.ephemeral

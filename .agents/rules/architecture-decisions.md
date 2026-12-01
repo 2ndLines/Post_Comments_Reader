@@ -19,7 +19,7 @@ description: >-
 | D-F | 客户端与管理端路由前缀 `/v3`，路径只在 `routes.ts` 声明；不手写路径字面量 | [0008](../../docs/adr/0008-api-prefix-v3.md) |
 | D-G | OpenAPI 由 `@asteasolutions/zod-to-openapi` 生成；不手写或另建转换器 | [0009](../../docs/adr/0009-openapi-export-zod-to-openapi.md) |
 | D-H | 服务端路由用 `@hono/zod-openapi` 由契约注册（分域迁移中）；HMAC 校验先于 zod 解析 | [0010](../../docs/adr/0010-server-route-registration-hono-zod-openapi.md) |
-| D-I | iOS 接口走 `swift-openapi-generator` 生成客户端，按官方用法集成（`URLSessionTransport` + 锁定的 `URLSession`、`APIProtocol` 替身）；不新增手写 `*Wire` 或自写 `ClientTransport` | [0011](../../docs/adr/0011-ios-network-swift-openapi-generator.md) |
+| D-I | iOS 接口走 `swift-openapi-generator` 生成客户端，按官方用法集成（`URLSessionTransport` + 锁定的 `URLSession`）；不新增手写 `*Wire`，生产代码不写 `ClientTransport` 实现 | [0011](../../docs/adr/0011-ios-network-swift-openapi-generator.md) |
 | D-J | 接口契约只在 `packages/contracts` 的 zod 中定义；`contracts/` 只放运行与门禁配置 | [0012](../../docs/adr/0012-contracts-dir-legacy-files.md) |
 | D-K | 全仓库 zod 4，单一版本 | [0013](../../docs/adr/0013-zod-4.md) |
 

@@ -3,48 +3,10 @@ import HTTPTypes
 import OpenAPIRuntime
 import OpenAPIURLSession
 
-/// Performs one HTTP exchange. Only test doubles that stub `StreamingHttpTransport.fetchData` use
-/// it; production clients run on `URLSessionTransport` (ADR 0011).
-public typealias ConvergedDataFetch =
-  @Sendable (URL, String, [String: String], Data?) async throws -> (statusCode: Int, data: Data)
-
-/// `ClientTransport` over a `fetchData` closure, kept only for the test doubles that stub at that
-/// level until services depend on `APIProtocol` (ADR 0011). Do not use it in production code.
-struct DataFetchClientTransport: ClientTransport {
-  /// Request bodies of the migrated operations are small JSON documents.
-  private static let maxRequestBodyBytes = 1_048_576
-  let fetch: ConvergedDataFetch
-
-  func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String)
-    async throws -> (HTTPResponse, HTTPBody?)
-  {
-    // Join as strings: keeps any path prefix on the base URL and the generator's percent-encoding
-    // of path parameters (`appendingPathComponent` would encode `%` a second time).
-    let base =
-      baseURL.absoluteString.hasSuffix("/")
-      ? String(baseURL.absoluteString.dropLast()) : baseURL.absoluteString
-    guard let path = request.path, let url = URL(string: base + path) else {
-      throw URLError(.badURL)
-    }
-    var headers: [String: String] = [:]
-    for field in request.headerFields {
-      headers[field.name.rawName] = field.value
-    }
-    let requestData: Data? =
-      if let body {
-        try await Data(collecting: body, upTo: Self.maxRequestBodyBytes)
-      } else {
-        nil
-      }
-    let (statusCode, data) = try await fetch(url, request.method.rawValue, headers, requestData)
-    // `fetchData` does not surface response headers; every migrated operation answers JSON.
-    var responseHeaders = HTTPFields()
-    responseHeaders[.contentType] = "application/json"
-    return (
-      HTTPResponse(status: .init(code: statusCode), headerFields: responseHeaders), HTTPBody(data)
-    )
-  }
-}
+/// The `ClientTransport` protocol under a name app code can use without importing OpenAPIRuntime.
+/// Production code passes only `URLSessionTransport` (`ConvergedAPIClientFactory.transport(session:)`);
+/// new `ClientTransport` implementations belong in test targets (ADR 0011).
+public typealias ConvergedClientTransport = ClientTransport
 
 /// Adds the region header every route requires, and the session credentials when signed in.
 struct SessionHeadersMiddleware: ClientMiddleware {
@@ -178,11 +140,22 @@ public enum ConvergedAPIClientFactory {
     session: URLSession,
     streamingBodies: Bool = false
   ) -> Client {
-    let mode: URLSessionTransport.Configuration.HTTPBodyProcessingMode =
-      streamingBodies ? .platformDefault : .buffered
-    let transport = URLSessionTransport(
-      configuration: .init(session: session, httpBodyProcessingMode: mode))
-    return Client(
+    makeClient(
+      serverURL: serverURL, accessToken: accessToken, regionCode: regionCode,
+      signRequest: signRequest,
+      transport: transport(session: session, streamingBodies: streamingBodies))
+  }
+
+  /// Same client over any transport. Production passes `transport(session:)`; test targets pass
+  /// their own double.
+  public static func makeClient(
+    serverURL: URL,
+    accessToken: String?,
+    regionCode: String,
+    signRequest: ConvergedRequestSigner? = nil,
+    transport: any ConvergedClientTransport
+  ) -> Client {
+    Client(
       serverURL: serverURL,
       transport: transport,
       middlewares: middlewares(
@@ -190,20 +163,14 @@ public enum ConvergedAPIClientFactory {
     )
   }
 
-  /// Same client over a `fetchData` closure. Test doubles only (see `DataFetchClientTransport`).
-  public static func makeClient(
-    serverURL: URL,
-    accessToken: String?,
-    regionCode: String,
-    signRequest: ConvergedRequestSigner? = nil,
-    fetch: @escaping ConvergedDataFetch
-  ) -> Client {
-    Client(
-      serverURL: serverURL,
-      transport: DataFetchClientTransport(fetch: fetch),
-      middlewares: middlewares(
-        accessToken: accessToken, regionCode: regionCode, signRequest: signRequest)
-    )
+  /// The official `URLSessionTransport` over `session`. Bodies are buffered unless
+  /// `streamingBodies` is set (see `makeClient(session:)`).
+  public static func transport(session: URLSession, streamingBodies: Bool = false)
+    -> any ConvergedClientTransport
+  {
+    let mode: URLSessionTransport.Configuration.HTTPBodyProcessingMode =
+      streamingBodies ? .platformDefault : .buffered
+    return URLSessionTransport(configuration: .init(session: session, httpBodyProcessingMode: mode))
   }
 
   private static func middlewares(

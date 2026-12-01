@@ -1,6 +1,6 @@
 # 0011 iOS 网络层采用 Apple `swift-openapi-generator`，按官方用法集成（D-I）
 
-* 状态：已采纳（2026-11-29，负责人）；2026-12-01 负责人要求按官方规范与最佳工程实践选型，修订本文“集成方式”。19 个接口已迁入生成客户端。下表“目标”一列中，传输层已于 2026-12-01 实施，其余尚未实施。
+* 状态：已采纳（2026-11-29，负责人）；2026-12-01 负责人要求按官方规范与最佳工程实践选型，修订本文“集成方式”。19 个接口已迁入生成客户端。下表“目标”一列中，传输层、测试替身、依赖锁定已于 2026-12-01 实施，其余尚未实施。
 * 适用路径：`ios/ConvergedAPI/**`、`ios/App/AppShell/Services/**`、`ios/App/AudioEngine/**`（网络部分）、`ios/project.yml`
 * 依据：官方文档 swift-openapi-generator 1.14（Configuring the generator、FAQ、Examples）、swift-openapi-runtime 1.13（EventStreams）、swift-openapi-urlsession 1.4（README、Configuration），2026-12-01 经 Context7 查阅。版本号为同日 GitHub 最新发布标签。
 
@@ -13,11 +13,11 @@
 | 代码生成方式 | 首选构建插件，生成代码不入库；必须入库时才用命令插件或 CLI | 构建插件（`OpenAPIGenerator`） | 保持。命令行构建带 `-skipPackagePluginValidation`，Xcode 中一次性信任插件 |
 | 生成代码的模块 | 生成代码放独立 framework 时，`accessModifier` 用 `public` 或 `package` | 独立 framework `ConvergedAPI`，`public` | 保持 |
 | 配置 | `generate`、`accessModifier`、`namingStrategy`（`idiomatic` 出现命名冲突时退回 `defensive`）等 | `types` + `client`、`public`、`idiomatic` | 保持；接口子集仍由 `ios-openapi.ts` 生成（同时负责去掉 `additionalProperties: false` 与可空引用降级），不改用配置中的 `filter` |
-| 传输层 | `swift-openapi-urlsession` 的 `URLSessionTransport`；可传入自定义 `URLSession`（含 delegate） | 自写 `DataFetchClientTransport` 包装 `fetchData`：响应头被丢弃并固定写成 `application/json`，响应体整体缓冲 | **已实施（2026-12-01）**：生产与本地回环传输把自己的 `URLSession` 交给 `ConvergedAPIClientFactory.makeClient(session:)`，后者用 `URLSessionTransport`（`.buffered`）。`DataFetchClientTransport` 只剩 `fetchData` 层的测试替身使用，随“测试替身”一行删除 |
+| 传输层 | `swift-openapi-urlsession` 的 `URLSessionTransport`；可传入自定义 `URLSession`（含 delegate） | 自写 `DataFetchClientTransport` 包装 `fetchData`：响应头被丢弃并固定写成 `application/json`，响应体整体缓冲 | **已实施（2026-12-01）**：`StreamingHttpTransport.generatedClientTransport(streamingBodies:)` 由生产与本地回环传输实现，返回 `ConvergedAPIClientFactory.transport(session:)`，即官方 `URLSessionTransport`（`.buffered`）包住各自的 `URLSession`。生产代码中已没有自写 `ClientTransport` 和 `fetch` 路径 |
 | SSE | 运行时提供 `asDecodedServerSentEventsWithJSONData(of:)`，对 `text/event-stream` 响应体做流式解码；需要支持流式的传输层（`URLSessionTransport` 在 iOS 15+ 支持） | `SseStreamingOrchestrationClient` 手写帧解析 | 传输层改完后，`streams_orchestrate` 迁入生成客户端，用运行时解码 `StreamEvent`；续传、epoch / revision 与播放映射逻辑保留在 `AudioEngine` |
 | 二进制下载 | `application/octet-stream` 响应体为 `HTTPBody` 字节流 | 手写 | 随传输层一并迁移 |
 | 错误响应 | 在 OpenAPI 中声明错误响应，按生成的 `Output` 枚举分支处理；未声明的状态落入 `.undocumented` | 契约只声明 200、400、401、403；`HTTPErrorMiddleware` 把所有非 2xx 转为 `ConvergedHTTPError` | 契约声明路由错误状态（402、404、409 等）后，调用方按 `Output` 处理已声明错误；中间件只保留给未声明状态作兜底 |
-| 测试替身 | 生成的 `Client` 遵循 `APIProtocol`，单元测试实现该协议做替身 | 服务每次调用 `makeConvergedAPIClient` 新建客户端，测试在 `fetch` 闭包层打桩 | 服务依赖注入 `any APIProtocol`（生产注入 `Client`，测试注入替身）；`fetch` 层打桩只保留给中间件与传输层自身的测试 |
+| 测试替身 | 生成的 `Client` 遵循 `APIProtocol`，单元测试可实现该协议做替身；也可替换 `ClientTransport` | 服务每次调用 `makeConvergedAPIClient` 新建客户端，测试在 `fetch` 闭包层打桩 | **已实施，做法有调整（2026-12-01）**：替身在传输层替换，不做 `APIProtocol` 注入。测试 target 的 `Tests/TestSupport/FetchDataClientTransport.swift` 为测试用 `StreamingHttpTransport` 提供 `generatedClientTransport`，把请求交给替身的 `fetchData`。理由：现有测试用服务端生成的共享 fixture 驱动生成的解码器与映射，并断言实际发出的路径、请求头与签名字节；改成 `APIProtocol` 替身会失去这层契约覆盖，且每个替身要实现全部操作。新服务若只需替换业务结果，可直接依赖 `any APIProtocol` |
 | 依赖锁定 | 应用应提交 `Package.resolved` | `.xcodeproj` 整体被 `.gitignore` 忽略，`Package.resolved` 不入库；Firebase 用 `from:` 浮动 | **已实施（2026-12-01）**：`.gitignore` 只放行 `project.xcworkspace/xcshareddata/swiftpm/Package.resolved`，该文件入库；Firebase 改为 `exactVersion: 13.2.0`（与锁文件一致）。门禁构建尚未加 `-onlyUsePackageVersionsFromResolvedFile`：门禁脚本受保护，需负责人解锁后补 |
 
 固定版本（2026-12-01 均为最新）：generator 1.14.4、runtime 1.13.4、swift-http-types 1.8.0；新增 urlsession 1.4.0。

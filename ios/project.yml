@@ -329,6 +329,8 @@ targets:
     platform: iOS
     sources:
       - path: Tests/AudioEngineTests
+      # Test-only doubles shared by the unit-test targets (e.g. the generated client's transport).
+      - path: Tests/TestSupport
     dependencies:
       - target: SharedKit
       - target: PostCommentsReaderCN
@@ -342,6 +344,8 @@ targets:
     platform: iOS
     sources:
       - path: Tests/FeaturesTests
+      # Test-only doubles shared by the unit-test targets (e.g. the generated client's transport).
+      - path: Tests/TestSupport
       # Server-generated shared contract fixtures (packages/contracts/fixtures), bundled as fixtures/*.json.
       - path: ../packages/contracts/fixtures
         type: folder
@@ -394,6 +398,8 @@ targets:
     platform: iOS
     sources:
       - path: Tests/AudioEngineTests
+      # Test-only doubles shared by the unit-test targets (e.g. the generated client's transport).
+      - path: Tests/TestSupport
     dependencies:
       - target: SharedKit
       - target: PostCommentsReaderIntl
@@ -407,6 +413,8 @@ targets:
     platform: iOS
     sources:
       - path: Tests/FeaturesTests
+      # Test-only doubles shared by the unit-test targets (e.g. the generated client's transport).
+      - path: Tests/TestSupport
       # Server-generated shared contract fixtures (packages/contracts/fixtures), bundled as fixtures/*.json.
       - path: ../packages/contracts/fixtures
         type: folder

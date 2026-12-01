@@ -32,9 +32,8 @@ func makeConvergedAPIClient(
   )
 }
 
-/// Runs the generated client on the transport's own `URLSession` (official `URLSessionTransport`,
-/// ADR 0011), so production calls keep its SPKI pinning. Test doubles without a session keep
-/// stubbing `fetchData`.
+/// Runs the generated client on the transport's `generatedClientTransport`: in production the
+/// official `URLSessionTransport` over the SPKI-pinned session (ADR 0011).
 func makeConvergedClient(
   serverURL: URL,
   accessToken: String?,
@@ -42,17 +41,9 @@ func makeConvergedClient(
   signRequest: ConvergedRequestSigner?,
   transport: any StreamingHttpTransport
 ) -> Client {
-  if let session = transport.generatedClientSession {
-    return ConvergedAPIClientFactory.makeClient(
-      serverURL: serverURL, accessToken: accessToken, regionCode: region.rawValue,
-      signRequest: signRequest, session: session)
-  }
-  return ConvergedAPIClientFactory.makeClient(
+  ConvergedAPIClientFactory.makeClient(
     serverURL: serverURL, accessToken: accessToken, regionCode: region.rawValue,
-    signRequest: signRequest,
-    fetch: { url, method, headers, body in
-      try await transport.fetchData(url: url, method: method, headers: headers, body: body)
-    })
+    signRequest: signRequest, transport: transport.generatedClientTransport(streamingBodies: false))
 }
 
 /// A value the generated types carry that the domain model has no case for.

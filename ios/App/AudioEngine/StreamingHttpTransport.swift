@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 
@@ -6,13 +7,10 @@ public protocol StreamingHttpTransport: Sendable {
     -> (statusCode: Int, data: Data)
   func openSseStream(url: URL, headers: [String: String], body: Data) async
     -> AsyncThrowingStream<Data, Error>
-  /// The `URLSession` the generated OpenAPI client runs on (ADR 0011). The production transport
-  /// returns its SPKI-pinned session; `nil` keeps test doubles on their `fetchData` stub.
-  var generatedClientSession: URLSession? { get }
-}
-
-extension StreamingHttpTransport {
-  public var generatedClientSession: URLSession? { nil }
+  /// The transport the generated OpenAPI client runs on (ADR 0011). Production transports return
+  /// the official `URLSessionTransport` over their own SPKI-pinned session; test doubles supply
+  /// theirs from the test targets.
+  func generatedClientTransport(streamingBodies: Bool) -> any ConvergedClientTransport
 }
 
 public final class SpkiPinnedSessionDelegate: NSObject, URLSessionDelegate, Sendable {
@@ -55,7 +53,15 @@ public actor URLSessionStreamingTransport: StreamingHttpTransport {
   private let session: URLSession
 
   /// The pinned session, shared with the generated client so its requests keep the same pinning.
-  public nonisolated var generatedClientSession: URLSession? { session }
+  public nonisolated var generatedClientSession: URLSession { session }
+
+  public nonisolated func generatedClientTransport(streamingBodies: Bool)
+    -> any ConvergedClientTransport
+  {
+    // Same session as `generatedClientSession`, which the pinning tests inspect.
+    ConvergedAPIClientFactory.transport(
+      session: generatedClientSession, streamingBodies: streamingBodies)
+  }
 
   public init(evaluator: SpkiPinningEvaluator, region: RegionCode) {
     let config = URLSessionConfiguration.ephemeral
