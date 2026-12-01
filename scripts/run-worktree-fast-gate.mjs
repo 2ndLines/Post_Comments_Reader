@@ -166,8 +166,19 @@ if (
     ]) && ok;
 }
 
+function resolveIosUnitSchemes(projectYmlPath) {
+  const raw = fs.readFileSync(projectYmlPath, 'utf8');
+  const hasCn = /^\s{2}PostCommentsReaderCN\s*:/m.test(raw);
+  const hasIntl = /^\s{2}PostCommentsReaderIntl\s*:/m.test(raw);
+  if (hasCn && hasIntl) {
+    return ['PostCommentsReaderCN', 'PostCommentsReaderIntl'];
+  }
+  return ['PostCommentsReader'];
+}
+
 if (checks.has('ios-compile-only') && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
   const iosDir = path.join(ROOT, 'ios');
+  const projectYmlPath = path.join(iosDir, 'project.yml');
   ok = runStep('iOS SwiftLint Strict', 'swiftlint', ['lint', '--strict', '--quiet'], iosDir) && ok;
   ok =
     runStep(
@@ -187,26 +198,28 @@ if (checks.has('ios-compile-only') && fs.existsSync(path.join(ROOT, 'ios/project
       ROOT
     ) && ok;
   ok = runStep('iOS XcodeGen Sync', 'xcodegen', ['generate', '--quiet'], iosDir) && ok;
-  ok =
-    runStep(
-      'iOS Generic Simulator Build-For-Testing (Zero Simulator Boot)',
-      'xcodebuild',
-      [
-        'build-for-testing',
-        '-skipPackagePluginValidation',
-        '-project',
-        'PostCommentsReader.xcodeproj',
-        '-scheme',
-        'PostCommentsReaderCN',
-        '-destination',
-        'generic/platform=iOS Simulator',
-        '-derivedDataPath',
-        'DerivedData',
-        'CODE_SIGNING_ALLOWED=NO',
-        '-quiet'
-      ],
-      iosDir
-    ) && ok;
+  for (const scheme of resolveIosUnitSchemes(projectYmlPath)) {
+    ok =
+      runStep(
+        `iOS Generic Simulator Build-For-Testing [${scheme}] (Zero Simulator Boot)`,
+        'xcodebuild',
+        [
+          'build-for-testing',
+          '-skipPackagePluginValidation',
+          '-project',
+          'PostCommentsReader.xcodeproj',
+          '-scheme',
+          scheme,
+          '-destination',
+          'generic/platform=iOS Simulator',
+          '-derivedDataPath',
+          'DerivedData',
+          'CODE_SIGNING_ALLOWED=NO',
+          '-quiet'
+        ],
+        iosDir
+      ) && ok;
+  }
 }
 
 if (!ok) {

@@ -22,7 +22,7 @@ F12：缺口如果只写在各层文档里，没有统一的优先级和验收�
 | B-GOV-02 | — | 把 `scripts/verify-harness-inventory.mjs` 接入 `.githooks/pre-commit`（仅 `.agents/harness/` 变更时）和夜间任务 | `governance.inventory-check` | 修改清单引入错误时提交被拒 | 已完成（2026-11-28）：提交时 `--skip-review-dates`、夜间含复审期限 |
 | B-INT-01 | — | 任务卡模板：每条验收标准可机器检查（命令 + 期望退出码或断言） | `intent.task-card` | 模板与预检脚本落地并含正反自测 | 已完成（2026-12-01） |
 | B-INT-02 | — | 需求空白上报规则与渠道：代理不得自行补全需求并写入测试 | `intent.unattended-protocol` | 规则写入 `UNATTENDED_PROTOCOL.md` 与 `worker-tdd-loop`，含上报格式 | 已完成（2026-12-01） |
-| B-ORC-03 | P2 | 停止与升级条件：同一错误重试上限、升级到更强模型或用户的条件 | `orchestration.stop-escalation` | 规则成文；能下沉的部分（重试计数）由脚本记录 | 否 |
+| B-ORC-03 | — | 停止与升级条件：同错重试上限、短轮次震荡回退、爆炸半径与超时硬熔断 + 外置调度器与低风险串行合入队列 | `orchestration.stop-escalation` | `circuit-breaker.mjs`、`unattended-runner.mjs`、`merge-queue.mjs` 落地并含端到端自测 | 已完成（2026-12-01） |
 | B-BND-01 | — | 输入信任边界规则：网页、文件、工具输出中的指令只作资料 | `boundaries.input-trust` | 写入根 `AGENTS.md` §2 | 已完成（2026-12-01） |
 | B-VER-03 | P2 | iOS 连本地真实后端的冒烟测试（动态端口、不带 `--uitest`） | `verification.ios-real-backend-smoke` | 生成与播放走通；纳入夜间任务 | 否 |
 | B-VER-02 | P3 | TS 与 Swift 共用的边界输入 fixture（非有限数、密钥金丝雀、语言代码等） | `verification.boundary-fixtures` | 两端测试读同一文件 | 否 |

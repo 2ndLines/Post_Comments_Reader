@@ -191,13 +191,19 @@ export function verifyRed({
 
   const tmpBaseParent = fs.mkdtempSync(path.join(os.tmpdir(), 'pcr_verify_red_'));
   const tmpWt = path.join(tmpBaseParent, 'base_wt');
+  const tmpHeadWt = path.join(tmpBaseParent, 'head_wt');
   const results = [];
   const failures = [];
   let createdLinks = [];
+  let headLinks = [];
 
   try {
     runGit(['worktree', 'add', '--detach', tmpWt, baseRef], repoDir);
     createdLinks = symlinkNodeModules(repoDir, tmpWt);
+    if (verifyGreen) {
+      runGit(['worktree', 'add', '--detach', tmpHeadWt, headRef], repoDir);
+      headLinks = symlinkNodeModules(repoDir, tmpHeadWt);
+    }
 
     for (const relPath of testFiles) {
       const content = readHeadFileContent(repoDir, headRef, relPath);
@@ -225,7 +231,7 @@ export function verifyRed({
       }
 
       if (verifyGreen) {
-        const headSpec = resolveTestCommand(repoDir, relPath);
+        const headSpec = resolveTestCommand(tmpHeadWt, relPath);
         const headRun = runTestSpec(headSpec);
         entry.head_exit = headRun.status;
         entry.green_on_head = headRun.status === 0;
@@ -241,7 +247,7 @@ export function verifyRed({
       results.push(entry);
     }
   } finally {
-    for (const link of createdLinks) {
+    for (const link of [...createdLinks, ...headLinks]) {
       try {
         fs.unlinkSync(link);
       } catch {
@@ -253,6 +259,13 @@ export function verifyRed({
       encoding: 'utf8',
       env: cleanGitEnv()
     });
+    if (verifyGreen) {
+      spawnSync('git', ['worktree', 'remove', '--force', tmpHeadWt], {
+        cwd: repoDir,
+        encoding: 'utf8',
+        env: cleanGitEnv()
+      });
+    }
     fs.rmSync(tmpBaseParent, { recursive: true, force: true });
   }
 

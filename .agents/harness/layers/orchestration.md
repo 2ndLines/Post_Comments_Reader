@@ -19,7 +19,7 @@ F3 能力与任务不匹配；F8 协作冲突；F9 卡住或空转；F10 低效�
 | `orchestration.worktree-deliverable` | `scripts/verify-worktree-deliverable.mjs`：阻止空交付与越界写入 | active |
 | `orchestration.risk-map` | `.agents/harness/risk-map.json` + `scripts/harness/score-risk.mjs`：模块风险分级与基于真实 Diff 的只升不降打分脚本 | active |
 | `orchestration.agent-definitions` | Claude Code 子代理定义（`.claude/agents/`），用工具权限实现角色隔离 | missing |
-| `orchestration.stop-escalation` | 停止条件、重试上限、升级给人或更强模型 | missing |
+| `orchestration.stop-escalation` | `scripts/harness/circuit-breaker.mjs` + `scripts/harness/unattended-runner.mjs`：外置熔断与无人值守状态机调度器 | active |
 
 注：`/swarm`、`Workspace: "share"`、`flash_lite` 等术语来自 Antigravity 运行时，Claude Code 中的对应方式见 `B-ORC-02`。
 

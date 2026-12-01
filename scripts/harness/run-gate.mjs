@@ -374,6 +374,9 @@ if (suites.has('monorepo-deps') && fs.existsSync(path.join(ROOT, 'scripts/check-
     if (fs.existsSync(path.join(ROOT, 'scripts/harness-batch2.test.mjs'))) {
       ruleTests.push('scripts/harness-batch2.test.mjs');
     }
+    if (fs.existsSync(path.join(ROOT, 'scripts/harness-batch3.test.mjs'))) {
+      ruleTests.push('scripts/harness-batch3.test.mjs');
+    }
     allPassed =
       runStep('Harness Rules & Guard Self-Tests', process.execPath, ['--test', ...ruleTests]) &&
       allPassed;

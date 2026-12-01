@@ -71,5 +71,6 @@ __pycache__/
 # local issue tracker (specs and tickets stay local)
 .scratch/
 
-# Harness logs (gate telemetry, nightly runs) stay local
+# Harness logs & unattended run state stay local
 .agents/harness/logs/
+.agents/harness/runs/

@@ -3,6 +3,8 @@
 # Invoked by launchd (see scripts/install-nightly-launchd.sh) or manually:
 #   zsh -l scripts/nightly-local.sh
 #
+# Runs against an isolated detached worktree of HEAD so uncommitted edits in the primary
+# workspace never pollute nightly results. Every step runs with a hard timeout cap.
 # Runs, in order:
 #   0. Test guardrails and Harness inventory / review-date check
 #   1. Full deterministic gate (--suite all)
@@ -15,6 +17,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOG_DIR="${PCR_NIGHTLY_LOG_DIR:-$REPO_ROOT/.agents/harness/logs/nightly}"
 LOCK_DIR="${TMPDIR:-/tmp}/pcr-nightly.lock"
 UI_SIM_NAME="${PCR_NIGHTLY_SIM_NAME:-iPhone 18 Pro Max}"
+STEP_TIMEOUT_SEC="${PCR_NIGHTLY_STEP_TIMEOUT_SEC:-1800}"
 DOCKER_WAIT_SEC=180
 KEEP_LOGS=14
 
@@ -26,19 +29,67 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   echo "[nightly] another run holds $LOCK_DIR; skipping" >>"$LOG"
   exit 0
 fi
-trap 'rmdir "$LOCK_DIR" 2>/dev/null' EXIT
+
+NIGHTLY_TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/pcr-nightly-wt.XXXXXX")"
+NIGHTLY_WT="$NIGHTLY_TMP_BASE/wt"
+SYMLINKED_NODE_MODULES=()
+
+cleanup() {
+  for link in "${SYMLINKED_NODE_MODULES[@]}"; do
+    rm -f "$link" 2>/dev/null || true
+  done
+  if [[ -d "$NIGHTLY_WT" ]]; then
+    git -C "$REPO_ROOT" worktree remove --force "$NIGHTLY_WT" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$NIGHTLY_TMP_BASE" 2>/dev/null || true
+  rmdir "$LOCK_DIR" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+link_workspace_node_modules() {
+  local rel src dst
+  for rel in "." "apps/server" "apps/admin-web" "apps/testbench/runner" "apps/testbench/web" \
+             "packages/canonical-spec" "packages/config-schema" "packages/contracts" "packages/tooling" "packages/ui"; do
+    src="$REPO_ROOT/$rel/node_modules"
+    dst="$NIGHTLY_WT/$rel/node_modules"
+    if [[ -d "$src" && -d "$NIGHTLY_WT/$rel" && ! -e "$dst" ]]; then
+      ln -s "$src" "$dst"
+      SYMLINKED_NODE_MODULES+=("$dst")
+    fi
+  done
+}
 
 FAILED_STEPS=()
+
+run_with_timeout() {
+  local timeout_sec="$1"
+  shift
+  node --input-type=module -e '
+    import { spawnSync } from "node:child_process";
+    const [timeoutSec, cmd, ...args] = process.argv.slice(1);
+    const res = spawnSync(cmd, args, { stdio: "inherit", timeout: Number(timeoutSec) * 1000 });
+    if (res.error?.code === "ETIMEDOUT") {
+      console.error(`[nightly-timeout] step exceeded ${timeoutSec}s and was terminated`);
+      process.exit(124);
+    }
+    if (res.error) {
+      console.error(`[nightly-error] ${res.error.message}`);
+      process.exit(1);
+    }
+    process.exit(res.status ?? 1);
+  ' "$timeout_sec" "$@"
+}
 
 run_step() {
   local name="$1"
   shift
   local started_sec=$SECONDS
-  echo "\n===== [$name] $(date '+%H:%M:%S') =====" >>"$LOG"
-  if "$@" >>"$LOG" 2>&1; then
+  echo "\n===== [$name] $(date '+%H:%M:%S') (timeout=${STEP_TIMEOUT_SEC}s) =====" >>"$LOG"
+  if run_with_timeout "$STEP_TIMEOUT_SEC" "$@" >>"$LOG" 2>&1; then
     echo "===== [$name] PASS ($((SECONDS - started_sec))s) =====" >>"$LOG"
   else
-    echo "===== [$name] FAIL ($((SECONDS - started_sec))s) =====" >>"$LOG"
+    local rc=$?
+    echo "===== [$name] FAIL (exit=$rc, $((SECONDS - started_sec))s) =====" >>"$LOG"
     FAILED_STEPS+=("$name")
   fi
 }
@@ -59,8 +110,18 @@ notify() {
   osascript -e "display notification \"$message\" with title \"$title\"" >/dev/null 2>&1 || true
 }
 
-cd "$REPO_ROOT" || exit 1
-echo "[nightly] repo=$REPO_ROOT head=$(git rev-parse --short HEAD) dirty=$(git status --porcelain | wc -l | tr -d ' ')" >>"$LOG"
+HEAD_SHA="$(git -C "$REPO_ROOT" rev-parse --short HEAD)"
+PRIMARY_DIRTY="$(git -C "$REPO_ROOT" status --porcelain | wc -l | tr -d ' ')"
+echo "[nightly] repo=$REPO_ROOT head=$HEAD_SHA primary_dirty=$PRIMARY_DIRTY isolated_wt=$NIGHTLY_WT" >>"$LOG"
+
+if ! git -C "$REPO_ROOT" worktree add --detach "$NIGHTLY_WT" HEAD >>"$LOG" 2>&1; then
+  echo "[nightly] FAILED to create isolated worktree" >>"$LOG"
+  notify "PCR Nightly ❌" "无法创建隔离工作副本 — 日志 $LOG"
+  exit 1
+fi
+link_workspace_node_modules
+
+cd "$NIGHTLY_WT" || exit 1
 
 run_step "guardrails" node scripts/verify-test-guardrails.mjs
 # Fails once any Harness asset passes its review_after date, so overdue reviews surface every night.
