@@ -17,7 +17,7 @@ F3 能力与任务不匹配；F8 协作冲突；F9 卡住或空转；F10 低效�
 | `orchestration.worker-todos` | `.agents/todos/worker_*_TODO.md` | active |
 | `orchestration.rules` | 根 `AGENTS.md` §5：批量工具调用、worktree 并行、模型分层、风险分级审查 | active |
 | `orchestration.worktree-deliverable` | `scripts/verify-worktree-deliverable.mjs`：阻止空交付与越界写入 | active |
-| `orchestration.risk-map` | 模块风险分级（规则文件 + 打分脚本） | missing |
+| `orchestration.risk-map` | `.agents/harness/risk-map.json` + `scripts/harness/score-risk.mjs`：模块风险分级与基于真实 Diff 的只升不降打分脚本 | active |
 | `orchestration.agent-definitions` | Claude Code 子代理定义（`.claude/agents/`），用工具权限实现角色隔离 | missing |
 | `orchestration.stop-escalation` | 停止条件、重试上限、升级给人或更强模型 | missing |
 

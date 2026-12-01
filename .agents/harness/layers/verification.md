@@ -41,7 +41,7 @@ F5 做错而不自知；F6 声称做对。
 | `verification.server-tests` | `apps/server/tests/{component,int,e2e}` | active |
 | `verification.eval` | `eval/`：黑盒评测与必败反例 | active |
 | `verification.harness-rules-test` | `scripts/check-harness-rules.test.mjs`：门禁规则自身的测试 | active |
-| `verification.verify-red` | 新测试放在 base 上必须失败的自动检查 | missing |
+| `verification.verify-red` | `scripts/harness/verify-red.mjs`：隔离临时 worktree 验证新增/修改测试在 base 上必须失败 | active |
 | `verification.boundary-fixtures` | TS 与 Swift 共用的边界输入集 | missing |
 | `verification.ios-real-backend-smoke` | iOS 不经桩服务连本地真实后端的冒烟测试 | missing |
 | `verification.test-plans` | Xcode Test Plan 分层、多语言配置、无障碍审计 | missing |

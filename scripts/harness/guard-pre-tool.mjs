@@ -104,6 +104,7 @@ const PROTECTED_EXACT = new Set([
   'scripts/referee-unlock-token.mjs',
   '.claude/settings.json',
   '.agents/hooks.json',
+  '.agents/harness/risk-map.json',
   'AGENTS.md',
   'CLAUDE.md',
   'biome.json',

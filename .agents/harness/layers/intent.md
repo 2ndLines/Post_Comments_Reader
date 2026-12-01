@@ -14,11 +14,12 @@ F1 不理解意图。
 |---|---|---|
 | `intent.prd` | `docs/prd/` 产品需求，"做什么"的依据 | active |
 | `intent.adr` | `docs/adr/` 架构决策记录 | active |
+| `intent.task-card` | `.agents/specs/task_card.template.json` + `scripts/harness/validate-task-card.mjs`：无人值守任务卡模板与准入预检 | active |
+| `intent.unattended-protocol` | `.agents/specs/UNATTENDED_PROTOCOL.md`：无人值守运行协议、歧义分级与需求空白上报规范 | active |
 
 ## 缺口
 
-- 没有带**可机器检查的验收标准**的任务卡，验收依赖代理对 PRD 的理解（`B-INT-01`）。
-- 没有"需求空白必须上报、不得自行补全"的成文规则和上报渠道（`B-INT-02`）。目前只在未调和的 `knowledge.ai-dev-playbook` 中出现过类似的停止条件。
+- 尚待在实际无人值守流水线任务中积累 `intent.task-card` 与 `intent.unattended-protocol` 的运行效果数据。
 
 ## 归属与变更
 

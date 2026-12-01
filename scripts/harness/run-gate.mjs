@@ -370,8 +370,12 @@ if (suites.has('monorepo-deps') && fs.existsSync(path.join(ROOT, 'scripts/check-
     runStep('Monorepo Dependency Alignment', process.execPath, ['--test', 'scripts/check-workspace-deps.test.mjs']) &&
     allPassed;
   if (fs.existsSync(path.join(ROOT, 'scripts/check-harness-rules.test.mjs'))) {
+    const ruleTests = ['scripts/check-harness-rules.test.mjs'];
+    if (fs.existsSync(path.join(ROOT, 'scripts/harness-batch2.test.mjs'))) {
+      ruleTests.push('scripts/harness-batch2.test.mjs');
+    }
     allPassed =
-      runStep('Harness Rules & Guard Self-Tests', process.execPath, ['--test', 'scripts/check-harness-rules.test.mjs']) &&
+      runStep('Harness Rules & Guard Self-Tests', process.execPath, ['--test', ...ruleTests]) &&
       allPassed;
   }
   if (fs.existsSync(path.join(ROOT, 'scripts/verify-harness-inventory.test.mjs'))) {

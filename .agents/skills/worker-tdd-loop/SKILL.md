@@ -32,6 +32,7 @@ description: >-
 4. **Harness Feedback (evidence for `.agents/harness/inventory.json` assessments)**:
    * **Escape analysis**: every `fix` commit carries a `Harness-Escape: <inventory id | none> (<why it got through>)` trailer (enforced by `.githooks/commit-msg`).
    * **Friction**: when a rule, gate or hook forces clearly worse code, conflicts with another rule, or blocks a legitimate action (false positive), keep complying (or stop) and append a row to `.agents/mistakes/FRICTION_LOG.md`. Never work around it.
+   * **Spec Gap Escalation (`B-INT-02`)**: never invent missing business requirements or encode guesses into tests. For low-risk reversible implementation details, pick the simplest consistent choice and record it under `assumptions` in `.agents/harness/runs/<task_id>/handoff.json`; for missing core specs, conflicting requirements, or security/billing/contract ambiguity, stop immediately and report `status: "NEEDS_HUMAN"` with `{ "kind": "spec_gap", "files": [...], "conflict": "...", "options": [...] }`.
 
 5. **Strict Red-Green TDD, Precheck & Worktree Branch Persistence**:
    * Batch write failing tests covering normal paths, adversarial boundary inputs (from the Mandatory Pre-Review Defense Checklist above), and concurrency/persistence invariants; run the target package test once to confirm **RED**.

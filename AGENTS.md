@@ -30,6 +30,7 @@
 * 独立黑盒评测与必败反例集：见 `eval/AGENTS.md`
 * 测试分层、守卫检查与证据纪律（全栈通用）：见本文件 §6；发版前手工与真机验收：见 `docs/testing/manual-checklist.md`
 * Harness（规则、契约、fixture、测试、脚本、门禁、钩子、代理定义、环境配置、错题本等研发支撑资产）：新增或修改前先读方法论 `.claude/rules/harness/README.md` 与本项目实例 `.agents/harness/README.md`；资产登记在 `.agents/harness/inventory.json`，变更后运行 `node scripts/verify-harness-inventory.mjs`
+* 无人值守运行协议与任务卡准入（`PCR_UNATTENDED=1` 时按需加载）：见 `.agents/specs/UNATTENDED_PROTOCOL.md`、`.agents/specs/task_card.template.json` 与 `.agents/harness/risk-map.json`
 
 ## 5. 高效并行编排、分层门禁与错题晋升纪律
 * **批量并行工具调用**：每个代理在同一轮次内必须一次性并行发起全部独立的文件读取、检索与无重叠文件修改；严禁逐个文件分多轮串行读取或无新改动重复运行已通过的测试。

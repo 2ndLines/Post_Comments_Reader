@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "task_id": "example-maintenance-task",
+  "type": "maintenance",
+  "goal": "简洁描述可验证的目标行为变更（不含模糊形容词）",
+  "allowed_write_paths": [
+    "apps/admin-web/src/views/",
+    "apps/admin-web/tests/"
+  ],
+  "locked_contracts": [],
+  "acceptance_commands": [
+    {
+      "label": "Admin Web Lint & Typecheck & Tests",
+      "cmd": "pnpm --filter @pcr/admin-web run lint && pnpm --filter @pcr/admin-web run typecheck && pnpm --filter @pcr/admin-web run test",
+      "expect_exit": 0
+    }
+  ],
+  "budgets": {
+    "max_duration_min": 30,
+    "max_same_error_retries": 3,
+    "max_non_test_files": 10
+  }
+}

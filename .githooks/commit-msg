@@ -21,9 +21,14 @@ if head -n 1 "$MSG_FILE" | grep -Eq '^fix(\(|:|!)'; then
   fi
 fi
 
-HIGH_RISK='^(apps/server/src/modules/quota/|apps/server/src/platform/db/|apps/server/src/platform/kms/|apps/server/src/platform/redis/(nonce-store|rate-limit)\.ts|apps/server/src/modules/erasure/|apps/server/src/modules/client-gateway/(session-auth|subscription-sync-service)\.ts|apps/server/src/modules/admin/(passkey-auth|permissions|recovery-codes)\.ts|apps/server/src/entry/bff\.ts|ios/App/AudioEngine/(RequestHmacSigner|RegionalSecurityAndAuth|IntegrityAssertionGate|EncryptedAudioCacheStore)\.swift|ios/ShareExtension/Core/(OutboundURLSecurityValidator|IPAddressClassifier|NWConnectionPinnedTransport|BoundedHTTPTransport)\.swift|ios/SharedKit/Security/)'
-
-CHANGED="$(git diff --cached --name-only --diff-filter=ACMR | grep -E "$HIGH_RISK" || true)"
+HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCORER="$HOOK_DIR/../scripts/harness/score-risk.mjs"
+if [ -f "$SCORER" ]; then
+  CHANGED="$(node "$SCORER" --repo "$(git rev-parse --show-toplevel)" --staged --check-guard-changed)"
+else
+  HIGH_RISK='^(apps/server/src/modules/quota/|apps/server/src/platform/db/|apps/server/src/platform/kms/|apps/server/src/platform/redis/(nonce-store|rate-limit)\.ts|apps/server/src/modules/erasure/|apps/server/src/modules/client-gateway/(session-auth|subscription-sync-service)\.ts|apps/server/src/modules/admin/(passkey-auth|permissions|recovery-codes)\.ts|apps/server/src/entry/bff\.ts|ios/App/AudioEngine/(RequestHmacSigner|RegionalSecurityAndAuth|IntegrityAssertionGate|EncryptedAudioCacheStore)\.swift|ios/ShareExtension/Core/(OutboundURLSecurityValidator|IPAddressClassifier|NWConnectionPinnedTransport|BoundedHTTPTransport)\.swift|ios/SharedKit/Security/)'
+  CHANGED="$(git diff --cached --name-only --diff-filter=ACMR | grep -E "$HIGH_RISK" || true)"
+fi
 [ -z "$CHANGED" ] && exit 0
 
 PROOF_LINE="$(grep -E '^Mutation-Proof: ' "$MSG_FILE" | head -n 1 || true)"
