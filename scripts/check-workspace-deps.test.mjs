@@ -17,10 +17,7 @@ const REQUIRED_ROOT_AND_TOOLING_FILES = [
   "packages/tooling/vitest.shared.ts",
 ];
 
-const NESTED_SCAN_ROOTS = [
-  "packages",
-  "apps",
-];
+const NESTED_SCAN_ROOTS = ["packages", "apps"];
 const NESTED_FORBIDDEN_FILENAMES = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml"]);
 const SKIP_DIRS = new Set(["node_modules", "dist", ".wrangler", ".turbo", ".venv", ".git"]);
 
@@ -200,8 +197,123 @@ test("CI workflow, Dockerfiles, and turbo.json align with root packageManager an
     ? turboConfig.globalDependencies
     : [];
   assert.ok(
-    globalDeps.includes("biome.json") &&
-      globalDeps.includes("packages/tooling/tsconfig.base.json"),
+    globalDeps.includes("biome.json") && globalDeps.includes("packages/tooling/tsconfig.base.json"),
     'turbo.json globalDependencies must include "biome.json" and "packages/tooling/tsconfig.base.json"',
+  );
+});
+
+// Architecture decisions (docs/adr) expressed as dependency bans. Each rule names the ADR
+// that justifies it; changing a rule means changing the decision first.
+const ARCHITECTURE_DEPENDENCY_RULES = [
+  {
+    adr: "docs/adr/0003-server-web-framework-hono.md",
+    packages: ["apps/server/package.json", "apps/testbench/runner/package.json"],
+    forbidden: ["fastify", "express", "koa", "@nestjs/core"],
+  },
+  {
+    adr: "docs/adr/0004-client-stream-channel-sse.md",
+    packages: ["apps/server/package.json"],
+    forbidden: ["ws", "socket.io", "@hono/node-ws"],
+  },
+  {
+    adr: "docs/adr/0005-web-ui-shadcn.md",
+    packages: [
+      "apps/admin-web/package.json",
+      "apps/testbench/web/package.json",
+      "packages/ui/package.json",
+    ],
+    forbidden: ["antd", "@ant-design/*", "@refinedev/*"],
+  },
+  {
+    adr: "docs/adr/0006-async-queue-bullmq.md",
+    packages: ["apps/server/package.json"],
+    forbidden: ["bull", "bee-queue", "agenda"],
+  },
+];
+
+const ZOD_MAJOR_ADR = "docs/adr/0013-zod-4.md";
+
+function matchesForbidden(depName, pattern) {
+  return pattern.endsWith("/*") ? depName.startsWith(pattern.slice(0, -1)) : depName === pattern;
+}
+
+/**
+ * @param {Record<string, {dependencies?: Record<string,string>, devDependencies?: Record<string,string>}>} manifests
+ *   keyed by repo-relative package.json path
+ * @returns {string[]} human-readable violations
+ */
+function forbiddenDepsIn(pkgPath, pkg, rule) {
+  const depNames = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
+  return depNames
+    .filter((depName) => rule.forbidden.some((pattern) => matchesForbidden(depName, pattern)))
+    .map((depName) => `${pkgPath}: "${depName}" is forbidden by ${rule.adr}`);
+}
+
+function zodMajorViolationsIn(pkgPath, pkg) {
+  return [pkg.dependencies?.zod, pkg.devDependencies?.zod]
+    .filter((spec) => typeof spec === "string" && !/^[\^~]?4(\.|$)/.test(spec))
+    .map((spec) => `${pkgPath}: zod "${spec}" must be major 4 (${ZOD_MAJOR_ADR})`);
+}
+
+function findArchitectureDependencyViolations(manifests) {
+  const ruleViolations = ARCHITECTURE_DEPENDENCY_RULES.flatMap((rule) =>
+    rule.packages
+      .filter((pkgPath) => manifests[pkgPath] !== undefined)
+      .flatMap((pkgPath) => forbiddenDepsIn(pkgPath, manifests[pkgPath], rule)),
+  );
+  const zodViolations = Object.entries(manifests).flatMap(([pkgPath, pkg]) =>
+    zodMajorViolationsIn(pkgPath, pkg),
+  );
+  return [...ruleViolations, ...zodViolations];
+}
+
+test("architecture dependency rules point at existing ADRs and existing packages", () => {
+  const missing = [];
+  for (const rule of ARCHITECTURE_DEPENDENCY_RULES) {
+    if (!fs.existsSync(path.join(ROOT, rule.adr))) {
+      missing.push(`ADR ${rule.adr}`);
+    }
+    for (const pkgPath of rule.packages) {
+      if (!fs.existsSync(path.join(ROOT, pkgPath))) {
+        missing.push(`package ${pkgPath} (rule ${rule.adr})`);
+      }
+    }
+  }
+  if (!fs.existsSync(path.join(ROOT, ZOD_MAJOR_ADR))) {
+    missing.push(`ADR ${ZOD_MAJOR_ADR}`);
+  }
+  assert.deepEqual(missing, [], `Stale architecture dependency rules:\n  ${missing.join("\n  ")}`);
+});
+
+test("architecture dependency check rejects forbidden packages and zod 3 (negative cases)", () => {
+  const violations = findArchitectureDependencyViolations({
+    "apps/server/package.json": {
+      dependencies: { fastify: "^5.0.0", ws: "^8.0.0", bull: "^4.0.0", zod: "^3.25.0" },
+    },
+    "apps/admin-web/package.json": { dependencies: { "@refinedev/core": "^4.0.0" } },
+    "packages/ui/package.json": { devDependencies: { antd: "^5.0.0" } },
+  });
+  assert.equal(violations.length, 6, violations.join("\n"));
+  assert.deepEqual(
+    findArchitectureDependencyViolations({
+      "apps/server/package.json": {
+        dependencies: { hono: "^4.13.0", bullmq: "^6.0.0", zod: "^4.6.7" },
+      },
+      "apps/admin-web/package.json": { dependencies: { "@tanstack/react-query": "^5.0.0" } },
+    }),
+    [],
+  );
+});
+
+test("workspace dependencies follow architecture decisions (docs/adr)", () => {
+  const manifests = {};
+  for (const relPath of collectWorkspacePackageJsonPaths()) {
+    manifests[relPath] = readJsonFile(relPath);
+  }
+  const violations = findArchitectureDependencyViolations(manifests);
+  assert.deepEqual(
+    violations,
+    [],
+    `Dependencies conflict with accepted architecture decisions (change the ADR first, see .agents/rules/architecture-decisions.md):\n  ${violations.join("\n  ")}`,
   );
 });

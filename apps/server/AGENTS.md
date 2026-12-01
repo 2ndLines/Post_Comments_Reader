@@ -1,5 +1,7 @@
 # Unified Server 编码与安全规约（`apps/server`）
 
+> 适用的架构决定与模块边界见 `.agents/rules/server-architecture.md`（决策索引：`.agents/rules/architecture-decisions.md`）。
+
 ## 1. 角色入口物理分离与架构边界
 * **多入口同库隔离**：正式客户端网关（`src/entry/bff.ts`）统一挂载 `/v3/*` 客户端契约路由（含 `DELETE /v3/account/erasure`），物理禁止注册或引用任何 `/v2/ops/*` 路由；管理端入口（`src/entry/admin-api.ts`）独立进程运行并强制使用列级受限数据库角色；流水线核心经 `./pipeline` 与 `./ops-ports` 导出供 `apps/testbench/runner` 进程内调用。
 * **每会话请求签名（HMAC v3）**：强制签名路由以 `packages/contracts/src/routes.ts` 中 `hmacRequired: true` 的声明为唯一事实源（不在本文件另列清单），使用与 iOS 端一致的每会话区域绑定 HMAC v3 规范串（`UPPER(METHOD)\nPATH\nREGION\nTIMESTAMP_SEC\nNONCE\n` 拼接原始体 UTF-8 字节，密钥为解密后的 `requestSigningKey`）。

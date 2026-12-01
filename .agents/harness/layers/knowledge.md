@@ -15,6 +15,9 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 | `knowledge.agents-root` | 根 `AGENTS.md`：事实源优先级、红线、命名、编排、测试纪律 | active |
 | `knowledge.runtime-entries` | `CLAUDE.md`：仅 `@AGENTS.md` 导入，不定义规则 | active |
 | `knowledge.agents-modules` | 各模块 `AGENTS.md`（server、admin-web、testbench、ios、ShareExtension、eval） | active |
+| `knowledge.rule-zod-openapi` | `.agents/rules/zod-openapi.md`（`.claude/rules/` 符号链接）：契约编写与跨端消费，按路径加载 | active |
+| `knowledge.rule-architecture-decisions` | `.agents/rules/architecture-decisions.md`（`.claude/rules/` 符号链接）：常驻加载的决策索引 D-A–D-K，逐条链接 `docs/adr/0003`–`0013` | active |
+| `knowledge.rule-server-architecture` | `.agents/rules/server-architecture.md`（`.claude/rules/` 符号链接）：`apps/server/**` 按路径加载的模块边界与适用决策 | active |
 | `knowledge.skill-worker-tdd-loop` | 开发代理的 TDD 与提交前防御清单 | active |
 | `knowledge.skill-verifier-audit` | 审查代理的验收与证据标准 | active |
 | `knowledge.skills-other` | `.agents/skills/`、`.claude/skills/` 中的其他技能（PRD、设计、动画等） | active |

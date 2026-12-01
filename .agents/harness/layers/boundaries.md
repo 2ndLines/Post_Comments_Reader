@@ -18,6 +18,7 @@ F4 越界；F13 输入被污染。
 | `boundaries.post-edit-redlines` | `scripts/harness/check-post-edit.mjs`：编辑后单文件红线检查 | active |
 | `boundaries.referee-unlock` | `scripts/referee-unlock-token.mjs` + `make unlock-referee` / `lock-referee`：受保护区短时授权，仅宿主终端可签发 | active |
 | `boundaries.redline-scanner` | `scripts/lint-redlines.mjs`：契约与架构红线全量或增量扫描 | active |
+| `boundaries.architecture-dependency-rules` | `scripts/check-workspace-deps.test.mjs`：按 ADR 禁止偏离架构决策的直接依赖与 zod 非 4 主版本 | active |
 | `boundaries.swiftlint` | `ios/.swiftlint.yml`：force 系列、复杂度、`no_unchecked_sendable`、`no_ocr_vision` | active |
 | `boundaries.biome` | `biome.json`：TS 复杂度、禁 `any`、禁非空断言 | active |
 | `boundaries.redline-rules` | 根 `AGENTS.md` §2：产品与安全红线 | active |
