@@ -10,7 +10,7 @@ description: >-
 
 # 管理后台前端架构约束（`apps/admin-web`）
 
-适用决定：D-C（Tailwind + shadcn、`@pcr/ui`）、D-F（`/v3` 路由），索引见 [architecture-decisions.md](architecture-decisions.md)。组件、脱敏、重验、全中文界面细则见 `apps/admin-web/AGENTS.md`，本文不重复；接口改动的步骤见 [zod-openapi.md](zod-openapi.md)。
+适用决定：D-C（Ant Design 6 + Tailwind v4 布局层、`@pcr/ui` 封装）、D-F（`/v3` 路由），索引见 [architecture-decisions.md](architecture-decisions.md)。组件、脱敏、重验、全中文界面细则见 `apps/admin-web/AGENTS.md`，本文不重复；接口改动的步骤见 [zod-openapi.md](zod-openapi.md)。
 
 ## 边界
 
@@ -22,8 +22,8 @@ description: >-
 
 - 所有请求经 `src/lib/admin-api-client.ts`，路径取自 `ADMIN_ROUTE_BY_ID`，请求与响应用 `@pcr/contracts` 的 schema；不在视图里直接 `fetch`，不写路径字面量（红线扫描覆盖 `apps/admin-web/src`）。
 - 新增后台接口：先在 `packages/contracts` 的 `ADMIN_API_ROUTES` 声明，再在 `ADMIN_ROUTE_PERMISSIONS` 登记角色、重验、原因与双人复核要求（未登记的路由会让 `admin-api` 启动失败），最后在 `admin-api-client.ts` 增加调用。
-- 目标设计（`callRoute`、TanStack Query、TanStack Router、react-hook-form）尚未引入。不要在单个功能里零散引入其中一项；迁移是单独的任务。
+- 目标设计（`antd@6`、`callRoute`、TanStack Query、TanStack Router）尚未完成全量迁移。不要在单个功能里零散绕过 `@pcr/ui`；迁移按专项任务统一推进。
 
 ## 组件
 
-- 新页面先复用 `@pcr/ui`；缺的通用组件加到 `packages/ui`，不在本应用另建组件体系。不引入 Ant Design、Refine（依赖检查拦截）。
+- 新页面先复用 `@pcr/ui`（统一封装 `antd@6` 的 `StyleProvider layer`、`ConfigProvider(zhCN)`、主题与业务组件）；缺的通用组件加到 `packages/ui`，不在本应用另建组件体系。禁止引入 Refine、`react-hook-form` 与 `antd` 非 6 主版本（依赖检查拦截）。

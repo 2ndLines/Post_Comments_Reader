@@ -16,7 +16,7 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 | `knowledge.runtime-entries` | `CLAUDE.md`：仅 `@AGENTS.md` 导入，不定义规则 | active |
 | `knowledge.agents-modules` | 各模块 `AGENTS.md`（server、admin-web、testbench、ios、ShareExtension、eval） | active |
 | `knowledge.rule-zod-openapi` | `.agents/rules/zod-openapi.md`（`.claude/rules/` 符号链接）：契约编写与跨端消费，按路径加载 | active |
-| `knowledge.rule-architecture-decisions` | `.agents/rules/architecture-decisions.md`（`.claude/rules/` 符号链接）：常驻加载的决策索引 D-A–D-K，逐条链接 `docs/adr/0003`–`0013` | active |
+| `knowledge.rule-architecture-decisions` | `.agents/rules/architecture-decisions.md`（`.claude/rules/` 符号链接）：常驻加载的决策索引 D-A–D-K，逐条链接 `docs/adr/0003`–`0014` | active |
 | `knowledge.rule-server-architecture` | `.agents/rules/server-architecture.md`（`.claude/rules/` 符号链接）：`apps/server/**` 按路径加载的模块边界与适用决策 | active |
 | `knowledge.rule-ios-architecture` | `.agents/rules/ios-architecture.md`（`.claude/rules/` 符号链接）：`ios/` 按路径加载的代码归属、端侧数据归属与适用决策 | active |
 | `knowledge.rule-admin-web-architecture` | `.agents/rules/admin-web-architecture.md`（`.claude/rules/` 符号链接）：`apps/admin-web/**` 按路径加载的边界、授权归属与适用决策 | active |

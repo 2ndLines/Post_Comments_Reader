@@ -13,7 +13,7 @@ description: >-
 | --- | --- | --- |
 | D-A | 服务端只用 Hono 4；不引入 Fastify、Express、Koa、Nest | [0003](../../docs/adr/0003-server-web-framework-hono.md) |
 | D-B | 客户端流式通道是 SSE + 带游标的签名续传请求；不引入 WebSocket | [0004](../../docs/adr/0004-client-stream-channel-sse.md) |
-| D-C | 两个后台用 Tailwind + shadcn（`@pcr/ui`）、TanStack Query / Router、react-hook-form、`callRoute`；不引入 Ant Design、Refine | [0005](../../docs/adr/0005-web-ui-shadcn.md) |
+| D-C | 两个后台用 Ant Design 6（`@pcr/ui` 封装，含内置 `Form`）+ Tailwind v4（仅布局与专用可视化）、TanStack Query / Router、`callRoute`；不引入 Refine、`react-hook-form`，不再新增 shadcn / Radix 原语 | [0014](../../docs/adr/0014-web-ui-antd.md) |
 | D-D | 异步与定时工作用 BullMQ（随第一个场景引入），任务必须幂等；流式合成留在请求进程内 | [0006](../../docs/adr/0006-async-queue-bullmq.md) |
 | D-E | 目标版本 Node 26 LTS、PostgreSQL 18（以两区托管支持为前提）、本地 SeaweedFS；未实施 | [0007](../../docs/adr/0007-base-versions.md) |
 | D-F | 客户端与管理端路由前缀 `/v3`，路径只在 `routes.ts` 声明；不手写路径字面量 | [0008](../../docs/adr/0008-api-prefix-v3.md) |

@@ -216,13 +216,13 @@ const ARCHITECTURE_DEPENDENCY_RULES = [
     forbidden: ["ws", "socket.io", "@hono/node-ws"],
   },
   {
-    adr: "docs/adr/0005-web-ui-shadcn.md",
+    adr: "docs/adr/0014-web-ui-antd.md",
     packages: [
       "apps/admin-web/package.json",
       "apps/testbench/web/package.json",
       "packages/ui/package.json",
     ],
-    forbidden: ["antd", "@ant-design/*", "@refinedev/*"],
+    forbidden: ["@refinedev/*", "react-hook-form"],
   },
   {
     adr: "docs/adr/0006-async-queue-bullmq.md",
@@ -232,18 +232,28 @@ const ARCHITECTURE_DEPENDENCY_RULES = [
 ];
 
 const ZOD_MAJOR_ADR = "docs/adr/0013-zod-4.md";
+const ANTD_MAJOR_ADR = "docs/adr/0014-web-ui-antd.md";
+const ANTD_MAJOR_PACKAGES = new Set([
+  "apps/admin-web/package.json",
+  "apps/testbench/web/package.json",
+  "packages/ui/package.json",
+]);
 
 function matchesForbidden(depName, pattern) {
   return pattern.endsWith("/*") ? depName.startsWith(pattern.slice(0, -1)) : depName === pattern;
 }
 
 /**
- * @param {Record<string, {dependencies?: Record<string,string>, devDependencies?: Record<string,string>}>} manifests
+ * @param {Record<string, {dependencies?: Record<string,string>, devDependencies?: Record<string,string>, peerDependencies?: Record<string,string>}>} manifests
  *   keyed by repo-relative package.json path
  * @returns {string[]} human-readable violations
  */
 function forbiddenDepsIn(pkgPath, pkg, rule) {
-  const depNames = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
+  const depNames = Object.keys({
+    ...pkg.dependencies,
+    ...pkg.devDependencies,
+    ...pkg.peerDependencies,
+  });
   return depNames
     .filter((depName) => rule.forbidden.some((pattern) => matchesForbidden(depName, pattern)))
     .map((depName) => `${pkgPath}: "${depName}" is forbidden by ${rule.adr}`);
@@ -255,6 +265,25 @@ function zodMajorViolationsIn(pkgPath, pkg) {
     .map((spec) => `${pkgPath}: zod "${spec}" must be major 4 (${ZOD_MAJOR_ADR})`);
 }
 
+function antdMajorViolationsIn(pkgPath, pkg) {
+  if (!ANTD_MAJOR_PACKAGES.has(pkgPath)) {
+    return [];
+  }
+  const violations = [];
+  for (const depName of ["antd", "@ant-design/icons"]) {
+    for (const spec of [
+      pkg.dependencies?.[depName],
+      pkg.devDependencies?.[depName],
+      pkg.peerDependencies?.[depName],
+    ]) {
+      if (typeof spec === "string" && !/^[\^~]?6(\.|$)/.test(spec)) {
+        violations.push(`${pkgPath}: ${depName} "${spec}" must be major 6 (${ANTD_MAJOR_ADR})`);
+      }
+    }
+  }
+  return violations;
+}
+
 function findArchitectureDependencyViolations(manifests) {
   const ruleViolations = ARCHITECTURE_DEPENDENCY_RULES.flatMap((rule) =>
     rule.packages
@@ -264,7 +293,10 @@ function findArchitectureDependencyViolations(manifests) {
   const zodViolations = Object.entries(manifests).flatMap(([pkgPath, pkg]) =>
     zodMajorViolationsIn(pkgPath, pkg),
   );
-  return [...ruleViolations, ...zodViolations];
+  const antdViolations = Object.entries(manifests).flatMap(([pkgPath, pkg]) =>
+    antdMajorViolationsIn(pkgPath, pkg),
+  );
+  return [...ruleViolations, ...zodViolations, ...antdViolations];
 }
 
 test("architecture dependency rules point at existing ADRs and existing packages", () => {
@@ -282,24 +314,35 @@ test("architecture dependency rules point at existing ADRs and existing packages
   if (!fs.existsSync(path.join(ROOT, ZOD_MAJOR_ADR))) {
     missing.push(`ADR ${ZOD_MAJOR_ADR}`);
   }
+  if (!fs.existsSync(path.join(ROOT, ANTD_MAJOR_ADR))) {
+    missing.push(`ADR ${ANTD_MAJOR_ADR}`);
+  }
   assert.deepEqual(missing, [], `Stale architecture dependency rules:\n  ${missing.join("\n  ")}`);
 });
 
-test("architecture dependency check rejects forbidden packages and zod 3 (negative cases)", () => {
+test("architecture dependency check rejects forbidden packages, zod 3, and antd 5 (negative cases)", () => {
   const violations = findArchitectureDependencyViolations({
     "apps/server/package.json": {
       dependencies: { fastify: "^5.0.0", ws: "^8.0.0", bull: "^4.0.0", zod: "^3.25.0" },
     },
-    "apps/admin-web/package.json": { dependencies: { "@refinedev/core": "^4.0.0" } },
-    "packages/ui/package.json": { devDependencies: { antd: "^5.0.0" } },
+    "apps/admin-web/package.json": {
+      dependencies: { "@refinedev/core": "^4.0.0", "react-hook-form": "^7.54.0" },
+    },
+    "packages/ui/package.json": { devDependencies: { antd: "^5.24.0" } },
   });
-  assert.equal(violations.length, 6, violations.join("\n"));
+  assert.equal(violations.length, 7, violations.join("\n"));
   assert.deepEqual(
     findArchitectureDependencyViolations({
       "apps/server/package.json": {
         dependencies: { hono: "^4.13.0", bullmq: "^6.0.0", zod: "^4.6.7" },
       },
-      "apps/admin-web/package.json": { dependencies: { "@tanstack/react-query": "^5.0.0" } },
+      "apps/admin-web/package.json": {
+        dependencies: {
+          antd: "^6.0.0",
+          "@ant-design/icons": "^6.0.0",
+          "@tanstack/react-query": "^5.0.0",
+        },
+      },
     }),
     [],
   );
