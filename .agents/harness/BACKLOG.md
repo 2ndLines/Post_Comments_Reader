@@ -35,7 +35,7 @@ F12：缺口如果只写在各层文档里，没有统一的优先级和验收�
 | B-VER-04 | P4 | Xcode Test Plan 分层、多语言配置、无障碍审计 | `verification.test-plans` | 经 `ios/project.yml` 接入 | 否 |
 | B-VER-05 | P4 | 为没有 `self_test` 的 `enforceable` 资产补自测（故意违规样例必须被拦住） | 多项 | `self_test: null` 的门禁数量下降 | 部分资产为 `owner: human` |
 | B-VER-06 | P4 | 把变异与故障注入金丝雀扩展到 iOS 高风险模块 | `verification.anti-false-green` | 依赖 `B-ORC-01` 的高风险清单 | 是：受保护脚本 |
-| B-ORC-04 | P4 | 复核 `MASTER_TODO.md` 运行态快照是否过期 | `orchestration.master-todo` | 条目 `status` 改为 `active` 或 `retired` | 否 |
+| B-ORC-04 | P4 | 复核 `MASTER_TODO.md` 运行态快照是否过期 | `orchestration.master-todo` | 条目 `status` 改为 `active` 或 `retired` | 已完成（2026-12-01，负责人删除该文件，资产退役） |
 | B-REL-01 | P4 | 线上崩溃与失败率回流到错题本 | `release.production-feedback` | 回流流程成文 | 否 |
 
 ## 缺口

@@ -13,8 +13,8 @@ F3 能力与任务不匹配；F8 协作冲突；F9 卡住或空转；F10 低效�
 | id | 说明 | 状态 |
 |---|---|---|
 | `orchestration.task-manifest` | `.agents/specs/task_manifest.json`：角色、目录白名单、各角色验收命令 | active |
-| `orchestration.master-todo` | `.agents/todos/MASTER_TODO.md`：主任务清单，仅 Coordinator 勾选 | stale |
-| `orchestration.worker-todos` | `.agents/todos/worker_*_TODO.md` | active |
+| `orchestration.master-todo` | 原 `.agents/todos/MASTER_TODO.md`，2026-12-01 删除 | retired |
+| `orchestration.worker-todos` | 原 `.agents/todos/worker_*_TODO.md`，2026-12-01 删除 | retired |
 | `orchestration.rules` | 根 `AGENTS.md` §5：批量工具调用、worktree 并行、模型分层、风险分级审查 | active |
 | `orchestration.worktree-deliverable` | `scripts/verify-worktree-deliverable.mjs`：阻止空交付与越界写入 | active |
 | `orchestration.risk-map` | `.agents/harness/risk-map.json` + `scripts/harness/score-risk.mjs`：模块风险分级与基于真实 Diff 的只升不降打分脚本 | active |
@@ -25,7 +25,6 @@ F3 能力与任务不匹配；F8 协作冲突；F9 卡住或空转；F10 低效�
 
 ## 缺口
 
-- `orchestration.master-todo` 的运行态快照仍指向已收敛前的 `backend-orchestrator` / `backend-bff` 架构，疑似过期（`B-ORC-04`）。
 - 风险分级目前只是 `AGENTS.md` 中的一句话，没有"模块 → 等级"的映射（`B-ORC-01`）。
 - 没有子代理定义，Claude Code 中无法用工具权限隔离测试编写与实现（`B-ORC-02`）。
 - 没有成文的停止与升级条件（`B-ORC-03`）。

@@ -14,7 +14,7 @@ F12：用两个维度交叉检查，避免只在"实现、验证"阶段堆积资
 |---|---|---|---|---|---|
 | 意图 | `intent.prd`、`intent.adr` | 缺（`B-INT-01`） | 缺（`B-INT-01`） | — | `release.manual-checklist` |
 | 知识 | `knowledge.design-docs` | `knowledge.agents-root`、`knowledge.agents-modules`、`knowledge.skill-worker-tdd-loop` | `knowledge.skill-verifier-audit` | `orchestration.rules` | `release.deployment-spec` |
-| 编排 | 缺（`B-INT-02`） | `orchestration.task-manifest`、`orchestration.rules` | `orchestration.worktree-deliverable` | `orchestration.master-todo` | — |
+| 编排 | 缺（`B-INT-02`） | `orchestration.task-manifest`、`orchestration.rules` | `orchestration.worktree-deliverable` | — | — |
 | 边界 | `boundaries.redline-rules` | `boundaries.guard-pre-tool`、`boundaries.swiftlint`、`boundaries.biome` | `boundaries.redline-scanner` | `orchestration.worktree-deliverable` | `release.cn-binary-check` |
 | 环境 | — | `environment.make-targets`、`environment.port-isolation` | `environment.ui-test-stubs`、`environment.real-db` | — | 缺（staging，未评估） |
 | 验证 | 缺（需求可测性检查） | `verification.contracts`、`verification.precheck` | `verification.test-guardrails`、`verification.anti-false-green`、`verification.ios-tests`、`verification.server-tests`、`verification.eval` | `verification.gate-runner`、`release.pre-commit` | `release.nightly`、`release.manual-checklist` |
