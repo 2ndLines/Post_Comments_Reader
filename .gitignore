@@ -74,3 +74,6 @@ __pycache__/
 # Harness logs & unattended run state stay local
 .agents/harness/logs/
 .agents/harness/runs/
+
+# Browser automation leftovers (playwright-cli)
+.playwright-cli/
