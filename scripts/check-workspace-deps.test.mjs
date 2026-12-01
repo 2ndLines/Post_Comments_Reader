@@ -222,7 +222,7 @@ const ARCHITECTURE_DEPENDENCY_RULES = [
       "apps/testbench/web/package.json",
       "packages/ui/package.json",
     ],
-    forbidden: ["@refinedev/*", "react-hook-form"],
+    forbidden: ["@refinedev/*", "react-hook-form", "@ant-design/v5-patch-for-react-19"],
   },
   {
     adr: "docs/adr/0006-async-queue-bullmq.md",
@@ -265,23 +265,28 @@ function zodMajorViolationsIn(pkgPath, pkg) {
     .map((spec) => `${pkgPath}: zod "${spec}" must be major 4 (${ZOD_MAJOR_ADR})`);
 }
 
+function antdPeerOnlyViolationsIn(pkgPath, pkg) {
+  if (pkgPath !== "packages/ui/package.json") {
+    return [];
+  }
+  return ["antd", "@ant-design/cssinjs", "@ant-design/icons"]
+    .filter((depName) => typeof pkg.dependencies?.[depName] === "string")
+    .map(
+      (depName) =>
+        `${pkgPath}: "${depName}" must be in peerDependencies/devDependencies, not dependencies (${ANTD_MAJOR_ADR})`,
+    );
+}
+
 function antdMajorViolationsIn(pkgPath, pkg) {
   if (!ANTD_MAJOR_PACKAGES.has(pkgPath)) {
     return [];
   }
-  const violations = [];
-  for (const depName of ["antd", "@ant-design/icons"]) {
-    for (const spec of [
-      pkg.dependencies?.[depName],
-      pkg.devDependencies?.[depName],
-      pkg.peerDependencies?.[depName],
-    ]) {
-      if (typeof spec === "string" && !/^[\^~]?6(\.|$)/.test(spec)) {
-        violations.push(`${pkgPath}: ${depName} "${spec}" must be major 6 (${ANTD_MAJOR_ADR})`);
-      }
-    }
-  }
-  return violations;
+  const majorViolations = ["antd", "@ant-design/icons"].flatMap((depName) =>
+    [pkg.dependencies?.[depName], pkg.devDependencies?.[depName], pkg.peerDependencies?.[depName]]
+      .filter((spec) => typeof spec === "string" && !/^[\^~]?6(\.|$)/.test(spec))
+      .map((spec) => `${pkgPath}: ${depName} "${spec}" must be major 6 (${ANTD_MAJOR_ADR})`),
+  );
+  return [...majorViolations, ...antdPeerOnlyViolationsIn(pkgPath, pkg)];
 }
 
 function findArchitectureDependencyViolations(manifests) {
@@ -326,15 +331,25 @@ test("architecture dependency check rejects forbidden packages, zod 3, and antd 
       dependencies: { fastify: "^5.0.0", ws: "^8.0.0", bull: "^4.0.0", zod: "^3.25.0" },
     },
     "apps/admin-web/package.json": {
-      dependencies: { "@refinedev/core": "^4.0.0", "react-hook-form": "^7.54.0" },
+      dependencies: {
+        "@refinedev/core": "^4.0.0",
+        "react-hook-form": "^7.54.0",
+        "@ant-design/v5-patch-for-react-19": "^1.0.3",
+      },
     },
-    "packages/ui/package.json": { devDependencies: { antd: "^5.24.0" } },
+    "packages/ui/package.json": {
+      dependencies: { antd: "^6.0.0" },
+      devDependencies: { "@ant-design/icons": "^5.6.0" },
+    },
   });
-  assert.equal(violations.length, 7, violations.join("\n"));
+  assert.equal(violations.length, 9, violations.join("\n"));
   assert.deepEqual(
     findArchitectureDependencyViolations({
       "apps/server/package.json": {
         dependencies: { hono: "^4.13.0", bullmq: "^6.0.0", zod: "^4.6.7" },
+      },
+      "packages/ui/package.json": {
+        peerDependencies: { antd: "^6.0.0", "@ant-design/icons": "^6.0.0" },
       },
       "apps/admin-web/package.json": {
         dependencies: {
@@ -492,4 +507,218 @@ test("iOS service tests use APIProtocol doubles, not the fetch-level transport (
   }));
   assert.ok(sources.length > 0, "no Swift sources found under ios/Tests");
   assert.deepEqual(findTransportLevelTestViolations(sources), [], `violates ${IOS_ADR}`);
+});
+
+// ADR 0014 (D-C): antd@6 static boundaries across @pcr/ui, admin-web, and testbench-web.
+// Kept zero-dependency (Node built-ins only) so CI's contracts-and-redlines job runs without node_modules.
+const ANTD6_SOURCE_ROOTS = ["packages/ui/src", "apps/admin-web/src", "apps/testbench/web/src"];
+const ANTD6_APP_ONLY_PREFIXES = ["apps/admin-web/src/", "apps/testbench/web/src/"];
+const ANTD6_NAMESPACE_IMPORT =
+  /^\s*import\s+(?!type\b)\*\s+as\s+\w+\s+from\s+["'](?:antd|@ant-design\/icons)["']/gm;
+const ANTD6_VALUE_IMPORT =
+  /^\s*import\s+(?!type\b)\{([^}]+)\}\s+from\s+["'](antd|@ant-design\/cssinjs)["']/gm;
+const ANTD6_STATIC_FEEDBACK_CHECKS = [
+  {
+    symbol: "message",
+    pattern: /\bmessage\.(?:info|success|error|warning|loading|open|destroy)\s*\(/,
+    reason: "deprecated static message.* call; use App.useApp()",
+  },
+  {
+    symbol: "notification",
+    pattern: /\bnotification\.(?:open|info|success|error|warning|destroy)\s*\(/,
+    reason: "deprecated static notification.* call; use App.useApp()",
+  },
+  {
+    symbol: "Modal",
+    pattern: /\bModal\.(?:confirm|info|success|error|warning|destroyAll)\s*\(/,
+    reason: "deprecated static Modal.* call; use App.useApp()",
+  },
+];
+const ANTD6_DEPRECATED_BOOL_PROPS = [
+  "destroyOnClose",
+  "destroyTooltipOnHide",
+  "destroyPopupOnHide",
+  "dropdownMatchSelectWidth",
+];
+const ANTD6_DEPRECATED_VALUE_PROPS = [
+  "bodyStyle",
+  "headerStyle",
+  "overlayStyle",
+  "overlayInnerStyle",
+  "overlayClassName",
+  "dropdownStyle",
+  "dropdownClassName",
+  "popupClassName",
+  "dropdownRender",
+  "onDropdownVisibleChange",
+  "iconPosition",
+  "bordered",
+];
+const ANTD6_DEPRECATED_PROP_RE = new RegExp(
+  `\\b(?:(${ANTD6_DEPRECATED_BOOL_PROPS.join("|")})(?=\\s*(?:=|\\/?>|\\s))|(${ANTD6_DEPRECATED_VALUE_PROPS.join("|")})\\s*=)`,
+  "g",
+);
+const ANTD6_LEGACY_MIDDLE_SIZE_RE = /\bsize\s*=\s*["']middle["']/;
+const ANTD6_BUTTON_GROUP_RE = /\bButton\.Group\b/;
+
+function stripJsComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, " "))
+    .replace(/(^|[^:\\])\/\/[^\n]*/g, "$1");
+}
+
+function collectTsSources(relDir, results = []) {
+  const absDir = path.join(ROOT, relDir);
+  if (!fs.existsSync(absDir)) return results;
+  for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+    const relPath = path.join(relDir, entry.name);
+    if (entry.isDirectory()) {
+      collectTsSources(relPath, results);
+    } else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) {
+      results.push(relPath);
+    }
+  }
+  return results;
+}
+
+function addValueSpecifiers(specifiers, targetSet) {
+  for (const rawItem of specifiers.split(",")) {
+    const trimmed = rawItem.trim();
+    if (!trimmed || trimmed.startsWith("type ")) continue;
+    const importedName = trimmed.split(/\s+as\s+/)[0]?.trim();
+    if (importedName) targetSet.add(importedName);
+  }
+}
+
+function extractAntdValueImports(cleanCode) {
+  const antdSymbols = new Set();
+  const cssinjsSymbols = new Set();
+  for (const match of cleanCode.matchAll(ANTD6_VALUE_IMPORT)) {
+    const targetSet = match[2] === "antd" ? antdSymbols : cssinjsSymbols;
+    addValueSpecifiers(match[1] ?? "", targetSet);
+  }
+  return { antdSymbols, cssinjsSymbols };
+}
+
+function isAppOnlySource(relPath) {
+  return ANTD6_APP_ONLY_PREFIXES.some((prefix) => relPath.startsWith(prefix));
+}
+
+function checkAntd6ProviderBoundary(relPath, cleanCode, antdSymbols, cssinjsSymbols) {
+  if (isAppOnlySource(relPath)) {
+    if (antdSymbols.has("ConfigProvider") || cssinjsSymbols.has("StyleProvider")) {
+      return [
+        `${relPath}: apps must use @pcr/ui root provider instead of direct ConfigProvider/StyleProvider`,
+      ];
+    }
+    return [];
+  }
+  if (
+    antdSymbols.has("ConfigProvider") &&
+    /<ConfigProvider\b(?![^>]*\blocale\s*=)/.test(cleanCode)
+  ) {
+    return [`${relPath}: ConfigProvider in @pcr/ui must explicitly set locale={zhCN}`];
+  }
+  return [];
+}
+
+function checkAntd6DeprecatedUsage(relPath, cleanCode, antdSymbols) {
+  if (antdSymbols.size === 0) return [];
+  const feedback = ANTD6_STATIC_FEEDBACK_CHECKS.filter(
+    (check) => antdSymbols.has(check.symbol) && check.pattern.test(cleanCode),
+  ).map((check) => `${relPath}: ${check.reason}`);
+  const props = Array.from(
+    cleanCode.matchAll(ANTD6_DEPRECATED_PROP_RE),
+    (m) => `${relPath}: deprecated antd@6 prop "${m[1] ?? m[2]}"`,
+  );
+  const extras = [];
+  if (ANTD6_BUTTON_GROUP_RE.test(cleanCode)) {
+    extras.push(`${relPath}: deprecated Button.Group; use Space.Compact`);
+  }
+  if (ANTD6_LEGACY_MIDDLE_SIZE_RE.test(cleanCode)) {
+    extras.push(`${relPath}: deprecated size="middle"; use size="medium" in antd@6`);
+  }
+  return [...feedback, ...extras, ...props];
+}
+
+function checkAntd6SingleFile(source) {
+  const cleanCode = stripJsComments(source.text);
+  const { antdSymbols, cssinjsSymbols } = extractAntdValueImports(cleanCode);
+  const namespace = ANTD6_NAMESPACE_IMPORT.test(cleanCode)
+    ? [`${source.path}: namespace import from antd/@ant-design/icons breaks tree-shaking`]
+    : [];
+  ANTD6_NAMESPACE_IMPORT.lastIndex = 0;
+  return [
+    ...namespace,
+    ...checkAntd6ProviderBoundary(source.path, cleanCode, antdSymbols, cssinjsSymbols),
+    ...checkAntd6DeprecatedUsage(source.path, cleanCode, antdSymbols),
+  ];
+}
+
+function findAntd6SourceViolations(sources) {
+  return sources.flatMap((source) => checkAntd6SingleFile(source));
+}
+
+test("antd@6 static rule check rejects deprecated APIs, namespace imports, and provider bypasses (negative cases)", () => {
+  const offending = [
+    {
+      path: "apps/admin-web/src/BadImports.tsx",
+      text: 'import * as antd from "antd";\nexport const x = antd;',
+    },
+    {
+      path: "apps/admin-web/src/BadProvider.tsx",
+      text: 'import { ConfigProvider } from "antd";\nexport const X = () => <ConfigProvider />;',
+    },
+    {
+      path: "packages/ui/src/MissingLocale.tsx",
+      text: 'import { ConfigProvider } from "antd";\nexport const X = () => <ConfigProvider theme={{}} />;',
+    },
+    {
+      path: "apps/admin-web/src/BadStatic.tsx",
+      text: 'import { message, Modal } from "antd";\nexport function run() { message.success("ok"); Modal.confirm({}); }',
+    },
+    {
+      path: "apps/testbench/web/src/BadProps.tsx",
+      text: 'import { Drawer, Table, Button } from "antd";\nexport const X = () => <><Drawer destroyOnClose bodyStyle={{}} /><Table size="middle" /><Button.Group /></>;',
+    },
+  ];
+  const allowed = [
+    {
+      path: "packages/ui/src/RootProvider.tsx",
+      text: [
+        'import { StyleProvider } from "@ant-design/cssinjs";',
+        'import { App as AntdApp, ConfigProvider } from "antd";',
+        'import zhCN from "antd/locale/zh_CN";',
+        "// Comment mentioning destroyOnClose and message.info must not trigger",
+        "export const Root = () => <StyleProvider layer><ConfigProvider locale={zhCN}><AntdApp /></ConfigProvider></StyleProvider>;",
+      ].join("\n"),
+    },
+    {
+      path: "apps/admin-web/src/GoodView.tsx",
+      text: [
+        'import { App, Drawer, Table } from "antd";',
+        "export const V = () => { const { message, modal } = App.useApp(); message.success('ok'); modal.confirm({}); return <><Drawer destroyOnHidden styles={{ body: {} }} /><Table size=\"medium\" /></>; };",
+      ].join("\n"),
+    },
+    {
+      path: "apps/admin-web/src/CustomComp.tsx",
+      text: 'export const Custom = () => <MyWidget bordered={false} size="middle" />;',
+    },
+  ];
+  assert.deepEqual(findAntd6SourceViolations(allowed), []);
+  assert.equal(
+    findAntd6SourceViolations(offending).length,
+    9,
+    findAntd6SourceViolations(offending).join("\n"),
+  );
+});
+
+test("web frontend and @pcr/ui sources follow antd@6 rules (ADR 0014)", () => {
+  assert.ok(fs.existsSync(path.join(ROOT, ANTD_MAJOR_ADR)), `${ANTD_MAJOR_ADR} is missing`);
+  const sources = ANTD6_SOURCE_ROOTS.flatMap((root) => collectTsSources(root)).map((relPath) => ({
+    path: relPath,
+    text: fs.readFileSync(path.join(ROOT, relPath), "utf8"),
+  }));
+  assert.ok(sources.length > 0, "no TS/TSX sources found under web roots");
+  assert.deepEqual(findAntd6SourceViolations(sources), [], `violates ${ANTD_MAJOR_ADR}`);
 });

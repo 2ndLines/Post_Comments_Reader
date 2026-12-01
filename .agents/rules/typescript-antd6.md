@@ -16,10 +16,8 @@ description: >-
 
 ## 1. 版本、依赖与封装边界
 
-- **主版本锁定**：`antd` 与 `@ant-design/icons` 必须同为主版本 `6`（`antd@6` 已原生支持 React 19，严禁引入 `@ant-design/v5-patch-for-react-19`）；禁止引入 `@refinedev/*` 与 `react-hook-form`（由 `scripts/check-workspace-deps.test.mjs` 强制拦截）。
-- **单点封装**：`ConfigProvider`、`<StyleProvider>`、`<App>`、主题 Token、错误边界（`ErrorBoundary`）及跨后台通用业务组件统一封装在 `@pcr/ui`；各业务应用只消费 `@pcr/ui` 导出的根包装与通用组件，不在应用内复制主题配置或另建平行基础组件。
-- **组件库依赖声明**：`packages/ui` 将 `react`、`react-dom`、`antd`、`@ant-design/cssinjs`、`@ant-design/icons` 声明为 `peerDependencies`（开发与测试放 `devDependencies`），防止 Monorepo 出现多实例 Context 冲突。
-- **按需导入**：始终使用具名导入（`import { Button, Drawer } from "antd"` 与 `import { SearchOutlined } from "@ant-design/icons"`），禁止命名空间全量导入破坏 Tree-shaking。
+- **机器强制边界**：以下约束已下沉至 [check-workspace-deps.test.mjs](../../scripts/check-workspace-deps.test.mjs) 强制拦截（随 `pre-commit`、CI 与 `make verify-workspace` 运行）：`antd` 与 `@ant-design/icons` 锁定主版本 `6`；禁止 `@ant-design/v5-patch-for-react-19`、`@refinedev/*` 与 `react-hook-form`；`packages/ui` 不得将 `antd`/`@ant-design/*` 放进 `dependencies`；禁止命名空间全量导入 `antd`/`@ant-design/icons`；禁止业务应用绕过 `@pcr/ui` 直接使用 `ConfigProvider`/`StyleProvider`；`@pcr/ui` 的 `ConfigProvider` 须显式传 `locale`；禁止静态反馈调用（`message.*`/`notification.*`/`Modal.confirm` 等）及 `antd@6` 高频废弃 Props 与 `Button.Group` / `size="middle"`。
+- **单点封装**：`ConfigProvider`、`<StyleProvider>`、`<App>`、主题 Token、错误边界（`ErrorBoundary`）及跨后台通用业务组件统一封装在 `@pcr/ui`；`packages/ui` 的 `react`、`react-dom` 同步声明为 `peerDependencies`。
 
 ## 2. 根上下文、Tailwind v4 `@layer` 与全简体中文红线
 
@@ -82,4 +80,4 @@ description: >-
 ## 5. 前端交互测试规范
 
 - **测试运行环境**：`packages/ui`、`apps/admin-web`、`apps/testbench/web` 的 Vitest 统一使用 `environment: "jsdom"` 与 `@testing-library/react`（在统一 setup 中补齐 `window.matchMedia`、`ResizeObserver` 与 `getComputedStyle` 桩），禁止退回 `environment: "node"` + `renderToStaticMarkup` 做纯静态字符串测试。
-- **测试包装与断言**：所有涉及 `antd@6` 组件的用例必须通过 `@pcr/ui` 的根包装渲染（包含 `StyleProvider`、`ConfigProvider(zhCN)` 与 `AntdApp`），优先按用户可感知角色与标签断言交互结果（打开抽屉、`Esc` 关闭、表单校验拦截、禁用态、异步提交反馈与脱敏渲染），并继续通过全简体中文字典与源码扫描门禁。
+- **测试包装与断言**：所有涉及 `antd@6` 组件的用例必须通过 `@pcr/ui` 的根包装渲染（包含 `StyleProvider`、`ConfigProvider(zhCN)` 与 `AntdApp`），公共测试 setup 须拦截并拒绝控制台 `[antd:` 弃用警告；优先按用户可感知角色与标签断言交互结果（打开抽屉、`Esc` 关闭、表单校验拦截、禁用态、异步提交反馈与脱敏渲染），并继续通过全简体中文字典与源码扫描门禁。

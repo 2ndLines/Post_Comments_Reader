@@ -35,7 +35,7 @@
 
 ## 机器检查
 
-`scripts/check-workspace-deps.test.mjs` 对 `apps/admin-web/package.json`、`apps/testbench/web/package.json`、`packages/ui/package.json` 执行以下检查：
-* 禁止依赖 `@refinedev/*`、`react-hook-form`；
-* 若声明 `antd` 或 `@ant-design/icons`，主版本必须为 6（确保原生支持 React 19）；
-* 完成前端依赖清理后，补充禁止生产依赖混入 `shadcn`、`cn` 与新增 `radix-ui` 依赖。
+`scripts/check-workspace-deps.test.mjs`（`boundaries.architecture-dependency-rules`）执行以下检查并附带负向自测用例：
+* 依赖边界：禁止 `@refinedev/*`、`react-hook-form`、`@ant-design/v5-patch-for-react-19`；`antd` 与 `@ant-design/icons` 必须为主版本 `6`；`packages/ui` 不得将 `antd` / `@ant-design/*` 写入 `dependencies`；
+* 源码边界：禁止命名空间全量导入 `antd`/`@ant-design/icons`；禁止业务应用绕过 `@pcr/ui` 直接使用 `ConfigProvider`/`StyleProvider`；`@pcr/ui` 的 `ConfigProvider` 须显式声明 `locale`；禁止静态反馈方法（`message.*`/`notification.*`/`Modal.confirm` 等）及 `antd@6` 高频废弃 Props（`destroyOnClose`、`bodyStyle`、`overlayStyle`、`dropdownRender`、`bordered`、`iconPosition`、`size="middle"`、`Button.Group` 等）；
+* 运行时与清理加严：底座迁移时在 `jsdom` 测试公共 setup 中拦截 `[antd:` 控制台弃用警告；完成依赖清理后补充禁止生产依赖混入 `shadcn`、`cn` 与新增 `radix-ui`。
