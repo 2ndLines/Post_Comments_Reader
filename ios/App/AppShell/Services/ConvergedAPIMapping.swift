@@ -2,50 +2,6 @@ import ConvergedAPI
 import Foundation
 import SharedKit
 
-/// Builds the generated client (D-I) for the signed-in account's region, or `nil` when signed out.
-func makeConvergedAPIClient(
-  config: BffRuntimeConfig,
-  transport: any StreamingHttpTransport,
-  sessionStore: BffSessionStore
-) async -> Client? {
-  let token = await sessionStore.currentAccessToken()
-  guard !token.isEmpty else { return nil }
-  let region = await sessionStore.currentRegion()
-  return makeConvergedAPIClient(
-    config: config, transport: transport, accessToken: token, region: region)
-}
-
-/// Same client for services that read the token and home region from the stored session;
-/// `accessToken: nil` for the unauthenticated sign-in routes.
-func makeConvergedAPIClient(
-  config: BffRuntimeConfig,
-  transport: any StreamingHttpTransport,
-  accessToken: String?,
-  region: RegionCode
-) -> Client {
-  makeConvergedClient(
-    serverURL: config.makeRouter(for: region).baseURL(),
-    accessToken: accessToken,
-    region: region,
-    signRequest: nil,
-    transport: transport
-  )
-}
-
-/// Runs the generated client on the transport's `generatedClientTransport`: in production the
-/// official `URLSessionTransport` over the SPKI-pinned session (ADR 0011).
-func makeConvergedClient(
-  serverURL: URL,
-  accessToken: String?,
-  region: RegionCode,
-  signRequest: ConvergedRequestSigner?,
-  transport: any StreamingHttpTransport
-) -> Client {
-  ConvergedAPIClientFactory.makeClient(
-    serverURL: serverURL, accessToken: accessToken, regionCode: region.rawValue,
-    signRequest: signRequest, transport: transport.generatedClientTransport(streamingBodies: false))
-}
-
 /// A value the generated types carry that the domain model has no case for.
 struct ConvergedAPIMappingError: Error, Equatable {
   let field: String

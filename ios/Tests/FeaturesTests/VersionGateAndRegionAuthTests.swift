@@ -1,3 +1,4 @@
+import ConvergedAPI
 import CryptoKit
 import Foundation
 import MediaPlayer
@@ -452,14 +453,15 @@ struct VersionGateAndRegionAuthTests {
     let signer = RequestHmacSigner(
       signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
     let postStore = try EncryptedPostStore(rootDirectory: dir, keychain: keychain)
-    let mismatchBody = Data(
+    let mismatchJson =
       #"{"error_code":"REGION_MISMATCH","message":"Storefront CN rejected","trace_id":"trc_1"}"#
-        .utf8)
-    let transport = RecordingHttpTransport { _ in (403, mismatchBody) }
+    let clients = StubConvergedClients()
+    clients.api.reply(Operations.AuthEmailCodeSend.self, status: 403, json: mismatchJson)
+    clients.api.reply(Operations.AuthApple.self, status: 403, json: mismatchJson)
 
     let authenticator = BffAccountAuthenticator(
-      config: makeLocalBffConfig(region: .globalRegion), transport: transport,
-      sessionStore: sessionStore, signer: signer, postStore: postStore,
+      config: makeLocalBffConfig(region: .globalRegion), transport: NoNetworkTransport(),
+      clients: clients, sessionStore: sessionStore, signer: signer, postStore: postStore,
       epochMsProvider: { 1_764_300_000_000 },
       storefrontReader: StaticStorefrontReader(code: "CHN"))
 
@@ -469,12 +471,15 @@ struct VersionGateAndRegionAuthTests {
     await viewModel.requestCode()
 
     // Request payload carries storefront_country_code="CHN" and hits ConvergedApiRoute.authEmailCodeSend
-    let sentRequests = await transport.requests
-    #expect(sentRequests.count == 1)
-    #expect(sentRequests[0].url.path == ConvergedApiRoute.authEmailCodeSend.rawValue)
-    let bodyData = try #require(sentRequests[0].body)
-    let jsonObj = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any]
-    #expect(jsonObj?["storefront_country_code"] as? String == "CHN")
+    let sent = clients.api.inputs(of: Operations.AuthEmailCodeSend.self)
+    #expect(sent.count == 1)
+    let sentInput = try #require(sent.first)
+    guard case .json(let sentBody) = sentInput.body else {
+      Issue.record("expected a JSON body")
+      return
+    }
+    #expect(sentBody.storefrontCountryCode == "CHN")
+    #expect(clients.requests.first == .init(region: .globalRegion, accessToken: nil, signed: false))
 
     // Alert is presented with no inline error
     #expect(viewModel.isRegionMismatchAlertPresented == true)
@@ -532,8 +537,7 @@ struct VersionGateAndRegionAuthTests {
       ])
     try await postStore.savePost(savedPost, nowEpochMs: 1_764_300_000_000)
 
-    let refreshedOutcomeJson = Data(
-      """
+    let refreshedOutcomeJson = """
       {
         "account": {
           "account_id": "usr_refresh_1",
@@ -552,12 +556,13 @@ struct VersionGateAndRegionAuthTests {
           "hmac_signing_key": "hmac_rotated_key_00000002"
         }
       }
-      """.utf8)
-    let transport = RecordingHttpTransport { _ in (200, refreshedOutcomeJson) }
+      """
+    let clients = StubConvergedClients()
+    clients.api.reply(Operations.AuthRefresh.self, json: refreshedOutcomeJson)
 
     let authenticator = BffAccountAuthenticator(
-      config: makeLocalBffConfig(region: .globalRegion), transport: transport,
-      sessionStore: sessionStore, signer: signer, postStore: postStore,
+      config: makeLocalBffConfig(region: .globalRegion), transport: NoNetworkTransport(),
+      clients: clients, sessionStore: sessionStore, signer: signer, postStore: postStore,
       epochMsProvider: { 1_764_300_000_000 }, siteSessions: siteSessions,
       onEraseLocalState: { localEraseCounter.withLock { $0 += 1 } },
       onSessionExpired: { notice in capturedNotice.withLock { $0 = notice } })
@@ -566,19 +571,16 @@ struct VersionGateAndRegionAuthTests {
     let refreshed = await authenticator.refreshSessionIfNeeded()
     #expect(refreshed == true)
     #expect(await sessionStore.currentAccessToken() == "pcr_at_rotated_token_0002")
-    let firstReq = try #require(await transport.requests.first)
-    #expect(firstReq.url.path == ConvergedApiRoute.authRefresh.rawValue)
-    #expect(firstReq.headers["Authorization"] == "Bearer pcr_at_initial_token_0001")
+    #expect(clients.api.callCount(of: Operations.AuthRefresh.self) == 1)
+    #expect(
+      clients.requests.first
+        == .init(region: .globalRegion, accessToken: "pcr_at_initial_token_0001", signed: false))
 
     // 2. Revoked refresh returns 401 AUTH_REVOKED -> triggers full signOut cleanup + banner notice
-    let revokedJson = Data(
-      #"{"error_code":"AUTH_REVOKED","message":"Session revoked","trace_id":"trc_rev"}"#.utf8)
-    await transport.setResponder { req in
-      if req.url.path == ConvergedApiRoute.authRefresh.rawValue {
-        return (401, revokedJson)
-      }
-      return (200, Data(#"{"logged_out":true}"#.utf8))
-    }
+    clients.api.reply(
+      Operations.AuthRefresh.self, status: 401,
+      json: #"{"error_code":"AUTH_REVOKED","message":"Session revoked","trace_id":"trc_rev"}"#)
+    clients.api.reply(Operations.AuthLogout.self, json: #"{"logged_out":true}"#)
 
     let refreshAfterRevoke = await authenticator.refreshSessionIfNeeded()
     #expect(refreshAfterRevoke == false)

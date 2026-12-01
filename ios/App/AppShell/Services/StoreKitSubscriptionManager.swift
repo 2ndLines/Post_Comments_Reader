@@ -156,19 +156,17 @@ struct BffSubscriptionSyncOutcome: Sendable, Equatable {
 
 /// Synchronizes verified StoreKit 2 transactions with Regional BFF via HMAC v3 signed request.
 actor BffSubscriptionSyncClient {
-  private let config: BffRuntimeConfig
-  private let transport: any StreamingHttpTransport
+  let clients: any ConvergedClientProviding
   private let sessionStore: BffSessionStore
   private let signer: RequestHmacSigner
   private let epochMsProvider: @Sendable () -> Int64
 
   init(
-    config: BffRuntimeConfig, transport: any StreamingHttpTransport,
+    clients: any ConvergedClientProviding,
     sessionStore: BffSessionStore, signer: RequestHmacSigner,
     epochMsProvider: @escaping @Sendable () -> Int64
   ) {
-    self.config = config
-    self.transport = transport
+    self.clients = clients
     self.sessionStore = sessionStore
     self.signer = signer
     self.epochMsProvider = epochMsProvider
@@ -180,9 +178,8 @@ actor BffSubscriptionSyncClient {
     guard let session = await sessionStore.loadSession() else {
       throw StoreKitPurchaseError.notSignedIn
     }
-    let client = makeSignedConvergedAPIClient(
-      config: config, transport: transport, session: session, signer: signer,
-      epochMsProvider: epochMsProvider)
+    let client = clients.signedClient(
+      session: session, signer: signer, epochMsProvider: epochMsProvider)
     let environment: Components.Schemas.ClientSubscriptionSyncRequest.EnvironmentPayload =
       switch transaction.environment {
       case .sandbox: .sandbox

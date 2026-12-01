@@ -4,27 +4,23 @@ import SharedKit
 
 /// Synchronizes account summary, language preferences, and director preferences between iOS and BFF.
 actor BffAccountProfileSync {
-  private let config: BffRuntimeConfig
-  private let transport: any StreamingHttpTransport
+  let clients: any ConvergedClientProviding
   private let sessionStore: BffSessionStore
   private let playbackEngine: PlaybackEngine?
 
   init(
-    config: BffRuntimeConfig,
-    transport: any StreamingHttpTransport,
+    clients: any ConvergedClientProviding,
     sessionStore: BffSessionStore,
     playbackEngine: PlaybackEngine? = nil
   ) {
-    self.config = config
-    self.transport = transport
+    self.clients = clients
     self.sessionStore = sessionStore
     self.playbackEngine = playbackEngine
   }
 
   func fetchRemoteProfile() async -> RemoteAccountProfileSnapshot? {
     guard
-      let client = await makeConvergedAPIClient(
-        config: config, transport: transport, sessionStore: sessionStore),
+      let client = await clients.client(sessionStore: sessionStore),
       case .ok(let success) = try? await client.accountMe(),
       let decoded = try? success.body.json
     else {
@@ -47,8 +43,7 @@ actor BffAccountProfileSync {
       let body = Components.Schemas.UpdateAccountPreferencesRequest(
         target: validTarget, passthrough: validPassthrough, perPostOverride: perPostOverride,
         director: directorPreferences),
-      let client = await makeConvergedAPIClient(
-        config: config, transport: transport, sessionStore: sessionStore)
+      let client = await clients.client(sessionStore: sessionStore)
     else { return }
     _ = try? await client.accountPreferences(body: .json(body))
   }

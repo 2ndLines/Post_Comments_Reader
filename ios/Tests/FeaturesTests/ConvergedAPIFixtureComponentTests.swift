@@ -70,7 +70,7 @@ struct ConvergedAPIFixtureComponentTests {
     let rates = try #require(try fixture.json()["quota_reference_rates"] as? [Any])
 
     let profileSync = BffAccountProfileSync(
-      config: harness.config, transport: harness.transport, sessionStore: harness.sessionStore)
+      clients: harness.clients, sessionStore: harness.sessionStore)
     let snapshot = try #require(await profileSync.fetchRemoteProfile())
 
     #expect(snapshot.summary.tier == .pro)
@@ -97,7 +97,7 @@ struct ConvergedAPIFixtureComponentTests {
   func preferencesPatchSendsTheContractBody() async throws {
     let harness = try await ConvergedAPIHarness()
     let profileSync = BffAccountProfileSync(
-      config: harness.config, transport: harness.transport, sessionStore: harness.sessionStore)
+      clients: harness.clients, sessionStore: harness.sessionStore)
 
     await profileSync.pushPreferences(
       targetLanguageCode: "en-US", passthroughLanguageCodes: ["ja-JP"],
@@ -124,7 +124,8 @@ struct ConvergedAPIFixtureComponentTests {
     let fixture = try ContractFixture.load("auth_email_code_verify.new-account")
     await harness.transport.serve(fixture)
     let auth = BffAccountAuthenticator(
-      config: harness.config, transport: harness.transport, sessionStore: harness.sessionStore,
+      config: harness.config, transport: harness.transport, clients: harness.clients,
+      sessionStore: harness.sessionStore,
       signer: RequestHmacSigner(
         signingKeyProvider: harness.sessionStore, accessTokenProvider: harness.sessionStore),
       postStore: InMemoryPostStore(), epochMsProvider: { 1_764_250_000_000 })

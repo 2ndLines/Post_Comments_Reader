@@ -5,9 +5,7 @@ import SharedKit
 /// Production `QuotaGateServicing` and `QuotaReserving` backed by `ConvergedApiRoute.accountMe` and local cache state.
 actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
   private static let lowQuotaRatioPercent = 10
-
-  private let config: BffRuntimeConfig
-  private let transport: any StreamingHttpTransport
+  let clients: any ConvergedClientProviding
   private let sessionStore: BffSessionStore
   private let playbackController: any PlaybackControlling
   private let postStore: any EncryptedPostStoring
@@ -20,8 +18,7 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
   private var cachedTier: SubscriptionTier = .free
 
   init(
-    config: BffRuntimeConfig,
-    transport: any StreamingHttpTransport,
+    clients: any ConvergedClientProviding,
     sessionStore: BffSessionStore,
     playbackController: any PlaybackControlling,
     postStore: any EncryptedPostStoring,
@@ -31,8 +28,7 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
     },
     notices: AppNoticeStore
   ) {
-    self.config = config
-    self.transport = transport
+    self.clients = clients
     self.sessionStore = sessionStore
     self.playbackController = playbackController
     self.postStore = postStore
@@ -103,8 +99,7 @@ actor BffQuotaGateService: QuotaGateServicing, QuotaReserving {
 
   private func refreshAccountSnapshot() async -> AccountQuotaSnapshot {
     guard
-      let client = await makeConvergedAPIClient(
-        config: config, transport: transport, sessionStore: sessionStore)
+      let client = await clients.client(sessionStore: sessionStore)
     else {
       return AccountQuotaSnapshot(
         remainingMc: cachedRemainingMc ?? Int.max,

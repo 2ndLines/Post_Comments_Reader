@@ -66,7 +66,7 @@ description: >-
 **iOS**
 - 新接口走生成客户端，不写 `*Wire` 结构体，不拼路径。
 - 把一个接口迁入生成客户端时，同时把它的 `operationId` 加到 `packages/contracts/src/ios-openapi.ts` 的 `IOS_GENERATED_OPERATION_IDS`，再运行 `pnpm contracts:gen`；迁移后手写调用会被红线 `IOS_GENERATED_ROUTE` 拦截。
-- 集成方式按官方用法（ADR 0011）：生产代码不写 `ClientTransport` 实现；服务依赖注入 `any APIProtocol`，测试实现该协议做替身（迁移中，现有服务仍经 `makeConvergedAPIClient` / `makeSignedConvergedAPIClient` 构造客户端）；已声明的错误状态按生成的 `Output` 处理：调用方处理自己关心的分支，其余 `throw output.failure`。改了 `errorStatuses` 或 iOS 子集后运行 `pnpm contracts:gen`，它同时更新 `ios/ConvergedAPI/ConvergedDeclaredErrors.swift`。
+- 集成方式按官方用法（ADR 0011）：生产代码不写 `ClientTransport` 实现；服务经注入的 `ConvergedClientProviding` 取得 `any APIProtocol`，服务测试注入 `StubConvergedClients`；已声明的错误状态按生成的 `Output` 处理：调用方处理自己关心的分支，其余 `throw output.failure`。改了 `errorStatuses` 或 iOS 子集后运行 `pnpm contracts:gen`，它同时更新 `ios/ConvergedAPI/ConvergedDeclaredErrors.swift`。
 
 ## 5. 完成条件
 

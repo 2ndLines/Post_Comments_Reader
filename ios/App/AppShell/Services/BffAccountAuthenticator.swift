@@ -8,6 +8,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
 
   let config: BffRuntimeConfig
   let transport: any StreamingHttpTransport
+  let clients: any ConvergedClientProviding
   let sessionStore: BffSessionStore
   private let signer: RequestHmacSigner
   private let postStore: any EncryptedPostStoring
@@ -25,7 +26,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
   private var continuations: [UUID: AsyncStream<AuthPhase>.Continuation] = [:]
 
   init(
-    config: BffRuntimeConfig, transport: any StreamingHttpTransport, sessionStore: BffSessionStore,
+    config: BffRuntimeConfig, transport: any StreamingHttpTransport,
+    clients: any ConvergedClientProviding, sessionStore: BffSessionStore,
     signer: RequestHmacSigner, postStore: any EncryptedPostStoring,
     epochMsProvider: @escaping @Sendable () -> Int64,
     networkMonitor: (any NetworkStatusMonitoring)? = nil,
@@ -36,6 +38,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
   ) {
     self.config = config
     self.transport = transport
+    self.clients = clients
     self.sessionStore = sessionStore
     self.signer = signer
     self.postStore = postStore
@@ -67,9 +70,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     guard let existing = await sessionStore.loadSession(), !existing.accessToken.isEmpty else {
       return false
     }
-    let client = makeConvergedAPIClient(
-      config: config, transport: transport, accessToken: existing.accessToken,
-      region: existing.homeRegion)
+    let client = clients.client(region: existing.homeRegion, accessToken: existing.accessToken)
     do {
       let output = try await client.authRefresh()
       guard case .ok(let success) = output else { throw output.failure }
@@ -96,8 +97,7 @@ actor BffAccountAuthenticator: AccountAuthenticating {
     let token = await sessionStore.currentAccessToken()
     let region = await sessionStore.currentRegion()
     if !token.isEmpty {
-      let client = makeConvergedAPIClient(
-        config: config, transport: transport, accessToken: token, region: region)
+      let client = clients.client(region: region, accessToken: token)
       _ = try? await client.authLogout()
     }
     await clearAllSiteSessions()
@@ -107,9 +107,8 @@ actor BffAccountAuthenticator: AccountAuthenticating {
 
   func eraseAccountAndLocalData() async throws(AccountErasureFailure) {
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
-    let client = makeSignedConvergedAPIClient(
-      config: config, transport: transport, session: session, signer: signer,
-      epochMsProvider: epochMsProvider)
+    let client = clients.signedClient(
+      session: session, signer: signer, epochMsProvider: epochMsProvider)
     do {
       let output = try await client.accountErasure()
       guard case .ok = output else { throw output.failure }

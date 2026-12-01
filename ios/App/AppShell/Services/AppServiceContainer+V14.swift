@@ -53,6 +53,7 @@ struct AppV14ServiceHooks {
 struct V14ProductionHooksDeps {
   let config: BffRuntimeConfig
   let transport: any StreamingHttpTransport
+  let clients: any ConvergedClientProviding
   let sessionStore: BffSessionStore
   let signer: RequestHmacSigner
   let playbackController: any PlaybackControlling
@@ -70,17 +71,17 @@ extension AppServiceContainer {
       config: deps.config, transport: deps.transport, currentClientVersion: clientVersion,
       nowEpochMs: deps.epochMsProvider)
     let uploader = DiagnosticsBatchUploader(
-      store: deps.diagnosticsStore, config: deps.config, transport: deps.transport,
-      sessionStore: deps.sessionStore, epochMsProvider: deps.epochMsProvider)
+      store: deps.diagnosticsStore, clients: deps.clients, sessionStore: deps.sessionStore,
+      epochMsProvider: deps.epochMsProvider)
     let storeKit = SystemStoreKitSubscriptionManager()
     let syncClient = BffSubscriptionSyncClient(
-      config: deps.config, transport: deps.transport, sessionStore: deps.sessionStore,
+      clients: deps.clients, sessionStore: deps.sessionStore,
       signer: deps.signer, epochMsProvider: deps.epochMsProvider)
     let exportService = BffDataExportService(
-      config: deps.config, transport: deps.transport, sessionStore: deps.sessionStore,
+      clients: deps.clients, sessionStore: deps.sessionStore,
       signer: deps.signer, epochMsProvider: deps.epochMsProvider)
     let feedbackAndComplaints = BffFeedbackAndComplaintsService(
-      config: deps.config, transport: deps.transport, sessionStore: deps.sessionStore,
+      clients: deps.clients, sessionStore: deps.sessionStore,
       signer: deps.signer, epochMsProvider: deps.epochMsProvider)
 
     return AppV14ServiceHooks(

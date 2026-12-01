@@ -2,28 +2,6 @@ import ConvergedAPI
 import Foundation
 import SharedKit
 
-/// Client for the HMAC v3 routes: `RequestHmacSigner` signs the exact path and body bytes the
-/// generated client sends (`RequestSigningMiddleware`).
-func makeSignedConvergedAPIClient(
-  config: BffRuntimeConfig,
-  transport: any StreamingHttpTransport,
-  session: StoredBffSession,
-  signer: RequestHmacSigner,
-  epochMsProvider: @escaping @Sendable () -> Int64
-) -> Client {
-  let region = session.homeRegion
-  return makeConvergedClient(
-    serverURL: config.makeRouter(for: region).baseURL(),
-    accessToken: session.accessToken,
-    region: region,
-    signRequest: { method, path, body in
-      await signer.signRequestAsync(
-        method: method, path: path, region: region, nowEpochMs: epochMsProvider(), body: body)
-    },
-    transport: transport
-  )
-}
-
 extension Components.Schemas.UpdateAccountPreferencesRequest {
   /// The PATCH body; `nil` when a code has no contract case (the old wire sent it unchecked).
   init?(

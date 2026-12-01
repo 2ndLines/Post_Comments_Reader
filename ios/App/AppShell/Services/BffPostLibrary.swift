@@ -4,8 +4,7 @@ import SharedKit
 /// Production `PostLibraryProviding` combining BFF recommended feed, locally captured posts,
 /// and encrypted `CanonicalPost` persistence with SHA-256 verification.
 actor BffPostLibrary: PostLibraryProviding {
-  let config: BffRuntimeConfig
-  let transport: any StreamingHttpTransport
+  let clients: any ConvergedClientProviding
   let sessionStore: BffSessionStore
   let postStore: any EncryptedPostStoring
   let localStateStore: EncryptedLocalUserStateStore?
@@ -23,15 +22,13 @@ actor BffPostLibrary: PostLibraryProviding {
   var continuations: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   init(
-    config: BffRuntimeConfig,
-    transport: any StreamingHttpTransport,
+    clients: any ConvergedClientProviding,
     sessionStore: BffSessionStore,
     postStore: any EncryptedPostStoring,
     epochMsProvider: @escaping @Sendable () -> Int64,
     localStateStore: EncryptedLocalUserStateStore? = nil
   ) {
-    self.config = config
-    self.transport = transport
+    self.clients = clients
     self.sessionStore = sessionStore
     self.postStore = postStore
     self.localStateStore = localStateStore

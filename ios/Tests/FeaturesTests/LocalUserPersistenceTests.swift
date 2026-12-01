@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 import Testing
@@ -24,36 +25,6 @@ private actor InMemoryPersistenceKeychain: KeychainStoring {
   }
 }
 
-private actor StubPersistenceTransport: StreamingHttpTransport {
-  private var routes: [String: (Int, Data)] = [:]
-  private(set) var recordedRequests: [(method: String, path: String, bodyText: String)] = []
-
-  func setRoute(_ pathSuffix: String, status: Int, json: String) {
-    routes[pathSuffix] = (status, Data(json.utf8))
-  }
-
-  func clearRoutes() {
-    routes.removeAll()
-  }
-
-  func fetchData(url: URL, method: String, headers: [String: String], body: Data?) async throws
-    -> (statusCode: Int, data: Data)
-  {
-    let bodyText = body.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-    recordedRequests.append((method, url.path, bodyText))
-    for (suffix, response) in routes where url.path.hasSuffix(suffix) {
-      return response
-    }
-    throw URLError(.notConnectedToInternet)
-  }
-
-  func openSseStream(url: URL, headers: [String: String], body: Data)
-    -> AsyncThrowingStream<Data, Error>
-  {
-    AsyncThrowingStream { $0.finish() }
-  }
-}
-
 private func makeTempDir(_ prefix: String) -> URL {
   FileManager.default.temporaryDirectory
     .appendingPathComponent("\(prefix)_\(UUID().uuidString)", isDirectory: true)
@@ -66,20 +37,15 @@ struct LocalUserPersistenceTests {
     let tempDir = makeTempDir("pcr_persist_lib")
     defer { try? FileManager.default.removeItem(at: tempDir) }
     let keychain = InMemoryPersistenceKeychain()
-    let config = BffRuntimeConfig(
-      defaultRegion: .cnRegion,
-      baseURL: URL(string: "http://127.0.0.1:8787") ?? tempDir,
-      allowsLocalPlaintextHTTP: true
-    )
     let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .cnRegion)
     try await sessionStore.saveSession(
       StoredBffSession(
         accountId: "acc_alpha", displayName: "Alpha", homeRegion: .cnRegion, tier: .pro,
         accessToken: "tok_alpha", hmacSigningKey: "key_alpha"))
 
-    let transport = StubPersistenceTransport()
-    await transport.setRoute(
-      ConvergedApiRoute.feedRecommended.rawValue, status: 200,
+    let clients = StubConvergedClients()
+    clients.api.reply(
+      Operations.FeedRecommended.self,
       json: """
         {"items":[
           {"post_id":"rec_1","title":"持久化推荐帖","source_domain":"example.com",
@@ -91,7 +57,7 @@ struct LocalUserPersistenceTests {
     let store1 = try EncryptedLocalUserStateStore(directory: tempDir, keychain: keychain)
     await store1.activateAccount(accountId: "acc_alpha")
     let lib1 = BffPostLibrary(
-      config: config, transport: transport, sessionStore: sessionStore,
+      clients: clients, sessionStore: sessionStore,
       postStore: InMemoryFallbackPostStore(), epochMsProvider: { 1_700_000_000_000 },
       localStateStore: store1)
 
@@ -100,11 +66,11 @@ struct LocalUserPersistenceTests {
     try await lib1.setFavorite(postId: "rec_1", isFavorite: true)
 
     // Cold restart while completely offline: new store + new library instance.
-    await transport.clearRoutes()
+    clients.api.goOffline()
     let store2 = try EncryptedLocalUserStateStore(directory: tempDir, keychain: keychain)
     await store2.activateAccount(accountId: "acc_alpha")
     let lib2 = BffPostLibrary(
-      config: config, transport: transport, sessionStore: sessionStore,
+      clients: clients, sessionStore: sessionStore,
       postStore: InMemoryFallbackPostStore(), epochMsProvider: { 1_700_000_001_000 },
       localStateStore: store2)
 
@@ -206,27 +172,24 @@ struct LocalUserPersistenceTests {
     #expect(await store2.loadCurrentPlayback() == nil)
 
     // Pushing preferences to BFF never uploads current playback info.
-    let transport = StubPersistenceTransport()
-    let config = BffRuntimeConfig(
-      defaultRegion: .cnRegion,
-      baseURL: URL(string: "http://127.0.0.1:8787") ?? tempDir,
-      allowsLocalPlaintextHTTP: true
-    )
+    let clients = StubConvergedClients()
+    clients.api.goOffline()
     let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .cnRegion)
     try await sessionStore.saveSession(
       StoredBffSession(
         accountId: "acc_one", displayName: "One", homeRegion: .cnRegion, tier: .pro,
         accessToken: "tok_1", hmacSigningKey: "key_1"))
-    let profileSync = BffAccountProfileSync(
-      config: config, transport: transport, sessionStore: sessionStore)
+    let profileSync = BffAccountProfileSync(clients: clients, sessionStore: sessionStore)
     await profileSync.pushPreferences(
       targetLanguageCode: "zh-CN", passthroughLanguageCodes: ["zh-CN"],
       directorPreferences: DirectorPreferences())
-    let requests = await transport.recordedRequests
-    #expect(!requests.isEmpty)
-    for req in requests {
-      #expect(!req.bodyText.contains("subtitle"))
-      #expect(!req.bodyText.contains("post_long"))
+    let pushed = clients.api.inputs(of: Operations.AccountPreferences.self)
+    #expect(!pushed.isEmpty)
+    for input in pushed {
+      guard case .json(let body) = input.body else { continue }
+      let bodyText = String(decoding: try JSONEncoder().encode(body), as: UTF8.self)
+      #expect(!bodyText.contains("subtitle"))
+      #expect(!bodyText.contains("post_long"))
     }
 
     // Shredding wipes all persisted state and encryption key.

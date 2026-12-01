@@ -103,8 +103,7 @@ actor DiagnosticsBatchUploader {
   static let maxBatchSize = 100
 
   private let store: SanitizedDiagnosticsStore
-  private let config: BffRuntimeConfig
-  private let transport: any StreamingHttpTransport
+  let clients: any ConvergedClientProviding
   private let sessionStore: BffSessionStore
   private let flushIntervalMs: Int64
   private let epochMsProvider: @Sendable () -> Int64
@@ -114,15 +113,13 @@ actor DiagnosticsBatchUploader {
 
   init(
     store: SanitizedDiagnosticsStore,
-    config: BffRuntimeConfig,
-    transport: any StreamingHttpTransport,
+    clients: any ConvergedClientProviding,
     sessionStore: BffSessionStore,
     flushIntervalMs: Int64 = DiagnosticsBatchUploader.defaultFlushIntervalMs,
     epochMsProvider: @escaping @Sendable () -> Int64 = AppServiceContainer.systemEpochMs
   ) {
     self.store = store
-    self.config = config
-    self.transport = transport
+    self.clients = clients
     self.sessionStore = sessionStore
     self.flushIntervalMs = max(1_000, flushIntervalMs)
     self.epochMsProvider = epochMsProvider
@@ -152,8 +149,7 @@ actor DiagnosticsBatchUploader {
     let token = await sessionStore.currentAccessToken()
     guard !token.isEmpty else { return 0 }
     let region = await sessionStore.currentRegion()
-    let client = makeConvergedAPIClient(
-      config: config, transport: transport, accessToken: token, region: region)
+    let client = clients.client(region: region, accessToken: token)
 
     var totalUploaded = 0
     while true {
@@ -174,7 +170,9 @@ actor DiagnosticsBatchUploader {
     await flushNow()
   }
 
-  private func uploadSingleBatch(_ batch: [ClientDiagnosticPayload], client: Client) async -> Bool {
+  private func uploadSingleBatch(
+    _ batch: [ClientDiagnosticPayload], client: any APIProtocol
+  ) async -> Bool {
     let request = Components.Schemas.ClientDiagnosticsBatchRequest(
       events: batch.compactMap(\.contractEvent))
     guard !request.events.isEmpty else { return true }

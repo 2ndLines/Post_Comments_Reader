@@ -1,3 +1,4 @@
+import ConvergedAPI
 import CryptoKit
 import Foundation
 import SharedKit
@@ -23,31 +24,6 @@ private actor InMemoryInstallSentinelStore: InstallSentinelStoring {
   }
 }
 
-private actor LogoutRecordingTransport: StreamingHttpTransport {
-  private let shouldFail: Bool
-  private(set) var recordedRequests: [(method: String, path: String, authHeader: String?)] = []
-
-  init(shouldFail: Bool = false) {
-    self.shouldFail = shouldFail
-  }
-
-  func fetchData(url: URL, method: String, headers: [String: String], body: Data?)
-    async throws -> (statusCode: Int, data: Data)
-  {
-    recordedRequests.append((method, url.path, headers["Authorization"]))
-    if shouldFail {
-      throw URLError(.notConnectedToInternet)
-    }
-    return (200, Data(#"{"logged_out":true}"#.utf8))
-  }
-
-  func openSseStream(url: URL, headers: [String: String], body: Data)
-    -> AsyncThrowingStream<Data, Error>
-  {
-    AsyncThrowingStream { $0.finish() }
-  }
-}
-
 private struct SecurityTestFixture {
   let tempRoot: URL
   let sharedDir: URL
@@ -59,7 +35,7 @@ private struct SecurityTestFixture {
   let bookmarkStore: FileEncryptedBookmarkStore
   let userStateStore: EncryptedLocalUserStateStore
   let accounting: LocalStorageAccounting
-  let transport: LogoutRecordingTransport
+  let clients: StubConvergedClients
   let authenticator: BffAccountAuthenticator
 
   static func make(shouldFailLogout: Bool = false) throws -> SecurityTestFixture {
@@ -97,12 +73,18 @@ private struct SecurityTestFixture {
     let url = try #require(URL(string: "http://127.0.0.1:8787"))
     let config = BffRuntimeConfig(
       defaultRegion: .cnRegion, baseURL: url, allowsLocalPlaintextHTTP: true)
-    let transport = LogoutRecordingTransport(shouldFail: shouldFailLogout)
+    let clients = StubConvergedClients()
+    if shouldFailLogout {
+      clients.api.on(Operations.AuthLogout.self) { _ in throw URLError(.notConnectedToInternet) }
+    } else {
+      clients.api.reply(Operations.AuthLogout.self, json: #"{"logged_out":true}"#)
+    }
     let signer = RequestHmacSigner(
       signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
     let authenticator = BffAccountAuthenticator(
       config: config,
-      transport: transport,
+      transport: NoNetworkTransport(),
+      clients: clients,
       sessionStore: sessionStore,
       signer: signer,
       postStore: postStore,
@@ -124,7 +106,7 @@ private struct SecurityTestFixture {
       bookmarkStore: bookmarkStore,
       userStateStore: userStateStore,
       accounting: accounting,
-      transport: transport,
+      clients: clients,
       authenticator: authenticator
     )
   }
@@ -221,7 +203,8 @@ struct FreshInstallAndSignOutCleanupTests {
         baseURL: try #require(URL(string: "http://127.0.0.1:8787")),
         allowsLocalPlaintextHTTP: true
       ),
-      transport: fixture.transport,
+      transport: NoNetworkTransport(),
+      clients: fixture.clients,
       sessionStore: freshSessionStore,
       signer: RequestHmacSigner(
         signingKeyProvider: freshSessionStore, accessTokenProvider: freshSessionStore),
@@ -361,11 +344,10 @@ struct FreshInstallAndSignOutCleanupTests {
 
     await fixture.authenticator.signOut()
 
-    let requests = await fixture.transport.recordedRequests
+    #expect(fixture.clients.api.callCount(of: Operations.AuthLogout.self) == 1)
     #expect(
-      requests.contains {
-        $0.method == "POST" && $0.path == ConvergedApiRoute.authLogout.rawValue
-          && $0.authHeader == "Bearer tok_signout_123"
+      fixture.clients.requests.contains {
+        $0.accessToken == "tok_signout_123" && !$0.signed
       })
     #expect(await fixture.authenticator.currentPhase() == .signedOut)
     #expect(await fixture.sessionStore.loadSession() == nil)

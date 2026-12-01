@@ -1,3 +1,4 @@
+import ConvergedAPI
 import CryptoKit
 import Foundation
 import SharedKit
@@ -11,43 +12,6 @@ private final class LockedEpochClock: Sendable {
   init(_ initialMs: Int64) { self.lock = OSAllocatedUnfairLock(initialState: initialMs) }
   func nowMs() -> Int64 { lock.withLock { $0 } }
   func advance(by deltaMs: Int64) { lock.withLock { $0 += deltaMs } }
-}
-
-private actor RecordingDiagnosticsTransport: StreamingHttpTransport {
-  struct CapturedRequest: Sendable {
-    let url: URL
-    let method: String
-    let headers: [String: String]
-    let body: Data?
-  }
-
-  private var statusCode: Int
-  private var shouldThrowOffline = false
-  private var requests: [CapturedRequest] = []
-
-  init(statusCode: Int = 200) {
-    self.statusCode = statusCode
-  }
-
-  func setStatusCode(_ next: Int) { statusCode = next }
-  func setThrowOffline(_ flag: Bool) { shouldThrowOffline = flag }
-  func capturedRequests() -> [CapturedRequest] { requests }
-
-  func fetchData(url: URL, method: String, headers: [String: String], body: Data?) async throws
-    -> (statusCode: Int, data: Data)
-  {
-    requests.append(CapturedRequest(url: url, method: method, headers: headers, body: body))
-    if shouldThrowOffline {
-      throw URLError(.notConnectedToInternet)
-    }
-    return (statusCode, Data(#"{"accepted_count":1}"#.utf8))
-  }
-
-  func openSseStream(url: URL, headers: [String: String], body: Data)
-    -> AsyncThrowingStream<Data, Error>
-  {
-    AsyncThrowingStream { $0.finish() }
-  }
 }
 
 private actor StubNetworkMonitor: NetworkStatusMonitoring {
@@ -160,11 +124,15 @@ struct DiagnosticsAndFaultClassifierTests {
     let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .cnRegion)
     let signer = RequestHmacSigner(
       signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
-    let transport = StubDiagnosticsTransport(mode: .throwURLError(.cannotConnectToHost))
+    let clients = StubConvergedClients()
+    clients.api.on(Operations.AuthEmailCodeSend.self) { _ in
+      throw URLError(.cannotConnectToHost)
+    }
     let network = StubNetworkMonitor(connected: true)
     let store = SanitizedDiagnosticsStore(epochMsProvider: { 1_700_000_000_000 })
     let auth = BffAccountAuthenticator(
-      config: config, transport: transport, sessionStore: sessionStore, signer: signer,
+      config: config, transport: NoNetworkTransport(), clients: clients,
+      sessionStore: sessionStore, signer: signer,
       postStore: InMemoryFallbackPostStore(), epochMsProvider: { 1_700_000_000_000 },
       networkMonitor: network, diagnostics: store)
 
@@ -172,8 +140,10 @@ struct DiagnosticsAndFaultClassifierTests {
       _ = try await auth.requestEmailCode(email: "test_bench@gmail.com")
     }
 
-    let body503 = Data(#"{"error_code":"UPSTREAM_DOWN","trace_id":"tr_auth_503"}"#.utf8)
-    await transport.setMode(.http(statusCode: 503, body: body503))
+    // 503 is not a declared status: it arrives as a thrown HTTP error carrying the raw body.
+    clients.api.reply(
+      Operations.AuthEmailCodeSend.self, status: 503,
+      json: #"{"error_code":"UPSTREAM_DOWN","trace_id":"tr_auth_503"}"#)
     await #expect(throws: SignInFailure.serviceUnavailable) {
       _ = try await auth.requestEmailCode(email: "test_bench@gmail.com")
     }
@@ -389,16 +359,12 @@ struct DiagnosticsAndFaultClassifierTests {
         hmacSigningKey: "pcr_diag_hmac_key_123456"
       )
     )
-    let config = BffRuntimeConfig(
-      defaultRegion: .cnRegion,
-      baseURL: try #require(URL(string: "http://127.0.0.1:8787")),
-      allowsLocalPlaintextHTTP: true
-    )
-    let transport = RecordingDiagnosticsTransport(statusCode: 503)
+    let clients = StubConvergedClients()
+    clients.api.reply(
+      Operations.ClientDiagnosticsBatch.self, status: 503, json: #"{"accepted_count":1}"#)
     let uploader = DiagnosticsBatchUploader(
       store: store,
-      config: config,
-      transport: transport,
+      clients: clients,
       sessionStore: sessionStore,
       epochMsProvider: { clock.nowMs() }
     )
@@ -422,15 +388,14 @@ struct DiagnosticsAndFaultClassifierTests {
     #expect(await store.pendingCount() == 125)
 
     // Switch to 200 OK: drains in 2 batches (100 + 25) to ConvergedApiRoute.clientDiagnosticsBatch
-    await transport.setStatusCode(200)
+    clients.api.reply(Operations.ClientDiagnosticsBatch.self, json: #"{"accepted_count":1}"#)
     let uploaded = await uploader.flushIfDue()
     #expect(uploaded == 125)
     #expect(await store.pendingCount() == 0)
 
-    let requests = await transport.capturedRequests()
-    #expect(requests.count == 3)  // 1 failed + 2 succeeded
-    #expect(requests[1].url.path == ConvergedApiRoute.clientDiagnosticsBatch.rawValue)
-    #expect(requests[1].method == ConvergedApiRoute.clientDiagnosticsBatch.method)
+    let batches = clients.api.inputs(of: Operations.ClientDiagnosticsBatch.self)
+    #expect(batches.count == 3)  // 1 failed + 2 succeeded
+    #expect(clients.requests.allSatisfy { $0.accessToken == "pcr_diag_bearer_token_123456" })
 
     // Enqueue 1 more event: before 60s elapses, flushIfDue() skips; flushNow() (foreground) flushes
     await store.enqueue(

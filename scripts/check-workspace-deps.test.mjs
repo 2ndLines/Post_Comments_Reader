@@ -451,3 +451,45 @@ test("production iOS code follows ADR 0011 (no ClientTransport implementations, 
   assert.ok(sources.length > 0, "no Swift sources found under the iOS production roots");
   assert.deepEqual(findIosNetworkViolations(sources), [], `violates ${IOS_ADR}`);
 });
+
+// ADR 0011 (D-I): service tests inject APIProtocol doubles (StubConvergedClients); driving the
+// generated client over the fetch-level transport is reserved for middleware, transport and
+// client-plus-mapping (shared fixture) tests, listed here.
+const IOS_TRANSPORT_LEVEL_TEST_FILES = [
+  "ios/Tests/TestSupport/FetchDataClientTransport.swift",
+  "ios/Tests/FeaturesTests/ConvergedAPITestSupport.swift",
+  "ios/Tests/FeaturesTests/ConvergedAPIDeclaredErrorComponentTests.swift",
+  "ios/Tests/FeaturesTests/ConvergedAPISignedRequestComponentTests.swift",
+  "ios/Tests/FeaturesTests/ConvergedAPIFixtureComponentTests.swift",
+];
+const TRANSPORT_LEVEL_CLIENT =
+  /\b(?:FetchDataClientTransport|GeneratedConvergedClientProvider)\b|\bharness\.clients\b/;
+
+function findTransportLevelTestViolations(sources) {
+  return sources
+    .filter((source) => TRANSPORT_LEVEL_CLIENT.test(source.text))
+    .filter((source) => !IOS_TRANSPORT_LEVEL_TEST_FILES.includes(source.path))
+    .map((source) => `${source.path}: service test drives the generated client over a transport`);
+}
+
+test("iOS transport-level test check flags unlisted files (negative cases)", () => {
+  const sources = [
+    {
+      path: IOS_TRANSPORT_LEVEL_TEST_FILES[1],
+      text: "var clients: GeneratedConvergedClientProvider",
+    },
+    { path: "ios/Tests/FeaturesTests/X.swift", text: "FetchDataClientTransport(transport: t)" },
+    { path: "ios/Tests/FeaturesTests/Y.swift", text: "BffPostLibrary(clients: harness.clients)" },
+    { path: "ios/Tests/FeaturesTests/Z.swift", text: "let clients = StubConvergedClients()" },
+  ];
+  assert.equal(findTransportLevelTestViolations(sources).length, 2);
+});
+
+test("iOS service tests use APIProtocol doubles, not the fetch-level transport (ADR 0011)", () => {
+  const sources = collectSwiftSources("ios/Tests").map((relPath) => ({
+    path: relPath,
+    text: fs.readFileSync(path.join(ROOT, relPath), "utf8"),
+  }));
+  assert.ok(sources.length > 0, "no Swift sources found under ios/Tests");
+  assert.deepEqual(findTransportLevelTestViolations(sources), [], `violates ${IOS_ADR}`);
+});

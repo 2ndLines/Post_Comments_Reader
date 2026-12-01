@@ -1,3 +1,4 @@
+import ConvergedAPI
 import CryptoKit
 import Foundation
 import SharedKit
@@ -22,46 +23,6 @@ private actor InMemoryExportKeychain: KeychainStoring {
 
   func wipeAllSecrets() async throws(StorageSecurityError) {
     storage.removeAll()
-  }
-}
-
-private actor StubDataExportTransport: StreamingHttpTransport {
-  struct RecordedCall: Sendable {
-    let url: URL
-    let method: String
-    let headers: [String: String]
-    let body: Data?
-  }
-
-  private var nextResponse: (statusCode: Int, data: Data) = (200, Data())
-  private var shouldFailNetwork = false
-  private var calls: [RecordedCall] = []
-
-  func setResponse(statusCode: Int, data: Data) {
-    nextResponse = (statusCode, data)
-    shouldFailNetwork = false
-  }
-
-  func setNetworkFailure(_ flag: Bool) {
-    shouldFailNetwork = flag
-  }
-
-  func recordedCalls() -> [RecordedCall] { calls }
-
-  func fetchData(url: URL, method: String, headers: [String: String], body: Data?) async throws
-    -> (statusCode: Int, data: Data)
-  {
-    calls.append(RecordedCall(url: url, method: method, headers: headers, body: body))
-    if shouldFailNetwork {
-      throw URLError(.notConnectedToInternet)
-    }
-    return nextResponse
-  }
-
-  func openSseStream(url: URL, headers: [String: String], body: Data)
-    -> AsyncThrowingStream<Data, Error>
-  {
-    AsyncThrowingStream { $0.finish() }
   }
 }
 
@@ -93,69 +54,64 @@ struct DataExportAndOfflineBannerTests {
     let sessionStore = try await makeSessionStore()
     let signer = RequestHmacSigner(
       signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
-    let transport = StubDataExportTransport()
+    let clients = StubConvergedClients()
     let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
       "pcr_export_test_\(UUID().uuidString)", isDirectory: true)
     defer { try? FileManager.default.removeItem(at: tempDir) }
 
-    let config = BffRuntimeConfig(
-      defaultRegion: .cnRegion,
-      baseURL: try #require(URL(string: "http://127.0.0.1:8787")),
-      allowsLocalPlaintextHTTP: true
-    )
     let service = BffDataExportService(
-      config: config,
-      transport: transport,
+      clients: clients,
       sessionStore: sessionStore,
       signer: signer,
       epochMsProvider: { 1_764_300_000_000 },
       temporaryDirectory: tempDir
     )
 
-    let readyJson = Data(
-      """
-      {"export_id":"exp_123","status":"READY","requested_at_epoch_ms":1764300000000,"ready_at_epoch_ms":1764300000000,"expires_at_epoch_ms":1764904800000}
-      """.utf8
-    )
-    await transport.setResponse(statusCode: 200, data: readyJson)
+    clients.api.reply(
+      Operations.AccountDataExportCreate.self,
+      json: """
+        {"export_id":"exp_123","status":"READY","requested_at_epoch_ms":1764300000000,"ready_at_epoch_ms":1764300000000,"expires_at_epoch_ms":1764904800000}
+        """)
 
     let created = try await service.requestExport()
     #expect(created.exportId == "exp_123")
     #expect(created.status == .ready)
+    // Data-export create is an HMAC v3 route: a signed client for the signed-in session.
+    #expect(clients.requests.last?.signed == true)
+    #expect(clients.requests.last?.accessToken == "pcr_access_token_export_test_1234")
 
-    let callsAfterCreate = await transport.recordedCalls()
-    let createCall = try #require(callsAfterCreate.last)
-    #expect(createCall.method == ConvergedApiRoute.accountDataExportCreate.method)
-    #expect(createCall.url.path == ConvergedApiRoute.accountDataExportCreate.rawValue)
-    #expect(createCall.headers["X-Payload-HMAC"] != nil)
-    #expect(createCall.headers["Authorization"] == "Bearer pcr_access_token_export_test_1234")
-
-    // 409 single in-flight conflict
-    let conflictJson = Data(
-      #"{"error_code":"DATA_EXPORT_IN_PROGRESS","message":"In progress","trace_id":"tr_1"}"#.utf8)
-    await transport.setResponse(statusCode: 409, data: conflictJson)
+    // 409 single in-flight conflict (declared; reaches the Output case)
+    clients.api.reply(
+      Operations.AccountDataExportCreate.self, status: 409,
+      json: #"{"error_code":"DATA_EXPORT_IN_PROGRESS","message":"In progress","trace_id":"tr_1"}"#)
     await #expect(throws: DataExportFailure.alreadyInProgress) {
       _ = try await service.requestExport()
     }
 
-    // Latest export 404 returns nil
-    await transport.setResponse(statusCode: 404, data: Data("{}".utf8))
-    let latestNil = try await service.fetchLatestExport()
-    #expect(latestNil == nil)
+    // Latest export: declared 404 returns nil, and so does a 404 whose body is not an ApiError
+    clients.api.reply(
+      Operations.AccountDataExportLatest.self, status: 404,
+      json: #"{"error_code":"RESOURCE_NOT_FOUND","message":"none","trace_id":"tr_2"}"#)
+    #expect(try await service.fetchLatestExport() == nil)
+    clients.api.reply(Operations.AccountDataExportLatest.self, status: 404, json: "{}")
+    #expect(try await service.fetchLatestExport() == nil)
 
     // Download 403 maps to forbidden
-    await transport.setResponse(statusCode: 403, data: Data("{}".utf8))
+    clients.api.reply(Operations.AccountDataExportDownload.self, status: 403, json: "{}")
     await #expect(throws: DataExportFailure.forbidden) {
       _ = try await service.downloadExportToTemporaryFile(exportId: "exp_other")
     }
 
     // Download 200 writes temporary archive file and share completion immediately deletes it
-    let archiveBytes = Data(#"{"account":{"account_id":"usr_export_01"}}"#.utf8)
-    await transport.setResponse(statusCode: 200, data: archiveBytes)
+    let archiveJson = #"{"account":{"account_id":"usr_export_01"}}"#
+    let archiveBytes = Data(archiveJson.utf8)
+    clients.api.reply(Operations.AccountDataExportDownload.self, json: archiveJson)
     let tempFileURL = try await service.downloadExportToTemporaryFile(exportId: "exp_123")
     #expect(FileManager.default.fileExists(atPath: tempFileURL.path))
     let diskBytes = try Data(contentsOf: tempFileURL)
     #expect(diskBytes == archiveBytes)
+    let downloaded = clients.api.inputs(of: Operations.AccountDataExportDownload.self)
+    #expect(downloaded.last?.path.exportId == "exp_123")
 
     // ViewModel share completion invokes cleanupTemporaryExportFile(at:) immediately
     let viewModel = DataExportViewModel(

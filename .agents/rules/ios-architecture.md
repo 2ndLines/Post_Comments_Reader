@@ -44,7 +44,7 @@ description: >-
 ## 网络
 
 - 不新建 `URLSession`。复用 `StreamingHttpTransport` / `AudioDataTransport` 的现有实现：生产实现都用 `SpkiPinnedSessionDelegate`（SPKI 锁定、TLS 1.3），不带锁定的只有 `BffRuntimeConfig.swift` 中仅限 `127.0.0.1` 本地开发的回环传输。签名、鉴权、区域头、错误统一由生成客户端的中间件处理。
-- 生成客户端按官方用法集成（[ADR 0011](../../docs/adr/0011-ios-network-swift-openapi-generator.md)）：客户端一律经 `makeConvergedAPIClient` / `makeSignedConvergedAPIClient` 构造，跑在传输实现的 `generatedClientTransport` 上（生产为官方 `URLSessionTransport` 包住锁定的 `URLSession`）。生产代码不写 `ClientTransport` 实现；目标（ADR 0011，迁移中）：服务依赖注入的 `any APIProtocol`，测试注入替身；`fetch` 层打桩（`Tests/TestSupport/FetchDataClientTransport.swift`）只留给中间件与传输层自身的测试。已声明的错误状态按 `Output` 处理：`switch` 自己关心的分支，其余 `throw output.failure`；不要再用 `guard case .ok … else { throw 某个领域错误 }` 吞掉状态码。二进制响应用 `ConvergedBinaryBody.data(_:upTo:)` 读取；音频切片按事件里的 `stream_url` 直接下载，不走生成客户端。SSE 迁入生成客户端尚未实施。
+- 生成客户端按官方用法集成（[ADR 0011](../../docs/adr/0011-ios-network-swift-openapi-generator.md)）：服务依赖注入的 `ConvergedClientProviding`，用它取 `any APIProtocol`（`client(region:accessToken:)`、`client(sessionStore:)`、HMAC v3 路由用 `signedClient(...)`）；生产实现 `GeneratedConvergedClientProvider` 跑在锁定的 `URLSessionTransport` 上。生产代码不写 `ClientTransport` 实现。服务测试注入 `StubConvergedClients`（`Tests/TestSupport`），用 `api.reply(Operations.X.self, status:json:)` 或 `api.on(...)` 打桩；不要在服务测试里经传输层打桩（只有名单内的中间件、传输、fixture 测试可以）。二进制响应用 `ConvergedBinaryBody.data(_:upTo:)` 读取；音频切片按事件里的 `stream_url` 直接下载，不走生成客户端。已声明的错误状态按 `Output` 处理：`switch` 自己关心的分支，其余 `throw output.failure`；不要再用 `guard case .ok … else { throw 某个领域错误 }` 吞掉状态码。
 - 流式编排是 SSE（`SseStreamingOrchestrationClient`），续传是带 `resumeCursor` 与 `controllerEpoch` / `demandRevision` 的新签名请求；不引入 WebSocket 或流内上行消息。
 - 路径只来自生成的 `ConvergedApiRoute` 或生成客户端；不写 `/v3/...` 字面量（红线扫描拦截）。
 
@@ -55,4 +55,4 @@ description: >-
 
 ## 尚未实现
 
-- ADR 0011 目标一列中尚未实施的：`APIProtocol` 注入、SSE 迁入生成客户端。它有待负责人决定的事项（请求体 null 编码、`video_chapter_directive`、宽松解码、重连触发条件，见 ADR 0011），决定前不要动 `SseStreamingOrchestrationClient` 的请求编码与帧解析。
+- ADR 0011 目标一列中尚未实施的：SSE 迁入生成客户端。它有待负责人决定的事项（请求体 null 编码、`video_chapter_directive`、宽松解码、重连触发条件，见 ADR 0011），决定前不要动 `SseStreamingOrchestrationClient` 的请求编码与帧解析。

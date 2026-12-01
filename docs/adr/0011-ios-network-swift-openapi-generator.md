@@ -1,6 +1,6 @@
 # 0011 iOS 网络层采用 Apple `swift-openapi-generator`，按官方用法集成（D-I）
 
-* 状态：已采纳（2026-11-29，负责人）；2026-12-01 负责人要求按官方规范与最佳工程实践选型，修订本文“集成方式”。19 个接口已迁入生成客户端。下表“目标”一列中，传输层、依赖锁定、二进制下载、错误响应已于 2026-12-01 实施；测试替身未实施；SSE 有待决事项，暂缓。
+* 状态：已采纳（2026-11-29，负责人）；2026-12-01 负责人要求按官方规范与最佳工程实践选型，修订本文“集成方式”。19 个接口已迁入生成客户端。下表“目标”一列中，传输层、依赖锁定、二进制下载、错误响应、测试替身已于 2026-12-01 实施；SSE 有待决事项，暂缓。
 * 适用路径：`ios/ConvergedAPI/**`、`ios/App/AppShell/Services/**`、`ios/App/AudioEngine/**`（网络部分）、`ios/project.yml`
 * 依据：官方文档 swift-openapi-generator 1.14（Configuring the generator、FAQ、Examples）、swift-openapi-runtime 1.13（EventStreams）、swift-openapi-urlsession 1.4（README、Configuration），2026-12-01 经 Context7 查阅。版本号为同日 GitHub 最新发布标签。
 
@@ -17,7 +17,7 @@
 | SSE | 运行时提供 `asDecodedServerSentEventsWithJSONData(of:)`，对 `text/event-stream` 响应体做流式解码；需要支持流式的传输层（`URLSessionTransport` 在 iOS 15+ 支持） | `SseStreamingOrchestrationClient` 手写请求编码与帧解析 | `streams_orchestrate` 迁入生成客户端，用运行时解码 `StreamEvent`；续传、epoch / revision 与播放映射逻辑保留在 `AudioEngine`。**暂缓，待负责人决定**（见下节“SSE 迁移的待决事项”） |
 | 二进制下载 | `application/octet-stream` 响应体为 `HTTPBody` 字节流 | 手写 | **已实施（2026-12-01）**：`account_data_export_download` 走生成客户端，`DataExportService` 用 `ConvergedBinaryBody.data(_:upTo:)` 读取（上限 64 MiB）；`SessionHeadersMiddleware` 不再覆盖生成客户端按操作设置的 `Accept`。音频切片不迁：播放引擎按 SSE 事件 `audio_descriptor.stream_url` 给出的地址（含主备地址并行请求）下载，不是按操作调用，仍用锁定的 `URLSession` 直连 |
 | 错误响应 | 在 OpenAPI 中声明错误响应，按生成的 `Output` 枚举分支处理；未声明的状态落入 `.undocumented` | 契约只声明 200、400、401、403；`HTTPErrorMiddleware` 把所有非 2xx 转为 `ConvergedHTTPError` | 调用方按 `Output` 处理已声明错误；中间件只保留给未声明状态作兜底。**已实施（2026-12-01）**：契约用 `errorStatuses` 声明路由专属状态；`pnpm contracts:gen` 由 iOS 子集生成 `ios/ConvergedAPI/ConvergedDeclaredErrors.swift`（各操作声明的状态表 + 每个 `Output` 的 `ConvergedOperationOutput` 实现）。中间件对已声明状态且正文能解码为 `ApiError` 的响应放行到 `Output`，其余（未声明状态、正文不是 `ApiError`，如代理错误页）仍抛 `ConvergedHTTPError`。调用方处理自己关心的分支（如数据导出 `.notFound` 返回 nil），其余 `throw output.failure` |
-| 测试替身 | 生成的 `Client` 遵循 `APIProtocol`，单元测试实现该协议做替身 | 服务每次调用 `makeConvergedAPIClient` 新建客户端；测试替身实现 `fetchData`，经测试 target 的 `FetchDataClientTransport` 接到生成客户端（生产代码已无 `fetch` 路径） | 服务依赖注入 `any APIProtocol`（生产注入 `Client`，测试注入替身）；`fetch` 层打桩只保留给中间件与传输层自身的测试。**未实施**（2026-12-01 负责人确认按此目标实施） |
+| 测试替身 | 生成的 `Client` 遵循 `APIProtocol`，单元测试实现该协议做替身 | 服务每次调用 `makeConvergedAPIClient` 新建客户端，测试在 `fetch` 闭包层打桩 | 服务依赖注入 `any APIProtocol`（生产注入 `Client`，测试注入替身）；`fetch` 层打桩只保留给中间件与传输层自身的测试。**已实施（2026-12-01）**：服务经注入的 `ConvergedClientProviding` 取得 `any APIProtocol`（因区域与令牌随调用变化，按调用构造）；生产为 `GeneratedConvergedClientProvider`。服务测试注入 `Tests/TestSupport` 的 `StubConvergedClients` / `StubConvergedAPI`（按操作打桩，记录输入与每次所取客户端的区域、令牌、是否签名；`reply` 按生产规则把状态与 JSON 转成 `Output` 或抛错）。走传输层的测试只剩中间件、传输、共享 fixture 驱动的解码与映射测试，名单由 `scripts/check-workspace-deps.test.mjs` 固定 |
 | 依赖锁定 | 应用应提交 `Package.resolved` | `.xcodeproj` 整体被 `.gitignore` 忽略，`Package.resolved` 不入库；Firebase 用 `from:` 浮动 | **已实施（2026-12-01）**：`.gitignore` 只放行 `project.xcworkspace/xcshareddata/swiftpm/Package.resolved`，该文件入库；Firebase 改为 `exactVersion: 13.2.0`（与锁文件一致）。门禁构建尚未加 `-onlyUsePackageVersionsFromResolvedFile`：门禁脚本受保护，需负责人解锁后补 |
 
 固定版本（2026-12-01 均为最新）：generator 1.14.4、runtime 1.13.4、swift-http-types 1.8.0；新增 urlsession 1.4.0。

@@ -1,3 +1,4 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 import Testing
@@ -168,10 +169,7 @@ struct QuotaGuideAndFilingViewTests {
   @Test func `BffAccountProfileSync decodes quota pct, reset date, rates, and legacy fallback`()
     async throws
   {
-    let baseURL = try #require(URL(string: "http://127.0.0.1:8787"))
-    let config = BffRuntimeConfig(
-      defaultRegion: .globalRegion, baseURL: baseURL, allowsLocalPlaintextHTTP: true)
-    let transport = BillingMockTransport()
+    let clients = StubConvergedClients()
     let sessionStore = BffSessionStore(
       keychain: InMemoryKeychainVault(), defaultRegion: .globalRegion)
     try await sessionStore.saveSession(
@@ -179,11 +177,11 @@ struct QuotaGuideAndFilingViewTests {
         accountId: "acc_bill", displayName: "B***", homeRegion: .globalRegion, tier: .free,
         accessToken: "tok_bill_1", hmacSigningKey: "hmac_bill_secret_1234567890"
       ))
-    let sync = BffAccountProfileSync(
-      config: config, transport: transport, sessionStore: sessionStore)
+    let sync = BffAccountProfileSync(clients: clients, sessionStore: sessionStore)
 
-    await transport.register(path: ConvergedApiRoute.accountMe.rawValue) { _, _, _, _ in
-      let json = """
+    clients.api.reply(
+      Operations.AccountMe.self, status: 200,
+      json: """
         {
           "account": {
             "account_id": "acc_bill",
@@ -202,9 +200,7 @@ struct QuotaGuideAndFilingViewTests {
             { "category": "TRANSLATION", "points_per_unit": 0.4, "unit_key": "PER_1K_CHARS" }
           ]
         }
-        """
-      return (200, Data(json.utf8))
-    }
+        """)
 
     let snapshot = try #require(await sync.fetchRemoteProfile())
     #expect(snapshot.remainingQuotaPct == 50)
@@ -213,8 +209,9 @@ struct QuotaGuideAndFilingViewTests {
     #expect(snapshot.quotaReferenceRates[0].formattedRate == "约 1.0 点 / 分钟音频")
 
     // Legacy stub omitting new fields falls back safely and clamps negative remaining_mc to 0%
-    await transport.register(path: ConvergedApiRoute.accountMe.rawValue) { _, _, _, _ in
-      let json = """
+    clients.api.reply(
+      Operations.AccountMe.self, status: 200,
+      json: """
         {
           "account": {
             "account_id": "acc_bill",
@@ -226,22 +223,17 @@ struct QuotaGuideAndFilingViewTests {
           },
           "ios_prefs": null
         }
-        """
-      return (200, Data(json.utf8))
-    }
+        """)
     let legacySnapshot = try #require(await sync.fetchRemoteProfile())
     #expect(legacySnapshot.remainingQuotaPct == 0)
     #expect(legacySnapshot.quotaResetAtEpochMs == nil)
     #expect(legacySnapshot.quotaReferenceRates.isEmpty)
   }
 
-  @Test func `BffSubscriptionSyncClient signs HMAC v3 request and updates session`()
+  @Test func `BffSubscriptionSyncClient uses a signed client and updates session`()
     async throws
   {
-    let baseURL = try #require(URL(string: "http://127.0.0.1:8787"))
-    let config = BffRuntimeConfig(
-      defaultRegion: .globalRegion, baseURL: baseURL, allowsLocalPlaintextHTTP: true)
-    let transport = BillingMockTransport()
+    let clients = StubConvergedClients()
     let sessionStore = BffSessionStore(
       keychain: InMemoryKeychainVault(), defaultRegion: .globalRegion)
     try await sessionStore.saveSession(
@@ -252,16 +244,12 @@ struct QuotaGuideAndFilingViewTests {
     let signer = RequestHmacSigner(
       signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
     let client = BffSubscriptionSyncClient(
-      config: config, transport: transport, sessionStore: sessionStore, signer: signer,
+      clients: clients, sessionStore: sessionStore, signer: signer,
       epochMsProvider: { 1_794_700_000_000 })
 
-    await transport.register(path: ConvergedApiRoute.accountSubscriptionSync.rawValue) {
-      _, method, headers, _ in
-      let hasHmac = !(headers["X-Payload-HMAC"] ?? "").isEmpty
-      let hasNonce = !(headers["X-Nonce"] ?? "").isEmpty
-      let hasBearer = headers["Authorization"] == "Bearer tok_sub_1"
-      guard method == "POST", hasHmac, hasNonce, hasBearer else { return (401, Data()) }
-      let json = """
+    clients.api.reply(
+      Operations.AccountSubscriptionSync.self,
+      json: """
         {
           "synced": true,
           "idempotent_replay": false,
@@ -277,9 +265,7 @@ struct QuotaGuideAndFilingViewTests {
             "quota_reset_at_epoch_ms": 1796083200000
           }
         }
-        """
-      return (200, Data(json.utf8))
-    }
+        """)
 
     let outcome = try await client.syncTransaction(
       StoreKitSignedTransaction(
@@ -294,33 +280,16 @@ struct QuotaGuideAndFilingViewTests {
     #expect(outcome.summary.tier == .pro)
     #expect(outcome.remainingQuotaPct == 99)
     #expect(await sessionStore.loadSession()?.tier == .pro)
-  }
-}
-
-private actor BillingMockTransport: StreamingHttpTransport {
-  private var handlers: [String: @Sendable (URL, String, [String: String], Data?) -> (Int, Data)] =
-    [:]
-
-  func register(
-    path: String,
-    handler: @escaping @Sendable (URL, String, [String: String], Data?) -> (Int, Data)
-  ) {
-    handlers[path] = handler
-  }
-
-  func fetchData(url: URL, method: String, headers: [String: String], body: Data?)
-    async throws -> (statusCode: Int, data: Data)
-  {
-    if let handler = handlers[url.path] {
-      return handler(url, method, headers, body)
+    // HMAC v3 route: the service asked for a signed client for the stored session.
+    #expect(
+      clients.requests == [.init(region: .globalRegion, accessToken: "tok_sub_1", signed: true)])
+    let sent = try #require(clients.api.inputs(of: Operations.AccountSubscriptionSync.self).first)
+    guard case .json(let body) = sent.body else {
+      Issue.record("expected a JSON body")
+      return
     }
-    return (404, Data())
-  }
-
-  func openSseStream(url: URL, headers: [String: String], body: Data)
-    -> AsyncThrowingStream<Data, Error>
-  {
-    AsyncThrowingStream { $0.finish() }
+    #expect(body.transactionId == "tx_ios_pro_1")
+    #expect(body.productId == StoreKitProductCatalog.proMonthly)
   }
 }
 

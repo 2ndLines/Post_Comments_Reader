@@ -46,8 +46,7 @@ protocol DataExportServicing: Sendable {
 /// All calls go through the generated client (ADR 0011); downloaded temporary files are removed
 /// immediately upon share completion via `cleanupTemporaryExportFile(at:)`.
 actor BffDataExportService: DataExportServicing {
-  private let config: BffRuntimeConfig
-  private let transport: any StreamingHttpTransport
+  let clients: any ConvergedClientProviding
   private let sessionStore: BffSessionStore
   private let signer: RequestHmacSigner
   private let epochMsProvider: @Sendable () -> Int64
@@ -55,15 +54,13 @@ actor BffDataExportService: DataExportServicing {
   private let decoder = JSONDecoder()
 
   init(
-    config: BffRuntimeConfig,
-    transport: any StreamingHttpTransport,
+    clients: any ConvergedClientProviding,
     sessionStore: BffSessionStore,
     signer: RequestHmacSigner,
     epochMsProvider: @escaping @Sendable () -> Int64 = AppServiceContainer.systemEpochMs,
     temporaryDirectory: URL = FileManager.default.temporaryDirectory
   ) {
-    self.config = config
-    self.transport = transport
+    self.clients = clients
     self.sessionStore = sessionStore
     self.signer = signer
     self.epochMsProvider = epochMsProvider
@@ -72,9 +69,8 @@ actor BffDataExportService: DataExportServicing {
 
   func requestExport() async throws(DataExportFailure) -> DataExportRecord {
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
-    let client = makeSignedConvergedAPIClient(
-      config: config, transport: transport, session: session, signer: signer,
-      epochMsProvider: epochMsProvider)
+    let client = clients.signedClient(
+      session: session, signer: signer, epochMsProvider: epochMsProvider)
     do {
       let output = try await client.accountDataExportCreate()
       guard case .ok(let success) = output else { throw output.failure }
@@ -94,9 +90,7 @@ actor BffDataExportService: DataExportServicing {
 
   func fetchLatestExport() async throws(DataExportFailure) -> DataExportRecord? {
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
-    let client = makeConvergedAPIClient(
-      config: config, transport: transport, accessToken: session.accessToken,
-      region: session.homeRegion)
+    let client = clients.client(region: session.homeRegion, accessToken: session.accessToken)
     do {
       switch try await client.accountDataExportLatest() {
       case .ok(let success): return try success.body.json.toDomain()
@@ -112,9 +106,7 @@ actor BffDataExportService: DataExportServicing {
 
   func downloadExportToTemporaryFile(exportId: String) async throws(DataExportFailure) -> URL {
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
-    let client = makeConvergedAPIClient(
-      config: config, transport: transport, accessToken: session.accessToken,
-      region: session.homeRegion)
+    let client = clients.client(region: session.homeRegion, accessToken: session.accessToken)
     let data: Data
     do {
       let output = try await client.accountDataExportDownload(path: .init(exportId: exportId))

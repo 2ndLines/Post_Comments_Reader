@@ -3,13 +3,6 @@ import IngestKit
 import ShareExtensionCore
 import SharedKit
 
-private struct ProductionNetworkBundle {
-  let config: BffRuntimeConfig
-  let transport: any StreamingHttpTransport
-  let sessionStore: BffSessionStore
-  let signer: RequestHmacSigner
-}
-
 private struct ProductionPlaybackBundle {
   let engine: PlaybackEngine
   let networkMonitor: SystemNetworkStatusMonitor
@@ -43,8 +36,9 @@ extension AppServiceContainer {
       storage: storage, network: network, epochMsProvider: epochMsProvider)
     let v14Hooks = makeProductionV14Hooks(
       deps: V14ProductionHooksDeps(
-        config: network.config, transport: network.transport, sessionStore: network.sessionStore,
-        signer: network.signer, playbackController: services.playback.engine,
+        config: network.config, transport: network.transport, clients: network.clients,
+        sessionStore: network.sessionStore, signer: network.signer,
+        playbackController: services.playback.engine,
         remoteRouter: services.playback.remoteRouter,
         networkMonitor: services.playback.networkMonitor,
         diagnosticsStore: services.diagnostics.store, epochMsProvider: epochMsProvider))
@@ -57,7 +51,7 @@ extension AppServiceContainer {
     epochMsProvider: @escaping @Sendable () -> Int64
   ) -> ProductionFeatureServices {
     let library = BffPostLibrary(
-      config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+      clients: network.clients, sessionStore: network.sessionStore,
       postStore: storage.postStore, epochMsProvider: epochMsProvider,
       localStateStore: storage.userStateStore)
     let queue = PersistentPlaybackQueue(
@@ -77,10 +71,11 @@ extension AppServiceContainer {
       storage: storage, library: library, queue: queue, notices: notices,
       sharedContainer: sharedContainer)
     let auth = BffAccountAuthenticator(
-      config: network.config, transport: network.transport, sessionStore: network.sessionStore,
-      signer: network.signer, postStore: storage.postStore, epochMsProvider: epochMsProvider,
-      networkMonitor: playback.networkMonitor, diagnostics: diagnostics.store,
-      siteSessions: siteSessions, onEraseLocalState: eraseLocalState)
+      config: network.config, transport: network.transport, clients: network.clients,
+      sessionStore: network.sessionStore, signer: network.signer, postStore: storage.postStore,
+      epochMsProvider: epochMsProvider, networkMonitor: playback.networkMonitor,
+      diagnostics: diagnostics.store, siteSessions: siteSessions, onEraseLocalState: eraseLocalState
+    )
     let cleaner = FreshInstallKeychainCleaner(
       keychain: storage.keychain, sessionStore: network.sessionStore, siteSessions: siteSessions,
       postStore: storage.postStore, onEraseLocalStorage: eraseLocalState)
@@ -92,7 +87,7 @@ extension AppServiceContainer {
         sharedContainer: sharedContainer, storage: storage, library: library, notices: notices),
       notices: notices,
       profileSync: BffAccountProfileSync(
-        config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+        clients: network.clients, sessionStore: network.sessionStore,
         playbackEngine: playback.engine),
       inboxBootstrap: InboxKeyBootstrap(
         keychain: storage.keychain, sharedContainerDirectory: sharedContainer),
@@ -105,7 +100,7 @@ extension AppServiceContainer {
     playback: ProductionPlaybackBundle, notices: AppNoticeStore
   ) -> BffQuotaGateService {
     BffQuotaGateService(
-      config: network.config, transport: network.transport, sessionStore: network.sessionStore,
+      clients: network.clients, sessionStore: network.sessionStore,
       playbackController: playback.engine, postStore: storage.postStore,
       audioCache: storage.audioCache,
       languagePrefsProvider: { await playback.engine.currentLanguagePreferences() },
@@ -217,17 +212,6 @@ extension AppServiceContainer {
     await services.queue.syncAccountPosts(accountPosts)
     _ = await services.capturer.ingestSharedInboxEnvelopes()
   }
-  private static func makeNetworkBundle(
-    config: BffRuntimeConfig, keychain: any KeychainStoring
-  ) -> ProductionNetworkBundle {
-    let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: config.defaultRegion)
-    let transport = config.makeStreamingTransport(for: config.defaultRegion)
-    let signer = RequestHmacSigner(
-      signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
-    return ProductionNetworkBundle(
-      config: config, transport: transport, sessionStore: sessionStore, signer: signer)
-  }
-
   private static func makePlaybackEngine(
     storage: ProductionStorageBundle, network: ProductionNetworkBundle, library: BffPostLibrary
   ) -> ProductionPlaybackBundle {

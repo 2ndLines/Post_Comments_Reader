@@ -1,3 +1,4 @@
+import ConvergedAPI
 import CryptoKit
 import Foundation
 import Security
@@ -96,24 +97,26 @@ struct BffServicesMockTransportComponentTests {
   @Test
   func bffAuthenticatorSignsInPersistsKeychainSessionAndErasesWithHmac() async throws {
     let config = try Self.makeLocalConfig()
-    let transport = MockBffTransport()
+    let clients = StubConvergedClients()
     let keychain = InMemoryKeychainVault()
     let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .cnRegion)
     let signer = RequestHmacSigner(
       signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
     let postStore = MemoryEncryptedStore()
     let auth = BffAccountAuthenticator(
-      config: config, transport: transport, sessionStore: sessionStore,
+      config: config, transport: NoNetworkTransport(), clients: clients,
+      sessionStore: sessionStore,
       signer: signer, postStore: postStore, epochMsProvider: { 1_700_000_000_000 }
     )
 
-    await transport.register(path: ConvergedApiRoute.authEmailCodeSend.rawValue) { _, _, _, _ in
-      let json =
+    clients.api.reply(
+      Operations.AuthEmailCodeSend.self,
+      json:
         #"{"resend_cooldown_sec":120,"issued_at_epoch_ms":1700000000000,"dev_preview_code":"654321"}"#
-      return (200, Data(json.utf8))
-    }
-    await transport.register(path: ConvergedApiRoute.authEmailCodeVerify.rawValue) { _, _, _, _ in
-      let json = """
+    )
+    clients.api.reply(
+      Operations.AuthEmailCodeVerify.self,
+      json: """
         {
           "account": {
             "account_id": "acc_1",
@@ -130,14 +133,8 @@ struct BffServicesMockTransportComponentTests {
             "hmac_signing_key": "hmac_secret_abc"
           }
         }
-        """
-      return (200, Data(json.utf8))
-    }
-    await transport.register(path: ConvergedApiRoute.accountErasure.rawValue) { _, _, headers, _ in
-      let hasHmac = !(headers["X-Payload-HMAC"] ?? "").isEmpty
-      let hasBearer = headers["Authorization"] == "Bearer tok_real_123"
-      return (hasHmac && hasBearer ? 200 : 401, Data(#"{"erased":true}"#.utf8))
-    }
+        """)
+    clients.api.reply(Operations.AccountErasure.self, json: #"{"erased":true}"#)
 
     let challenge = try await auth.requestEmailCode(email: "user@example.com")
     #expect(challenge.resendCooldownSec == 120)
@@ -154,6 +151,9 @@ struct BffServicesMockTransportComponentTests {
     #expect(await sessionStore.currentAccessToken() == "tok_real_123")
 
     try await auth.eraseAccountAndLocalData()
+    // Erasure is an HMAC v3 route: a signed client for the signed-in session.
+    #expect(
+      clients.requests.last == .init(region: .cnRegion, accessToken: "tok_real_123", signed: true))
     #expect(await auth.currentPhase() == .signedOut)
     #expect(await postStore.shreddedAllCount == 1)
     #expect(await sessionStore.currentAccessToken().isEmpty)
@@ -161,8 +161,7 @@ struct BffServicesMockTransportComponentTests {
 
   @Test
   func bffPostLibraryFetchesRecommendedFeedVerifiesCanonicalShaAndFeedsQueue() async throws {
-    let config = try Self.makeLocalConfig()
-    let transport = MockBffTransport()
+    let clients = StubConvergedClients()
     let keychain = InMemoryKeychainVault()
     let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .cnRegion)
     try await sessionStore.saveSession(
@@ -173,14 +172,15 @@ struct BffServicesMockTransportComponentTests {
     )
     let postStore = MemoryEncryptedStore()
     let library = BffPostLibrary(
-      config: config, transport: transport, sessionStore: sessionStore,
+      clients: clients, sessionStore: sessionStore,
       postStore: postStore, epochMsProvider: { 1_700_000_000_000 }
     )
 
     let bodySha = CanonicalSpecV2.computeUnitHashV2(
       unitId: "u1", authorId: "op", cleanText: "真实后端推荐正文")
-    await transport.register(path: ConvergedApiRoute.feedRecommended.rawValue) { _, _, _, _ in
-      let json = """
+    clients.api.reply(
+      Operations.FeedRecommended.self,
+      json: """
         {
           "items": [
             {
@@ -195,14 +195,10 @@ struct BffServicesMockTransportComponentTests {
             }
           ]
         }
-        """
-      return (200, Data(json.utf8))
-    }
-    await transport.register(
-      path:
-        "/\(ConvergedApiRoute.feedPostCanonical.relativePath(substituting: ["postId": "rec_1"]))"
-    ) { _, _, _, _ in
-      let json = """
+        """)
+    clients.api.reply(
+      Operations.FeedPostCanonical.self,
+      json: """
         {
           "post_id": "rec_1",
           "source_url": "https://v2ex.com/t/42",
@@ -230,9 +226,7 @@ struct BffServicesMockTransportComponentTests {
             }
           ]
         }
-        """
-      return (200, Data(json.utf8))
-    }
+        """)
 
     let cards = await library.posts(in: .recommended)
     #expect(cards.count == 1)
@@ -250,8 +244,7 @@ struct BffServicesMockTransportComponentTests {
 
   @Test
   func bffQuotaServiceTriggersExhaustedNoticeAndStartsLocalReading() async throws {
-    let config = try Self.makeLocalConfig()
-    let transport = MockBffTransport()
+    let clients = StubConvergedClients()
     let keychain = InMemoryKeychainVault()
     let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .cnRegion)
     try await sessionStore.saveSession(
@@ -263,12 +256,13 @@ struct BffServicesMockTransportComponentTests {
     let notices = AppNoticeStore(epochMsProvider: { 100 })
     let spyPlayback = SpyPlaybackCore()
     let quotaService = BffQuotaGateService(
-      config: config, transport: transport, sessionStore: sessionStore,
+      clients: clients, sessionStore: sessionStore,
       playbackController: spyPlayback, postStore: MemoryEncryptedStore(), notices: notices
     )
 
-    await transport.register(path: ConvergedApiRoute.accountMe.rawValue) { _, _, _, _ in
-      let json = """
+    clients.api.reply(
+      Operations.AccountMe.self,
+      json: """
         {
           "account": {
             "account_id": "acc_1",
@@ -279,9 +273,7 @@ struct BffServicesMockTransportComponentTests {
             "granted_mc": 120000
           }
         }
-        """
-      return (200, Data(json.utf8))
-    }
+        """)
 
     let status = await quotaService.status(forPostId: "post_any")
     #expect(status.remainingMc == 0)
@@ -334,7 +326,8 @@ struct BffServicesMockTransportComponentTests {
       let signer = RequestHmacSigner(
         signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
       let auth = BffAccountAuthenticator(
-        config: config, transport: transport, sessionStore: sessionStore,
+        config: config, transport: transport, clients: StubConvergedClients(),
+        sessionStore: sessionStore,
         signer: signer, postStore: MemoryEncryptedStore(), epochMsProvider: { 1_700_000_000_000 }
       )
       await transport.register(path: ConvergedApiRoute.authLogin.rawValue) { _, _, _, _ in
@@ -371,8 +364,7 @@ struct BffServicesMockTransportComponentTests {
 
   @Test
   func accountPostsSyncIntoPlaylistAndProfileSyncAppliesWorkbenchEdits() async throws {
-    let config = try Self.makeLocalConfig()
-    let transport = MockBffTransport()
+    let clients = StubConvergedClients()
     let keychain = InMemoryKeychainVault()
     let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .globalRegion)
     try await sessionStore.saveSession(
@@ -383,15 +375,16 @@ struct BffServicesMockTransportComponentTests {
     )
     let postStore = MemoryEncryptedStore()
     let library = BffPostLibrary(
-      config: config, transport: transport, sessionStore: sessionStore,
+      clients: clients, sessionStore: sessionStore,
       postStore: postStore, epochMsProvider: { 1_700_000_000_000 }
     )
     let queue = PersistentPlaybackQueue(library: library)
     let bodySha = CanonicalSpecV2.computeUnitHashV2(
       unitId: "u_ws_1", authorId: "op_ws", cleanText: "工作台同步正文")
 
-    await transport.register(path: ConvergedApiRoute.accountPosts.rawValue) { _, _, _, _ in
-      let json = """
+    clients.api.reply(
+      Operations.AccountPosts.self,
+      json: """
         {
           "items": [
             {
@@ -407,14 +400,10 @@ struct BffServicesMockTransportComponentTests {
             }
           ]
         }
-        """
-      return (200, Data(json.utf8))
-    }
-    await transport.register(
-      path:
-        "/\(ConvergedApiRoute.accountPostCanonical.relativePath(substituting: ["postId": "ws_post_1"]))"
-    ) { _, _, _, _ in
-      let json = """
+        """)
+    clients.api.reply(
+      Operations.AccountPostCanonical.self,
+      json: """
         {
           "post_id": "ws_post_1",
           "source_url": "https://news.ycombinator.com/item?id=101",
@@ -442,11 +431,10 @@ struct BffServicesMockTransportComponentTests {
             }
           ]
         }
-        """
-      return (200, Data(json.utf8))
-    }
-    await transport.register(path: ConvergedApiRoute.accountMe.rawValue) { _, _, _, _ in
-      let json = """
+        """)
+    clients.api.reply(
+      Operations.AccountMe.self,
+      json: """
         {
           "account": {
             "account_id": "usr_test_bench",
@@ -471,12 +459,11 @@ struct BffServicesMockTransportComponentTests {
             }
           }
         }
-        """
-      return (200, Data(json.utf8))
-    }
-    await transport.register(path: ConvergedApiRoute.accountPreferences.rawValue) { _, _, _, _ in
-      return (200, Data(#"{}"#.utf8))
-    }
+        """)
+    clients.api.reply(Operations.AccountPreferences.self, json: #"{}"#)
+
+    // Not a feed post: the feed lookup answers 404 and the library falls back to the account copy.
+    clients.api.reply(Operations.FeedPostCanonical.self, status: 404, json: "{}")
 
     let accountCards = await library.refreshAccountPosts()
     await queue.syncAccountPosts(accountCards)
@@ -486,8 +473,7 @@ struct BffServicesMockTransportComponentTests {
     let canonical = try await library.loadOrFetchCanonicalPost(postId: "ws_post_1")
     #expect(canonical?.units.first?.cleanText == "工作台同步正文")
 
-    let profileSync = BffAccountProfileSync(
-      config: config, transport: transport, sessionStore: sessionStore)
+    let profileSync = BffAccountProfileSync(clients: clients, sessionStore: sessionStore)
     let snapshot = try #require(await profileSync.fetchRemoteProfile())
     #expect(snapshot.summary.displayName == "Bench Updated")
     #expect(snapshot.summary.tier == .plus)
@@ -502,25 +488,29 @@ struct BffServicesMockTransportComponentTests {
       passthroughLanguageCodes: ["ja-JP"],
       directorPreferences: DirectorPreferences(mode: .soloRadio, densityTier: .brief)
     )
-    let recorded = await transport.recordedRequests
-    #expect(
-      recorded.contains {
-        $0.method == "PATCH" && $0.path == ConvergedApiRoute.accountPreferences.rawValue
-      })
+    let pushed = try #require(clients.api.inputs(of: Operations.AccountPreferences.self).last)
+    guard case .json(let preferences) = pushed.body else {
+      Issue.record("expected a JSON body")
+      return
+    }
+    #expect(preferences.languagePrefs?.targetLang == .jaJP)
   }
 
   @Test
   func bffAuthenticatorMapsHttp404ToEndpointMismatch() async throws {
     let config = try Self.makeLocalConfig()
-    let transport = MockBffTransport()
+    let clients = StubConvergedClients()
     let keychain = InMemoryKeychainVault()
     let sessionStore = BffSessionStore(keychain: keychain, defaultRegion: .cnRegion)
     let signer = RequestHmacSigner(
       signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
     let auth = BffAccountAuthenticator(
-      config: config, transport: transport, sessionStore: sessionStore,
+      config: config, transport: NoNetworkTransport(), clients: clients,
+      sessionStore: sessionStore,
       signer: signer, postStore: MemoryEncryptedStore(), epochMsProvider: { 1_700_000_000_000 }
     )
+    // 404 is not declared for this route, so it arrives as a thrown HTTP error.
+    clients.api.reply(Operations.AuthEmailCodeSend.self, status: 404, json: "")
     await #expect(throws: SignInFailure.endpointMismatch) {
       _ = try await auth.requestEmailCode(email: "user@example.com")
     }

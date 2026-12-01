@@ -16,7 +16,7 @@ struct ConvergedAPISignedRequestComponentTests {
       path: path, status: 200,
       json: #"{"feedback_id":"fb_fixture_01","submitted_at_epoch_ms":1764250000000}"#)
     let service = BffFeedbackAndComplaintsService(
-      config: harness.config, transport: harness.transport, sessionStore: harness.sessionStore,
+      clients: harness.clients, sessionStore: harness.sessionStore,
       signer: RequestHmacSigner(
         signingKeyProvider: harness.sessionStore, accessTokenProvider: harness.sessionStore),
       epochMsProvider: { 1_764_250_000_000 })

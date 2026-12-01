@@ -86,19 +86,17 @@ protocol ComplianceComplaintServicing: Sendable {
 /// Regional BFF client for in-app feedback and CN-Region compliance complaints.
 /// Never logs user-entered feedback text, reproduction links, or complaint descriptions.
 actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintServicing {
-  private let config: BffRuntimeConfig
-  private let transport: any StreamingHttpTransport
+  let clients: any ConvergedClientProviding
   private let sessionStore: BffSessionStore
   private let signer: RequestHmacSigner
   private let epochMsProvider: @Sendable () -> Int64
 
   init(
-    config: BffRuntimeConfig, transport: any StreamingHttpTransport,
+    clients: any ConvergedClientProviding,
     sessionStore: BffSessionStore, signer: RequestHmacSigner,
     epochMsProvider: @escaping @Sendable () -> Int64
   ) {
-    self.config = config
-    self.transport = transport
+    self.clients = clients
     self.sessionStore = sessionStore
     self.signer = signer
     self.epochMsProvider = epochMsProvider
@@ -160,9 +158,7 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
   func listComplaints() async throws(ComplaintServiceError) -> [ClientComplaintRecord] {
     guard let session = await sessionStore.loadSession() else { throw .notSignedIn }
     guard session.homeRegion == .cnRegion else { throw .notSupportedInRegion }
-    let client = makeConvergedAPIClient(
-      config: config, transport: transport, accessToken: session.accessToken,
-      region: session.homeRegion)
+    let client = clients.client(region: session.homeRegion, accessToken: session.accessToken)
     do {
       let output = try await client.complianceComplaintsList()
       guard case .ok(let success) = output else { throw output.failure }
@@ -172,10 +168,9 @@ actor BffFeedbackAndComplaintsService: FeedbackSubmitting, ComplianceComplaintSe
     }
   }
 
-  private func signedClient(_ session: StoredBffSession) -> Client {
-    makeSignedConvergedAPIClient(
-      config: config, transport: transport, session: session, signer: signer,
-      epochMsProvider: epochMsProvider)
+  private func signedClient(_ session: StoredBffSession) -> any APIProtocol {
+    clients.signedClient(
+      session: session, signer: signer, epochMsProvider: epochMsProvider)
   }
 
   /// One mapping for both complaint routes: service errors pass through, HTTP errors by status

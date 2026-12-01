@@ -67,9 +67,8 @@ extension BffAccountAuthenticator {
   }
 
   /// Unauthenticated client for the sign-in routes in the default region.
-  func signInClient() -> Client {
-    makeConvergedAPIClient(
-      config: config, transport: transport, accessToken: nil, region: config.defaultRegion)
+  func signInClient() -> any APIProtocol {
+    clients.client(region: config.defaultRegion, accessToken: nil)
   }
 
   /// Same mapping as the hand-written requests: HTTP errors by status and `error_code`, transport

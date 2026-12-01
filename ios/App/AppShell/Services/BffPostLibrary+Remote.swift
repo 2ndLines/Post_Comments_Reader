@@ -77,8 +77,7 @@ extension BffPostLibrary {
   func refreshAccountPosts() async -> [PostCardModel] {
     await loadPersistedStateIfNeeded()
     guard
-      let client = await makeConvergedAPIClient(
-        config: config, transport: transport, sessionStore: sessionStore)
+      let client = await clients.client(sessionStore: sessionStore)
     else {
       accountCardsById = [:]
       accountOrder = []
@@ -109,8 +108,7 @@ extension BffPostLibrary {
     guard !hasFetchedRemoteFeed else { return }
     hasFetchedRemoteFeed = true
     guard
-      let client = await makeConvergedAPIClient(
-        config: config, transport: transport, sessionStore: sessionStore)
+      let client = await clients.client(sessionStore: sessionStore)
     else {
       if recommendedCards.isEmpty { recommendedCards = StubPostLibrary.defaultRecommended }
       return
@@ -138,8 +136,7 @@ extension BffPostLibrary {
     async throws -> CanonicalPost?
   {
     guard
-      let client = await makeConvergedAPIClient(
-        config: config, transport: transport, sessionStore: sessionStore)
+      let client = await clients.client(sessionStore: sessionStore)
     else { return nil }
     let post: Components.Schemas.ClientCanonicalPost
     do {

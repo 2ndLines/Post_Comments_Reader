@@ -1,47 +1,15 @@
+import ConvergedAPI
 import Foundation
 import SharedKit
 import Testing
 
 @testable import PostCommentsReader
 
-private actor FeedbackMockTransport: StreamingHttpTransport {
-  private var handlers: [String: @Sendable (String, [String: String], Data?) -> (Int, Data)] = [:]
-  private(set) var recordedRequests: [(method: String, path: String, headers: [String: String])] =
-    []
-
-  func register(
-    method: String,
-    path: String,
-    handler: @escaping @Sendable (String, [String: String], Data?) -> (Int, Data)
-  ) {
-    handlers["\(method) \(path)"] = handler
-  }
-
-  func fetchData(url: URL, method: String, headers: [String: String], body: Data?)
-    async throws -> (statusCode: Int, data: Data)
-  {
-    recordedRequests.append((method, url.path, headers))
-    if let handler = handlers["\(method) \(url.path)"] {
-      return handler(method, headers, body)
-    }
-    return (404, Data())
-  }
-
-  func openSseStream(url: URL, headers: [String: String], body: Data)
-    -> AsyncThrowingStream<Data, Error>
-  {
-    AsyncThrowingStream { $0.finish() }
-  }
-}
-
 struct HelpFeedbackAndComplaintsTests {
   private static func makeService(
     region: RegionCode,
-    transport: FeedbackMockTransport
+    clients: StubConvergedClients
   ) async throws -> BffFeedbackAndComplaintsService {
-    let url = try #require(URL(string: "http://127.0.0.1:8787"))
-    let config = BffRuntimeConfig(
-      defaultRegion: region, baseURL: url, allowsLocalPlaintextHTTP: true)
     let sessionStore = BffSessionStore(keychain: InMemoryKeychainVault(), defaultRegion: region)
     try await sessionStore.saveSession(
       StoredBffSession(
@@ -57,8 +25,7 @@ struct HelpFeedbackAndComplaintsTests {
     let signer = RequestHmacSigner(
       signingKeyProvider: sessionStore, accessTokenProvider: sessionStore)
     return BffFeedbackAndComplaintsService(
-      config: config,
-      transport: transport,
+      clients: clients,
       sessionStore: sessionStore,
       signer: signer,
       epochMsProvider: { 1_760_000_000_000 }
@@ -67,27 +34,15 @@ struct HelpFeedbackAndComplaintsTests {
 
   @Test
   func bffServiceSubmitsSignedFeedbackAndCnComplaintsAndBlocksGlobalComplaints() async throws {
-    let cnTransport = FeedbackMockTransport()
-    let cnService = try await Self.makeService(region: .cnRegion, transport: cnTransport)
+    let cnClients = StubConvergedClients()
+    let cnService = try await Self.makeService(region: .cnRegion, clients: cnClients)
 
-    await cnTransport.register(
-      method: "POST",
-      path: ConvergedApiRoute.accountFeedbackSubmit.rawValue
-    ) { _, headers, _ in
-      let signed =
-        !(headers["X-Payload-HMAC"] ?? "").isEmpty
-        && headers["Authorization"] == "Bearer tok_help_1234567890"
-      return (
-        signed ? 200 : 401,
-        Data(#"{"feedback_id":"fbk_001","submitted_at_epoch_ms":1760000000000}"#.utf8)
-      )
-    }
-    await cnTransport.register(
-      method: "POST",
-      path: ConvergedApiRoute.complianceComplaintSubmit.rawValue
-    ) { _, headers, _ in
-      let signed = !(headers["X-Payload-HMAC"] ?? "").isEmpty
-      let body = """
+    cnClients.api.reply(
+      Operations.AccountFeedbackSubmit.self,
+      json: #"{"feedback_id":"fbk_001","submitted_at_epoch_ms":1760000000000}"#)
+    cnClients.api.reply(
+      Operations.ComplianceComplaintSubmit.self,
+      json: """
         {
           "complaint_id": "cmp_cn_001",
           "category": "SYNTHESIS_LABEL",
@@ -97,14 +52,10 @@ struct HelpFeedbackAndComplaintsTests {
           "submitted_at_epoch_ms": 1760000000000,
           "updated_at_epoch_ms": 1760000000000
         }
-        """
-      return (signed ? 200 : 401, Data(body.utf8))
-    }
-    await cnTransport.register(
-      method: "GET",
-      path: ConvergedApiRoute.complianceComplaintsList.rawValue
-    ) { _, _, _ in
-      let body = """
+        """)
+    cnClients.api.reply(
+      Operations.ComplianceComplaintsList.self,
+      json: """
         {
           "items": [
             {
@@ -118,9 +69,7 @@ struct HelpFeedbackAndComplaintsTests {
             }
           ]
         }
-        """
-      return (200, Data(body.utf8))
-    }
+        """)
 
     let fbk = try await cnService.submitFeedback(
       content: "测试反馈内容",
@@ -141,10 +90,17 @@ struct HelpFeedbackAndComplaintsTests {
     let listed = try await cnService.listComplaints()
     #expect(listed.count == 1)
     #expect(listed.first?.status == .inReview)
+    // Feedback and complaint submission are HMAC v3 routes; the list is a plain bearer call.
+    let token = "tok_help_1234567890"
+    #expect(
+      cnClients.requests == [
+        .init(region: .cnRegion, accessToken: token, signed: true),
+        .init(region: .cnRegion, accessToken: token, signed: true),
+        .init(region: .cnRegion, accessToken: token, signed: false),
+      ])
 
-    let globalTransport = FeedbackMockTransport()
-    let globalService = try await Self.makeService(
-      region: .globalRegion, transport: globalTransport)
+    let globalClients = StubConvergedClients()
+    let globalService = try await Self.makeService(region: .globalRegion, clients: globalClients)
     await #expect(throws: ComplaintServiceError.notSupportedInRegion) {
       _ = try await globalService.submitComplaint(
         category: .other, taskId: nil, description: "global")
@@ -152,6 +108,7 @@ struct HelpFeedbackAndComplaintsTests {
     await #expect(throws: ComplaintServiceError.notSupportedInRegion) {
       _ = try await globalService.listComplaints()
     }
+    #expect(globalClients.requests.isEmpty)
   }
 
   @Test @MainActor

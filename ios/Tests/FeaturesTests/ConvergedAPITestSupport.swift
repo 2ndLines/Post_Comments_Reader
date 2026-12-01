@@ -103,9 +103,15 @@ struct ConvergedAPIHarness {
         hmacSigningKey: "fixture_hmac_signing_key_01"))
   }
 
+  /// The production provider over the fixture transport: these are client-and-mapping tests that
+  /// drive the real generated decoders with the shared fixtures (ADR 0011 keeps them transport-level).
+  var clients: GeneratedConvergedClientProvider {
+    GeneratedConvergedClientProvider(config: config, transport: transport)
+  }
+
   func library() -> BffPostLibrary {
     BffPostLibrary(
-      config: config, transport: transport, sessionStore: sessionStore,
+      clients: clients, sessionStore: sessionStore,
       postStore: InMemoryPostStore(), epochMsProvider: { 1_764_250_000_000 })
   }
 }
