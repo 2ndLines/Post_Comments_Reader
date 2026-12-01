@@ -582,6 +582,22 @@ describe("@pcr/contracts codegen synchronization", () => {
     }
   });
 
+  it("declares the shared and route-specific error statuses with an ApiError body", () => {
+    const document = JSON.parse(fs.readFileSync(OPENAPI_PATH, "utf8")) as {
+      paths: Record<string, Record<string, { responses: Record<string, unknown> }>>;
+    };
+    for (const route of ALL_CONTRACT_ROUTES) {
+      const responses =
+        document.paths[route.path.replace(/:([A-Za-z0-9_]+)/g, "{$1}")]?.[
+          route.method.toLowerCase()
+        ]?.responses ?? {};
+      const expected = ["200", "400", "401", "403", ...(route.errorStatuses ?? []).map(String)];
+      expect(Object.keys(responses).sort()).toEqual(expected.sort());
+    }
+    const orchestrate = CLIENT_API_ROUTES.find((route) => route.id === "streams_orchestrate");
+    expect(orchestrate?.errorStatuses).toEqual([402, 409]);
+  });
+
   it("hands the iOS generator a subset it can decode leniently and completely", () => {
     const raw = fs.readFileSync(path.resolve(REPO_ROOT, "ios/ConvergedAPI/openapi.json"), "utf8");
     // swift-openapi-generator skips `{ type: "null" }` (dropping the property) and rejects unknown

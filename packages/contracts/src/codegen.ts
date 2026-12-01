@@ -103,6 +103,7 @@ import {
   GenericJsonPayloadSchema,
   ProbeResponseSchema,
   QuotaReferenceRateItemSchema,
+  type RouteErrorStatus,
   SendEmailCodeRequestSchema,
   SendEmailCodeResponseSchema,
   StorefrontCountryCodeSchema,
@@ -330,9 +331,23 @@ function buildSuccessContent(route: ApiRouteSpec): RouteConfig["responses"][stri
   return { description: "Success", content: { [mediaType]: { schema: route.responseSchema } } };
 }
 
-function buildErrorResponses(): RouteConfig["responses"] {
+const ROUTE_SPECIFIC_ERROR_DESCRIPTIONS: Readonly<Record<RouteErrorStatus, string>> = {
+  402: "Quota exhausted",
+  404: "Not found",
+  409: "Conflict",
+  429: "Too many requests",
+};
+
+function buildErrorResponses(route: ApiRouteSpec): RouteConfig["responses"] {
+  const entries: [string, string][] = [
+    ...Object.entries(ROUTE_ERROR_RESPONSES),
+    ...(route.errorStatuses ?? []).map((status): [string, string] => [
+      String(status),
+      ROUTE_SPECIFIC_ERROR_DESCRIPTIONS[status],
+    ]),
+  ];
   return Object.fromEntries(
-    Object.entries(ROUTE_ERROR_RESPONSES).map(([status, description]) => [
+    entries.map(([status, description]) => [
       status,
       { description, content: { "application/json": { schema: ApiErrorSchema } } },
     ]),
@@ -362,7 +377,7 @@ export function toRouteConfig(route: ApiRouteSpec): RouteConfig {
     summary: route.summary,
     "x-pcr-hmac-required": route.hmacRequired,
     ...(Object.keys(request).length > 0 ? { request } : {}),
-    responses: { "200": buildSuccessContent(route), ...buildErrorResponses() },
+    responses: { "200": buildSuccessContent(route), ...buildErrorResponses(route) },
   };
 }
 

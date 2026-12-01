@@ -239,7 +239,7 @@ App/AppShell/Services（生成客户端 + 胶水）   App/AudioEngine（Playback
 SharedKit（领域模型、协议、加密存储、CanonicalSpecV2）   IngestKit / ShareExtensionCore（抓取、清洗、SSRF 防护）
 ```
 
-不使用 Apple 生成器的接口：仅调试构建的接口。错误响应按契约声明的状态在生成的 `Output` 枚举中处理，`HTTPErrorMiddleware` 只兜底未声明的状态。
+不使用 Apple 生成器的接口：仅调试构建的接口。非 2xx 响应统一由 `HTTPErrorMiddleware` 转为带状态码与 `ApiError` 正文的失败，调用方按状态与错误码映射到领域错误（ADR 0011 记录了不改为按 `Output` 分支的原因）。
 
 ### 6.4 工程与质量工具
 
@@ -308,7 +308,7 @@ SharedKit（领域模型、协议、加密存储、CanonicalSpecV2）   IngestKi
 | `@hono/zod-openapi` 注册路由                             | §6.1     | 路径取自注册表，处理函数内手动解析                                                           |
 | BullMQ 与全部定时工作（保留期、对账、账期滚动、告警升级） | §4.4     | 无调度器                                                                                     |
 | Web：`callRoute`、TanStack Query / Router、react-hook-form | §6.2     | 手写接口调用与状态；testbench-web 尚未依赖 `@pcr/contracts`                                |
-| 注册表中的查询参数与按路由错误状态                         | §5.1     | 均未建模；`client_config_bundle` 因此仍在 iOS 手写；OpenAPI 只声明 200、400、401、403      |
+| 注册表中的查询参数                                         | §5.1     | 未建模；`client_config_bundle` 因此仍在 iOS 手写。按路由错误状态已建模（`errorStatuses`，2026-12-01）      |
 | 文本生成与翻译阶段的额度核销                               | §3.2、§7 | `settleCall` 只在语音合成后调用                                                            |
 | 完整性不符的服务端复核与退还                               | §4.2     | 诊断接收端只计数                                                                             |
 | `R_daily` 每日次数上限                                   | —        | 限流器已实现，未接入编排路由                                                                 |

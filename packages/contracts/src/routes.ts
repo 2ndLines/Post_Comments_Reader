@@ -58,7 +58,15 @@ export interface ApiRouteSpec {
     | "application/json"
     | "text/event-stream"
     | "application/octet-stream";
+  /**
+   * Statuses this route returns beyond the 400 / 401 / 403 every route may answer, each with an
+   * `ApiError` body. Declare only what the server handler actually returns.
+   */
+  readonly errorStatuses?: readonly RouteErrorStatus[];
 }
+
+/** Route-specific error statuses (see `ApiRouteSpec.errorStatuses`). */
+export type RouteErrorStatus = 402 | 404 | 409 | 429;
 
 export const GenericJsonPayloadSchema = z.object({});
 export type GenericJsonPayload = z.infer<typeof GenericJsonPayloadSchema>;
@@ -439,6 +447,7 @@ export const CLIENT_API_ROUTES = [
     hmacRequired: false,
     requestSchema: SendEmailCodeRequestSchema,
     responseSchema: SendEmailCodeResponseSchema,
+    errorStatuses: [429],
   },
   {
     id: "auth_email_code_verify",
@@ -449,6 +458,7 @@ export const CLIENT_API_ROUTES = [
     hmacRequired: false,
     requestSchema: VerifyEmailCodeRequestSchema,
     responseSchema: ClientAuthOutcomeSchema,
+    errorStatuses: [429],
   },
   {
     id: "auth_apple",
@@ -507,6 +517,7 @@ export const CLIENT_API_ROUTES = [
     hmacRequired: true,
     requestSchema: ClientSubscriptionSyncRequestSchema,
     responseSchema: ClientSubscriptionSyncResponseSchema,
+    errorStatuses: [409],
   },
   {
     id: "account_feedback_submit",
@@ -545,6 +556,7 @@ export const CLIENT_API_ROUTES = [
     auth: "bearer",
     hmacRequired: true,
     responseSchema: DataExportRecordSchema,
+    errorStatuses: [409],
   },
   {
     id: "account_data_export_latest",
@@ -554,6 +566,7 @@ export const CLIENT_API_ROUTES = [
     auth: "bearer",
     hmacRequired: false,
     responseSchema: DataExportRecordSchema,
+    errorStatuses: [404],
   },
   {
     id: "account_data_export_download",
@@ -564,6 +577,7 @@ export const CLIENT_API_ROUTES = [
     hmacRequired: false,
     responseSchema: GenericJsonPayloadSchema,
     responseContentType: "application/octet-stream",
+    errorStatuses: [404, 409],
   },
   {
     id: "client_config_bundle",
@@ -620,6 +634,7 @@ export const CLIENT_API_ROUTES = [
     auth: "bearer",
     hmacRequired: false,
     responseSchema: ClientCanonicalPostSchema,
+    errorStatuses: [404],
   },
   {
     id: "feed_recommended",
@@ -638,6 +653,7 @@ export const CLIENT_API_ROUTES = [
     auth: "bearer",
     hmacRequired: false,
     responseSchema: ClientCanonicalPostSchema,
+    errorStatuses: [404],
   },
   {
     id: "onboarding_samples",
@@ -658,6 +674,7 @@ export const CLIENT_API_ROUTES = [
     requestSchema: OrchestrateStreamRequestSchema,
     responseSchema: StreamEventUnionSchema,
     responseContentType: "text/event-stream",
+    errorStatuses: [402, 409],
   },
   {
     id: "stream_audio_fetch",
@@ -668,6 +685,7 @@ export const CLIENT_API_ROUTES = [
     hmacRequired: false,
     responseSchema: GenericJsonPayloadSchema,
     responseContentType: "application/octet-stream",
+    errorStatuses: [404],
   },
 ] as const satisfies readonly ApiRouteSpec[];
 

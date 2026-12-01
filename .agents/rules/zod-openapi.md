@@ -27,7 +27,7 @@ description: >-
 | 服务端注册 | 路径取自注册表常量，`app.get(PATH, handler)` 逐条注册，处理函数内手动 `safeParse`；仓库中还没有 `OpenAPIHono` | 按业务域迁到 `app.openapi(route, handler)`（ADR 0010） |
 | Web 调用 | `apps/admin-web/src/lib/admin-api-client.ts` 手写；**`callRoute` 尚不存在** | 通用 `callRoute` + TanStack Query |
 | iOS 调用 | 19 个接口走生成客户端 | 其余可迁移的接口逐步迁入 |
-| 路由注册表 `ApiRouteSpec` | 有方法、路径、`auth`、`hmacRequired`、请求 / 响应 schema、`responseContentType`；**没有查询参数，也没有按路由的错误状态** | 两者都建模 |
+| 路由注册表 `ApiRouteSpec` | 有方法、路径、`auth`、`hmacRequired`、请求 / 响应 schema、`responseContentType`、路由专属错误状态 `errorStatuses`；**没有查询参数** | 建模查询参数 |
 
 按“现在”一列工作。不要为了一个接口改动顺手迁移整个域；不要自己写一个 `callRoute`（它的设计是单独的任务）。
 
@@ -40,7 +40,8 @@ description: >-
 - **可空**：照常写 `.nullable()`。`fixNullableRefs()` 会把可空引用改写为 `anyOf: [$ref, {type: "null"}]`，遇到无法识别的带 `null` 的 `allOf` 会报错；报错时改 schema 写法，不要手改生成物。
 - **以枚举为键的部分映射**用 `z.partialRecord(enumSchema, valueSchema)`；`z.record` 要求全部枚举键必填。
 - **新路由**：在 `routes.ts` 的对应注册表中加 `ApiRouteSpec`。路径参数写成 `:param`，`toRouteConfig()` 会自动推导参数与 `x-pcr-hmac-required`。
-- **需要查询参数或路由专属错误状态（402、404、409）时**：先扩展 `ApiRouteSpec` 与 `toRouteConfig()`，再写路由。这是跨端改动，单独提交。
+- **错误状态**：400、401、403 每个路由都有；路由处理函数还会返回 402、404、409、429 时，写进该路由的 `errorStatuses`（只写处理函数真实返回的）。
+- **需要查询参数时**：先扩展 `ApiRouteSpec` 与 `toRouteConfig()`，再写路由。这是跨端改动，单独提交。
 - `@asteasolutions/zod-to-openapi` 用 `~9.1.x` 锁定小版本：生成器依赖它的内部注册表，升级前先跑完整的契约测试。
 
 ## 3. 变更顺序
