@@ -1,94 +1,99 @@
 ---
 name: prd
 description: >-
-  Author, revise, and audit production-grade Product Requirements Documents (PRDs)
-  for software and AI-powered systems. Use when the user asks to write a new PRD,
-  add features to an existing PRD, or review/audit a PRD for business closure,
-  boundary discipline, measurable criteria, exception handling, and symbol consistency.
+  Author, extend, and audit production-grade Product Requirements Documents (PRDs)
+  and feature requirement specs for software and AI-powered systems. Use whenever
+  the user asks to draft a PRD or product spec, add features or scenarios to
+  docs/prd/*.md, review or stress-test requirements for business closure, boundary
+  leaks, exception handling, or measurable acceptance gates—even if they do not
+  explicitly say "PRD". Do not use for architecture design docs (SDDs), database/API
+  code schemas, or implementation plans.
 ---
 
-# 产品需求文档（PRD）编写与评审规范
+# Product Requirements Document (PRD) Authoring & Audit
 
-本技能用于起草、增补或严格评审产品需求文档（PRD）。核心准则：**PRD 只定义对谁、在什么前置条件下做什么、异常时如何兜底、用什么客观指标判定交付完成；严禁以模糊形容词代替量化标准，严禁越界编写技术实现细节或阶段性源码进度。**
+A PRD defines **who** acts, **under what preconditions**, **what observable outcome** occurs, **how failures degrade**, and **what falsifiable metric proves completion**. Keep technical implementation details, database schemas, route paths, and sprint code-gap trackers out of the PRD—those belong in architecture specs and module inventories.
 
----
-
-## 一、作业流程
-
-### 1. 编写或大改前：澄清业务分叉（决策分层）
-- 先盘点关联上游文档（主 PRD、跨端契约、既有架构决策记录），查清已知事实，不向用户反问仓库内可查到的信息。
-- 属于产品目标、业务规则、功能范围、资源与上线顺序取舍的**业务决策分叉**，提炼为简明选项与实际利弊交由用户拍板（若暂不拍板，必须拟定「未决前的默认」）。
-- 属于工程解耦、底层协议、算法实现的**技术细节**，归入架构设计文档，不在 PRD 中展开或抛给用户选择。
-
-### 2. 评审既有 PRD 时：先审后改（遵循写操作门禁）
-- 当用户要求「评审 / 检查」PRD 时，按本文档第二至五节逐项核查，先输出结构化问题清单（位置、具体漏洞、实际落地后果、修正建议）及少量待确认业务默认值，待用户确认后再落盘修改。
+**Language rule:** Although these instructions are in English, always write or edit the target PRD and user-facing audit reports in the language of the target document or the user's prompt.
 
 ---
 
-## 二、文档结构与边界职责规范
+## Mode Selection
 
-标准 PRD 按以下逻辑章节组织（可按单端或子系统裁剪，但边界、符号、功能、安全与数据归宿、验收门禁、待确认项不可缺失）：
+Choose the workflow matching the user's intent:
 
-1. **文档边界、版本履历与符号规范**
-   - **范围内 / 范围外**：卷首显式列出主管范围、排除范围与业务红线（如禁止采集的内容、禁止开放的操作）。
-   - **禁止跨领域混编与源码泄漏**：不在 PRD 正文写入具体代码目录路径、函数/结构体标识符、数据库表结构或临时开发排期；阶段性待开发缺口移交架构工程文档或模块清单跟踪。
-   - **双表符号规范**：
-     - *自有参数与未标定阈值表*：列出代号、物理/业务含义、量纲与约束、参考初值或未决前默认值（待压测、待定标参数保持符号化，不在正文散落写死常数）。
-     - *外部引用符号表*：凡依赖其他文档主管的指标或阈值（如全局延迟目标、响度上限、法定时限、客户端内存上限），一律用抽象符号引用并标注权威归口文档，**严禁在本 PRD 重复硬抄具体数值**。
-2. **产品定位、核心原则与可衡量目标**
-3. **用户角色与权限边界**（含单人兼任时的实时重验约束、自动化或 AI 代理身份的最高权限上限与独立低额度上限）
-4. **核心使用场景**（端到端闭环路径，关联对应功能模块编号）
-5. **功能需求**（按模块分节，统一编号格式 `<端或子系统>-<模块>-<序号>`，明确标注级别：`必须` / `应`）
-6. **非功能需求**（执行耗时、并发保障下限、可复现性、与业务调度匹配的可用性及恢复时限、终端与语言要求）
-7. **安全、隔离、数据保留归宿与成本控制**
-8. **上线前验收门禁**
-9. **待确认项**
+- **Mode A — Audit / Review** (user asks to review, critique, check, or stress-test an existing PRD): Run the audit checklist and `scripts/audit-prd.mjs` **without** modifying the PRD. Present structured findings and wait for explicit approval before editing.
+- **Mode B — Author / Extend** (user asks to write a new PRD, add features, or apply approved audit fixes): Resolve business forks first, draft or update the PRD, then run `scripts/audit-prd.mjs` until all structural, symbol, and measurability checks pass.
 
 ---
 
-## 三、单条功能定义质量标准
+## Mode A: Auditing an Existing PRD
 
-1. **主流程与异常兜底成对出现**
-   每条功能除正常处理结果外，必须交代异常与边界处置：输入格式非法或超限、上游服务超时或报错、配额或预算触顶、签名验签失败或密钥轮换、重复提交覆盖策略、人工流程逾期或分歧收敛规则。严禁只写顺利路径。
-2. **可测量、可证伪，清零模糊词**
-   严禁使用「快速、流畅、简洁、若干、小样本、安全余量、显著提示、工作时间可用」等无法直接测试判定的表述：
-   - 时间、容量、比例、次数一律转化为带物理量纲的参数符号或精确计数（如 `违规外发次数 = 0`、`一致率 = 100%`）；
-   - 界面展示要求明确列出必显字段（如原因、来源编号、批准人、到期时间），不用「显著标出」带过；
-   - 章节数、模块数、步骤数等随迭代增减的可变数量，统一使用「包含以下模块」「分为以下步骤」等相对表述，不硬编码数字。
-3. **AI 与语音等不确定性能力的确定性围栏**
-   凡涉及大语言模型、翻译、语音合成或语音识别的功能，必须同时定义：
-   - **权限与语义边界**：明确模型允许输出的结构范围与严禁改写的内容；
-   - **校验与失败回退**：输出校验未通过或评测服务自身故障时的降级方案（评测工具自身故障须标为「未完成 / 评测异常」，不得误判为被测业务失败）；
-   - **质量评测与防自评偏差**：规定离线指标或盲评规则；使用模型充当裁判时，优先采用异构裁判模型并锁定裁判提示词版本，多次重复取最差结论；
-   - **成本分账与分层熔断**：设置单次、套件、单日等分层花费熔断上限；存在评测或回检调用时，严格将「单次生产链路成本」与「评测附加成本」分账统计，防止评测开销污染商业定价精算。
+1. **Run deterministic lint first** to surface mechanical defects immediately:
+   ```bash
+   node .agents/skills/prd/scripts/audit-prd.mjs <path-to-prd.md>
+   ```
+2. **Gather cross-document facts** by reading referenced parent PRDs, contracts, or architecture indexes yourself—never ask the user for facts already in the repository.
+3. **Evaluate every section** against the four core standards below (Boundary Discipline, Requirement Rigor, Business Closure, and Symbol & Default Hygiene).
+4. **Report concisely** before any file write:
+   - Group findings by severity (*Must-Fix Blockers / Logical Contradictions*, *Efficiency & Fairness Improvements*, *Spec & Symbol Hygiene*).
+   - For each finding, state: **Location** → **Concrete Defect** → **Real-World Consequence** → **Recommended Fix**.
+   - Auto-decide technical/formatting fixes; surface only genuine **business trade-offs or default thresholds** (with recommended defaults) for user sign-off.
+   - **Completion criterion:** Every `Must` module, cross-environment boundary, exception path, data retention rule, and `$symbol$` reference has been verified, and zero unapproved writes were made.
 
 ---
 
-## 四、业务全链路闭环检查单
+## Mode B: Authoring or Updating a PRD
 
-新增或评审任一核心功能时，逐一核验以下环节是否全部闭合，缺一即视为断链：
+1. **Clarify only business forks (Decision Layering)**:
+   - Surface product scope, regional rollout order, user-visible policy, pricing/quota trade-offs, and SLA targets as plain-language options with concrete pros/cons.
+   - Settle engineering decoupling, protocol mechanics, and mathematical formulations yourself or defer them to the architecture spec.
+2. **Structure the PRD** using the canonical sections below (adapt sub-sections to the domain, keeping sections 1, 5, 7, 8, and 9 mandatory):
+   1. **Scope, Version History & Symbol Tables**
+      - *In-Scope & Out-of-Scope*: State owned responsibilities, excluded adjacent domains (with pointers to their owner specs), and hard product redlines.
+      - *Owned Parameters Table*: Symbol, meaning, unit & bounds, initial/default value (for uncalibrated or tunable parameters owned by this domain).
+      - *External Reference Symbols Table*: Symbol, meaning, unit, and authoritative owner document. Reference upstream targets (e.g., latency SLOs, loudness targets, legal deadlines, memory caps) strictly via symbols—copying upstream literal numbers causes silent cross-document drift when the owner tunes them.
+   2. **Positioning, Principles & Measurable Goals**
+   3. **Actors, Roles & Privilege Guardrails** (include solo-operator live re-authentication rules and hard ceilings on AI/automation service identities, such as non-approver caps and lower per-run spend limits)
+   4. **End-to-End Scenarios** (traceable to module IDs)
+   5. **Functional Requirements** (unique IDs `<DOMAIN>-<MODULE>-<NN>`, priority `Must` vs. `Should`)
+   6. **Non-Functional Requirements** (latency/duration bounds, minimum concurrency guarantees, reproducibility, schedule-aligned availability & recovery time objective, supported clients/locales)
+   7. **Security, Isolation, Cost Controls & Data Lifecycle Table**
+   8. **Pre-Launch Acceptance Gates**
+   9. **Open Questions with Executable Defaults**
+3. **Verify before finishing**:
+   Run `node .agents/skills/prd/scripts/audit-prd.mjs <path-to-prd.md>` and fix every reported issue in one batch.
+   - **Completion criterion:** `audit-prd.mjs` exits `0`, 100% of `Must` modules and security clauses map to falsifiable acceptance gates in Section 8, and zero source file paths or code identifiers leak into prose.
 
-| 闭环环节 | 必查问题 |
+---
+
+## Core Quality Standards
+
+### 1. Boundary & Single-Responsibility Discipline
+- **Domain purity:** Describe domain concepts (*canonical post payload*, *author identifier*, *enabled regions in versioned config*) rather than source paths (`packages/...`, `apps/...`) or code structs. Track transient implementation gaps in engineering inventories, not inside the PRD.
+- **Cross-environment consistency:** Check that operational flows respect network and trust boundaries (e.g., a staging-only tool isolated from production cannot query live production admin state; read versioned config or signed attestations instead).
+
+### 2. Requirement Rigor (Paired Flows, Measurability & AI Guardrails)
+- **Pair every happy path with its failure & recovery path:** Specify behavior on malformed/oversized input, upstream timeout or error, quota/budget exhaustion mid-run, signature verification failure, key rotation overlap, duplicate submission (idempotent overwrite vs. reject), and human review missed deadlines or persistent tie-breaking.
+- **Replace vague adjectives with falsifiable bounds:** Convert words like *fast, lightweight, small sample, safety margin, prominent warning, business hours, several* into parameterized symbols with units, explicit required UI fields, or exact zero-tolerance counts (`= 0`, `= 100%`). Use relative phrasing (*the following modules*, *the stages below*) for mutable list counts so adding a module never invalidates prose counts.
+- **Fence non-deterministic AI & speech capabilities** with four deterministic guardrails:
+  1. *Semantic & permission boundary*: What the model may emit (e.g., ordering, enum tags) vs. what it must never rewrite.
+  2. *Verification & fault attribution*: Deterministic fallback on validation failure, plus clear separation between **system-under-test failure** (`Failed`) and **evaluator/ASR/judge infrastructure failure** (`Incomplete` after retry)—so vendor flakiness is never misdiagnosed as product corruption.
+  3. *Anti-self-grading evaluation*: Prefer heterogeneous judge models (different family/vendor from the generator), pin judge prompt versions, and aggregate $K$ repeats by worst-case outcome.
+  4. *Split cost ledgers & tiered circuit breakers*: Enforce per-run, agent-run, per-suite, and daily spend caps. Strictly separate **Single-Pass Production Cost** (used for unit economics and pricing calibration) from **Evaluation Overhead Cost** (ASR back-checks, judge LLM calls, extra $K-1$ repeat runs) so test instrumentation never inflates production cost estimates.
+
+### 3. Six-Stage Business Closure Matrix
+Verify every core feature closes all stages below; any missing stage is a broken loop:
+
+| Stage | Closure Question |
 | :--- | :--- |
-| **触发** | 由哪个角色、在什么前置状态与权限下发起？不满足前置条件时如何拦截？ |
-| **处理与降级** | 正常状态如何流转？依赖的外部服务、网络或并发竞争失败时如何原子回退或止损？ |
-| **用户可见** | 发起方看到的实时状态、错误提示与后续可执行动作是什么？是否严守隐私与防虚荣指标红线？ |
-| **运营可观测与可干预** | 异常或超期时谁收到告警（告警通道自身失败如何兜底）？内部人员能否精准定位、限时止血、补偿并留存只追加脱敏审计？ |
-| **质量可验证** | 对应哪条上线前验收门禁？场景样本是否 100% 覆盖规则表全部分支且配齐「必定失败」的反例样本？上游依赖未就绪时是否严禁空跑伪造绿灯？ |
-| **数据归宿** | 产生的每类数据（业务记录、中间产物、被报告引用的证据、导入文件、审计日志、本机敏感配置）存放在哪里、保留多久、到期或注销时如何物理清除、哪些受法定留存豁免？ |
+| **Trigger** | Which role initiates it, under what preconditions, and how are unauthorized or invalid triggers rejected upfront? |
+| **Processing & Degradation** | How does state transition normally, and how does the system atomically roll back, fail over, or shed load when dependencies fail? (e.g., atomic swap only after a full batch succeeds.) |
+| **User-Visible Outcome** | What exact state, error reason, and next action does the actor see, while respecting privacy and anti-vanity-metric redlines? |
+| **Operational Control** | Who is alerted on breach or SLA expiry (including local fallback banners if the alert channel itself fails), and how do operators inspect, stop bleeding, compensate, and record append-only scrubbed audits? |
+| **Automated Verification** | Which pre-launch gate verifies it, do scenario fixtures cover 100% of rule branches alongside **must-fail canaries**, and are unready upstream dependencies marked `Incomplete` rather than silently skipped? |
+| **Data Lifecycle** | For **every** artifact produced (records, intermediate files, report-referenced evidence, imports, audits, recordings, local secrets), what is its retention symbol, how is evidence kept alive as long as the report citing it, and how is it physically purged at expiry or account erasure? |
 
----
-
-## 五、「待确认项」管理规范
-
-- 所有尚未最终拍板的业务阈值、外部协作方式或合规口径统一收入文末「待确认项」表，包含列：**编号、待确认事项、影响范围、未决前的默认**。
-- **强制提供可执行默认值**：「未决前的默认」必须给出明确、可量化的默认取值或执行规则（禁止在默认列继续写「待定」或「由某人确定」），确保研发与验收在拍板前零阻塞推进，拍板后仅更新配置与本表而不改动需求结构。
-
----
-
-## 六、落盘收尾自检步骤（必执行）
-
-每次完成 PRD 编写或修订后，必须在收尾轮次执行以下核验：
-1. **符号双向闭合校验**：运行脚本提取正文全部自定义参数符号，确认 100% 在卷首符号说明表中已有定义，且无冗余未引用符号。
-2. **违禁模糊词与硬编码扫描**：检索全文，确认无主观模糊词、无散落正文的外部硬抄数值、无可变数量硬编码、无泄漏的具体源码路径与代码结构名。
-3. **必须项验收全覆盖核对**：逐一核对功能章节所有级别为「必须」的模块与安全条款，确认在「上线前验收门禁」章节均有对应的可量化判准（`= 0` 或 `= 100%` 或参数化阈值）。
+### 4. Symbol Closure & Executable Defaults
+- **Bidirectional symbol closure:** Every custom symbol in the body must appear in Section 1's symbol tables, and every symbol defined in Section 1.3 must be referenced in the body (no orphan definitions).
+- **Executable defaults in Open Questions:** Every row in the Open Questions table (`ID | Question | Impact | Default Before Resolution`) must state a concrete, runnable numeric or policy default—never leave the default column as `TBD` or *"to be decided by X"*. Teams build and test against the default; resolution updates config and the table without restructuring requirements.
