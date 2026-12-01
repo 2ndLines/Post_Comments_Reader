@@ -86,6 +86,46 @@ function hasValidHostRefereeToken(worktreeRoot) {
   }
 }
 
+const PROTECTED_PREFIXES = [
+  'contracts/',
+  'scripts/harness/',
+  '.githooks/',
+  '.claude/rules/harness/'
+];
+
+const PROTECTED_EXACT = new Set([
+  'scripts/lint-redlines.mjs',
+  'scripts/verify-test-guardrails.mjs',
+  'scripts/guardrails/baseline.json',
+  'scripts/run-worktree-fast-gate.mjs',
+  'scripts/verify-api-route-alignment.mjs',
+  'scripts/verify-worktree-deliverable.mjs',
+  'scripts/claude-code-hook.mjs',
+  'scripts/referee-unlock-token.mjs',
+  '.claude/settings.json',
+  '.agents/hooks.json',
+  'AGENTS.md',
+  'CLAUDE.md',
+  'biome.json',
+  'ios/.swiftlint.yml'
+]);
+
+function isProtectedRefereePath(relPath) {
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (PROTECTED_EXACT.has(norm)) return true;
+  return PROTECTED_PREFIXES.some((prefix) => norm === prefix.slice(0, -1) || norm.startsWith(prefix));
+}
+
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+const PROTECTED_SHELL_ENTRIES = [
+  ...PROTECTED_PREFIXES.map((p) => `${escapeRegex(p)}[^\\s"'&|;]*`),
+  ...[...PROTECTED_EXACT].map((p) => `${escapeRegex(p)}(?![A-Za-z0-9_./-])`)
+].join('|');
+const PROTECTED_TARGET = String.raw`["']?(?:\.\/)?(?:${PROTECTED_SHELL_ENTRIES})["']?`;
+
 function stripNonShellHeredocs(cmd) {
   const lines = cmd.split('\n');
   const out = [];
@@ -145,7 +185,10 @@ let payload;
 try {
   payload = JSON.parse(rawInput);
 } catch {
-  emit('allow');
+  emit('deny', 'Harness Policy: Malformed hook payload (fail-closed).');
+}
+if (!payload || typeof payload !== 'object') {
+  emit('deny', 'Harness Policy: Invalid hook payload structure (fail-closed).');
 }
 
 const toolName = (payload?.toolCall?.name ?? '').toLowerCase();
@@ -191,23 +234,51 @@ if (toolName === 'run_command') {
     emit('deny', 'Harness Security: Agents cannot self-grant PCR_ALLOW_REFEREE_EDIT in shell commands.');
   }
 
-  const forgeUnlockTokenRe =
-    /(?:\bunlock-referee\b|referee-unlock-token\.mjs\s+issue\b|\.referee_unlock_token\.json|\.pcr_referee_hmac_key)/;
-  if (forgeUnlockTokenRe.test(shellSurface)) {
+  const makeUnlockRe = new RegExp(
+    `${CMD_START}(?:env\\s+|command\\s+)?make\\b[^\\n;&|]*\\bunlock-referee\\b`,
+    'm'
+  );
+  const mintScriptRe = new RegExp(
+    `${CMD_START}(?:env\\s+|command\\s+)?(?:node|tsx|bun)\\b[^\\n;&|]*referee-unlock-token\\.mjs[^\\n;&|]*\\bissue\\b`,
+    'm'
+  );
+  const TOKEN_OR_KEY_TARGET = String.raw`["']?[^\s"'&|;]*(?:\.referee_unlock_token\.json|\.pcr_referee_hmac_key)["']?`;
+  const KEY_ONLY_TARGET = String.raw`["']?[^\s"'&|;]*\.pcr_referee_hmac_key["']?`;
+  const tokenOrKeyWriteRe = new RegExp(
+    String.raw`(?:>{1,2}\|?\s*${TOKEN_OR_KEY_TARGET}|\btee\b(?:\s+-[a-zA-Z]+)*\s+${TOKEN_OR_KEY_TARGET}|(?:sed|perl)\s+-[a-zA-Z]*i[^\n;&|]*\s${TOKEN_OR_KEY_TARGET}|${CMD_START}(?:env\s+|command\s+)?(?:cp|mv|rm|unlink|touch|truncate|chmod|ln|dd|install)\b[^\n;&|]*\s${TOKEN_OR_KEY_TARGET})`,
+    'm'
+  );
+  const readHmacKeyRe = new RegExp(
+    `${CMD_START}(?:env\\s+|command\\s+)?(?:cat|head|tail|less|more|base64|xxd|hexdump|od|strings)\\b[^\\n;&|]*\\s${KEY_ONLY_TARGET}`,
+    'm'
+  );
+  if (
+    makeUnlockRe.test(shellSurface) ||
+    mintScriptRe.test(shellSurface) ||
+    tokenOrKeyWriteRe.test(shellSurface) ||
+    readHmacKeyRe.test(shellSurface)
+  ) {
     emit(
       'deny',
-      'Harness Security: Agents cannot mint or modify referee unlock tokens; ask the user to run "make unlock-referee" in their host terminal.'
+      'Harness Security: Agents cannot mint, modify, or read referee unlock tokens/HMAC keys; ask the user to run "make unlock-referee" in their host terminal.'
     );
   }
 
-  // Only the write TARGET counts: a `>` earlier on the line (e.g. `2>&1; node scripts/lint-redlines.mjs`)
-  // must not block read-only commands. sed -i is scoped to its own command segment.
-  const PROTECTED = String.raw`["']?(?:\.\/)?(?:contracts\/|scripts\/harness\/|scripts\/lint-redlines\.mjs)`;
+  // Only actual write/modify destinations count so read-only grep/ls/cat/diff commands stay allowed.
   const refereeWriteRe = new RegExp(
-    String.raw`(?:>{1,2}\|?\s*${PROTECTED}|\btee\b(?:\s+-[a-zA-Z]+)*\s+${PROTECTED}|\bsed\s+-i[^\n;&|]*\s${PROTECTED})`
+    String.raw`(?:>{1,2}\|?\s*${PROTECTED_TARGET}|\btee\b(?:\s+-[a-zA-Z]+)*\s+${PROTECTED_TARGET}|(?:sed|perl)\s+-[a-zA-Z]*i[^\n;&|]*\s${PROTECTED_TARGET}|${CMD_START}(?:env\s+|command\s+)?(?:rm|unlink|truncate|touch|chmod)\b[^\n;&|]*\s${PROTECTED_TARGET}|${CMD_START}(?:env\s+|command\s+)?(?:cp|mv|install|ln)\b[^\n;&|]*\s${PROTECTED_TARGET}\s*(?:$|[;&|])|${CMD_START}(?:env\s+|command\s+)?git\b(?:\s+-[Cc]\s+\S+)*\s+(?:checkout|restore)\b[^\n;&|]*\s${PROTECTED_TARGET})`,
+    'm'
   );
   if (refereeWriteRe.test(shellSurface)) {
-    emit('deny', 'Harness Referee Lock: Shell modification of frozen contracts or gate scripts is prohibited.');
+    emit('deny', 'Harness Referee Lock: Shell modification of frozen contracts, hooks, rules, or gate scripts is prohibited.');
+  }
+
+  const anyPushRe = new RegExp(
+    `${CMD_START}(?:env\\s+|command\\s+)?git\\b(?:\\s+-[Cc]\\s+\\S+)*\\s+push\\b`,
+    'm'
+  );
+  if (process.env.PCR_UNATTENDED === '1' && anyPushRe.test(shellSurface)) {
+    emit('deny', 'Harness Policy: git push is strictly prohibited in unattended mode.');
   }
 
   const forcePushRe = new RegExp(
@@ -251,11 +322,7 @@ if (toolName === 'write_file' || toolName === 'edit_file') {
     process.env.PCR_ALLOW_REFEREE_EDIT === '1' || hasValidHostRefereeToken(WORKTREE_ROOT);
 
   if (!isRefereeUnlocked) {
-    const isRefereePath =
-      effectiveRel.startsWith('contracts/') ||
-      effectiveRel.startsWith('scripts/harness/') ||
-      effectiveRel === 'scripts/lint-redlines.mjs';
-    if (isRefereePath) {
+    if (isProtectedRefereePath(effectiveRel)) {
       emit(
         'deny',
         `Harness Referee Lock: "${effectiveRel}" is write-locked by default. Ask the user to run "make unlock-referee TTL_MIN=10" in their host terminal.`

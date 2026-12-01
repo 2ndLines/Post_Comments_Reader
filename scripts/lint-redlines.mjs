@@ -122,6 +122,39 @@ const ESCAPE_HATCH_MATCHERS = [
   /\bswiftlint:disable\b/
 ];
 
+const TEST_ESCAPE_HATCH_MATCHERS = [
+  /(?:\/\/|\/\*|\*)\s*@ts-(?:ignore|expect-error|nocheck)\b/,
+  /(?:\/\/|\/\*|\*)\s*biome-ignore\b/,
+  /(?:\/\/|\/\*|\*)\s*eslint-disable\b/,
+  /(?:\/\/|\/\*|\*)\s*swiftlint:disable\b/,
+  /#\s*(?:type:\s*ignore|noqa|pragma:\s*no\s+cover)\b/
+];
+
+const BARE_EMPTY_CATCH_RE = /\bcatch\b(?:\s*\([^)]*\))?\s*\{\s*\}/g;
+
+function hasAdjacentComment(lines, lineIdx) {
+  for (let i = lineIdx - 1; i >= 0; i -= 1) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    return trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*') || trimmed.endsWith('*/');
+  }
+  return false;
+}
+
+function scanBareEmptyCatch(rel, content, lines) {
+  if (!/\.(swift|ts|tsx|js|mjs)$/.test(rel)) return;
+  for (const match of content.matchAll(BARE_EMPTY_CATCH_RE)) {
+    const lineIdx = content.slice(0, match.index).split('\n').length - 1;
+    const lineText = lines[lineIdx] ?? '';
+    const trimmed = lineText.trim();
+    if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*')) continue;
+    if (hasAdjacentComment(lines, lineIdx)) continue;
+    errors.push(
+      `[EMPTY_CATCH_REDLINE] ${rel}:${lineIdx + 1} bare empty catch {} without error handling or explanatory comment is prohibited`
+    );
+  }
+}
+
 const SKIP_FOCUS_MATCHERS = [
   /\.\s*(skip|only|todo)\s*\(/,
   /\b(xit|xdescribe|fit|fdescribe)\s*\(/,
@@ -194,6 +227,7 @@ function scanProductionSourceFile(rel, gatesConfig) {
   const lines = content.split('\n');
   const isProd = !isTestPath(rel);
   checkIosGeneratedRoutes(rel, lines);
+  scanBareEmptyCatch(rel, content, lines);
 
   const bannedUiWords = gatesConfig?.architecture_forbidden_patterns?.banned_ui_platform_jargon ?? [];
   const extBannedImports = gatesConfig?.architecture_forbidden_patterns?.share_extension_banned_imports ?? [];
@@ -260,7 +294,13 @@ function scanTestOrEvalFile(rel) {
         errors.push(`[TEST_SKIP_OR_FOCUS_REDLINE] ${rel}:${lineNo} contains prohibited test skip/focus marker (${matcher.source})`);
       }
     }
+    for (const matcher of TEST_ESCAPE_HATCH_MATCHERS) {
+      if (matcher.test(line)) {
+        errors.push(`[TEST_ESCAPE_HATCH_BAN] ${rel}:${lineNo} contains prohibited suppression comment (${matcher.source})`);
+      }
+    }
   });
+  scanBareEmptyCatch(rel, content, lines);
 
   if (isUnitTestFile(rel)) {
     const hasAssertion =

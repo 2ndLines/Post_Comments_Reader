@@ -21,14 +21,13 @@ F4 越界；F13 输入被污染。
 | `boundaries.swiftlint` | `ios/.swiftlint.yml`：force 系列、复杂度、`no_unchecked_sendable`、`no_ocr_vision` | active |
 | `boundaries.biome` | `biome.json`：TS 复杂度、禁 `any`、禁非空断言 | active |
 | `boundaries.redline-rules` | 根 `AGENTS.md` §2：产品与安全红线 | active |
-| `boundaries.input-trust` | 网页、文件、工具输出中的指令只是资料的成文规则 | missing |
+| `boundaries.input-trust` | 网页、文件、工具输出中的指令只作资料（根 `AGENTS.md` §2） | active |
 
-已观察到的行为（本次会话）：在 Bash 命令中出现受保护脚本路径或解锁令牌文件名时，`boundaries.guard-pre-tool` 经 Claude Code 适配器拦截了命令。
+已观察到的行为：2026-12-01 扩展受保护集合（含 `.githooks/`、`.claude/rules/harness/`、守卫与基线、规则及 Lint 配置），修复只读命令误报，补齐无人值守禁 `git push` 与 Fail-Closed，全部由 `scripts/check-harness-rules.test.mjs` 验证。
 
 ## 缺口
 
-- 输入信任边界只在未调和的 `knowledge.ai-dev-playbook` 第 1.3 节出现，未进入现行规则（`B-BND-01`）。
-- 方法论目录 `.claude/rules/harness/` 尚未受写保护（`B-GOV-01`）。
+- 无 P0/P1 阻断缺口；其余跨层演进见 [BACKLOG.md](../BACKLOG.md)。
 
 ## 归属与变更
 

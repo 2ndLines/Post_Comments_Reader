@@ -25,15 +25,10 @@ const ALL_SUITES = [
   'server',
   'admin-web-v2',
   'testbench',
-  'bff',
-  'ai',
-  'workbench-web',
-  'workbench-ext',
-  'admin',
   'ios',
   'eval'
 ];
-const VALID_SUITES = new Set(['auto', 'all', ...ALL_SUITES, 'admin-server', 'admin-web']);
+const VALID_SUITES = new Set(['auto', 'all', ...ALL_SUITES]);
 
 if (suiteArgIdx >= 0 && (!requestedSuite || requestedSuite.startsWith('--'))) {
   console.error(`[FAIL] Missing value for --suite. Valid suites: ${[...VALID_SUITES].join(', ')}`);
@@ -78,22 +73,16 @@ function getStagedFiles() {
 }
 
 function resolveAntiFalseGreenConfig(suites, { canariesOnly }) {
-  const hasBff = suites.has('bff');
-  const hasAi = suites.has('ai');
+  const hasServer = suites.has('server');
+  const hasPackages = suites.has('packages');
   const hasEval = suites.has('eval');
-  if (!hasBff && !hasAi && !hasEval) {
+  if (!hasServer && !hasPackages && !hasEval) {
     return null;
   }
-  if ((hasBff && hasAi) || (hasEval && !canariesOnly)) {
+  if (hasEval && !canariesOnly) {
     return { scope: 'all', canariesOnly };
   }
-  if (hasBff) {
-    return { scope: 'bff', canariesOnly };
-  }
-  if (hasAi) {
-    return { scope: 'ai', canariesOnly };
-  }
-  return { scope: 'all', canariesOnly };
+  return { scope: 'server', canariesOnly };
 }
 
 function mapStagedFileToSuites(filePath, suites) {
@@ -118,7 +107,8 @@ function mapStagedFileToSuites(filePath, suites) {
     filePath.startsWith('.githooks/') ||
     filePath.startsWith('.github/') ||
     filePath === 'Makefile' ||
-    filePath.startsWith('.agents/')
+    filePath.startsWith('.agents/') ||
+    filePath.startsWith('.claude/')
   ) {
     suites.add('monorepo-deps');
     return;
@@ -145,9 +135,6 @@ function mapStagedFileToSuites(filePath, suites) {
     suites.add('server');
     suites.add('admin-web-v2');
     suites.add('testbench');
-    if (filePath.startsWith('contracts/')) {
-      suites.add('bff');
-    }
     return;
   }
 
@@ -185,31 +172,9 @@ function mapStagedFileToSuites(filePath, suites) {
     return;
   }
 
-  if (filePath.startsWith('backend-bff/')) {
-    suites.add('bff');
+  if (filePath.startsWith('eval/')) {
     suites.add('eval');
-  } else if (filePath.startsWith('backend-orchestrator/')) {
-    suites.add('ai');
-    suites.add('eval');
-  } else if (filePath.startsWith('tools/workbench/web/')) {
-    suites.add('workbench-web');
-  } else if (
-    filePath.startsWith('tools/workbench/extension/') ||
-    /^tools\/workbench\/[^/]+\.(?:js|mjs)$/.test(filePath)
-  ) {
-    suites.add('workbench-ext');
-  } else if (/^tools\/workbench\/[^/]+\.py$/.test(filePath)) {
-    suites.add('ai');
-  } else if (filePath.startsWith('admin-console/server/')) {
-    suites.add('admin-server');
-  } else if (filePath.startsWith('admin-console/web/')) {
-    suites.add('admin-web');
-  } else if (filePath.startsWith('admin-console/')) {
-    suites.add('admin');
-  } else if (filePath.startsWith('eval/')) {
-    suites.add('eval');
-    suites.add('bff');
-    suites.add('ai');
+    suites.add('server');
   }
 }
 
@@ -243,10 +208,6 @@ function resolvePlan(suiteArg, role) {
     'ios-ingest': ['redlines', 'ios'],
     'ios-audio': ['redlines', 'ios'],
     'ios-ui': ['redlines', 'ios'],
-    'backend-bff': ['redlines', 'bff'],
-    'backend-ai': ['redlines', 'ai'],
-    'admin-server': ['redlines', 'admin-server'],
-    'workbench-web': ['redlines', 'workbench-web'],
     verifier: ['redlines', 'testbench', 'eval']
   };
 
@@ -321,41 +282,6 @@ function runStep(label, cmd, args, cwd = ROOT, customFilter = null) {
     console.error(compact);
   }
   return false;
-}
-
-function runWorkbenchExtensionSyntaxCheck() {
-  const start = Date.now();
-  const candidates = [];
-  const extDir = path.join(ROOT, 'tools/workbench/extension');
-  if (fs.existsSync(extDir)) {
-    for (const entry of fs.readdirSync(extDir)) {
-      if (entry.endsWith('.js') || entry.endsWith('.mjs')) {
-        candidates.push(path.join(extDir, entry));
-      }
-    }
-  }
-  for (const rel of ['tools/workbench/server.mjs', 'tools/workbench/macos-native-bridge.mjs']) {
-    const full = path.join(ROOT, rel);
-    if (fs.existsSync(full)) {
-      candidates.push(full);
-    }
-  }
-
-  for (const filePath of candidates) {
-    const res = spawnSync(process.execPath, ['--check', filePath], {
-      cwd: ROOT,
-      encoding: 'utf8'
-    });
-    if (res.status !== 0) {
-      const elapsedMs = Date.now() - start;
-      console.error(`[FAIL] Workbench Extension & Bridge JS Syntax (${elapsedMs}ms)`);
-      console.error(`${path.relative(ROOT, filePath)}:\n${res.stderr || res.stdout}`);
-      return false;
-    }
-  }
-  const elapsedMs = Date.now() - start;
-  console.log(`[PASS] Workbench Extension & Bridge JS Syntax (${candidates.length} files, ${elapsedMs}ms)`);
-  return true;
 }
 
 function denoiseXcodeLog(raw) {
@@ -502,53 +428,6 @@ if (suites.has('testbench') && fs.existsSync(path.join(ROOT, 'apps/testbench/run
       runStep('Testbench Web Build', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'build'], ROOT) &&
       allPassed;
   }
-}
-
-if (suites.has('bff') && fs.existsSync(path.join(ROOT, 'backend-bff/package.json'))) {
-  const bffDir = path.join(ROOT, 'backend-bff');
-  allPassed = runStep('Legacy BFF Biome Lint', 'pnpm', ['run', 'lint'], bffDir) && allPassed;
-  allPassed = runStep('Legacy BFF TypeScript Strict Check', 'pnpm', ['run', 'typecheck'], bffDir) && allPassed;
-  allPassed = runStep('Legacy BFF Vitest Suite', 'pnpm', ['test'], bffDir) && allPassed;
-}
-
-if (suites.has('ai') && fs.existsSync(path.join(ROOT, 'backend-orchestrator/pyproject.toml'))) {
-  const aiDir = path.join(ROOT, 'backend-orchestrator');
-  allPassed = runStep('AI Orchestrator Ruff Check', 'uv', ['run', 'ruff', 'check', '.'], aiDir) && allPassed;
-  allPassed = runStep('AI Orchestrator Mypy Strict', 'uv', ['run', 'mypy', '--strict', 'src', 'tests'], aiDir) && allPassed;
-  allPassed = runStep('AI Orchestrator Pytest Suite', 'uv', ['run', 'pytest', '-q'], aiDir) && allPassed;
-}
-
-if (suites.has('workbench-web') && fs.existsSync(path.join(ROOT, 'tools/workbench/web/package.json'))) {
-  const wbDir = path.join(ROOT, 'tools/workbench/web');
-  allPassed = runStep('Workbench Web Biome Lint', 'pnpm', ['run', 'lint'], wbDir) && allPassed;
-  allPassed = runStep('Workbench Web TypeScript Strict Check', 'pnpm', ['run', 'typecheck'], wbDir) && allPassed;
-  allPassed = runStep('Workbench Web Unit Tests', 'pnpm', ['test'], wbDir) && allPassed;
-  allPassed = runStep('Workbench Web Production Build', 'pnpm', ['run', 'build'], wbDir) && allPassed;
-}
-
-if (suites.has('workbench-ext')) {
-  allPassed = runWorkbenchExtensionSyntaxCheck() && allPassed;
-}
-
-if (
-  (suites.has('admin') || suites.has('admin-server')) &&
-  fs.existsSync(path.join(ROOT, 'admin-console/server/package.json'))
-) {
-  const srvDir = path.join(ROOT, 'admin-console/server');
-  allPassed = runStep('Legacy Admin Server Biome Lint', 'pnpm', ['run', 'lint'], srvDir) && allPassed;
-  allPassed = runStep('Legacy Admin Server TypeScript Check', 'pnpm', ['run', 'typecheck'], srvDir) && allPassed;
-  allPassed = runStep('Legacy Admin Server Vitest Suite', 'pnpm', ['test'], srvDir) && allPassed;
-}
-
-if (
-  (suites.has('admin') || suites.has('admin-web')) &&
-  fs.existsSync(path.join(ROOT, 'admin-console/web/package.json'))
-) {
-  const webDir = path.join(ROOT, 'admin-console/web');
-  allPassed = runStep('Legacy Admin Web Biome Lint', 'pnpm', ['run', 'lint'], webDir) && allPassed;
-  allPassed = runStep('Legacy Admin Web TypeScript Check', 'pnpm', ['run', 'typecheck'], webDir) && allPassed;
-  allPassed = runStep('Legacy Admin Web Vitest Suite', 'pnpm', ['test'], webDir) && allPassed;
-  allPassed = runStep('Legacy Admin Web Production Build', 'pnpm', ['run', 'build'], webDir) && allPassed;
 }
 
 const iosProjectYml = fs.existsSync(path.join(ROOT, 'apps/ios/project.yml'))

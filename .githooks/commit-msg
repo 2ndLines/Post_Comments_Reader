@@ -26,8 +26,23 @@ HIGH_RISK='^(apps/server/src/modules/quota/|apps/server/src/platform/db/|apps/se
 CHANGED="$(git diff --cached --name-only --diff-filter=ACMR | grep -E "$HIGH_RISK" || true)"
 [ -z "$CHANGED" ] && exit 0
 
-if grep -Eq '^Mutation-Proof: .{8,}' "$MSG_FILE"; then
-  exit 0
+PROOF_LINE="$(grep -E '^Mutation-Proof: ' "$MSG_FILE" | head -n 1 || true)"
+if [ -n "$PROOF_LINE" ]; then
+  PROOF_VAL="${PROOF_LINE#Mutation-Proof: }"
+  # n/a is allowed only with a concrete parenthesized reason (>= 10 chars inside parens).
+  if printf '%s\n' "$PROOF_VAL" | grep -Eiq '^n/a[[:space:]]*\(.{10,}\)'; then
+    exit 0
+  fi
+  # Concrete mutation proof must be specific (>= 12 chars) and cite an observable failure/test signal.
+  if [ "${#PROOF_VAL}" -ge 12 ] && printf '%s\n' "$PROOF_VAL" | grep -Eiq '(->|→|\bfail|失败|\breject|\b401\b|\b403\b|\btest\b|\.test\.|Tests\.swift|\bcase\b|用例|\bcanary\b)'; then
+    exit 0
+  fi
+  echo "[Harness commit-msg] Mutation-Proof trailer is too vague: $PROOF_LINE" >&2
+  echo "Name the removed guard and failing test/case, e.g.:" >&2
+  echo "    Mutation-Proof: drop FOR UPDATE in lockQuotaBalance -> 3 postgres contract cases fail" >&2
+  echo "or for non-behavioural edits (rename/comment only), explain inside parentheses (>= 10 chars):" >&2
+  echo "    Mutation-Proof: n/a (rename internal helper only, no guard behaviour changed)" >&2
+  exit 1
 fi
 
 echo "[Harness commit-msg] High-risk guard code changed:" >&2
@@ -35,5 +50,5 @@ echo "$CHANGED" | sed 's/^/    /' >&2
 echo "Add a trailer naming the mutation that makes a test fail, e.g." >&2
 echo "    Mutation-Proof: drop FOR UPDATE in lockQuotaBalance -> 3 postgres contract cases fail" >&2
 echo "or explain why none applies:" >&2
-echo "    Mutation-Proof: n/a (rename only, no guard behaviour changed)" >&2
+echo "    Mutation-Proof: n/a (rename internal helper only, no guard behaviour changed)" >&2
 exit 1

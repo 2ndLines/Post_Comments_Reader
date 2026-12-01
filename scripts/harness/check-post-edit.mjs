@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { extractReasonCodes, recordGateEvent } from './gate-telemetry.mjs';
 
 const SCRIPT_REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -30,6 +31,8 @@ for await (const chunk of process.stdin) {
   rawInput += chunk;
 }
 
+let exitCode = 0;
+
 try {
   const payload = rawInput.trim() ? JSON.parse(rawInput) : null;
   const targetRaw = payload?.toolCall?.args?.Path;
@@ -41,15 +44,29 @@ try {
       const scannerPath = fs.existsSync(path.join(worktreeRoot, 'scripts/lint-redlines.mjs'))
         ? path.join(worktreeRoot, 'scripts/lint-redlines.mjs')
         : path.join(SCRIPT_REPO_ROOT, 'scripts/lint-redlines.mjs');
-      spawnSync(process.execPath, [scannerPath, '--files', relPath], {
+      const res = spawnSync(process.execPath, [scannerPath, '--files', relPath], {
         cwd: worktreeRoot,
         encoding: 'utf8',
         timeout: 2500
       });
+      if (res.status !== 0 && res.status !== null) {
+        const combined = `${res.stdout ?? ''}\n${res.stderr ?? ''}`.trim();
+        const tail = combined.split('\n').slice(-20).join('\n');
+        recordGateEvent({
+          source: 'guard',
+          gate: 'post-edit',
+          status: 'fail',
+          exit: res.status,
+          reason_codes: extractReasonCodes(combined)
+        });
+        process.stderr.write(`Redline violation in ${relPath} (fix before continuing):\n${tail}\n`);
+        exitCode = 2;
+      }
     }
   }
 } catch {
-  // Never fail PostToolUse transport contract
+  // Never fail PostToolUse transport contract on malformed input
 }
 
 process.stdout.write('{}\n');
+process.exit(exitCode);

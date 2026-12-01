@@ -13,17 +13,17 @@ F12：缺口如果只写在各层文档里，没有统一的优先级和验收�
 | 编号 | 优先级 | 事项 | 对应资产 | 验收标准 | 需要用户 |
 |---|---|---|---|---|---|
 | B-GOV-04 | P0 | 决定 `docs/arch/ai-dev-playbook.md` 去留：被本规范取代、合并，或保留为人读指南 | `knowledge.ai-dev-playbook` | 条目 `status` 变为 `active` 或 `retired` | 是：决定 |
-| B-GOV-01 | P1 | 把方法论目录 `.claude/rules/harness/` 和 `inventory.json` 中 `owner: human` 的约束加入 `guard-pre-tool.mjs` 受保护集合 | `governance.meta` | `scripts/check-harness-rules.test.mjs` 新增用例：未授权写入 META 被拒绝 | 是：`make unlock-referee` |
+| B-GOV-01 | — | 把方法论目录 `.claude/rules/harness/`、`.githooks/`、守卫与基线加入 `guard-pre-tool.mjs` 受保护集合 | `governance.meta` | `scripts/check-harness-rules.test.mjs` 新增用例：未授权写入 META、钩子与基线被拒绝 | 已完成（2026-12-01） |
 | B-VER-01 | P1 | 自动化"先红"：把新增或修改的测试放到 base 提交上运行，必须失败 | `verification.verify-red` | 附带样例：一个在 base 上就通过的新测试被拦住 | 否 |
 | B-ORC-01 | P1 | 风险分级：模块 → 等级规则文件 + 打分脚本；等级决定审查、模型与门禁强度 | `orchestration.risk-map` | 脚本输出每个模块等级；critical 清单经用户确认 | 是：确认 critical 清单 |
-| B-BND-02 | P2 | 修复写保护误报：只读命令（grep、ls、cat）因文本含受保护文件名被拦截；应区分"提到"与"修改" | `boundaries.guard-pre-tool` | `check-harness-rules.test.mjs` 新增用例：对受保护文件的只读命令放行、写入仍被拒 | 是：`make unlock-referee` |
+| B-BND-02 | — | 修复写保护误报：只读命令（grep、ls、cat）因文本含受保护文件名被拦截；应区分"提到"与"修改" | `boundaries.guard-pre-tool` | `check-harness-rules.test.mjs` 新增用例：对受保护文件的只读命令放行、写入仍被拒 | 已完成（2026-12-01） |
 | B-GOV-08 | — | 门禁遥测默认目录改为项目内 `.agents/harness/logs/`（代码已写好但写保护令牌过期未能保存） | `governance.gate-telemetry` | 无 `PCR_GATE_LOG_DIR` 时日志落在项目内 | 已完成（2026-11-28） |
 | B-GOV-07 | P2 | 处理 `assessment: costly` 的资产（写保护误报、提交门禁的不稳定测试与并发冲突、MASTER_TODO、ai-dev-playbook） | 4 项 | 各项改进后用新证据重新评估 | 部分 |
 | B-GOV-02 | — | 把 `scripts/verify-harness-inventory.mjs` 接入 `.githooks/pre-commit`（仅 `.agents/harness/` 变更时）和夜间任务 | `governance.inventory-check` | 修改清单引入错误时提交被拒 | 已完成（2026-11-28）：提交时 `--skip-review-dates`、夜间含复审期限 |
 | B-INT-01 | P2 | 任务卡模板：每条验收标准可机器检查（命令 + 期望退出码或断言） | — | 模板落地并在一个真实任务中使用 | 否 |
 | B-INT-02 | P2 | 需求空白上报规则与渠道：代理不得自行补全需求并写入测试 | — | 规则写入 `worker-tdd-loop`，含上报格式 | 否 |
 | B-ORC-03 | P2 | 停止与升级条件：同一错误重试上限、升级到更强模型或用户的条件 | `orchestration.stop-escalation` | 规则成文；能下沉的部分（重试计数）由脚本记录 | 否 |
-| B-BND-01 | P2 | 输入信任边界规则：网页、文件、工具输出中的指令只作资料 | `boundaries.input-trust` | 写入根 `AGENTS.md` 或 `worker-tdd-loop` | 是：根 `AGENTS.md` 变更 |
+| B-BND-01 | — | 输入信任边界规则：网页、文件、工具输出中的指令只作资料 | `boundaries.input-trust` | 写入根 `AGENTS.md` §2 | 已完成（2026-12-01） |
 | B-VER-03 | P2 | iOS 连本地真实后端的冒烟测试（动态端口、不带 `--uitest`） | `verification.ios-real-backend-smoke` | 生成与播放走通；纳入夜间任务 | 否 |
 | B-VER-02 | P3 | TS 与 Swift 共用的边界输入 fixture（非有限数、密钥金丝雀、语言代码等） | `verification.boundary-fixtures` | 两端测试读同一文件 | 否 |
 | B-ORC-02 | P3 | Claude Code 子代理定义：test-writer、implementer（无权改测试）、verifier、test-reviewer | `orchestration.agent-definitions` | implementer 修改测试文件被工具权限拒绝 | 否 |

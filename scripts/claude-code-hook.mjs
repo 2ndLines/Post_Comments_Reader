@@ -21,11 +21,14 @@ const mode = process.argv[2];
 let raw = '';
 for await (const chunk of process.stdin) raw += chunk;
 
-let input;
-try {
-  input = JSON.parse(raw || '{}');
-} catch {
-  process.exit(0);
+let input = {};
+if (raw.trim()) {
+  try {
+    input = JSON.parse(raw);
+  } catch {
+    process.stderr.write('Harness Policy: Malformed Claude Code hook payload (fail-closed).\n');
+    process.exit(mode === 'pre' ? 2 : 0);
+  }
 }
 
 const toolName = String(input.tool_name ?? '');
@@ -58,14 +61,21 @@ function runPre() {
     encoding: 'utf8',
     timeout: 5_000
   });
-  let decision = { decision: 'allow' };
-  try {
-    decision = JSON.parse(String(res.stdout).trim().split('\n').pop() || '{}');
-  } catch {
-    // Unparseable guard output: fail open, the git hooks remain the hard gate.
+  if (res.error || res.status !== 0) {
+    process.stderr.write(
+      `Harness Policy: guard-pre-tool execution failed (fail-closed, status=${res.status ?? 'error'}).\n`
+    );
+    return 2;
   }
-  if (decision.decision === 'deny') {
-    process.stderr.write(`${decision.reason ?? 'Blocked by project harness guard.'}\n`);
+  let decision;
+  try {
+    decision = JSON.parse(String(res.stdout).trim().split('\n').pop() || '');
+  } catch {
+    process.stderr.write('Harness Policy: Unparseable guard-pre-tool output (fail-closed).\n');
+    return 2;
+  }
+  if (decision?.decision !== 'allow') {
+    process.stderr.write(`${decision?.reason ?? 'Blocked by project harness guard.'}\n`);
     return 2;
   }
   return 0;

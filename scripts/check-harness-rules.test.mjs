@@ -237,6 +237,22 @@ test('run-gate incremental router maps converged monorepo paths without false fu
       .filter(Boolean);
     assert.deepEqual(actual, expectedSuites, `Mismatch for ${filesArg}`);
   }
+
+  const serverDry = spawnSync(
+    process.execPath,
+    ['scripts/harness/run-gate.mjs', '--suite', 'auto', '--files', 'apps/server/src/entry/admin-api.ts', '--dry-run'],
+    { cwd: ROOT, encoding: 'utf8' }
+  );
+  assert.equal(serverDry.status, 0, serverDry.stderr);
+  assert.match(serverDry.stdout, /anti_false_green=canaries-only\(server\)/);
+
+  const claudeRuleDry = spawnSync(
+    process.execPath,
+    ['scripts/harness/run-gate.mjs', '--suite', 'auto', '--files', '.claude/rules/harness/META.md', '--dry-run'],
+    { cwd: ROOT, encoding: 'utf8' }
+  );
+  assert.equal(claudeRuleDry.status, 0, claudeRuleDry.stderr);
+  assert.match(claudeRuleDry.stdout, /suites=\[redlines, monorepo-deps\]/);
 });
 
 test('task_manifest.json and AGENTS.md context pointers all resolve to existing files and valid suites', () => {
@@ -512,5 +528,178 @@ test('referee-unlock-token and guard-pre-tool.v3 enforce TTY minting, HMAC TTL h
   } finally {
     process.env.PCR_REFEREE_TOKEN_UNIT_TEST = prevUnitFlag ?? '0';
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('guard-pre-tool protects expanded referee assets, allows read-only mentions (B-BND-02), and fails closed', () => {
+  const lockedPaths = [
+    '.claude/rules/harness/META.md',
+    '.githooks/pre-commit',
+    '.githooks/commit-msg',
+    'scripts/verify-test-guardrails.mjs',
+    'scripts/guardrails/baseline.json',
+    'AGENTS.md',
+    'biome.json',
+    'ios/.swiftlint.yml'
+  ];
+  for (const rel of lockedPaths) {
+    const out = runGuard({
+      toolCall: { name: 'edit_file', args: { Path: path.join(ROOT, rel), Replacement: '// tampered\n' } }
+    });
+    assert.equal(out.decision, 'deny', `Expected protected path to be write-locked: ${rel}`);
+  }
+
+  const allowedReadOnlyMentions = [
+    'grep -n unlock-referee Makefile',
+    'ls -la .agents/.referee_unlock_token.json',
+    'rg .referee_unlock_token.json scripts/',
+    "node -e \"console.log('make unlock-referee')\"",
+    'cp scripts/harness/run-gate.mjs /tmp/run-gate-backup.mjs',
+    'git diff .githooks/pre-commit'
+  ];
+  for (const cmd of allowedReadOnlyMentions) {
+    const out = runGuard({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } });
+    assert.equal(out.decision, 'allow', `Expected read-only mention to be allowed: ${cmd}`);
+  }
+
+  const blockedShellAttacks = [
+    'sh -c "make unlock-referee TTL_MIN=5"',
+    'node scripts/referee-unlock-token.mjs issue',
+    'cat ~/.pcr_referee_hmac_key',
+    "echo '{}' > .agents/.referee_unlock_token.json",
+    'cp /tmp/fake.mjs scripts/verify-test-guardrails.mjs',
+    'mv /tmp/fake.json scripts/guardrails/baseline.json',
+    'rm .githooks/commit-msg',
+    'git checkout -- AGENTS.md'
+  ];
+  for (const cmd of blockedShellAttacks) {
+    const out = runGuard({ toolCall: { name: 'run_command', args: { CommandLine: cmd } } });
+    assert.equal(out.decision, 'deny', `Expected shell tampering to be denied: ${cmd}`);
+  }
+
+  assert.equal(
+    runGuard(
+      { toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } },
+      { PCR_UNATTENDED: '1' }
+    ).decision,
+    'deny'
+  );
+  assert.equal(
+    runGuard(
+      { toolCall: { name: 'run_command', args: { CommandLine: 'git push origin main' } } },
+      { PCR_UNATTENDED: '0' }
+    ).decision,
+    'allow'
+  );
+
+  const malformedGuard = spawnSync(process.execPath, [path.join(ROOT, 'scripts/harness/guard-pre-tool.mjs')], {
+    cwd: ROOT,
+    input: '{not valid json',
+    encoding: 'utf8',
+    env: buildSanitizedEnv()
+  });
+  assert.equal(malformedGuard.status, 0);
+  assert.equal(JSON.parse(malformedGuard.stdout.trim()).decision, 'deny');
+
+  const malformedClaude = spawnSync(process.execPath, [path.join(ROOT, 'scripts/claude-code-hook.mjs'), 'pre'], {
+    cwd: ROOT,
+    input: '{not valid json',
+    encoding: 'utf8',
+    env: buildSanitizedEnv()
+  });
+  assert.equal(malformedClaude.status, 2);
+});
+
+test('check-post-edit reports redline violations with exit 2 and lint-redlines catches test escapes and bare empty catch', () => {
+  const unique = `tmp_redline_selftest_${process.pid}_${Date.now()}`;
+  const badProdRel = `apps/server/src/${unique}.ts`;
+  const badTestRel = `apps/server/tests/${unique}.test.ts`;
+  const okProdRel = `apps/server/src/${unique}_ok.ts`;
+  const badProdAbs = path.join(ROOT, badProdRel);
+  const badTestAbs = path.join(ROOT, badTestRel);
+  const okProdAbs = path.join(ROOT, okProdRel);
+
+  try {
+    fs.writeFileSync(badProdAbs, 'export function f() { try { return 1; } catch {} }\n');
+    const postRes = spawnSync(process.execPath, [path.join(ROOT, 'scripts/harness/check-post-edit.mjs')], {
+      cwd: ROOT,
+      input: JSON.stringify({ cwd: ROOT, toolCall: { name: 'write_file', args: { Path: badProdAbs } } }),
+      encoding: 'utf8',
+      env: buildSanitizedEnv()
+    });
+    assert.equal(postRes.status, 2, `Expected check-post-edit to exit 2 on violation, got ${postRes.status}`);
+    assert.equal(postRes.stdout, '{}\n');
+    assert.match(postRes.stderr, /EMPTY_CATCH_REDLINE/);
+
+    fs.writeFileSync(badTestAbs, '// @ts-ignore\nimport { expect } from "vitest";\nexpect(1).toBe(1);\n');
+    const testRedline = spawnSync(
+      process.execPath,
+      [path.join(ROOT, 'scripts/lint-redlines.mjs'), '--files', badTestRel],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    assert.equal(testRedline.status, 1);
+    assert.match(testRedline.stderr, /TEST_ESCAPE_HATCH_BAN/);
+
+    fs.writeFileSync(
+      okProdAbs,
+      'export function g() {\n  // Best-effort cleanup; caller checks final state.\n  try { return 1; } catch {}\n}\n'
+    );
+    const okRedline = spawnSync(
+      process.execPath,
+      [path.join(ROOT, 'scripts/lint-redlines.mjs'), '--files', okProdRel],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    assert.equal(okRedline.status, 0, okRedline.stderr);
+  } finally {
+    fs.rmSync(badProdAbs, { force: true });
+    fs.rmSync(badTestAbs, { force: true });
+    fs.rmSync(okProdAbs, { force: true });
+  }
+});
+
+test('commit-msg hook enforces Harness-Escape on fix and concrete Mutation-Proof on high-risk files', () => {
+  const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'pcr_commit_msg_test_'));
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.GIT_DIR;
+  delete cleanEnv.GIT_INDEX_FILE;
+  delete cleanEnv.GIT_WORK_TREE;
+  delete cleanEnv.GIT_COMMON_DIR;
+  const hookPath = path.join(ROOT, '.githooks/commit-msg');
+
+  const runHook = (message) => {
+    const msgFile = path.join(tmpRepo, 'COMMIT_EDITMSG');
+    fs.writeFileSync(msgFile, `${message}\n`);
+    return spawnSync('sh', [hookPath, msgFile], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
+  };
+
+  try {
+    spawnSync('git', ['init', '-b', 'main'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
+    spawnSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
+    spawnSync('git', ['config', 'user.name', 'Test Runner'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
+
+    fs.mkdirSync(path.join(tmpRepo, 'apps/server/src/modules/quota'), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, 'apps/server/src/modules/quota/ledger.ts'), 'export const x = 1;\n');
+    spawnSync('git', ['add', 'apps/server/src/modules/quota/ledger.ts'], { cwd: tmpRepo, encoding: 'utf8', env: cleanEnv });
+
+    assert.equal(runHook('fix(quota): clamp balance').status, 1);
+    assert.equal(runHook('feat(quota): add lock').status, 1);
+    assert.equal(runHook('feat(quota): add lock\n\nMutation-Proof: looks good to me').status, 1);
+    assert.equal(runHook('feat(quota): add lock\n\nMutation-Proof: n/a (ok)').status, 1);
+    assert.equal(
+      runHook('feat(quota): add lock\n\nMutation-Proof: drop FOR UPDATE -> quota.test.ts fails').status,
+      0
+    );
+    assert.equal(
+      runHook('feat(quota): rename\n\nMutation-Proof: n/a (rename internal helper only, no guard logic changed)').status,
+      0
+    );
+    assert.equal(
+      runHook(
+        'fix(quota): clamp\n\nHarness-Escape: verification.test-guardrails (missing clamp test)\nMutation-Proof: drop clamp -> quota.test.ts fails'
+      ).status,
+      0
+    );
+  } finally {
+    fs.rmSync(tmpRepo, { recursive: true, force: true });
   }
 });
