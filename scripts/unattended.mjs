@@ -7,8 +7,9 @@
  * `make unattended-*` and `make task-*` commands while delegating execution and
  * safety enforcement to the referee-protected `scripts/harness/*` engine.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,6 +24,7 @@ import { runUnattendedTask } from "./harness/unattended-runner.mjs";
 import { validateTaskCard } from "./harness/validate-task-card.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const PROGRESS_HELPER_PATH = path.join(ROOT, "scripts/lib/unattended-progress.mjs");
 const DEFAULT_QUEUE_REL = ".scratch/tasks";
 const DEFAULT_AGENT = "agy";
 const DEFAULT_AGY_MODEL = "gemini-4-neon-high";
@@ -52,11 +54,23 @@ function appendOptionalFlag(parts, flag, value) {
   }
 }
 
+function wrapCommandWithProgress(agent, rawCommand) {
+  return [
+    "node",
+    shellQuoteSingle(PROGRESS_HELPER_PATH),
+    "--wrap",
+    shellQuoteSingle(agent),
+    "--",
+    rawCommand,
+  ].join(" ");
+}
+
 export function buildExecutorCommand({
   agent = DEFAULT_AGENT,
   model = "",
   effort = "",
   prompt = buildUnattendedPrompt(),
+  progress = false,
 } = {}) {
   const normalized = String(agent || DEFAULT_AGENT)
     .trim()
@@ -67,29 +81,33 @@ export function buildExecutorCommand({
     );
   }
   const quotedPrompt = shellQuoteSingle(prompt);
+  let rawCommand = "";
   if (normalized === "agy") {
     const parts = ["agy", "--dangerously-skip-permissions"];
     appendOptionalFlag(parts, "--model", model || DEFAULT_AGY_MODEL);
     appendOptionalFlag(parts, "--effort", effort || DEFAULT_AGY_EFFORT);
+    if (progress) {
+      parts.push("--output-format", "stream-json");
+    }
     parts.push("-p", quotedPrompt);
-    return parts.join(" ");
-  }
-  if (normalized === "claude") {
+    rawCommand = parts.join(" ");
+  } else if (normalized === "claude") {
     const parts = ["claude", "-p", "--permission-mode", "bypassPermissions"];
     appendOptionalFlag(parts, "--model", model || "sonnet");
     parts.push(quotedPrompt);
-    return parts.join(" ");
-  }
-  if (normalized === "codex") {
+    rawCommand = parts.join(" ");
+  } else if (normalized === "codex") {
     const parts = ["codex", "exec", "--sandbox", "workspace-write"];
     appendOptionalFlag(parts, "-m", model);
     parts.push(quotedPrompt);
-    return parts.join(" ");
+    rawCommand = parts.join(" ");
+  } else {
+    const parts = ["gemini", "--approval-mode", "yolo"];
+    appendOptionalFlag(parts, "-m", model);
+    parts.push("-p", quotedPrompt);
+    rawCommand = parts.join(" ");
   }
-  const parts = ["gemini", "--approval-mode", "yolo"];
-  appendOptionalFlag(parts, "-m", model);
-  parts.push("-p", quotedPrompt);
-  return parts.join(" ");
+  return progress ? wrapCommandWithProgress(normalized, rawCommand) : rawCommand;
 }
 
 function splitCsv(raw) {
@@ -400,15 +418,58 @@ function runPreflightCheck(agent) {
   }
 }
 
+function startProgressSession(enabled) {
+  if (!enabled) {
+    return { stop: () => undefined };
+  }
+  const progressFile = path.join(
+    os.tmpdir(),
+    `pcr-unattended-progress-${process.pid}-${Date.now()}.log`,
+  );
+  fs.writeFileSync(progressFile, "", "utf8");
+  const prevEnv = process.env.PCR_PROGRESS_FILE;
+  process.env.PCR_PROGRESS_FILE = progressFile;
+
+  const watcher = spawn(
+    process.execPath,
+    [PROGRESS_HELPER_PATH, "--watch", progressFile, "--parent-pid", String(process.pid)],
+    { stdio: ["ignore", "ignore", "inherit"], env: process.env },
+  );
+
+  return {
+    stop() {
+      try {
+        watcher.kill("SIGTERM");
+      } catch {
+        // Watcher may have already exited on parent termination.
+      }
+      if (prevEnv === undefined) {
+        Reflect.deleteProperty(process.env, "PCR_PROGRESS_FILE");
+      } else {
+        process.env.PCR_PROGRESS_FILE = prevEnv;
+      }
+      fs.rmSync(progressFile, { force: true });
+    },
+  };
+}
+
 function resolveRunOptions(argv) {
   const agent = readFlag(argv, "--agent") ?? process.env.AGENT ?? DEFAULT_AGENT;
   const model = readFlag(argv, "--model") ?? process.env.MODEL ?? "";
   const effort = readFlag(argv, "--effort") ?? process.env.EFFORT ?? "";
   const dryRun = argv.includes("--dry-run");
-  const executorCmd = dryRun ? "" : buildExecutorCommand({ agent, model, effort });
+  const showProgress =
+    !dryRun &&
+    !argv.includes("--no-progress") &&
+    !argv.includes("--quiet") &&
+    process.env.PCR_NO_PROGRESS !== "1";
+  const executorCmd = dryRun
+    ? ""
+    : buildExecutorCommand({ agent, model, effort, progress: showProgress });
   if (!dryRun) runPreflightCheck(agent);
   return {
     dryRun,
+    showProgress,
     executorCmd,
     baseBranch: readFlag(argv, "--base") ?? "main",
     skipVerifyRed: argv.includes("--skip-verify-red"),
@@ -416,24 +477,40 @@ function resolveRunOptions(argv) {
 }
 
 function handleRunOrOnce(subcommand, argv, repoDir, queueDir) {
-  const opts = resolveRunOptions(argv);
+  const { showProgress, ...opts } = resolveRunOptions(argv);
   const explicitCard = readFlag(argv, "--card");
-  if (subcommand === "once" && explicitCard) {
-    const cardPath = resolveCardPathForOnce(repoDir, queueDir, explicitCard);
-    const res = runUnattendedTask({ repoDir, cardPath, ...opts });
-    console.log(JSON.stringify(res.handoff, null, 2));
-    process.exit(res.ok ? 0 : 1);
+  const progressSession = startProgressSession(showProgress);
+  let exitCode = 0;
+
+  try {
+    if (subcommand === "once" && explicitCard) {
+      const cardPath = resolveCardPathForOnce(repoDir, queueDir, explicitCard);
+      const res = runUnattendedTask({ repoDir, cardPath, ...opts });
+      console.log(JSON.stringify(res.handoff, null, 2));
+      exitCode = res.ok ? 0 : 1;
+    } else {
+      const maxTasks =
+        subcommand === "once"
+          ? 1
+          : (parseOptionalInt(readFlag(argv, "--max-tasks"), "--max-tasks") ?? 20);
+      const maxTotalMin =
+        parseOptionalInt(readFlag(argv, "--max-total-min"), "--max-total-min") ?? 180;
+      const res = runUnattendedQueue({ repoDir, queueDir, maxTasks, maxTotalMin, ...opts });
+      console.log(
+        JSON.stringify(
+          { ...res.report, report_json: res.jsonPath, report_md: res.mdPath },
+          null,
+          2,
+        ),
+      );
+    }
+  } finally {
+    progressSession.stop();
   }
 
-  const maxTasks =
-    subcommand === "once"
-      ? 1
-      : (parseOptionalInt(readFlag(argv, "--max-tasks"), "--max-tasks") ?? 20);
-  const maxTotalMin = parseOptionalInt(readFlag(argv, "--max-total-min"), "--max-total-min") ?? 180;
-  const res = runUnattendedQueue({ repoDir, queueDir, maxTasks, maxTotalMin, ...opts });
-  console.log(
-    JSON.stringify({ ...res.report, report_json: res.jsonPath, report_md: res.mdPath }, null, 2),
-  );
+  if (exitCode !== 0) {
+    process.exit(exitCode);
+  }
 }
 
 function handleTaskSubcommand(argv, repoDir, queueDir) {
@@ -503,8 +580,8 @@ function printUsage() {
     [
       "Usage: node scripts/unattended.mjs <command> [options]",
       "  status                                    Inspect queue status and dependency readiness",
-      "  once   [--agent agy|claude|codex|gemini] [--model <m>] [--effort <e>] [--card <id|path>]",
-      "  run    [--agent agy|claude|codex|gemini] [--model <m>] [--effort <e>] [--max-tasks N] [--max-total-min M] [--dry-run]",
+      "  once   [--agent agy|claude|codex|gemini] [--model <m>] [--effort <e>] [--card <id|path>] [--no-progress]",
+      "  run    [--agent agy|claude|codex|gemini] [--model <m>] [--effort <e>] [--max-tasks N] [--max-total-min M] [--dry-run] [--no-progress]",
       "  task list     [--bucket pending|review|blocked|done]",
       "  task show     <id>",
       '  task create   --id <id> --goal "<g>" --paths "p1,p2" --cmd "<c>" [--type maintenance|locked_feature] [--priority N] [--depends-on "a,b"] [--contracts "f1,f2"] [--ac "AC-1:desc;AC-2:desc"]',

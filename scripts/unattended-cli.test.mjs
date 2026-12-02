@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
+import {
+  formatAgyStreamLine,
+  formatElapsedMs,
+  sanitizeProgressDetail,
+} from "./lib/unattended-progress.mjs";
 import {
   buildExecutorCommand,
   createTaskCardFile,
@@ -14,6 +21,11 @@ import {
   updateTaskCardFile,
   validateQueueCards,
 } from "./unattended.mjs";
+
+const PROGRESS_HELPER = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "lib/unattended-progress.mjs",
+);
 
 test("buildExecutorCommand builds headless commands for agy, claude, codex, and gemini safely", () => {
   const agyCmd = buildExecutorCommand({
@@ -47,6 +59,162 @@ test("buildExecutorCommand builds headless commands for agy, claude, codex, and 
   assert.equal(geminiCmd, "gemini --approval-mode yolo -m 'gemini-2.5-pro' -p 'hello'");
 
   assert.throws(() => buildExecutorCommand({ agent: "unknown-agent" }), /UNSUPPORTED_AGENT/);
+
+  const agyProgress = buildExecutorCommand({ agent: "agy", prompt: "hello", progress: true });
+  assert.ok(agyProgress.includes("--wrap 'agy' --"));
+  assert.ok(agyProgress.includes("--output-format stream-json"));
+  assert.ok(agyProgress.endsWith("-p 'hello'"));
+});
+
+test("unattended-progress formats agy stream-json events and redacts secrets", () => {
+  assert.equal(formatElapsedMs(65_400), "01m05s");
+  assert.equal(
+    sanitizeProgressDetail("curl -H authorization=secret123 --token=abc123"),
+    "curl -H authorization=[REDACTED] --token=[REDACTED]",
+  );
+
+  assert.deepEqual(
+    formatAgyStreamLine(JSON.stringify({ event: "init", init: { model: "gemini-4-neon-high" } })),
+    { text: "[init] 会话已启动 (model=gemini-4-neon-high)", finalResponse: null },
+  );
+  assert.deepEqual(
+    formatAgyStreamLine(
+      JSON.stringify({
+        event: "step_update",
+        step_update: {
+          state: "ACTIVE",
+          step_type: "tool",
+          tool_name: "run_command",
+          tool_info: { parameters: { CommandLine: "pnpm install --token=topsecret" } },
+        },
+      }),
+    ),
+    { text: "[tool] run_command: pnpm install --token=[REDACTED]", finalResponse: null },
+  );
+  assert.deepEqual(
+    formatAgyStreamLine(
+      JSON.stringify({
+        event: "step_update",
+        step_update: {
+          state: "DONE",
+          step_type: "tool",
+          tool_name: "run_command",
+          duration_seconds: 1.24,
+        },
+      }),
+    ),
+    { text: "[done] run_command (1.2s)", finalResponse: null },
+  );
+  assert.deepEqual(
+    formatAgyStreamLine(
+      JSON.stringify({
+        event: "result",
+        result: { status: "SUCCESS", response: "OK\n", duration_seconds: 12.5, num_turns: 2 },
+      }),
+    ),
+    { text: "[result] status=SUCCESS (12.5s, turns=2)", finalResponse: "OK\n" },
+  );
+  assert.equal(
+    formatAgyStreamLine(
+      JSON.stringify({
+        event: "step_update",
+        step_update: { state: "DONE", step_type: "user_input" },
+      }),
+    ),
+    null,
+  );
+});
+
+test("unattended-progress --wrap and --watch stream live events, heartbeat, live.log, and exit codes", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pcr_progress_test_"));
+  const progressFile = path.join(tmpDir, "progress.log");
+  const runDir = path.join(tmpDir, "run");
+  fs.writeFileSync(progressFile, "", "utf8");
+
+  const watcherChunks = [];
+  const watcher = spawn(
+    process.execPath,
+    [
+      PROGRESS_HELPER,
+      "--watch",
+      progressFile,
+      "--parent-pid",
+      String(process.pid),
+      "--heartbeat-ms",
+      "120",
+    ],
+    { stdio: ["ignore", "ignore", "pipe"] },
+  );
+  watcher.stderr.setEncoding("utf8");
+  watcher.stderr.on("data", (chunk) => watcherChunks.push(chunk));
+
+  try {
+    const fakeAgyScript = [
+      'console.log(JSON.stringify({ event: "init", init: { model: "gemini-4-neon-high" } }));',
+      'console.log(JSON.stringify({ event: "step_update", step_update: { state: "ACTIVE", step_type: "tool", tool_name: "view_file", tool_info: { parameters: { AbsolutePath: "/tmp/demo.tsx" } } } }));',
+      "setTimeout(() => {",
+      '  console.log(JSON.stringify({ event: "step_update", step_update: { state: "DONE", step_type: "tool", tool_name: "view_file", duration_seconds: 0.4 } }));',
+      '  console.log(JSON.stringify({ event: "result", result: { status: "SUCCESS", response: "FINAL_OK", duration_seconds: 0.8, num_turns: 1 } }));',
+      "}, 280);",
+    ].join("\n");
+
+    const wrapRes = spawnSync(
+      process.execPath,
+      [PROGRESS_HELPER, "--wrap", "agy", "--", process.execPath, "-e", fakeAgyScript],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PCR_PROGRESS_FILE: progressFile,
+          PCR_RUN_DIR: runDir,
+          PCR_TASK_ID: "demo-task",
+          PCR_ATTEMPT_NUM: "1",
+        },
+      },
+    );
+    assert.equal(wrapRes.status, 0);
+    assert.equal(wrapRes.stdout.trim(), "FINAL_OK");
+
+    const liveLog = fs.readFileSync(path.join(runDir, "live.log"), "utf8");
+    assert.ok(liveLog.includes("[demo-task#1] [init] 会话已启动"));
+    assert.ok(liveLog.includes("[demo-task#1] [tool] view_file: demo.tsx"));
+    assert.ok(liveLog.includes("[demo-task#1] [result] status=SUCCESS"));
+
+    const failRes = spawnSync(
+      process.execPath,
+      [
+        PROGRESS_HELPER,
+        "--wrap",
+        "agy",
+        "--",
+        process.execPath,
+        "-e",
+        'console.error("BOOM_ERR"); process.exit(2);',
+      ],
+      {
+        encoding: "utf8",
+        env: { ...process.env, PCR_PROGRESS_FILE: progressFile, PCR_RUN_DIR: runDir },
+      },
+    );
+    assert.equal(failRes.status, 2);
+    assert.ok(failRes.stderr.includes("BOOM_ERR"));
+
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    watcher.kill("SIGTERM");
+    await new Promise((resolve) => watcher.once("exit", resolve));
+
+    const watcherOut = watcherChunks.join("");
+    assert.ok(watcherOut.includes("[unattended] 无人值守任务已启动"));
+    assert.ok(watcherOut.includes("[tool] view_file: demo.tsx"));
+    assert.ok(watcherOut.includes("[heartbeat] 运行中"));
+  } finally {
+    try {
+      watcher.kill("SIGKILL");
+    } catch {
+      // Watcher already exited cleanly.
+    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test("parseAcceptanceCriteriaInput handles explicit IDs and auto-numbering", () => {

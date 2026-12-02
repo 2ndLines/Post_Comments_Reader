@@ -161,7 +161,7 @@ cat .agents/harness/runs/<task_id>/handoff.json
 
 ### 极简 Make 命令、同族 Skills 与 Task CRUD（推荐入口）
 
-日常操作可通过 `unattended` 族技能（`/unattended-spec` 手动起草技术 SPEC 与切片、`/unattended-tasks` 原子拆卡、`/unattended-next` 单卡预检推进与交接、`/unattended-loop` 队列预演与循环排空），或直接在终端运行 `Makefile` 封装命令（底层调用 `scripts/unattended.mjs`），默认使用 Antigravity CLI（`AGENT=agy`、`MODEL=gemini-4-neon-high`、`EFFORT=high`），也可通过 `AGENT=claude|codex|gemini`、`MODEL=...`、`EFFORT=...` 按需切换：
+日常操作可通过 `unattended` 族技能（`/unattended-spec` 手动起草技术 SPEC 与切片、`/unattended-tasks` 原子拆卡、`/unattended-next` 单卡预检推进与交接、`/unattended-loop` 队列预演与循环排空），或直接在终端运行 `Makefile` 封装命令（底层调用 `scripts/unattended.mjs`），默认使用 Antigravity CLI（`AGENT=agy`、`MODEL=gemini-4-neon-high`、`EFFORT=high`）并在宿主机终端 `stderr` 实时输出工具动作与心跳进度（同时写入 `.agents/harness/runs/<task_id>/live.log`，保持 `stdout` 仅输出最终 JSON；可设 `PCR_NO_PROGRESS=1` 关闭），也可通过 `AGENT=claude|codex|gemini`、`MODEL=...`、`EFFORT=...` 按需切换：
 
 ```bash
 # 查看队列状态与预演校验
