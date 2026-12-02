@@ -115,7 +115,7 @@
 
 1. 新任务卡统一存放在已被 `.gitignore` 忽略的本地目录（推荐 `.scratch/tasks/<task_id>.json`），**不要把未提交任务卡放在未被忽略的仓库目录中**，否则本地 `main` 会被判定为脏工作区并触发 `DEFERRED_MAIN_WORKTREE_DIRTY`。
 2. 任务卡不需要也不应登记到 `.agents/harness/inventory.json`（该清单仅管理长期复用的 Harness 基础设施资产）。
-3. 复制 `.agents/specs/task_card.template.json` 并按实际任务填写（建议由交互式 AI 根据需求起草后落盘）：
+3. 复制 `.agents/specs/task_card.template.json` 或直接调用项目专属 Skill（`.agents/skills/create-unattended-task/SKILL.md`）由交互式 AI 调研目录、按需起草任务级 SPEC 并通过 `make task-create` 写入 `.scratch/tasks/pending/`：
    * `type`：`maintenance` 或 `locked_feature`（后者必须填写仓库中真实存在的 `locked_contracts`）；
    * `allowed_write_paths`：精确目录或文件白名单，禁止通配符 `*` 或受保护裁判路径；
    * `acceptance_commands`：至少一条可由程序判定退出码的验收命令，禁止包含 `--no-verify`、`--passWithNoTests` 或 `git push`。
