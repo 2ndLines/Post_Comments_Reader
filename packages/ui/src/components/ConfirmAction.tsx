@@ -1,10 +1,12 @@
+import { Alert, Form, Input } from "antd";
 import { KeyRound, ShieldAlert, Users } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "../lib/cn.ts";
 import { Badge } from "../primitives/badge.tsx";
 import { Button } from "../primitives/button.tsx";
 
 export const DEFAULT_MIN_REASON_LENGTH = 4;
+const CLOCK_TICK_INTERVAL_MS = 1_000;
 
 export interface ConfirmActionValidationInput {
   readonly reason: string;
@@ -102,6 +104,25 @@ const DEFAULT_MAKER_CHECKER_NOTICE =
 const DEFAULT_MAKER_CHECKER_NOTICE_LOCALIZED =
   "该高危操作启用双人审批：提交后需另一名具备审批权限的管理员复核生效。";
 
+function useLiveClockMs(controlledNowMs: number | undefined): number {
+  const [clockMs, setClockMs] = useState<number>(Number.NaN);
+
+  useEffect(() => {
+    if (controlledNowMs !== undefined) {
+      return undefined;
+    }
+    setClockMs(Date.now());
+    const timerId = setInterval(() => {
+      setClockMs(Date.now());
+    }, CLOCK_TICK_INTERVAL_MS);
+    return () => {
+      clearInterval(timerId);
+    };
+  }, [controlledNowMs]);
+
+  return controlledNowMs ?? clockMs;
+}
+
 function formatReauthBadgeText(
   reauthValid: boolean,
   remainingReauthSec: number,
@@ -182,7 +203,7 @@ export function ConfirmAction({
   const [uncontrolledReason, setUncontrolledReason] = useState<string>(initialReason);
   const currentReason = controlledReason ?? uncontrolledReason;
   const effectiveMinLen = clampMinReasonLength(minReasonLength);
-  const renderNowMs = nowMs ?? Date.now();
+  const renderNowMs = useLiveClockMs(nowMs);
   const effectiveMakerCheckerNotice =
     makerCheckerNotice ??
     (localizedOnly ? DEFAULT_MAKER_CHECKER_NOTICE_LOCALIZED : DEFAULT_MAKER_CHECKER_NOTICE);
@@ -204,8 +225,7 @@ export function ConfirmAction({
     onReasonChange?.(nextValue);
   }
 
-  function handleFormSubmit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  function handleFinish() {
     if (submitting) {
       return;
     }
@@ -222,11 +242,12 @@ export function ConfirmAction({
   }
 
   return (
-    <form
+    <Form
+      layout="vertical"
       data-slot="confirm-action"
       data-confirm-disabled={validation.canSubmit ? "false" : "true"}
       data-blocking-code={validation.blockingCode ?? "NONE"}
-      onSubmit={handleFormSubmit}
+      onFinish={handleFinish}
       className={cn(
         "min-w-0 space-y-3 rounded-[var(--radius-card)] border border-rule-2 bg-surface p-4",
         className,
@@ -235,18 +256,20 @@ export function ConfirmAction({
       <div className="flex items-start gap-2.5">
         <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
         <div className="min-w-0 space-y-1">
-          <h3 className="text-sm font-semibold text-ink">{title}</h3>
-          <p className="text-xs text-ink-muted">{description}</p>
+          <h3 className="m-0 text-sm font-semibold text-ink">{title}</h3>
+          <p className="m-0 text-xs text-ink-muted">{description}</p>
         </div>
       </div>
 
       {requireMakerChecker ? (
-        <div
-          data-maker-checker="required"
-          className="flex items-start gap-2 rounded-lg border border-cool/30 bg-cool-soft px-3 py-2 text-xs text-cool"
-        >
-          <Users className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span>{effectiveMakerCheckerNotice}</span>
+        <div data-maker-checker="required">
+          <Alert
+            type="info"
+            showIcon
+            icon={<Users className="size-3.5 shrink-0" aria-hidden="true" />}
+            title={effectiveMakerCheckerNotice}
+            className="text-xs"
+          />
         </div>
       ) : null}
 
@@ -257,18 +280,24 @@ export function ConfirmAction({
         {...(onRequestReauth ? { onRequestReauth } : {})}
       />
 
-      <label className="flex flex-col gap-1.5 text-xs font-medium text-ink-2">
-        <span>操作原因（必填，至少 {effectiveMinLen} 个非空白字符，记入只追加审计日志）</span>
-        <textarea
+      <Form.Item
+        label={
+          <span className="text-xs font-medium text-ink-2">
+            操作原因（必填，至少 {effectiveMinLen} 个非空白字符，记入只追加审计日志）
+          </span>
+        }
+        className="mb-0"
+      >
+        <Input.TextArea
           rows={2}
-          required
-          minLength={effectiveMinLen}
+          aria-required="true"
+          aria-label="操作原因"
           value={currentReason}
           onChange={(event) => handleReasonUpdate(event.target.value)}
           placeholder={reasonPlaceholder}
-          className="w-full rounded-[8px] border border-rule-2 bg-paper px-3 py-2 text-xs text-ink placeholder:text-ink-muted"
+          className="w-full text-xs"
         />
-      </label>
+      </Form.Item>
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="text-[11px] text-ink-muted">
@@ -290,6 +319,6 @@ export function ConfirmAction({
           </Button>
         </div>
       </div>
-    </form>
+    </Form>
   );
 }

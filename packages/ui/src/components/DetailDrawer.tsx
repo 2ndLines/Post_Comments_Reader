@@ -1,7 +1,7 @@
+import { Drawer } from "antd";
 import { X } from "lucide-react";
 import type * as React from "react";
 import { cn } from "../lib/cn.ts";
-import { Button } from "../primitives/button.tsx";
 
 export interface DetailDrawerProps {
   readonly open: boolean;
@@ -22,48 +22,47 @@ export function DetailDrawer({
   footer,
   className,
 }: DetailDrawerProps) {
-  if (!open) {
-    return null;
-  }
+  const headerNode = (
+    <div className="min-w-0 space-y-1">
+      <div className="truncate font-heading text-base font-semibold text-ink">{title}</div>
+      {subtitle ? <p className="m-0 text-xs font-normal text-ink-muted">{subtitle}</p> : null}
+    </div>
+  );
 
   return (
-    <dialog
-      open
-      data-slot="detail-drawer"
-      aria-modal="true"
+    <Drawer
+      open={open}
+      onClose={() => onClose()}
+      title={headerNode}
+      size={576}
+      destroyOnHidden
+      keyboard
+      mask={{ closable: true }}
       aria-label={title}
-      className="fixed inset-0 z-50 m-0 flex h-full w-full max-w-none justify-end border-0 bg-black/45 p-0 backdrop-blur-[2px]"
+      closable={{
+        closeIcon: <X className="size-4" aria-hidden="true" />,
+        "aria-label": "关闭详情抽屉",
+      }}
+      classNames={{
+        section: cn("bg-surface text-ink", className),
+        header: "border-b border-rule px-5 py-4",
+        body: "min-w-0 overflow-y-auto px-5 py-4",
+        footer: "border-t border-rule px-5 py-3",
+      }}
+      styles={{
+        header: { padding: "16px 20px" },
+        body: { padding: "16px 20px" },
+        footer: { padding: "12px 20px" },
+      }}
+      {...(footer !== undefined
+        ? {
+            footer: <div className="flex flex-wrap items-center justify-end gap-2">{footer}</div>,
+          }
+        : {})}
     >
-      <div
-        className={cn(
-          "flex h-full w-full max-w-xl min-w-0 flex-col border-l border-rule bg-surface text-ink shadow-2xl",
-          className,
-        )}
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-rule px-5 py-4">
-          <div className="min-w-0 space-y-1">
-            <h3 className="truncate font-heading text-base font-semibold text-ink">{title}</h3>
-            {subtitle ? <p className="text-xs text-ink-muted">{subtitle}</p> : null}
-          </div>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-label="关闭详情抽屉"
-            onClick={onClose}
-            className="shrink-0"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </Button>
-        </div>
-
-        <div className="min-w-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-
-        {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-rule px-5 py-3">
-            {footer}
-          </div>
-        ) : null}
+      <div data-slot="detail-drawer" className="min-w-0">
+        {children}
       </div>
-    </dialog>
+    </Drawer>
   );
 }

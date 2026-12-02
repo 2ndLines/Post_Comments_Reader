@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ColumnDef } from "@tanstack/react-table";
+import { render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -18,6 +19,7 @@ import {
   DetailDrawer,
   FINANCIAL_MASK_TEXT,
   JsonViewer,
+  PcrUiProvider,
   RegionBadge,
   ResourceTable,
   RoleSwitcher,
@@ -512,25 +514,35 @@ describe("@pcr/ui operational components & primitives", () => {
     expect(tableHtml).toContain("overflow-x-auto");
     expect(tableHtml).toContain("Row One");
 
-    const closedDrawer = renderToStaticMarkup(
+    const closedRender = render(
       createElement(
-        DetailDrawer,
-        { open: false, title: "Drawer", onClose: () => undefined },
-        createElement("div", null, "Hidden Body"),
+        PcrUiProvider,
+        null,
+        createElement(
+          DetailDrawer,
+          { open: false, title: "Drawer", onClose: () => undefined },
+          createElement("div", null, "Hidden Body"),
+        ),
       ),
     );
-    expect(closedDrawer).toBe("");
+    expect(screen.queryByText("Hidden Body")).toBeNull();
+    closedRender.unmount();
 
-    const openDrawer = renderToStaticMarkup(
+    const openRender = render(
       createElement(
-        DetailDrawer,
-        { open: true, title: "Account Detail", onClose: () => undefined },
-        createElement("div", null, "Visible Body"),
+        PcrUiProvider,
+        null,
+        createElement(
+          DetailDrawer,
+          { open: true, title: "Account Detail", onClose: () => undefined },
+          createElement("div", null, "Visible Body"),
+        ),
       ),
     );
-    expect(openDrawer).toContain("<dialog");
-    expect(openDrawer).toContain('aria-modal="true"');
-    expect(openDrawer).toContain("Visible Body");
+    const dialogEl = screen.getByRole("dialog");
+    expect(dialogEl.getAttribute("aria-modal")).toBe("true");
+    expect(screen.getByText("Visible Body")).toBeTruthy();
+    openRender.unmount();
 
     const diffHtml = renderToStaticMarkup(
       createElement(ConfigDiffViewer, {

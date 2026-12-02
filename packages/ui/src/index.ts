@@ -1,6 +1,30 @@
 export { cn, type ClassValue } from "./lib/cn.ts";
-export { Badge, badgeVariants, type BadgeProps, type BadgeVariant } from "./primitives/badge.tsx";
-export { Button, buttonVariants, type ButtonProps } from "./primitives/button.tsx";
+export {
+  createZodAntdRule,
+  type CreateZodAntdRuleOptions,
+  type ZodAntdRuleObject,
+} from "./lib/zod-antd.ts";
+export {
+  PcrUiProvider,
+  buildPcrAntdTheme,
+  type PcrThemeMode,
+  type PcrUiProviderProps,
+} from "./providers/PcrUiProvider.tsx";
+export {
+  Badge,
+  badgeVariants,
+  type BadgeProps,
+  type BadgeVariant,
+  type BadgeVariantsOptions,
+} from "./primitives/badge.tsx";
+export {
+  Button,
+  buttonVariants,
+  type ButtonProps,
+  type ButtonSize,
+  type ButtonVariant,
+  type ButtonVariantsOptions,
+} from "./primitives/button.tsx";
 export {
   Card,
   CardContent,
@@ -37,6 +61,11 @@ export {
 } from "./components/CreditText.tsx";
 export { DetailDrawer, type DetailDrawerProps } from "./components/DetailDrawer.tsx";
 export {
+  ErrorBoundary,
+  type ErrorBoundaryFallbackParams,
+  type ErrorBoundaryProps,
+} from "./components/ErrorBoundary.tsx";
+export {
   CIRCULAR_VALUE,
   JsonViewer,
   REDACTED_VALUE,
@@ -46,7 +75,11 @@ export {
   type JsonViewerProps,
 } from "./components/JsonViewer.tsx";
 export { RegionBadge, type RegionBadgeProps } from "./components/RegionBadge.tsx";
-export { ResourceTable, type ResourceTableProps } from "./components/ResourceTable.tsx";
+export {
+  ResourceTable,
+  type ResourceTableProps,
+  type ResourceTableSize,
+} from "./components/ResourceTable.tsx";
 export { RoleSwitcher, type RoleSwitcherProps } from "./components/RoleSwitcher.tsx";
 export { UsageBreakdown, type UsageBreakdownProps } from "./components/UsageBreakdown.tsx";
 export {

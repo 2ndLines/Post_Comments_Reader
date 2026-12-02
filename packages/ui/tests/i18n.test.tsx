@@ -1,4 +1,5 @@
 import type { ColumnDef } from "@tanstack/react-table";
+import { render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -11,6 +12,7 @@ import {
   FINANCIAL_MASK_TEXT_LOCALIZED,
   LanguageSwitcher,
   LocaleProvider,
+  PcrUiProvider,
   RegionBadge,
   ResourceTable,
   RoleSwitcher,
@@ -354,14 +356,22 @@ describe("@pcr/ui i18n, glossary, LanguageSwitcher & localization lint helpers",
   });
 
   it("verifies DetailDrawer and ResourceTable emit zero ASCII UI text with Chinese props", () => {
-    const drawerHtml = renderToStaticMarkup(
+    const drawerRender = render(
       createElement(
-        DetailDrawer,
-        { open: true, title: "操作详情", subtitle: "只读审计记录", onClose: () => undefined },
-        createElement("div", null, "详情正文"),
+        PcrUiProvider,
+        null,
+        createElement(
+          DetailDrawer,
+          { open: true, title: "操作详情", subtitle: "只读审计记录", onClose: () => undefined },
+          createElement("div", null, "详情正文"),
+        ),
       ),
     );
-    assertZeroAsciiRenderedText(drawerHtml);
+    const dialogEl = screen.getByRole("dialog");
+    expect(dialogEl.textContent).toContain("操作详情");
+    expect(dialogEl.textContent).toContain("详情正文");
+    assertZeroAsciiRenderedText(dialogEl.outerHTML);
+    drawerRender.unmount();
 
     interface RowItem {
       readonly id: string;
