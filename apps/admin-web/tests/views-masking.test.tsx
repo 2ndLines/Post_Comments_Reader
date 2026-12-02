@@ -1,9 +1,9 @@
 import type { AdminRole } from "@pcr/contracts";
 import { FINANCIAL_MASK_TEXT_LOCALIZED } from "@pcr/ui";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { App, evaluateRoleSwitchGuard } from "../src/App.tsx";
+import { AdminRootProvider, App, evaluateRoleSwitchGuard } from "../src/App.tsx";
 import { AdminApiClientError, createAdminApiClient } from "../src/lib/admin-api-client.ts";
 import {
   SAMPLE_ACCOUNTS,
@@ -50,33 +50,36 @@ const FORBIDDEN_VANITY_AND_FLOOR_TERMS: readonly string[] = [
 
 const NOW_MS = 1_760_000_000_000;
 
+function renderWrappedHtml(node: ReactElement): string {
+  const { container, unmount } = render(<AdminRootProvider>{node}</AdminRootProvider>);
+  const html = container.innerHTML;
+  unmount();
+  return html;
+}
+
 describe("Admin Web financial masking across RBAC roles", () => {
   const nonOwnerRoles: readonly AdminRole[] = ["viewer", "ops", "compliance"];
 
   it("hides all currency amounts in DashboardView and QuotaView for viewer, ops, and compliance", () => {
     const costReport = SAMPLE_COMPUTE_COST_BY_REGION["CN-Region"];
     for (const role of nonOwnerRoles) {
-      const dashHtml = renderToStaticMarkup(
-        createElement(DashboardView, {
-          activeRole: role,
-          regionCode: "CN-Region",
-          costReport,
-        }),
+      const dashHtml = renderWrappedHtml(
+        <DashboardView activeRole={role} regionCode="CN-Region" costReport={costReport} />,
       );
       expect(dashHtml).toContain(FINANCIAL_MASK_TEXT_LOCALIZED);
       expect(dashHtml).not.toContain("¥");
       expect(dashHtml).not.toContain("2.485");
 
-      const quotaHtml = renderToStaticMarkup(
-        createElement(QuotaView, {
-          activeRole: role,
-          regionCode: "CN-Region",
-          entries: SAMPLE_QUOTA_LEDGER,
-          compMaxMc: 50_000,
-          reauthValidUntilEpochMs: NOW_MS + 120_000,
-          nowMs: NOW_MS,
-          onSubmitCompensation: () => undefined,
-        }),
+      const quotaHtml = renderWrappedHtml(
+        <QuotaView
+          activeRole={role}
+          regionCode="CN-Region"
+          entries={SAMPLE_QUOTA_LEDGER}
+          compMaxMc={50_000}
+          reauthValidUntilEpochMs={NOW_MS + 120_000}
+          nowMs={NOW_MS}
+          onSubmitCompensation={() => undefined}
+        />,
       );
       expect(quotaHtml).toContain(FINANCIAL_MASK_TEXT_LOCALIZED);
       expect(quotaHtml).not.toContain("¥0.12");
@@ -86,26 +89,22 @@ describe("Admin Web financial masking across RBAC roles", () => {
 
   it("displays exact lossless currency amounts and batch compensation controls for owner", () => {
     const costReport = SAMPLE_COMPUTE_COST_BY_REGION["CN-Region"];
-    const dashHtml = renderToStaticMarkup(
-      createElement(DashboardView, {
-        activeRole: "owner",
-        regionCode: "CN-Region",
-        costReport,
-      }),
+    const dashHtml = renderWrappedHtml(
+      <DashboardView activeRole="owner" regionCode="CN-Region" costReport={costReport} />,
     );
     expect(dashHtml).toContain("¥2.485");
     expect(dashHtml).not.toContain(FINANCIAL_MASK_TEXT_LOCALIZED);
 
-    const quotaHtml = renderToStaticMarkup(
-      createElement(QuotaView, {
-        activeRole: "owner",
-        regionCode: "CN-Region",
-        entries: SAMPLE_QUOTA_LEDGER,
-        compMaxMc: 50_000,
-        reauthValidUntilEpochMs: NOW_MS + 120_000,
-        nowMs: NOW_MS,
-        onSubmitCompensation: () => undefined,
-      }),
+    const quotaHtml = renderWrappedHtml(
+      <QuotaView
+        activeRole="owner"
+        regionCode="CN-Region"
+        entries={SAMPLE_QUOTA_LEDGER}
+        compMaxMc={50_000}
+        reauthValidUntilEpochMs={NOW_MS + 120_000}
+        nowMs={NOW_MS}
+        onSubmitCompensation={() => undefined}
+      />,
     );
     expect(quotaHtml).toContain("¥0.12");
     expect(quotaHtml).toContain('data-owner-comp-locked="false"');
@@ -117,13 +116,13 @@ describe("Admin Web strict ComplianceView role & region separation", () => {
   it("blocks owner, ops, and viewer in CN-Region with ROLE_SEPARATION_VIOLATION", () => {
     const blockedRoles: readonly AdminRole[] = ["owner", "ops", "viewer"];
     for (const role of blockedRoles) {
-      const html = renderToStaticMarkup(
-        createElement(ComplianceView, {
-          activeRole: role,
-          regionCode: "CN-Region",
-          interceptions: SAMPLE_COMPLIANCE_INTERCEPTIONS,
-          complaints: SAMPLE_COMPLIANCE_COMPLAINTS,
-        }),
+      const html = renderWrappedHtml(
+        <ComplianceView
+          activeRole={role}
+          regionCode="CN-Region"
+          interceptions={SAMPLE_COMPLIANCE_INTERCEPTIONS}
+          complaints={SAMPLE_COMPLIANCE_COMPLAINTS}
+        />,
       );
       expect(html).toContain("ROLE_SEPARATION_VIOLATION");
       expect(html).toContain('data-compliance-lock="ROLE_SEPARATION_VIOLATION"');
@@ -132,26 +131,26 @@ describe("Admin Web strict ComplianceView role & region separation", () => {
   });
 
   it("blocks compliance role in Global-Region with ADMIN_REGION_MISMATCH", () => {
-    const html = renderToStaticMarkup(
-      createElement(ComplianceView, {
-        activeRole: "compliance",
-        regionCode: "Global-Region",
-        interceptions: SAMPLE_COMPLIANCE_INTERCEPTIONS,
-        complaints: SAMPLE_COMPLIANCE_COMPLAINTS,
-      }),
+    const html = renderWrappedHtml(
+      <ComplianceView
+        activeRole="compliance"
+        regionCode="Global-Region"
+        interceptions={SAMPLE_COMPLIANCE_INTERCEPTIONS}
+        complaints={SAMPLE_COMPLIANCE_COMPLAINTS}
+      />,
     );
     expect(html).toContain('data-compliance-lock="ADMIN_REGION_MISMATCH"');
     expect(html).not.toContain(SAMPLE_COMPLIANCE_INTERCEPTIONS[0]?.record_id ?? "NEVER");
   });
 
   it("unlocks interception and complaint tables strictly for compliance role in CN-Region", () => {
-    const html = renderToStaticMarkup(
-      createElement(ComplianceView, {
-        activeRole: "compliance",
-        regionCode: "CN-Region",
-        interceptions: SAMPLE_COMPLIANCE_INTERCEPTIONS,
-        complaints: SAMPLE_COMPLIANCE_COMPLAINTS,
-      }),
+    const html = renderWrappedHtml(
+      <ComplianceView
+        activeRole="compliance"
+        regionCode="CN-Region"
+        interceptions={SAMPLE_COMPLIANCE_INTERCEPTIONS}
+        complaints={SAMPLE_COMPLIANCE_COMPLAINTS}
+      />,
     );
     expect(html).toContain('data-compliance-unlocked="true"');
     expect(html).not.toContain("ROLE_SEPARATION_VIOLATION");
@@ -162,15 +161,15 @@ describe("Admin Web strict ComplianceView role & region separation", () => {
 
 describe("Admin Web RecommendedFeedView public curation & zero-vanity redline", () => {
   it("renders public curation and audio warmup controls with zero forbidden vanity or floor terms", () => {
-    const html = renderToStaticMarkup(
-      createElement(RecommendedFeedView, {
-        activeRole: "ops",
-        regionCode: "CN-Region",
-        items: SAMPLE_RECOMMENDED_FEED,
-        reauthValidUntilEpochMs: NOW_MS + 120_000,
-        nowMs: NOW_MS,
-        onCurate: () => undefined,
-      }),
+    const html = renderWrappedHtml(
+      <RecommendedFeedView
+        activeRole="ops"
+        regionCode="CN-Region"
+        items={SAMPLE_RECOMMENDED_FEED}
+        reauthValidUntilEpochMs={NOW_MS + 120_000}
+        nowMs={NOW_MS}
+        onCurate={() => undefined}
+      />,
     );
     expect(html).toContain("公开共享隔离域");
     expect(html).toContain("音频预热");
@@ -182,104 +181,112 @@ describe("Admin Web RecommendedFeedView public curation & zero-vanity redline", 
 
 describe("Admin Web AuditLogsView immutability & redaction", () => {
   it("renders HMAC subject_ref, redacts sensitive fields via JsonViewer, and exposes zero edit/delete actions", () => {
-    const html = renderToStaticMarkup(
-      createElement(AuditLogsView, {
-        logs: [
-          ...SAMPLE_AUDIT_LOGS,
-          {
-            audit_id: "aud_test_leak_check",
-            admin_id: "adm_ops_01",
-            active_role: "ops",
-            action: "admin.config.canary_publish",
-            target_type: "config_release",
-            subject_ref: "sub_9f8e7d6c5b4a3210",
-            reason: "verify sensitive field scrubbing",
-            before_summary: {
-              api_key: "sk-must-not-render-audit",
-              email_enc: "enc-email-must-not-render",
-              canary_percent: 5,
+    const { container } = render(
+      <AdminRootProvider>
+        <AuditLogsView
+          logs={[
+            ...SAMPLE_AUDIT_LOGS,
+            {
+              audit_id: "aud_test_leak_check",
+              admin_id: "adm_ops_01",
+              active_role: "ops",
+              action: "admin.config.canary_publish",
+              target_type: "config_release",
+              subject_ref: "sub_9f8e7d6c5b4a3210",
+              reason: "verify sensitive field scrubbing",
+              before_summary: {
+                api_key: "sk-must-not-render-audit",
+                email_enc: "enc-email-must-not-render",
+                canary_percent: 5,
+              },
+              after_summary: {
+                canary_percent: 25,
+                session_key_enc: "enc-session-must-not-render",
+              },
+              trace_id: "trc_audit_redaction_check",
+              created_at_epoch_ms: NOW_MS,
             },
-            after_summary: {
-              canary_percent: 25,
-              session_key_enc: "enc-session-must-not-render",
-            },
-            trace_id: "trc_audit_redaction_check",
-            created_at_epoch_ms: NOW_MS,
-          },
-        ],
-      }),
+          ]}
+        />
+      </AdminRootProvider>,
     );
+    const html = container.innerHTML;
     expect(html).toContain("sub_");
     expect(html).toContain("[REDACTED]");
     expect(html).not.toContain("sk-must-not-render-audit");
     expect(html).not.toContain("enc-email-must-not-render");
     expect(html).not.toContain("enc-session-must-not-render");
-    expect(html).not.toMatch(/<button[^>]*>(?:[^<]*(?:删除|编辑|Delete|Edit)[^<]*)<\/button>/i);
+    const buttons = Array.from(container.querySelectorAll("button"));
+    for (const btn of buttons) {
+      expect(btn.textContent ?? "").not.toMatch(/删除|编辑|Delete|Edit/i);
+    }
   });
 });
 
 describe("Admin Web converged App shell & remaining domain views", () => {
   it("renders non-hideable RegionBadge, RoleSwitcher, minmax(0,1fr) layout, and zero forbidden terms across all views", () => {
-    const appHtml = renderToStaticMarkup(createElement(App));
-    expect(appHtml).toContain('data-slot="region-badge"');
-    expect(appHtml).toContain('data-non-hideable="true"');
-    expect(appHtml).toContain('data-slot="role-switcher"');
+    const { container: appContainer, unmount: unmountApp } = render(<App />);
+    const appHtml = appContainer.innerHTML;
+    expect(appContainer.querySelector('[data-slot="region-badge"]')).not.toBeNull();
+    expect(appContainer.querySelector('[data-non-hideable="true"]')).not.toBeNull();
+    expect(appContainer.querySelector('[data-slot="role-switcher"]')).not.toBeNull();
     expect(appHtml).toContain("minmax(0,1fr)");
     expect(appHtml).toContain("min-w-0");
+    unmountApp();
 
-    const accountsHtml = renderToStaticMarkup(
-      createElement(AccountsView, {
-        activeRole: "ops",
-        regionCode: "CN-Region",
-        accounts: SAMPLE_ACCOUNTS,
-        onLookup: () => undefined,
-      }),
+    const accountsHtml = renderWrappedHtml(
+      <AccountsView
+        activeRole="ops"
+        regionCode="CN-Region"
+        accounts={SAMPLE_ACCOUNTS}
+        onLookup={() => undefined}
+      />,
     );
     expect(accountsHtml).not.toContain("email_enc");
     expect(accountsHtml).not.toContain("session_key_enc");
 
-    const releasesHtml = renderToStaticMarkup(
-      createElement(ConfigReleasesView, {
-        activeRole: "ops",
-        regionCode: "CN-Region",
-        release: SAMPLE_CONFIG_RELEASE_BY_REGION["CN-Region"],
-        reauthValidUntilEpochMs: NOW_MS + 120_000,
-        nowMs: NOW_MS,
-        onPublishCanary: () => undefined,
-        onRollback: () => undefined,
-      }),
+    const releasesHtml = renderWrappedHtml(
+      <ConfigReleasesView
+        activeRole="ops"
+        regionCode="CN-Region"
+        release={SAMPLE_CONFIG_RELEASE_BY_REGION["CN-Region"]}
+        reauthValidUntilEpochMs={NOW_MS + 120_000}
+        nowMs={NOW_MS}
+        onPublishCanary={() => undefined}
+        onRollback={() => undefined}
+      />,
     );
     expect(releasesHtml).toContain("制品签名有效");
     expect(releasesHtml).toContain('data-diff-line="add"');
 
-    const flagsHtml = renderToStaticMarkup(
-      createElement(RuntimeFlagsView, {
-        activeRole: "ops",
-        regionCode: "CN-Region",
-        flags: SAMPLE_RUNTIME_FLAGS,
-        flagMaxHours: 24,
-        reauthValidUntilEpochMs: NOW_MS + 120_000,
-        nowMs: NOW_MS,
-        onUpdateFlag: () => undefined,
-      }),
+    const flagsHtml = renderWrappedHtml(
+      <RuntimeFlagsView
+        activeRole="ops"
+        regionCode="CN-Region"
+        flags={SAMPLE_RUNTIME_FLAGS}
+        flagMaxHours={24}
+        reauthValidUntilEpochMs={NOW_MS + 120_000}
+        nowMs={NOW_MS}
+        onUpdateFlag={() => undefined}
+      />,
     );
     expect(flagsHtml).toContain("disable_hedged_tts");
 
-    const alertsHtml = renderToStaticMarkup(
-      createElement(AlertsView, { regionCode: "CN-Region", alerts: SAMPLE_ALERTS }),
+    const alertsHtml = renderWrappedHtml(
+      <AlertsView regionCode="CN-Region" alerts={SAMPLE_ALERTS} />,
     );
-    const incidentsHtml = renderToStaticMarkup(
-      createElement(IncidentsView, { regionCode: "CN-Region", incidents: SAMPLE_INCIDENTS }),
+    const incidentsHtml = renderWrappedHtml(
+      <IncidentsView regionCode="CN-Region" incidents={SAMPLE_INCIDENTS} />,
     );
-    const denylistHtml = renderToStaticMarkup(
-      createElement(CacheDenylistView, {
-        activeRole: "ops",
-        regionCode: "CN-Region",
-        entries: SAMPLE_CACHE_DENYLIST,
-        reauthValidUntilEpochMs: NOW_MS + 120_000,
-        nowMs: NOW_MS,
-        onAddDenylist: () => undefined,
-      }),
+    const denylistHtml = renderWrappedHtml(
+      <CacheDenylistView
+        activeRole="ops"
+        regionCode="CN-Region"
+        entries={SAMPLE_CACHE_DENYLIST}
+        reauthValidUntilEpochMs={NOW_MS + 120_000}
+        nowMs={NOW_MS}
+        onAddDenylist={() => undefined}
+      />,
     );
 
     const combined = [
@@ -294,6 +301,37 @@ describe("Admin Web converged App shell & remaining domain views", () => {
     for (const term of FORBIDDEN_VANITY_AND_FLOOR_TERMS) {
       expect(combined).not.toContain(term);
     }
+  });
+
+  it("blocks wildcard support lookup interactively and opens/closes account DetailDrawer", () => {
+    const onLookup = vi.fn();
+    render(
+      <AdminRootProvider>
+        <AccountsView
+          activeRole="ops"
+          regionCode="CN-Region"
+          accounts={SAMPLE_ACCOUNTS}
+          onLookup={onLookup}
+        />
+      </AdminRootProvider>,
+    );
+
+    const supportInput = screen.getByPlaceholderText("请输入完整支持码");
+    fireEvent.change(supportInput, { target: { value: "SUP-CN-*" } });
+    fireEvent.click(screen.getByRole("button", { name: "精确检索" }));
+    expect(onLookup).not.toHaveBeenCalled();
+    expect(screen.getByText("需提供精确凭证：禁止使用通配符进行模糊扫表。")).toBeTruthy();
+
+    fireEvent.change(supportInput, { target: { value: "SUP-CN-904218" } });
+    fireEvent.click(screen.getByRole("button", { name: "精确检索" }));
+    expect(onLookup).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText("SUP-CN-904218"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toBeTruthy();
+    expect(screen.getByText("受限列只读抽屉（零密文字段）")).toBeTruthy();
+    fireEvent.keyDown(dialog, { key: "Escape", code: "Escape", keyCode: 27 });
+    expect(screen.queryByText("受限列只读抽屉（零密文字段）")).toBeNull();
   });
 });
 
