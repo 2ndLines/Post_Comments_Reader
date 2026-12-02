@@ -16,7 +16,10 @@ description: >-
 
 ## 1. 版本、依赖与封装边界
 
-- **机器强制边界**：以下约束已下沉至 [check-workspace-deps.test.mjs](../../scripts/check-workspace-deps.test.mjs) 强制拦截（随 `pre-commit`、CI 与 `make verify-workspace` 运行）：`antd` 与 `@ant-design/icons` 锁定主版本 `6`；禁止 `@ant-design/v5-patch-for-react-19`、`@refinedev/*` 与 `react-hook-form`；`packages/ui` 不得将 `antd`/`@ant-design/*` 放进 `dependencies`；禁止命名空间全量导入 `antd`/`@ant-design/icons`；禁止业务应用绕过 `@pcr/ui` 直接使用 `ConfigProvider`/`StyleProvider`；`@pcr/ui` 的 `ConfigProvider` 须显式传 `locale`；禁止静态反馈调用（`message.*`/`notification.*`/`Modal.confirm` 等）及 `antd@6` 高频废弃 Props 与 `Button.Group` / `size="middle"`。
+- **机器强制边界**：以下约束由 [check-workspace-deps.test.mjs](../../scripts/check-workspace-deps.test.mjs) 拦截（随 `pre-commit`、CI 与 `make verify-workspace` 运行）：
+  - 版本与禁用依赖：`antd` 与 `@ant-design/icons` 锁定主版本 `6`；禁止 `@ant-design/v5-patch-for-react-19`、`@refinedev/*` 与 `react-hook-form`；`packages/ui` 不得将 `antd`/`@ant-design/*` 放进 `dependencies`。
+  - 导入与封装：禁止命名空间全量导入 `antd`/`@ant-design/icons`；业务应用不得绕过 `@pcr/ui` 直接使用 `ConfigProvider`/`StyleProvider`；`@pcr/ui` 的 `ConfigProvider` 须显式传 `locale`。
+  - 废弃写法：禁止静态反馈调用（`message.*`/`notification.*`/`Modal.confirm` 等）、`antd@6` 高频废弃 Props、`Button.Group` 与 `size="middle"`。
 - **单点封装**：`ConfigProvider`、`<StyleProvider>`、`<App>`、主题 Token、错误边界（`ErrorBoundary`）及跨后台通用业务组件统一封装在 `@pcr/ui`；`packages/ui` 的 `react`、`react-dom` 同步声明为 `peerDependencies`。
 
 ## 2. 根上下文、Tailwind v4 `@layer` 与全简体中文红线
@@ -43,7 +46,10 @@ description: >-
   @import "tailwindcss";
   ```
   启用 `<StyleProvider layer>` 时其内部必须包裹 `<ConfigProvider>` 以同步图标样式；若开启 `theme={{ zeroRuntime: true }}`，必须以 `@import url("antd/dist/antd.css") layer(antd);` 导入。严禁使用 `!important` 暴力覆盖组件样式，严禁在 `@theme inline` 中编写同名自引用 CSS 变量。
-- **零英文残留**：除 `ConfigProvider locale={zhCN}` 外，必须同步导入 `dayjs/locale/zh-cn` 并调用 `dayjs.locale("zh-cn")`，避免 `DatePicker` / `RangePicker` 月份与星期回退为英文。业务文案继续统一经 `@pcr/ui` 的 `useT()` 与中文词典提供。
+- **零英文残留**：除 `ConfigProvider locale={zhCN}` 外，必须同步导入 `dayjs/locale/zh-cn` 并调用 `dayjs.locale("zh-cn")`，避免 `DatePicker` / `RangePicker` 月份与星期回退为英文。
+- **全简体中文门禁（三个前端包的唯一定义处）**：
+  - 可见文案、`aria-label` / `title` / `placeholder` 与词典值一律经 `@pcr/ui` 的 `useT()` 与 `glossary.zh-CN.ts` 输出简体中文，不含 `[A-Za-z]` 字符，英文缩写映射为中文全名；
+  - 变更须通过 `validateLocaleDictionary` 与 `scanTsxSourceForAsciiViolations`（`packages/ui/src/i18n/lint-helpers.ts`）检查。
 
 ## 3. `antd@6` 官方 API 规范（禁旧写法）
 
@@ -74,7 +80,8 @@ description: >-
 - **表格（`Table`）规范**：
   - 列定义使用 `TableProps<TRow>["columns"]`（或 `ColumnsType<TRow>`）并配合 `useMemo` 稳定引用；
   - 必须提供稳定唯一 `rowKey`（优先函数 `(row) => row.id`），禁止缺省或用数组下标作 `rowKey`；
-  - 宽表格统一配置 `scroll={{ x: "max-content" }}` 并放在 `min-w-0` 容器内防止水平溢出；数值、金额、耗时与配额列启用等宽数字 `tabular-nums`。
+  - 宽表格统一配置 `scroll={{ x: "max-content" }}` 并放在 `min-w-0` 容器内防止水平溢出；数值、金额、耗时与配额列启用等宽数字 `tabular-nums`；
+  - 双栏布局的栅格列使用 `minmax(0, 1fr)`，防止长内容撑破容器。
 - **异步状态与错误兜底**：服务端数据读取与变更由 `callRoute` + TanStack Query 驱动（加载态直接透传至 `Table loading` / `Button loading`），视图层级用 `@pcr/ui` 的 `ErrorBoundary` 包裹防止局部异常导致整页白屏。
 
 ## 5. 前端交互测试规范

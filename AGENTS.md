@@ -4,6 +4,7 @@
 1. **跨端契约与清洗规范**：`packages/contracts/`、`packages/canonical-spec/SPEC.md`、`contracts/`、`ios/SharedKit/Protocols/`
 2. **系统设计与需求**：`docs/README.md`（SSOT 总索引）、`docs/hld.md`（唯一 HLD）、`docs/lld/`、`docs/governance/`、`docs/prd/`
 3. **架构决策**：`docs/adr/` 与 `.agents/rules/architecture-decisions.md`
+- **spec-kit 宪章**：`.specify/memory/constitution.md` 只约束 spec-kit 产物（`spec.md`、`plan.md`、`tasks.md`），其原则是本文件与上列事实源的索引而非另一套细则；两者不一致时以本文件和上列事实源为准，并经 `/speckit-constitution` 修订宪章。
 - **历史归档边界**：`docs/archive/` 永久只读，默认不检索且严禁回改；`prototype/ios-app/`（`prototype-frozen-2026-11-23`）仅作客户端界面排版参照，冲突以 PRD 为准；全部研发落入 `packages/*`、`apps/*` 与 `ios/`。
 
 ## 2. 全栈绝对禁区（违者阻断合入）
@@ -24,7 +25,7 @@
 - `make docs-lint`：文档 SSOT 骨架、总索引登记、相对路径死链与 HLD 篇幅守卫
 - `make verify-api-routes`：路由契约与真实进程对齐检查（改路由必跑）
 - `make guardrails`：全栈测试与架构守卫 G1–G11
-- `node scripts/harness/run-gate.mjs --suite <模块>`：按模块增量门禁（`redlines`、`monorepo-deps`、`packages`、`server`、`admin-web-v2`、`testbench`、`ios`、`all`）
+- `node scripts/harness/run-gate.mjs --suite <模块>`：按模块增量门禁（`redlines`、`monorepo-deps`、`packages`、`server`、`admin-web-v2`、`testbench`、`ios`、`eval`；`auto` 按暂存文件自动路由，`all` 为阶段总检）
 
 ## 5. 按需加载指针（触及对应场景时必读）
 
@@ -36,7 +37,10 @@
 | 修改 `packages/contracts/**` 或跨端路由 | `packages/contracts/AGENTS.md`、`.agents/rules/zod-openapi.md` |
 | 修改 `packages/canonical-spec/**` | `packages/canonical-spec/SPEC.md` |
 | 修改 `packages/ui/**` 或两个后台前端组件 | `packages/ui/AGENTS.md`、`.agents/rules/typescript-antd6.md` |
-| 修改 `ios/**` 或其子域 | `ios/AGENTS.md`、`ios/ShareExtension/AGENTS.md`、`ios/App/AudioEngine/AGENTS.md`、`ios/App/Features/AGENTS.md` |
+| 修改 `ios/**`（下列子域除外） | `ios/AGENTS.md` |
+| 修改 `ios/ShareExtension/**` | `ios/AGENTS.md`、`ios/ShareExtension/AGENTS.md` |
+| 修改 `ios/App/AudioEngine/**` | `ios/AGENTS.md`、`ios/App/AudioEngine/AGENTS.md` |
+| 修改 `ios/App/Features/**` | `ios/AGENTS.md`、`ios/App/Features/AGENTS.md` |
 | 修改 `eval/**` 或 `evals/**` | `eval/AGENTS.md` |
 | 编写/调试测试、排查守卫或发版验收 | `.agents/rules/testing-discipline.md`、`docs/testing/manual-checklist.md` |
 | 并行子代理、Worktree、模型路由或错题晋升 | `.agents/rules/orchestration.md`、`.agents/mistakes/MISTAKE_LEDGER.md`、`.agents/skills/worker-tdd-loop/SKILL.md` |

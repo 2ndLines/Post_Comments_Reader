@@ -30,7 +30,12 @@
 - **Swift 6 并发与静态禁令**：跨并发域模型为不可变 `Sendable` 值类型，可变状态封闭在 `actor` 内；SwiftLint 强制阻断旧 `ObservableObject`、`!`/`try!`/`as!`/`fatalError` 与 `@unchecked Sendable`（ViewModel 与 `@Observable` 细则见 [App/Features/AGENTS.md](App/Features/AGENTS.md)）。
 
 ## 4. 生成式网络与凭证采集闭环
-- **生成客户端与传输安全（[ADR 0011](../docs/adr/0011-ios-network-swift-openapi-generator.md)）**：不新建 `URLSession`，复用带 `SpkiPinnedSessionDelegate`（TLS 1.3 + SPKI 锁定）的现有传输（仅 `127.0.0.1` 回环开发配置除外）。列入 `IOS_GENERATED_OPERATION_IDS` 的接口经 `ConvergedClientProviding` 取 `any APIProtocol` 调用（生产走官方 `URLSessionTransport`，服务测试注入 `StubConvergedClients`，不经传输层打桩）；生产代码不实现 `ClientTransport`、不新增 `*Wire`；生成类型仅在 `AppShell/Services/ConvergedAPIMapping*.swift` 转领域模型；已声明错误按 `Output` 分支处理其余 `throw output.failure`。其余路径仅引用 `ConvergedApiRoute`，严禁手写 `/v[0-9]+/` 字面量；HTTP `404`/`405` 映射 `SignInFailure.endpointMismatch`。
+- **生成客户端与传输安全（[ADR 0011](../docs/adr/0011-ios-network-swift-openapi-generator.md)）**：
+  - 传输：不新建 `URLSession`，复用带 `SpkiPinnedSessionDelegate`（TLS 1.3 + SPKI 锁定）的现有传输，仅 `127.0.0.1` 回环开发配置除外。
+  - 调用：列入 `IOS_GENERATED_OPERATION_IDS` 的接口经 `ConvergedClientProviding` 取 `any APIProtocol` 调用；生产走官方 `URLSessionTransport`，服务测试注入 `StubConvergedClients`，不在传输层打桩。
+  - 禁止：生产代码不实现 `ClientTransport`、不新增 `*Wire`。
+  - 映射：生成类型只在 `AppShell/Services/ConvergedAPIMapping*.swift` 转为领域模型；已声明错误按 `Output` 分支处理，其余 `throw output.failure`。
+  - 未迁入的路径只引用 `ConvergedApiRoute`，严禁手写 `/v[0-9]+/` 字面量；HTTP `404`/`405` 映射为 `SignInFailure.endpointMismatch`。
 - **按需受保护抓取**：`OnDemandWebKitExtractor` 仅前台单实例运行并强制 `WKWebsiteDataStore.nonPersistent()`，退后台即刻销毁保常驻内存 `<= 80 MB`。音频完整性双断言、SSE 滑动窗口与暂缓迁移边界见 [App/AudioEngine/AGENTS.md](App/AudioEngine/AGENTS.md)。
 
 ## 5. 双宿主单元测试规约（通用守卫见 [testing-discipline.md](../.agents/rules/testing-discipline.md)）

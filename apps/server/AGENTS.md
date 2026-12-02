@@ -16,7 +16,10 @@
 - **签名与来源标签**：强制签名路由以 `packages/contracts/src/routes.ts` 中 `hmacRequired: true` 为唯一来源，HMAC v3 验签先于 zod 解析；入口层硬编码注入封闭枚举 `callerSource`，`workbench_*` 错误严禁计入生产熔断器。
 - **生产 Fail-Closed**：`NODE_ENV === "production"` 下缺失 OIDC/StoreKit 验签、区域签名密钥或 `PCR_EMAIL_HASH_PEPPER` / `PCR_ACCOUNT_SCOPE_PEPPER`，或开启调试开关（`PCR_ENABLE_DEBUG_PASSWORD_LOGIN=1`、`PCR_DEV_SEED_ACCOUNTS=1`）时启动即抛错退出。
 - **双域缓存与密码学擦除**：缓存域取端云最严并集（非公开即锁定 `PRIVATE`）；`PRIVATE` 按 `accountScopeHash` 隔离并以每用户 `DEK`（`AES-256-GCM`）加密落盘；注销须在同一闭环吊销会话、销毁 `DEK`、清理私有前缀并假名化账本。
-- **事务核销与管理防线**：额度核销统一走 `QuotaService.settleCall`（单事务行锁 + 业务幂等键），底层记厂商原口径与 `*_micros`，用户侧核销 `*_mc`；容错切备取 `Math.min(actualMc, primaryEquivalentMc)`；跨账号命中 `PUBLIC` 音频缓存底层成本记 `0` 并受 `charge_shared_cache_hit` 控制。`admin_limited` 撤销 `*_enc`、`user_keys` 查询及审计表改删权限；敏感写操作校验 `Passkey` 重验窗口与原因，未登记路由启动即报错。
+- **事务核销**：
+  - 额度核销统一走 `QuotaService.settleCall`（单事务行锁 + 业务幂等键）；底层记厂商原口径与 `*_micros`，用户侧核销 `*_mc`。
+  - 容错切备取 `Math.min(actualMc, primaryEquivalentMc)`；跨账号命中 `PUBLIC` 音频缓存时底层成本记 `0`，受 `charge_shared_cache_hit` 控制。
+- **管理防线**：`admin_limited` 撤销 `*_enc`、`user_keys` 查询及审计表改删权限；敏感写操作校验 `Passkey` 重验窗口与原因；未登记权限的路由启动即报错。
 
 ## 4. 编码防御与服务端测试差异（通用守卫见 `.agents/rules/testing-discipline.md`）
 - 数值与时间戳入参须经 `Number.isFinite` / `Number.isSafeInteger` 校验；超时与重验逻辑注入 `nowMs` 时钟；连接断开时 `AbortSignal` 级联中止子进程（如 `ffmpeg`）并清理临时缓冲。

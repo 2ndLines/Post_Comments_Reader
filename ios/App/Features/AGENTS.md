@@ -13,5 +13,5 @@
 
 ## 3. 视觉冻结规范、隐私交互与 StoreKit 2
 - **设计系统与规模上限**：统一复用 `App/AppShell/Design/` 下的 `DS` 命名空间与 Asset Catalog 语义色（`DSTextStyle`、`DSColor`、`DSRadius`、`DSButtonStyle`、`DSNavBar`、`DSSheetHeader`），业务视图严禁出现十六进制颜色字面量；按钮最小高度 `44`，遵循 SwiftLint 单文件 `<= 300` 行、单函数 `<= 50` 行约束；原型与 PRD 冲突时以 PRD 为准。
-- **隐私与无虚荣指标红线**：剪贴板读取仅响应用户显式点击，严禁前台静默读取；界面与推荐卡片严禁展示或出现点赞数、收藏数、浏览量、热度、排名、楼层等字样。
+- **隐私与无虚荣指标红线**：剪贴板读取仅响应用户显式点击，严禁前台静默读取；无虚荣指标红线见根 [AGENTS.md](../../../AGENTS.md) §2。
 - **StoreKit 2 购买与测试隔离**：购买调用统一使用 `purchase(confirmIn:)`（SwiftLint 拦截无场景调用）；商店测试集中于 `StoreKitTests`（守卫 G6 唯一警告白名单 target），套件标注 `.serialized` 与 `.timeLimit`。
