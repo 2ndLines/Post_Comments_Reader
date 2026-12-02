@@ -111,6 +111,8 @@ targets:
       - path: ShareExtension
         excludes:
           - "Core/**"
+          - "AGENTS.md"
+          - "**/AGENTS.md"
     dependencies:
       - target: SharedKit
       - target: ShareExtensionCore
@@ -140,6 +142,8 @@ targets:
       - path: ShareExtension
         excludes:
           - "Core/**"
+          - "AGENTS.md"
+          - "**/AGENTS.md"
     dependencies:
       - target: SharedKit
       - target: ShareExtensionCore
@@ -166,7 +170,13 @@ targets:
       Release: Config/CN.xcconfig
     sources:
       - path: App/AudioEngine
+        excludes:
+          - "AGENTS.md"
+          - "**/AGENTS.md"
       - path: App/Features
+        excludes:
+          - "AGENTS.md"
+          - "**/AGENTS.md"
       - path: App/AppShell
         excludes:
           - "GoogleService-Info.plist"
@@ -225,7 +235,13 @@ targets:
       Release: Config/Intl.xcconfig
     sources:
       - path: App/AudioEngine
+        excludes:
+          - "AGENTS.md"
+          - "**/AGENTS.md"
       - path: App/Features
+        excludes:
+          - "AGENTS.md"
+          - "**/AGENTS.md"
       - path: App/AppShell
       - path: App/Resources/PrivacyInfo.xcprivacy
         buildPhase: resources

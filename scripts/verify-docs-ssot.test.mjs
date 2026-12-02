@@ -120,10 +120,24 @@ test("docs-lint D4 rejects retired legacy path literals in active docs and modul
       "# Backend\nIn-Scope: be. Out-of-Scope: fe.\nLegacy ref: `docs/backend_system_design.md`\n",
     );
     writeDoc(dir, "apps/testbench/AGENTS.md", "# Testbench\nOld ref: `docs/admin_sdd.md`\n");
+    writeDoc(
+      dir,
+      "packages/contracts/AGENTS.md",
+      "# Contracts\nDead: [gone](../../docs/nope.md)\n",
+    );
+    writeDoc(dir, "ios/App/AudioEngine/AGENTS.md", "# Audio\nOld ref: `docs/sdd.md`\n");
     const res = runDocsLint({ repoDir: dir });
     assert.equal(res.ok, false);
     assert.ok(res.violations.some((v) => v.rule === "D4" && v.file === "docs/lld/backend.md"));
     assert.ok(res.violations.some((v) => v.rule === "D4" && v.file === "apps/testbench/AGENTS.md"));
+    assert.ok(
+      res.violations.some(
+        (v) => v.rule === "D3" && v.file.startsWith("packages/contracts/AGENTS.md:"),
+      ),
+    );
+    assert.ok(
+      res.violations.some((v) => v.rule === "D4" && v.file === "ios/App/AudioEngine/AGENTS.md"),
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

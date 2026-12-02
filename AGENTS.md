@@ -33,10 +33,10 @@
 | 修改 `apps/server/**` | `apps/server/AGENTS.md` |
 | 修改 `apps/admin-web/**` | `apps/admin-web/AGENTS.md` |
 | 修改 `apps/testbench/**` | `apps/testbench/AGENTS.md` |
-| 修改 `packages/contracts/**` 或跨端路由 | `.agents/rules/zod-openapi.md` |
+| 修改 `packages/contracts/**` 或跨端路由 | `packages/contracts/AGENTS.md`、`.agents/rules/zod-openapi.md` |
 | 修改 `packages/canonical-spec/**` | `packages/canonical-spec/SPEC.md` |
-| 修改 `packages/ui/**` 或两个后台前端组件 | `.agents/rules/typescript-antd6.md` |
-| 修改 `ios/**` 或 `ios/ShareExtension/**` | `ios/AGENTS.md`、`ios/ShareExtension/AGENTS.md` |
+| 修改 `packages/ui/**` 或两个后台前端组件 | `packages/ui/AGENTS.md`、`.agents/rules/typescript-antd6.md` |
+| 修改 `ios/**` 或其子域 | `ios/AGENTS.md`、`ios/ShareExtension/AGENTS.md`、`ios/App/AudioEngine/AGENTS.md`、`ios/App/Features/AGENTS.md` |
 | 修改 `eval/**` 或 `evals/**` | `eval/AGENTS.md` |
 | 编写/调试测试、排查守卫或发版验收 | `.agents/rules/testing-discipline.md`、`docs/testing/manual-checklist.md` |
 | 并行子代理、Worktree、模型路由或错题晋升 | `.agents/rules/orchestration.md`、`.agents/mistakes/MISTAKE_LEDGER.md`、`.agents/skills/worker-tdd-loop/SKILL.md` |

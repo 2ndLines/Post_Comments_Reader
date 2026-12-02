@@ -186,8 +186,12 @@ const MODULE_AGENTS_FILES = [
   "apps/server/AGENTS.md",
   "apps/admin-web/AGENTS.md",
   "apps/testbench/AGENTS.md",
+  "packages/contracts/AGENTS.md",
+  "packages/ui/AGENTS.md",
   "ios/AGENTS.md",
   "ios/ShareExtension/AGENTS.md",
+  "ios/App/AudioEngine/AGENTS.md",
+  "ios/App/Features/AGENTS.md",
   "eval/AGENTS.md",
 ];
 

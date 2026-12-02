@@ -14,7 +14,7 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 |---|---|---|
 | `knowledge.agents-root` | 根 `AGENTS.md`：精简入口（事实源优先级、绝对禁区、量纲底线、常用验证命令与按需指针） | active |
 | `knowledge.runtime-entries` | `CLAUDE.md`：仅 `@AGENTS.md` 导入，不定义规则 | active |
-| `knowledge.agents-modules` | 各子模块唯一 `AGENTS.md`（合并原单目录 `*-architecture.md`，含模块命令、架构归属与陷阱） | active |
+| `knowledge.agents-modules` | 各子模块与重点子目录唯一 `AGENTS.md`（覆盖 `apps/*`、`packages/{contracts,ui}`、`ios/` 及 `ShareExtension`/`AudioEngine`/`Features`、`eval/`，含高频命令与隐性陷阱） | active |
 | `knowledge.rule-zod-openapi` | `.agents/rules/zod-openapi.md`（`.claude/rules/` 符号链接）：跨端契约编写与消费，按路径加载 | active |
 | `knowledge.rule-architecture-decisions` | `.agents/rules/architecture-decisions.md`（`.claude/rules/` 符号链接）：常驻决策索引 D-A–D-K，逐条链接 `docs/adr/0003`–`0014` | active |
 | `knowledge.rule-server-architecture` | 已合入 `apps/server/AGENTS.md` 消除双轨重复并退役 | retired |
