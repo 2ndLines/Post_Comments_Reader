@@ -16,6 +16,7 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 | `knowledge.runtime-entries` | `CLAUDE.md`：仅 `@AGENTS.md` 导入，不定义规则 | active |
 | `knowledge.agents-modules` | 各子模块与重点子目录唯一 `AGENTS.md`（覆盖 `apps/*`、`packages/{contracts,ui}`、`ios/` 及 `ShareExtension`/`AudioEngine`/`Features`、`eval/`，含高频命令与隐性陷阱） | active |
 | `knowledge.rule-zod-openapi` | `.agents/rules/zod-openapi.md`（`.claude/rules/` 符号链接）：跨端契约编写与消费，按路径加载 | active |
+| `knowledge.rule-agent-docs` | `.agents/rules/agent-docs.md`（`.claude/rules/` 符号链接）：代理指令文件的分层归属、加载接线、单一事实源与写法，按路径加载 | active |
 | `knowledge.rule-architecture-decisions` | `.agents/rules/architecture-decisions.md`（`.claude/rules/` 符号链接）：常驻决策索引 D-A–D-K，逐条链接 `docs/adr/0003`–`0014` | active |
 | `knowledge.rule-server-architecture` | 已合入 `apps/server/AGENTS.md` 消除双轨重复并退役 | retired |
 | `knowledge.rule-ios-architecture` | 已合入 `ios/AGENTS.md` 消除双轨重复并退役 | retired |
