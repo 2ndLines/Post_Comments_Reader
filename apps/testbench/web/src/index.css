@@ -1,7 +1,6 @@
+@layer theme, base, antd, components, utilities;
 @import "tailwindcss";
 @source "../../../packages/ui/src";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@pcr/ui/styles/tokens.css";
 @import "@pcr/ui/styles/base.css" layer(base);
@@ -12,26 +11,26 @@
   --font-heading: var(--font-display);
   --font-sans: var(--font-body);
   --font-mono: var(--font-outlier);
-  --color-paper: var(--color-paper);
-  --color-paper-2: var(--color-paper-2);
-  --color-paper-3: var(--color-paper-3);
-  --color-surface: var(--color-surface-elevated);
-  --color-ink: var(--color-ink);
-  --color-ink-2: var(--color-ink-2);
-  --color-ink-muted: var(--color-muted);
-  --color-rule: var(--color-rule);
-  --color-rule-2: var(--color-rule-2);
-  --color-signal: var(--color-accent);
-  --color-signal-ink: var(--color-accent-ink);
-  --color-signal-soft: var(--color-accent-soft);
-  --color-cool: var(--color-cool);
-  --color-cool-soft: var(--color-cool-soft);
-  --color-ok: var(--color-ok);
-  --color-ok-soft: var(--color-ok-soft);
-  --color-bad: var(--color-bad);
-  --color-bad-soft: var(--color-bad-soft);
-  --color-warn: var(--color-warn);
-  --color-warn-soft: var(--color-warn-soft);
+  --color-paper: var(--pcr-paper);
+  --color-paper-2: var(--pcr-paper-2);
+  --color-paper-3: var(--pcr-paper-3);
+  --color-surface: var(--pcr-surface-elevated);
+  --color-ink: var(--pcr-ink);
+  --color-ink-2: var(--pcr-ink-2);
+  --color-ink-muted: var(--pcr-muted);
+  --color-rule: var(--pcr-rule);
+  --color-rule-2: var(--pcr-rule-2);
+  --color-signal: var(--pcr-accent);
+  --color-signal-ink: var(--pcr-accent-ink);
+  --color-signal-soft: var(--pcr-accent-soft);
+  --color-cool: var(--pcr-cool);
+  --color-cool-soft: var(--pcr-cool-soft);
+  --color-ok: var(--pcr-ok);
+  --color-ok-soft: var(--pcr-ok-soft);
+  --color-bad: var(--pcr-bad);
+  --color-bad-soft: var(--pcr-bad-soft);
+  --color-warn: var(--pcr-warn);
+  --color-warn-soft: var(--pcr-warn-soft);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -48,20 +47,20 @@
 }
 
 :root {
-  --background: var(--color-paper);
-  --foreground: var(--color-ink);
-  --card: var(--color-surface-elevated);
-  --card-foreground: var(--color-ink);
-  --primary: var(--color-accent);
-  --primary-foreground: var(--color-accent-ink);
-  --secondary: var(--color-paper-2);
-  --secondary-foreground: var(--color-ink);
-  --muted: var(--color-paper-2);
-  --muted-foreground: var(--color-muted);
-  --destructive: var(--color-bad);
-  --border: var(--color-rule);
-  --input: var(--color-rule-2);
-  --ring: var(--color-focus);
+  --background: var(--pcr-paper);
+  --foreground: var(--pcr-ink);
+  --card: var(--pcr-surface-elevated);
+  --card-foreground: var(--pcr-ink);
+  --primary: var(--pcr-accent);
+  --primary-foreground: var(--pcr-accent-ink);
+  --secondary: var(--pcr-paper-2);
+  --secondary-foreground: var(--pcr-ink);
+  --muted: var(--pcr-paper-2);
+  --muted-foreground: var(--pcr-muted);
+  --destructive: var(--pcr-bad);
+  --border: var(--pcr-rule);
+  --input: var(--pcr-rule-2);
+  --ring: var(--pcr-focus);
   --radius: var(--radius-card);
 }
 
@@ -75,8 +74,8 @@
 }
 
 .tb-card {
-  background: var(--color-surface-elevated);
-  border: 1px solid var(--color-rule);
+  background: var(--pcr-surface-elevated);
+  border: 1px solid var(--pcr-rule);
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
 }
@@ -85,7 +84,7 @@
   background: var(--material-toolbar);
   backdrop-filter: blur(20px) saturate(160%);
   -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border-bottom: 1px solid var(--color-rule);
+  border-bottom: 1px solid var(--pcr-rule);
 }
 
 .measured {

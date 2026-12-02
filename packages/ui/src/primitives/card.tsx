@@ -1,16 +1,34 @@
+import { Card as AntdCard, type CardProps as AntdCardProps } from "antd";
 import type * as React from "react";
 import { cn } from "../lib/cn.ts";
 
-export function Card({ className, ...props }: React.ComponentProps<"div">) {
+export function Card({
+  className,
+  children,
+  style,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  const { title: _ignoredHtmlTitle, ...restDivProps } = props;
   return (
-    <div
+    <AntdCard
       data-slot="card"
+      variant="outlined"
+      styles={{ body: { padding: 0 } }}
+      classNames={{
+        body: "flex min-w-0 flex-col gap-4 p-5 text-sm",
+      }}
       className={cn(
-        "flex min-w-0 flex-col gap-4 overflow-hidden rounded-[var(--radius-card)] border border-rule bg-surface p-5 text-sm shadow-[var(--shadow-card)]",
+        "min-w-0 overflow-hidden rounded-[var(--radius-card)] border-rule bg-surface shadow-[var(--shadow-card)]",
         className,
       )}
-      {...props}
-    />
+      {...(style !== undefined ? { style } : {})}
+      {...(restDivProps as Omit<
+        AntdCardProps,
+        "title" | "style" | "variant" | "styles" | "classNames" | "className"
+      >)}
+    >
+      {children}
+    </AntdCard>
   );
 }
 

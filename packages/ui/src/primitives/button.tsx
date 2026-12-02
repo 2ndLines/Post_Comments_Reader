@@ -1,49 +1,119 @@
-import { type VariantProps, cva } from "class-variance-authority";
+import { Button as AntdButton, type ButtonProps as AntdButtonProps } from "antd";
 import type * as React from "react";
 import { cn } from "../lib/cn.ts";
 
-export const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[8px] border text-xs font-medium whitespace-nowrap transition-[transform,background-color,border-color,color,opacity] duration-[90ms] select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45",
-  {
-    variants: {
-      variant: {
-        default:
-          "border-transparent bg-primary text-primary-foreground hover:bg-[var(--color-accent-hover)]",
-        outline: "border-rule-2 bg-surface text-ink hover:bg-paper-2",
-        secondary: "border-transparent bg-paper-2 text-ink hover:bg-paper-3",
-        ghost: "border-transparent bg-transparent text-ink-2 hover:bg-paper-2 hover:text-ink",
-        destructive: "border-bad/25 bg-bad-soft text-bad hover:bg-bad/20",
-      },
-      size: {
-        default: "h-8 px-3.5",
-        sm: "h-7 px-2.5 text-[11px]",
-        lg: "h-9 px-4 text-sm",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-    },
-  },
-);
+export type ButtonVariant = "default" | "outline" | "secondary" | "ghost" | "destructive";
+export type ButtonSize = "default" | "sm" | "lg";
 
-export type ButtonProps = React.ComponentProps<"button"> & VariantProps<typeof buttonVariants>;
+export interface ButtonVariantsOptions {
+  readonly variant?: ButtonVariant;
+  readonly size?: ButtonSize;
+  readonly className?: string;
+}
+
+const BUTTON_BASE_CLASSES =
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-[8px] font-medium whitespace-nowrap transition-[transform,background-color,border-color,color,opacity] duration-[90ms] select-none active:scale-[0.98]";
+
+const BUTTON_VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
+  default: "border-transparent bg-primary text-primary-foreground",
+  outline: "border-rule-2 bg-surface text-ink",
+  secondary: "border-transparent bg-paper-2 text-ink",
+  ghost: "border-transparent bg-transparent text-ink-2",
+  destructive: "border-bad/25 bg-bad-soft text-bad",
+};
+
+const BUTTON_SIZE_CLASSES: Readonly<Record<ButtonSize, string>> = {
+  default: "h-8 px-3.5 text-xs",
+  sm: "h-7 px-2.5 text-[11px]",
+  lg: "h-9 px-4 text-sm",
+};
+
+export function buttonVariants(options: ButtonVariantsOptions = {}): string {
+  const variant = options.variant ?? "default";
+  const size = options.size ?? "default";
+  return cn(
+    BUTTON_BASE_CLASSES,
+    BUTTON_VARIANT_CLASSES[variant],
+    BUTTON_SIZE_CLASSES[size],
+    options.className,
+  );
+}
+
+interface AntdButtonMapping {
+  readonly color: NonNullable<AntdButtonProps["color"]>;
+  readonly variant: NonNullable<AntdButtonProps["variant"]>;
+}
+
+const ANTD_VARIANT_MAP: Readonly<Record<ButtonVariant, AntdButtonMapping>> = {
+  default: { color: "primary", variant: "solid" },
+  outline: { color: "default", variant: "outlined" },
+  secondary: { color: "default", variant: "filled" },
+  ghost: { color: "default", variant: "text" },
+  destructive: { color: "danger", variant: "filled" },
+};
+
+const ANTD_SIZE_MAP: Readonly<Record<ButtonSize, "small" | "medium" | "large">> = {
+  sm: "small",
+  default: "medium",
+  lg: "large",
+};
+
+export interface ButtonProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "color" | "type"> {
+  readonly variant?: ButtonVariant;
+  readonly size?: ButtonSize;
+  readonly type?: "button" | "submit" | "reset";
+  readonly loading?: AntdButtonProps["loading"];
+  readonly icon?: React.ReactNode;
+  readonly iconPlacement?: AntdButtonProps["iconPlacement"];
+  readonly block?: boolean;
+}
 
 export function Button({
   className,
   variant = "default",
   size = "default",
   type = "button",
-  ...props
+  loading,
+  icon,
+  iconPlacement,
+  block,
+  style,
+  onClick,
+  children,
+  ...rest
 }: ButtonProps) {
+  const antdVariant = ANTD_VARIANT_MAP[variant];
+  const antdSize = ANTD_SIZE_MAP[size];
+
   return (
-    <button
+    <AntdButton
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      type={type}
+      htmlType={type}
+      color={antdVariant.color}
+      variant={antdVariant.variant}
+      size={antdSize}
       className={cn(buttonVariants({ variant, size }), className)}
-      {...props}
-    />
+      {...(loading !== undefined ? { loading } : {})}
+      {...(icon !== undefined ? { icon } : {})}
+      {...(iconPlacement !== undefined ? { iconPlacement } : {})}
+      {...(block !== undefined ? { block } : {})}
+      {...(style !== undefined ? { style } : {})}
+      {...(onClick !== undefined
+        ? {
+            onClick: (event: React.MouseEvent<HTMLElement>) => {
+              onClick(event as React.MouseEvent<HTMLButtonElement>);
+            },
+          }
+        : {})}
+      {...(rest as Omit<
+        AntdButtonProps,
+        "color" | "variant" | "size" | "htmlType" | "onClick" | "style"
+      >)}
+    >
+      {children}
+    </AntdButton>
   );
 }

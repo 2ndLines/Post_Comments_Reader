@@ -16,19 +16,32 @@
   "dependencies": {
     "@pcr/contracts": "workspace:*",
     "@tanstack/react-table": "^8.21.3",
-    "class-variance-authority": "^0.7.1",
     "lucide-react": "^1.77.0",
-    "radix-ui": "^1.8.1",
+    "tailwindcss": "^4",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@ant-design/cssinjs": "~2.1.2",
+    "@ant-design/icons": "^6.3.4",
+    "antd": "^6.7.2",
+    "dayjs": "^1.11.23",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tailwindcss": "^4"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@ant-design/cssinjs": "~2.1.2",
+    "@ant-design/icons": "^6.3.4",
     "@biomejs/biome": "1.9.4",
     "@pcr/tooling": "workspace:*",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^22.15.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "antd": "^6.7.2",
+    "dayjs": "^1.11.23",
+    "jsdom": "^26.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.8.3",
     "vitest": "^3.1.3"
   }
