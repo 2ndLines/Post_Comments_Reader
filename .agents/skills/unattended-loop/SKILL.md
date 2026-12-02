@@ -1,13 +1,7 @@
 ---
 name: unattended-loop
-description: >-
-  Audit, dry-run, and continuously drain the unattended task queue in this repository via
-  `make unattended-run` (`scripts/unattended.mjs run`). Make sure to use this skill
-  whenever the user wants to loop through and drain all ready unattended tasks, run an
-  overnight or batch headless session, process multiple queued task cards in dependency
-  order, or asks "循环清空无人值守队列", "挂机跑完所有任务卡", "批量跑无人值守",
-  "执行 unattended-loop", or "执行 unattended-run". For creating task cards use
-  `unattended-tasks`; for running only the next single card use `unattended-next`.
+description: Audit, dry-run, and continuously drain the ready unattended task queue via `make unattended-run`.
+disable-model-invocation: true
 ---
 
 # Unattended Loop (Continuous Queue Drainer)

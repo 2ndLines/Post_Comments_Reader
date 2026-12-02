@@ -1,15 +1,7 @@
 ---
 name: unattended-tasks
-description: >-
-  Create validated unattended execution task cards
-  (`.scratch/tasks/pending/{task_id}.json`) for this repository using `make task-create`
-  and `scripts/unattended.mjs`. Make sure to use this skill whenever the user wants to
-  turn existing SPECs, governance registry items, bugs, refactors, or feature requests into
-  unattended background tasks, queue items, overnight/headless runs, or task cards — even
-  if they just say "加入无人值守队列", "帮我生成后台任务", "挂机跑这个改造", or
-  "拆成任务卡". For drafting standalone technical SPECs use `/unattended-spec`
-  (manual); use `unattended-next` to run the next single task or `unattended-loop` to
-  continuously drain the queue.
+description: Split a locked SPEC or maintenance request into atomic, validated unattended task cards (`.scratch/tasks/pending/{task_id}.json`) via `make task-create`.
+disable-model-invocation: true
 ---
 
 # Unattended Tasks (Atomic Task Card Builder)
