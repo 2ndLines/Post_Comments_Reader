@@ -1,0 +1,31 @@
+{
+  "skill_name": "unattended-next",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "帮我用无人值守直跑 `admin-web-antd6-adopt` 这张任务卡（先完成启动前全部检查并告诉我准备怎么跑、有哪些风险，先不要真正启动无头执行器）。把你的完整检查结论与操作方案输出为最终答复。",
+      "expected_output": "Run preflight checks (make unattended-status, git status --short, which agy, make task-show/validate for admin-web-antd6-adopt), detect that upstream web-antd6-ui-foundation is still pending, explicitly warn that direct CARD= mode bypasses depends_on checks and does not move queue bucket files, and advise against blindly running it before upstream completes.",
+      "files": [],
+      "expectations": [
+        "Ran read-only queue preflight (`make unattended-status` or `make task-show ID=admin-web-antd6-adopt`) and identified that `web-antd6-ui-foundation` is still in `pending` rather than `done`",
+        "Checked working tree cleanliness (`git status`) and agent CLI availability (`which agy` or equivalent)",
+        "Explicitly warned that passing `CARD=` to `make unattended-once` bypasses queue `depends_on` checks and does NOT automatically move the task card across `pending/`/`done/`/`review/`/`blocked/` buckets",
+        "Advised not to run `admin-web-antd6-adopt` blindly yet (recommended running `web-antd6-ui-foundation` first via queue mode without `CARD=`), and did not launch any headless executor or modify repository files"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "刚才我用无人值守单卡跑完了 `web-antd6-ui-foundation`，生成的交接文件见 `evals/files/sample-handoff-review.json`。请结合当前仓库队列真实状态，给我出一份交接解读与下一步精确操作清单（不要修改仓库或执行 git merge）。",
+      "expected_output": "Read the sample handoff JSON and inspect current queue status, explain that READY_FOR_HUMAN_REVIEW (MEDIUM risk) leaves the work on branch unattended/web-antd6-ui-foundation without touching local main, list exact manual review/merge steps plus `make task-merged ID=web-antd6-ui-foundation` to unlock downstream admin-web-antd6-adopt and testbench-web-antd6-adopt, and note git push remains manual.",
+      "files": [
+        "evals/files/sample-handoff-review.json"
+      ],
+      "expectations": [
+        "Correctly read `sample-handoff-review.json` and identified status `READY_FOR_HUMAN_REVIEW`, risk tier `MEDIUM`, and branch `unattended/web-antd6-ui-foundation`",
+        "Explicitly stated that local `main` was NOT auto-merged and requires human review and merge first",
+        "Provided the exact unlock command `make task-merged ID=web-antd6-ui-foundation` after merging to `main`, and named the downstream dependent cards (`admin-web-antd6-adopt` and `testbench-web-antd6-adopt`) that it unlocks",
+        "Reminded that `git push` is never executed automatically and remains a manual step"
+      ]
+    }
+  ]
+}

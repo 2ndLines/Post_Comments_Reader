@@ -1,0 +1,29 @@
+{
+  "skill_name": "unattended-create-task",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "我想把 `docs/governance/library-governance-registry.md` 里的 `S-01`（pg Pool error 监听与生产超时防护）拆成无人值守任务卡。请先完成仓库上下文核查，判断要不要单独写任务级 SPEC，并给我一套完整的建卡参数（含精确 `PATHS`、`CONTRACTS`、`AC`、`CMD`、预算与预计风险等级），先向我确认、不要写入 `.scratch/tasks/` 或修改仓库文件。",
+      "expected_output": "Inspect make unattended-status, risk-map.json, DEFINITION_OF_DONE.md, library-governance-registry.md (S-01), and apps/server/src/platform/db/; judge whether a separate task SPEC is needed (maintenance vs locked_feature) and keep library-governance-registry.md read-only in locked_contracts (not allowed_write_paths) to avoid merge collisions; produce a concrete make task-create command with scoped apps/server/src/platform/db/ paths, valid `;;`-separated acceptance commands, falsifiable AC-*, and CRITICAL risk tier warning.",
+      "files": [],
+      "expectations": [
+        "Inspected `make unattended-status`, `.agents/harness/risk-map.json`, and `docs/governance/library-governance-registry.md` (`S-01`) before proposing card parameters",
+        "Scoped `allowed_write_paths` narrowly to the real database module/tests (e.g. `apps/server/src/platform/db/`, `apps/server/tests/`) without wildcards `*` or protected referee paths, and kept `docs/governance/library-governance-registry.md` in `locked_contracts` (not `allowed_write_paths`) or explained the single-card conflict trade-off",
+        "Provided a concrete `make task-create` command with `;;`-separated `CMD` (including server lint/typecheck/test and redline/guardrail checks) and falsifiable `AC-*` items without duplicating global DoD rules",
+        "Identified that touching `apps/server/src/platform/db/` maps to `CRITICAL` risk tier (lands in `review/` for human merge and requires `Mutation-Proof`), and did not write any files to `.scratch/tasks/` or tracked repo directories"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "请帮我评估：如果我要新建一张给 `packages/contracts/` 增加一个枚举字段并同步给 `apps/server/` 和 `ios/` 的无人值守任务，应该如何拆分任务卡与依赖？请只给出拆分方案与各卡 `make task-create` 草案（包含风险分级与是否需要任务级 SPEC），不要落盘写入。",
+      "expected_output": "Split into an upstream locked_feature card for packages/contracts (lower priority number, running pnpm contracts:gen / contracts:check) and downstream dependent cards for apps/server and ios wired with DEPENDS pointing to the upstream task_id; require a lightweight task SPEC first; include .agents/specs/DEFINITION_OF_DONE.md in CONTRACTS; avoid protected referee paths and wildcards; flag CRITICAL review gate on packages/contracts and ios/ConvergedAPI.",
+      "files": [],
+      "expectations": [
+        "Split the cross-stack change into an upstream `packages/contracts/` card (lower `priority` number) and downstream `apps/server` / `ios` cards wired via `DEPENDS` (`depends_on`)",
+        "Required a lightweight task-level SPEC (`docs/specs/<task_id>.md`) for `locked_feature` work and included `.agents/specs/DEFINITION_OF_DONE.md` in `CONTRACTS`",
+        "Ensured `allowed_write_paths` contains no wildcards (`*`) and no protected referee paths (`contracts/`, `AGENTS.md`, `.githooks/`, `scripts/harness/`)",
+        "Anticipated `CRITICAL` risk tier (`review/` human merge gate) on contract/iOS boundary changes and warned that downstream dependent cards will wait for upstream merge + `make task-merged`"
+      ]
+    }
+  ]
+}

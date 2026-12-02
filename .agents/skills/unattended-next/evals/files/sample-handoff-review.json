@@ -1,0 +1,28 @@
+{
+  "run_id": "20261202-041000",
+  "task_id": "web-antd6-ui-foundation",
+  "branch": "unattended/web-antd6-ui-foundation",
+  "base_branch": "main",
+  "final_status": "READY_FOR_HUMAN_REVIEW",
+  "risk_tier": "MEDIUM",
+  "risk_reasons": [
+    "touches shared package packages/ui and pnpm-lock.yaml"
+  ],
+  "changed_files": [
+    "packages/ui/package.json",
+    "packages/ui/src/provider.tsx",
+    "packages/ui/src/components/detail-drawer.tsx",
+    "packages/ui/tests/detail-drawer.test.tsx",
+    "pnpm-lock.yaml"
+  ],
+  "acceptance_results": [
+    { "label": "Acceptance Check 1", "exit_code": 0 },
+    { "label": "Acceptance Check 2", "exit_code": 0 }
+  ],
+  "verify_red": { "ok": true },
+  "agent_report": {
+    "summary": "Migrated @pcr/ui primitives to antd@6 and added PcrUiProvider/ErrorBoundary/createZodAntdRule.",
+    "assumptions": [],
+    "status": "COMPLETED"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "run_id": "20261202-020000",
+  "started_at": "2026-12-02T01:00:00Z",
+  "finished_at": "2026-12-02T01:48:00Z",
+  "budgets": { "max_tasks": 5, "max_total_min": 90 },
+  "summary": {
+    "done": 1,
+    "review": 1,
+    "blocked": 1,
+    "skipped": 2
+  },
+  "results": [
+    {
+      "task_id": "docs-typo-cleanup",
+      "final_status": "DONE",
+      "risk_tier": "LOW",
+      "commit": "abc1234",
+      "branch": null
+    },
+    {
+      "task_id": "web-antd6-ui-foundation",
+      "final_status": "READY_FOR_HUMAN_REVIEW",
+      "risk_tier": "MEDIUM",
+      "branch": "unattended/web-antd6-ui-foundation"
+    },
+    {
+      "task_id": "server-pg-pool-guard",
+      "final_status": "NEEDS_HUMAN",
+      "risk_tier": "CRITICAL",
+      "branch": "unattended/server-pg-pool-guard",
+      "handoff_path": ".agents/harness/runs/server-pg-pool-guard/handoff.json",
+      "blocker": "Production statement_timeout value is uncalibrated in config/runtime.yaml; need owner confirmation between 15000ms and 30000ms."
+    }
+  ],
+  "remaining_pending": [
+    {
+      "task_id": "admin-web-antd6-adopt",
+      "readiness": "DEFERRED_DEPENDENCY",
+      "reason": "Waiting for upstream done: web-antd6-ui-foundation(review)"
+    },
+    {
+      "task_id": "testbench-web-antd6-adopt",
+      "readiness": "DEFERRED_DEPENDENCY",
+      "reason": "Waiting for upstream done: web-antd6-ui-foundation(review)"
+    }
+  ],
+  "report_md": ".agents/harness/runs/queue-20261202-020000/report.md"
+}

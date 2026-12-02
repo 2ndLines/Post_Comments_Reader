@@ -1,0 +1,31 @@
+{
+  "skill_name": "unattended-loop",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "我打算今晚批量清空 `.scratch/tasks/pending/` 里的任务卡，预算限制最多 5 张卡、90 分钟。请先完成启动前审计、预演校验，并给我一份待确认的批量执行计划（先不要真正启动 `make unattended-run`）。",
+      "expected_output": "Run make unattended-status, make unattended-dry-run, git status --short, and which agy; verify invalid=0 and cycle_detected=0; forecast that web-antd6-ui-foundation is the only READY card and will likely land in review/ (MEDIUM/CRITICAL) causing downstream admin-web-antd6-adopt and testbench-web-antd6-adopt to wait until manual merge + make task-merged; present exact make unattended-run MAX_TASKS=5 MAX_MIN=90 confirmation plan without launching.",
+      "files": [],
+      "expectations": [
+        "Executed both `make unattended-status` and `make unattended-dry-run` and confirmed `invalid: 0` and `cycle_detected: 0`",
+        "Checked `git status` for dirty tracked files on `main` and verified target agent CLI availability (`which agy` or equivalent)",
+        "Forecasted the dependency cascade: `web-antd6-ui-foundation` is the only immediately ready card, and if it lands in `review/` (`MEDIUM`/`CRITICAL`), downstream `admin-web-antd6-adopt` and `testbench-web-antd6-adopt` will stay waiting until manual merge + `make task-merged`",
+        "Presented the exact `make unattended-run` command with `MAX_TASKS=5` and `MAX_MIN=90` for confirmation without actually launching the batch drain"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "昨晚批量跑完了无人值守队列，汇总结果在 `evals/files/sample-batch-report.json`。请帮我整理一份晨间交接汇报，按状态分组给出每张卡的准确下一步操作命令（不要执行任何修改或合入命令）。",
+      "expected_output": "Group the outcomes cleanly into 4 buckets (DONE, READY_FOR_HUMAN_REVIEW, NEEDS_HUMAN/blocked, remaining pending), state git push is manual for DONE commit abc1234, give merge + make task-merged ID=web-antd6-ui-foundation for review card to unlock the 2 remaining pending cards, surface the exact statement_timeout decision blocker for server-pg-pool-guard plus make task-update and make task-requeue ID=server-pg-pool-guard, and reference report_md.",
+      "files": [
+        "evals/files/sample-batch-report.json"
+      ],
+      "expectations": [
+        "Organized the morning summary clearly into four groups: `DONE`, `READY_FOR_HUMAN_REVIEW`, `NEEDS_HUMAN`/blocked, and remaining `pending`",
+        "For `docs-typo-cleanup` (`DONE`, commit `abc1234`), noted it is merged to local `main` only and `git push` remains manual",
+        "For `web-antd6-ui-foundation` (`READY_FOR_HUMAN_REVIEW`), provided branch `unattended/web-antd6-ui-foundation` and post-merge command `make task-merged ID=web-antd6-ui-foundation` to unlock `admin-web-antd6-adopt` and `testbench-web-antd6-adopt`",
+        "For `server-pg-pool-guard` (`NEEDS_HUMAN`), surfaced the exact `statement_timeout` (15000ms vs 30000ms) decision needed and gave `make task-update` + `make task-requeue ID=server-pg-pool-guard`, plus cited `report_md`"
+      ]
+    }
+  ]
+}

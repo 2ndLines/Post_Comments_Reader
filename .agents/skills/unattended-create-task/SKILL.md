@@ -2,13 +2,13 @@
 name: unattended-create-task
 description: >-
   Draft task-level SPECs and create validated unattended execution task cards
-  (`.scratch/tasks/pending/<task_id>.json`) for this repository using `make task-create`
+  (`.scratch/tasks/pending/{task_id}.json`) for this repository using `make task-create`
   and `scripts/unattended.mjs`. Make sure to use this skill whenever the user wants to
   turn governance registry items, bugs, refactors, or feature requests into unattended
   background tasks, queue items, overnight/headless runs, or task cards — even if they
   just say "加入无人值守队列", "帮我生成后台任务", "挂机跑这个改造", or "拆成任务卡".
-  Only handles SPEC drafting and task-card creation; use `unattended-once` to run a single
-  task or `unattended-run` to drain the queue.
+  Only handles SPEC drafting and task-card creation; use `unattended-next` to run the next
+  single task or `unattended-loop` to continuously drain the queue.
 ---
 
 # Unattended Create Task (SPEC + Task Card Builder)
@@ -119,5 +119,5 @@ Summarize concisely in a table:
 - Expected risk tier from `.agents/harness/risk-map.json` (`LOW` auto-merges to local
   `main`; `MEDIUM`/`CRITICAL` lands on `unattended/<task_id>` in `review/` for human merge)
 - Key `AC-*` highlights and the exact command or sibling skill to start:
-  - Single task: `/unattended-once` (or `make unattended-once AGENT=agy|claude|codex|gemini`)
-  - Full queue drain: `/unattended-run` (or `make unattended-run AGENT=agy|claude|codex|gemini`)
+  - Next single task: `/unattended-next` (runs `make unattended-once AGENT=agy|claude|codex|gemini`)
+  - Continuous queue drain: `/unattended-loop` (runs `make unattended-run AGENT=agy|claude|codex|gemini`)

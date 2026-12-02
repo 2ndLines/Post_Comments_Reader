@@ -161,7 +161,7 @@ cat .agents/harness/runs/<task_id>/handoff.json
 
 ### 极简 Make 命令、同族 Skills 与 Task CRUD（推荐入口）
 
-日常操作可通过 `unattended` 族技能（`/unattended-create-task` 建卡、`/unattended-once` 单卡预检执行与交接、`/unattended-run` 队列预演与批量排空），或直接在终端运行 `Makefile` 封装命令（底层调用 `scripts/unattended.mjs`），默认使用 Antigravity CLI（`AGENT=agy`），也可通过 `AGENT=claude|codex|gemini`、`MODEL=...`、`EFFORT=...` 按需切换：
+日常操作可通过 `unattended` 族技能（`/unattended-create-task` 建卡、`/unattended-next` 单卡预检推进与交接、`/unattended-loop` 队列预演与循环排空），或直接在终端运行 `Makefile` 封装命令（底层调用 `scripts/unattended.mjs`），默认使用 Antigravity CLI（`AGENT=agy`），也可通过 `AGENT=claude|codex|gemini`、`MODEL=...`、`EFFORT=...` 按需切换：
 
 ```bash
 # 查看队列状态与预演校验

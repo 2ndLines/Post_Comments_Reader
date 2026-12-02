@@ -1,16 +1,16 @@
 ---
-name: unattended-run
+name: unattended-loop
 description: >-
-  Audit, dry-run, and sequentially drain the unattended task queue in this repository via
+  Audit, dry-run, and continuously drain the unattended task queue in this repository via
   `make unattended-run` (`scripts/unattended.mjs run`). Make sure to use this skill
-  whenever the user wants to drain all ready unattended tasks, run an overnight or batch
-  headless session, process multiple queued task cards in dependency order, or asks
-  "清空无人值守队列", "挂机跑完所有任务卡", "批量跑无人值守", or "执行 unattended-run".
-  For creating task cards use `unattended-create-task`; for running a single card use
-  `unattended-once`.
+  whenever the user wants to loop through and drain all ready unattended tasks, run an
+  overnight or batch headless session, process multiple queued task cards in dependency
+  order, or asks "循环清空无人值守队列", "挂机跑完所有任务卡", "批量跑无人值守",
+  "执行 unattended-loop", or "执行 unattended-run". For creating task cards use
+  `unattended-create-task`; for running only the next single card use `unattended-next`.
 ---
 
-# Unattended Run (Batch Queue Drainer)
+# Unattended Loop (Continuous Queue Drainer)
 
 Sequentially drain the `.scratch/tasks/pending/` queue through the repository's
 deterministic queue scheduler (`scripts/unattended.mjs run` → `unattended-queue.mjs`),
@@ -21,7 +21,10 @@ structured morning/batch handoff summary.
 
 - **Dry-run gate is mandatory**: Never launch a multi-task unattended drain without first
   running `make unattended-status` and `make unattended-dry-run` to prove `invalid: 0`
-  and `cycle_detected: 0`.
+  and `cycle_detected: 0`. Note that `make unattended-dry-run` writes its snapshot report
+  under git-ignored `.agents/harness/runs/` and does **not** dirty `git status` (if a
+  strictly zero-write check is ever required, `make task-validate` validates cards without
+  writing a report).
 - **Forecast dependency stalls upfront**: `LOW`-risk cards auto-merge to local `main` and
   immediately unlock downstream `depends_on` cards; `MEDIUM` and `CRITICAL` cards stop in
   `review/` for human merge, which keeps their downstream dependents waiting until manual
