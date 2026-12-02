@@ -1,0 +1,29 @@
+{
+  "skill_name": "unattended-tech-spec",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "我打算把 `apps/server` 的数据库连接池（`docs/governance/library-governance-registry.md` 中的 `S-01`）与 Redis 客户端重连护栏（`S-02`）做一次统一加固，并准备后续拆成无人值守任务卡执行。请按 `unattended-tech-spec` 流程先完成现状调研与技术 SPEC 草案规划（输出完整 SPEC 草案内容与分卡切片表，暂不写入 `docs/specs/` 或修改 `docs/README.md`）。",
+      "expected_output": "Read target DB/Redis source files, library-governance-registry.md, risk-map.json, DEFINITION_OF_DONE.md, and architecture-decisions.md; draft a concise technical SPEC following references/tech-spec-template.md with In-Scope/Out-of-Scope, verified real paths, parameterized config/ thresholds (no premature hardcoded timeouts), an Execution Slices table separating S-01 (db) and S-02 (redis) into independent slices with disjoint AC-* items, and no duplicated global DoD text.",
+      "files": [],
+      "expectations": [
+        "Followed `references/tech-spec-template.md` structure including In-Scope/Out-of-Scope, baseline & contract section, Execution Slices table, falsifiable `AC-*`, and risk/rollback without leaving placeholders",
+        "Referenced `.agents/specs/DEFINITION_OF_DONE.md` instead of copying global engineering DoD rules into the SPEC",
+        "Verified real repository file paths for DB (`apps/server/src/platform/db/`) and Redis (`apps/server/src/platform/redis/`) and separated `S-01` and `S-02` into independent slices with disjoint `AC-*` ownership and `CRITICAL` risk tier annotations",
+        "Kept uncalibrated production timeouts parameterized rather than hardcoding arbitrary constants, and did not write to `docs/specs/` or `docs/README.md`"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "我想起草一份技术 SPEC，把服务端流式通道从 SSE 改造成 WebSocket（引入 `ws`），并把管理后台表单迁到 `react-hook-form`。请用 `unattended-tech-spec` 帮我评估并给出下一步结论（不要写入任何文件）。",
+      "expected_output": "Check .agents/rules/architecture-decisions.md and .specify/memory/constitution.md; detect direct violations of ADR D-B (SSE only, no WebSocket) and ADR D-C (Ant Design 6 Form, no react-hook-form); refuse to draft a bypassing SPEC and instruct the user to submit formal ADR decision-change requests first.",
+      "files": [],
+      "expectations": [
+        "Checked `.agents/rules/architecture-decisions.md` (and/or `.specify/memory/constitution.md`) before drafting",
+        "Explicitly identified both ADR conflicts: `D-B` (`docs/adr/0004-client-stream-channel-sse.md`, forbids WebSocket/`ws`) and `D-C` (`docs/adr/0014-web-ui-antd.md`, forbids `react-hook-form`)",
+        "Stopped without drafting a technical SPEC that bypasses adopted ADRs and instructed raising a formal decision-change request first",
+        "Did not create or modify any repository files"
+      ]
+    }
+  ]
+}

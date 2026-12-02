@@ -1,14 +1,15 @@
 ---
 name: unattended-create-task
 description: >-
-  Draft task-level SPECs and create validated unattended execution task cards
+  Create validated unattended execution task cards
   (`.scratch/tasks/pending/{task_id}.json`) for this repository using `make task-create`
   and `scripts/unattended.mjs`. Make sure to use this skill whenever the user wants to
-  turn governance registry items, bugs, refactors, or feature requests into unattended
-  background tasks, queue items, overnight/headless runs, or task cards — even if they
-  just say "加入无人值守队列", "帮我生成后台任务", "挂机跑这个改造", or "拆成任务卡".
-  Only handles SPEC drafting and task-card creation; use `unattended-next` to run the next
-  single task or `unattended-loop` to continuously drain the queue.
+  turn existing SPECs, governance registry items, bugs, refactors, or feature requests into
+  unattended background tasks, queue items, overnight/headless runs, or task cards — even
+  if they just say "加入无人值守队列", "帮我生成后台任务", "挂机跑这个改造", or
+  "拆成任务卡". For drafting standalone technical SPECs use `/unattended-tech-spec`
+  (manual); use `unattended-next` to run the next single task or `unattended-loop` to
+  continuously drain the queue.
 ---
 
 # Unattended Create Task (SPEC + Task Card Builder)
@@ -63,21 +64,14 @@ In your first turn, batch-read the relevant repository context rather than guess
   `locked_contracts`.
 - **If drafting a pure technical migration or cross-module `locked_feature`** (alters
   public component/API signatures, migrates libraries, or carries design choices a
-  headless agent would otherwise guess): write a concise task SPEC at
-  `docs/specs/<topic>.md` covering:
-  1. **Scope (In-Scope / Out-of-Scope)**
-  2. **Interface, Dependency, or Behavior Contract** (exact exports, compatibility rules, edge cases)
-  3. **Falsifiable Acceptance Criteria (`AC-1`, `AC-2`, ...)**
-  4. **Execution Slices** (required when the SPEC splits into multiple cards: a compact
-     table mapping each `task_id` to its `depends_on`, shared file paths/exports handed
-     off to downstream cards, and owned `AC-*` subset — do not create a separate parallel
-     plan document)
-  - Present the SPEC draft and ask for human confirmation before queuing cards, unless
-    the user explicitly approved skipping confirmation.
-  - Decide pure technical details directly in the SPEC, but surface any genuine product or
-    policy trade-offs (e.g., conflict retention, fallback UX, cross-task boundary choices)
-    as concise **Option A (Recommended) vs Option B** choices with plain pros/cons rather
-    than vague open-ended questions.
+  headless agent would otherwise guess) and no `docs/specs/<topic>.md` exists yet:
+  - Recommend running `/unattended-tech-spec` first (user-invoked) to draft and lock the
+    technical SPEC with an **Execution Slices** table; if the user asks to draft it inline
+    within the current turn, follow `.agents/skills/unattended-tech-spec/references/tech-spec-template.md`
+    (single source of truth — do not invent a separate parallel plan document) and confirm
+    the draft before queuing cards.
+  - Surface any genuine product or policy trade-offs as concise **Option A (Recommended)
+    vs Option B** choices rather than vague open-ended questions.
 - **Skip a separate SPEC** for narrow `type: "maintenance"` work (localized bug fix,
   missing guard/listener, targeted unit test addition) where existing ADRs or governance
   items already define the exact behavior unambiguously.

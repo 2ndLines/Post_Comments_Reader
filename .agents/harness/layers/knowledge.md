@@ -27,7 +27,7 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 | `knowledge.skill-verifier-audit` | 审查代理的验收与证据标准 | active |
 | `knowledge.skills-other` | `.agents/skills/`、`.claude/skills/` 中的其他技能（PRD、设计、动画等） | active |
 | `knowledge.skill-create-unattended-task` | 已更名为 `unattended-create-task` 并并入 `knowledge.skill-unattended-suite` 退役 | retired |
-| `knowledge.skill-unattended-suite` | 无人值守族技能（`.agents/skills/unattended-{create-task,next,loop}/SKILL.md` 及 `.claude/skills/` 符号链接，附 `evals/` 基准集）：建卡拆依赖、单卡预检推进与交接、循环预演清空队列 | active |
+| `knowledge.skill-unattended-suite` | 无人值守族技能（`.agents/skills/unattended-{tech-spec,create-task,next,loop}/SKILL.md` 及 `.claude/skills/` 符号链接，附 `evals/` 基准集）：手动技术 SPEC 与切片、原子拆卡、单卡预检推进与交接、循环预演清空队列 | active |
 | `knowledge.canonical-spec` | 跨端清洗与指纹算法规格 | active |
 | `knowledge.design-docs` | `docs/README.md`、`docs/hld.md`、`docs/lld/`、`docs/governance/`（由 `make docs-lint` 守卫） | active |
 | `knowledge.ai-dev-playbook` | 已迁入只读归档并退役（`B-GOV-04`） | retired |
