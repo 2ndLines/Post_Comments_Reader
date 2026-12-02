@@ -32,12 +32,8 @@ fi
 
 NIGHTLY_TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/pcr-nightly-wt.XXXXXX")"
 NIGHTLY_WT="$NIGHTLY_TMP_BASE/wt"
-SYMLINKED_NODE_MODULES=()
 
 cleanup() {
-  for link in "${SYMLINKED_NODE_MODULES[@]}"; do
-    rm -f "$link" 2>/dev/null || true
-  done
   if [[ -d "$NIGHTLY_WT" ]]; then
     git -C "$REPO_ROOT" worktree remove --force "$NIGHTLY_WT" >/dev/null 2>&1 || true
   fi
@@ -46,17 +42,25 @@ cleanup() {
 }
 trap cleanup EXIT
 
-link_workspace_node_modules() {
-  local rel src dst
-  for rel in "." "apps/server" "apps/admin-web" "apps/testbench/runner" "apps/testbench/web" \
-             "packages/canonical-spec" "packages/config-schema" "packages/contracts" "packages/tooling" "packages/ui"; do
-    src="$REPO_ROOT/$rel/node_modules"
-    dst="$NIGHTLY_WT/$rel/node_modules"
-    if [[ -d "$src" && -d "$NIGHTLY_WT/$rel" && ! -e "$dst" ]]; then
-      ln -s "$src" "$dst"
-      SYMLINKED_NODE_MODULES+=("$dst")
-    fi
-  done
+# The worktree gets its own real node_modules. Never symlink the primary workspace's
+# node_modules in: any pnpm install inside the worktree (e.g. the implicit install before
+# `pnpm contracts:check`) would then rewrite the primary links to point into $NIGHTLY_WT,
+# which breaks the primary workspace once the worktree is removed. See the install-deps step.
+
+# Fails if any primary-workspace node_modules link points into a nightly temp worktree.
+check_primary_node_modules() {
+  local -a dirs
+  dirs=("$REPO_ROOT"/node_modules(N/) "$REPO_ROOT"/apps/*/node_modules(N/) \
+        "$REPO_ROOT"/apps/testbench/*/node_modules(N/) "$REPO_ROOT"/packages/*/node_modules(N/))
+  ((${#dirs[@]} == 0)) && return 0
+  local polluted
+  polluted="$(find "${dirs[@]}" -maxdepth 2 -type l -lname '*pcr-nightly-wt.*' 2>/dev/null | head -5)"
+  if [[ -n "$polluted" ]]; then
+    echo "[nightly] primary node_modules links point into a nightly worktree:"
+    echo "$polluted"
+    echo "[nightly] repair with: pnpm install --frozen-lockfile --offline (in $REPO_ROOT)"
+    return 1
+  fi
 }
 
 FAILED_STEPS=()
@@ -119,9 +123,9 @@ if ! git -C "$REPO_ROOT" worktree add --detach "$NIGHTLY_WT" HEAD >>"$LOG" 2>&1;
   notify "PCR Nightly ❌" "无法创建隔离工作副本 — 日志 $LOG"
   exit 1
 fi
-link_workspace_node_modules
-
 cd "$NIGHTLY_WT" || exit 1
+
+run_step "install-deps" pnpm install --frozen-lockfile --prefer-offline
 
 run_step "guardrails" node scripts/verify-test-guardrails.mjs
 # Fails once any Harness asset passes its review_after date, so overdue reviews surface every night.
@@ -137,6 +141,14 @@ else
 fi
 
 run_step "ios-ui-tests" make test-ios-ui IOS_SIM_NAME="$UI_SIM_NAME"
+
+echo "\n===== [primary-node-modules-intact] $(date '+%H:%M:%S') =====" >>"$LOG"
+if check_primary_node_modules >>"$LOG" 2>&1; then
+  echo "===== [primary-node-modules-intact] PASS =====" >>"$LOG"
+else
+  echo "===== [primary-node-modules-intact] FAIL =====" >>"$LOG"
+  FAILED_STEPS+=("primary-node-modules-intact")
+fi
 
 # Retain only the newest KEEP_LOGS logs.
 ls -1t "$LOG_DIR"/nightly-*.log 2>/dev/null | tail -n +$((KEEP_LOGS + 1)) | xargs -I{} rm -f {}

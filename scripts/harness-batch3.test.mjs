@@ -315,4 +315,9 @@ test('worktree fast gate covers CN+Intl iOS schemes and nightly-local.sh uses is
   assert.match(nightlySrc, /worktree add --detach/);
   assert.match(nightlySrc, /PCR_NIGHTLY_STEP_TIMEOUT_SEC/);
   assert.match(nightlySrc, /PCR_REQUIRE_REAL_DB=1/);
+  // The worktree must own its node_modules: symlinking the primary ones in lets pnpm
+  // rewrite the primary links into the temp worktree (2026-12-02 nightly incident).
+  assert.doesNotMatch(nightlySrc, /ln\s+-s[^\n]*node_modules/);
+  assert.match(nightlySrc, /pnpm install --frozen-lockfile/);
+  assert.match(nightlySrc, /check_primary_node_modules/);
 });
