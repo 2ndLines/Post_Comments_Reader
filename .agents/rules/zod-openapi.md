@@ -17,7 +17,10 @@ description: >-
 
 # 契约驱动开发：Zod 4 → OpenAPI
 
-接口契约只在 `packages/contracts` 定义一次，服务端校验、OpenAPI 3.1、Web 类型、iOS 生成客户端与 JSON Schema 都从它派生。决定与理由见 ADR [0009](../../docs/adr/0009-openapi-export-zod-to-openapi.md)（OpenAPI 导出）、[0010](../../docs/adr/0010-server-route-registration-hono-zod-openapi.md)（服务端注册）、[0011](../../docs/adr/0011-ios-network-swift-openapi-generator.md)（iOS）、[0013](../../docs/adr/0013-zod-4.md)（zod 4），索引见 [architecture-decisions.md](architecture-decisions.md)。本文只写怎么做。
+接口契约只在 `packages/contracts` 定义一次，服务端校验、OpenAPI 3.1、Web 类型、iOS 生成客户端与 JSON Schema 都从它派生。本文只写怎么做，决定与理由见：
+
+- ADR [0009](../../docs/adr/0009-openapi-export-zod-to-openapi.md)（OpenAPI 导出）、[0010](../../docs/adr/0010-server-route-registration-hono-zod-openapi.md)（服务端注册）、[0011](../../docs/adr/0011-ios-network-swift-openapi-generator.md)（iOS）、[0013](../../docs/adr/0013-zod-4.md)（zod 4）；
+- 索引见 [architecture-decisions.md](architecture-decisions.md)。
 
 ## 1. 现状（先读）
 
@@ -33,14 +36,19 @@ description: >-
 
 ## 2. 在 `packages/contracts` 写契约
 
-- 只用能映射到 OpenAPI 3.1 的类型：标量、字面量、封闭枚举、对象、数组、`discriminatedUnion`。不用 `z.date`、`z.map`、`z.set`、`z.bigint`、`z.function`，也不用 `.transform` / `.preprocess` 改变结构。时间与物理量用带单位后缀的整数（根 `AGENTS.md` §3）。
+- 只用能映射到 OpenAPI 3.1 的类型：标量、字面量、封闭枚举、对象、数组、`discriminatedUnion`。
+  - 不用 `z.date`、`z.map`、`z.set`、`z.bigint`、`z.function`，也不用 `.transform` / `.preprocess` 改变结构。
+  - 时间与物理量用带单位后缀的整数（根 `AGENTS.md` §3）。
 - 不开放自由文本提示词字段，只用封闭枚举与布尔开关（根 `AGENTS.md` §2）。
 - 请求与响应对象沿用现有写法 `.strict()`。旧版 App 对新增字段的容忍由 iOS 导出步骤去掉 `additionalProperties: false` 来保证，不靠放宽 schema。新增响应字段默认设为可选。
 - **具名组件**：要在 OpenAPI 中以具名组件出现的 schema，加到 `codegen.ts` 的 `COMPONENT_SCHEMA_ENTRIES`。不要调用 `.openapi()`，不要用 `extendZodWithOpenApi`——生成器直接引用原 schema 实例，克隆后的 schema 会生成匿名内联类型。
 - **可空**：照常写 `.nullable()`。`fixNullableRefs()` 会把可空引用改写为 `anyOf: [$ref, {type: "null"}]`，遇到无法识别的带 `null` 的 `allOf` 会报错；报错时改 schema 写法，不要手改生成物。
 - **以枚举为键的部分映射**用 `z.partialRecord(enumSchema, valueSchema)`；`z.record` 要求全部枚举键必填。
 - **新路由**：在 `routes.ts` 的对应注册表中加 `ApiRouteSpec`。路径参数写成 `:param`，`toRouteConfig()` 会自动推导参数与 `x-pcr-hmac-required`。
-- **错误状态**：400、401、403 每个路由都有。客户端路由的处理函数还会返回 402、404、409、429 时，写进该路由的 `errorStatuses`（只写处理函数真实返回的）。目前只建模了客户端路由；管理端的 404、409、422 与各处的 503 尚未建模，要声明时先扩展 `RouteErrorStatus`。
+- **错误状态**：
+  - 400、401、403 每个路由都有。
+  - 客户端路由的处理函数还会返回 402、404、409、429 时，写进该路由的 `errorStatuses`（只写处理函数真实返回的）。
+  - 目前只建模了客户端路由；管理端的 404、409、422 与各处的 503 尚未建模，要声明时先扩展 `RouteErrorStatus`。
 - **需要查询参数时**：先扩展 `ApiRouteSpec` 与 `toRouteConfig()`，再写路由。这是跨端改动，单独提交。
 - `@asteasolutions/zod-to-openapi` 用 `~9.1.x` 锁定小版本：生成器依赖它的内部注册表，升级前先跑完整的契约测试。
 
@@ -66,7 +74,11 @@ description: >-
 **iOS**
 - 新接口走生成客户端，不写 `*Wire` 结构体，不拼路径。
 - 把一个接口迁入生成客户端时，同时把它的 `operationId` 加到 `packages/contracts/src/ios-openapi.ts` 的 `IOS_GENERATED_OPERATION_IDS`，再运行 `pnpm contracts:gen`；迁移后手写调用会被红线 `IOS_GENERATED_ROUTE` 拦截。
-- 集成方式按官方用法（ADR 0011）：生产代码不写 `ClientTransport` 实现；服务经注入的 `ConvergedClientProviding` 取得 `any APIProtocol`，服务测试注入 `StubConvergedClients`；已声明的错误状态按生成的 `Output` 处理：调用方处理自己关心的分支，其余 `throw output.failure`。改了 `errorStatuses` 或 iOS 子集后运行 `pnpm contracts:gen`，它同时更新 `ios/ConvergedAPI/ConvergedDeclaredErrors.swift`。
+- 集成方式按官方用法（ADR 0011）：
+  - 生产代码不写 `ClientTransport` 实现；
+  - 服务经注入的 `ConvergedClientProviding` 取得 `any APIProtocol`，服务测试注入 `StubConvergedClients`；
+  - 已声明的错误状态按生成的 `Output` 处理：调用方处理自己关心的分支，其余 `throw output.failure`。
+- 改了 `errorStatuses` 或 iOS 子集后运行 `pnpm contracts:gen`，它同时更新 `ios/ConvergedAPI/ConvergedDeclaredErrors.swift`。
 
 ## 5. 完成条件
 
