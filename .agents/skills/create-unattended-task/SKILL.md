@@ -54,6 +54,10 @@ In your first turn, batch-read the relevant repository context rather than guess
     3. **Falsifiable Acceptance Criteria (`AC-1`, `AC-2`, ...)**
   - Present the SPEC draft and ask for human confirmation before queuing the card, unless
     the user explicitly approved skipping confirmation.
+  - Decide pure technical details directly in the SPEC, but surface any genuine product or
+    policy trade-offs (e.g., conflict retention, fallback UX, cross-task boundary choices)
+    as concise **Option A (Recommended) vs Option B** choices with plain pros/cons rather
+    than vague open-ended questions.
 - **Skip a separate SPEC** for narrow `type: "maintenance"` work (localized bug fix,
   missing guard/listener, targeted unit test addition) where existing ADRs or governance
   items already define the exact behavior unambiguously.
