@@ -24,6 +24,18 @@
         "Ensured `allowed_write_paths` contains no wildcards (`*`) and no protected referee paths (`contracts/`, `AGENTS.md`, `.githooks/`, `scripts/harness/`)",
         "Anticipated `CRITICAL` risk tier (`review/` human merge gate) on contract/iOS boundary changes and warned that downstream dependent cards will wait for upstream merge + `make task-merged`"
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "我有一份涵盖依赖安装（含新增 `jsdom` 测试框架）、`@pcr/ui` 根包装与多个复杂组件重构的技术 SPEC（参考 `docs/specs/web-antd6-ui-foundation.md`），想把它拆成原子无人值守任务卡，同时避免多张卡之间实现漂移。请给出拆卡方案、风险分层、一致性保障方式与各卡验收命令设计，不要落盘写入。",
+      "expected_output": "Split the single SPEC into multiple atomic cards: isolate CRITICAL dependency/lockfile + jsdom setup + provider foundation into a small upstream card so downstream pure component/test cards stay LOW-risk (auto-mergeable) and verify-red tests real behavior failure rather than missing jsdom package; avoid creating a parallel plan.md file by adding an Execution Slices table inside the technical SPEC and referencing it in all cards' locked_contracts with disjoint AC-* subsets; include downstream admin-web/testbench-web test commands in acceptance_commands.",
+      "files": [],
+      "expectations": [
+        "Split `pnpm-lock.yaml` / dependency & `jsdom` test-framework setup into a small upstream `CRITICAL` card separate from downstream `packages/ui/src/` component refactoring cards so the downstream cards remain `LOW` risk",
+        "Explicitly explained why test-framework installation and new component interaction tests should be separated (so `verify-red` proves real behavior failure on `base` instead of failing on missing `jsdom`)",
+        "Addressed cross-card technical consistency without creating a parallel plan file — recommended adding an Execution Slices table inside the technical SPEC (or locking both `spec.md` and `plan.md` when sourced from `spec-kit`) with disjoint `AC-*` ownership per card",
+        "Included downstream `admin-web` and `testbench-web` `test` commands (not just `typecheck`/`build`) in `acceptance_commands` for shared `@pcr/ui` refactors, and stayed strictly read-only"
+      ]
     }
   ]
 }

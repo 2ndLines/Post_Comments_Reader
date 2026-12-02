@@ -19,6 +19,15 @@ can execute cleanly without stalling on ambiguity or violating repository bounda
 
 ## Core Principles
 
+- **One SPEC to many atomic cards**: A SPEC defines the complete target outcome, whereas
+  each task card is the smallest independently buildable, verifiable unit (ideally
+  `max_non_test_files <= 15`, `max_duration_min <= 30`) so every card leaves `main` green
+  and avoids burning a whole multi-part batch on one circuit-breaker retry.
+- **Keep cross-card technical intent anchored in one place**: Independent headless runs
+  share no conversation memory. Anchor all cards derived from a `spec-kit` feature to
+  both `spec.md` and `plan.md`; for pure technical SPECs under `docs/specs/`, include a
+  compact **Execution Slices** table inside the SPEC instead of creating a parallel plan
+  file.
 - **Separate generic DoD from task-specific AC**: Never copy global or domain engineering
   gates into task SPECs. Reference `.agents/specs/DEFINITION_OF_DONE.md` for engineering
   floors, and put only behavior-specific Acceptance Criteria (`AC-*`) in the task SPEC
@@ -44,17 +53,26 @@ In your first turn, batch-read the relevant repository context rather than guess
 4. Consult `references/domain-recipes.md` in this skill folder for verified per-domain
    `acceptance_commands` templates.
 
-### Step 2: Decide Whether a Task-Level SPEC Is Required
+### Step 2: Decide Technical Blueprint & Whether a Task-Level SPEC Is Required
 
-- **Require a lightweight task SPEC (`docs/specs/<task_id>.md`)** when the task is
-  `type: "locked_feature"`, crosses multiple modules, alters public component/API
-  signatures, migrates libraries, or carries design choices a headless agent would
-  otherwise have to guess (which causes `NEEDS_HUMAN` halts).
-  - Keep the SPEC concise and strictly scoped to:
-    1. **Scope (In-Scope / Out-of-Scope)**
-    2. **Interface, Dependency, or Behavior Contract** (exact exports, compatibility rules, edge cases)
-    3. **Falsifiable Acceptance Criteria (`AC-1`, `AC-2`, ...)**
-  - Present the SPEC draft and ask for human confirmation before queuing the card, unless
+- **If upstream comes from `spec-kit` (`specs/<NNN-feature>/`)**: Because `spec.md` is
+  technology-agnostic, verify that `specs/<NNN-feature>/plan.md` (and `data-model.md` if
+  applicable) is already finalized and committed before creating cards; if `plan.md` is
+  missing, ask the user to run `/speckit-plan` first rather than letting headless workers
+  invent divergent designs. Put both `spec.md` and `plan.md` in every derived card's
+  `locked_contracts`.
+- **If drafting a pure technical migration or cross-module `locked_feature`** (alters
+  public component/API signatures, migrates libraries, or carries design choices a
+  headless agent would otherwise guess): write a concise task SPEC at
+  `docs/specs/<topic>.md` covering:
+  1. **Scope (In-Scope / Out-of-Scope)**
+  2. **Interface, Dependency, or Behavior Contract** (exact exports, compatibility rules, edge cases)
+  3. **Falsifiable Acceptance Criteria (`AC-1`, `AC-2`, ...)**
+  4. **Execution Slices** (required when the SPEC splits into multiple cards: a compact
+     table mapping each `task_id` to its `depends_on`, shared file paths/exports handed
+     off to downstream cards, and owned `AC-*` subset — do not create a separate parallel
+     plan document)
+  - Present the SPEC draft and ask for human confirmation before queuing cards, unless
     the user explicitly approved skipping confirmation.
   - Decide pure technical details directly in the SPEC, but surface any genuine product or
     policy trade-offs (e.g., conflict retention, fallback UX, cross-task boundary choices)
@@ -64,16 +82,31 @@ In your first turn, batch-read the relevant repository context rather than guess
   missing guard/listener, targeted unit test addition) where existing ADRs or governance
   items already define the exact behavior unambiguously.
 
-### Step 3: Split Tasks & Wire Dependencies
+### Step 3: Split into Atomic Cards & Decouple Risk
 
-Split large requests so each card stays well within `.agents/harness/risk-map.json` budgets:
-- Separate dependency/lockfile or shared foundation work (`pnpm-lock.yaml`, `packages/ui`,
-  `packages/contracts`) into an upstream card with a lower `priority` number (smaller runs first).
-- Put downstream app migrations or independent module fixes into separate cards pointing
-  `depends_on` at the upstream `task_id` only when truly dependent.
-- Never include protected referee paths (`contracts/`, `scripts/harness/`, `.githooks/`,
-  `AGENTS.md`, `biome.json`, `ios/.swiftlint.yml`, etc.) or wildcards (`*`) in
-  `allowed_write_paths` — `validate-task-card.mjs` rejects them.
+Split large requests so each card is independently verifiable, stays within
+`.agents/harness/risk-map.json` budgets, and avoids escalating unrelated code to higher
+review tiers:
+- **Isolate high-risk foundations from `LOW`-risk implementation**: Put `CRITICAL`/`MEDIUM`
+  prerequisites (`pnpm-lock.yaml`, shared root providers, package manifests, or contract
+  foundations) in a small upstream card with a lower `priority` number for one focused
+  human review. Keep subsequent pure source/test cards strictly inside `LOW`-risk paths
+  (e.g., `packages/ui/src/`, `packages/ui/tests/`) so they can auto-merge to local `main`.
+- **Separate test-framework setup from behavior tests**: Never install a new test runtime
+  (such as `jsdom` / `@testing-library/react`) and write new component interaction tests in
+  the same card; otherwise `verify-red` on the old `base` passes only because the package
+  is missing rather than proving the old behavior fails.
+- **Keep every intermediate state green and test downstream impact**: Each card must leave
+  the repository compiling and passing tests on its own. When refactoring a shared package
+  (like `@pcr/ui`), include affected downstream `test` commands (not just `typecheck` and
+  `build`) in `acceptance_commands` so regressions in consuming apps are caught immediately.
+- **Assign disjoint `AC-*` ownership & exact `depends_on`**: Each card derived from a
+  shared SPEC owns a non-overlapping subset of `AC-*` and declares `depends_on` only on
+  true prerequisites.
+- **Respect protected referee boundaries**: Never include protected referee paths
+  (`contracts/`, `scripts/harness/`, `.githooks/`, `AGENTS.md`, `biome.json`,
+  `ios/.swiftlint.yml`, etc.) or wildcards (`*`) in `allowed_write_paths` —
+  `validate-task-card.mjs` rejects them.
 
 ### Step 4: Create & Deterministically Validate Cards
 
