@@ -26,7 +26,8 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 | `knowledge.skill-worker-tdd-loop` | 开发代理的 TDD 与提交前防御清单 | active |
 | `knowledge.skill-verifier-audit` | 审查代理的验收与证据标准 | active |
 | `knowledge.skills-other` | `.agents/skills/`、`.claude/skills/` 中的其他技能（PRD、设计、动画等） | active |
-| `knowledge.skill-create-unattended-task` | `.agents/skills/create-unattended-task/SKILL.md`（`.claude/skills/` 符号链接）：交互式起草任务级 SPEC 并通过 `make task-create` 创建校验通过的无人值守任务卡 | active |
+| `knowledge.skill-create-unattended-task` | 已更名为 `unattended-create-task` 并并入 `knowledge.skill-unattended-suite` 退役 | retired |
+| `knowledge.skill-unattended-suite` | 无人值守族技能（`.agents/skills/unattended-{create-task,once,run}/SKILL.md` 及 `.claude/skills/` 符号链接）：建卡拆依赖、单卡预检执行与交接、批量预演清空队列 | active |
 | `knowledge.canonical-spec` | 跨端清洗与指纹算法规格 | active |
 | `knowledge.design-docs` | `docs/README.md`、`docs/hld.md`、`docs/lld/`、`docs/governance/`（由 `make docs-lint` 守卫） | active |
 | `knowledge.ai-dev-playbook` | 已迁入只读归档并退役（`B-GOV-04`） | retired |
