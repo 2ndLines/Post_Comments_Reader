@@ -48,8 +48,11 @@ import type {
 import {
   Badge,
   Button,
+  ErrorBoundary,
   LanguageSwitcher,
   LocaleProvider,
+  type PcrThemeMode,
+  PcrUiProvider,
   RegionBadge,
   RoleSwitcher,
   useT,
@@ -71,7 +74,7 @@ import {
   Sun,
   Users,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type ErrorInfo, type ReactNode, useEffect, useState } from "react";
 
 export type AdminNavDomain =
   | "dashboard"
@@ -392,12 +395,16 @@ function computeRemainingReauthSec(validUntilEpochMs: number | null, nowMs: numb
   return Math.ceil((validUntilEpochMs - nowMs) / 1000);
 }
 
-function AdminAppShell() {
+interface AdminAppShellProps {
+  readonly darkMode: boolean;
+  readonly onToggleDarkMode: () => void;
+}
+
+function AdminAppShell({ darkMode, onToggleDarkMode }: AdminAppShellProps) {
   const t = useT(ADMIN_ZH_CN_MESSAGES);
   const [regionCode, setRegionCode] = useState<RegionCode>(INITIAL_ADMIN_SESSION.bound_region);
   const [activeRole, setActiveRole] = useState<AdminRole>(INITIAL_ADMIN_SESSION.active_role);
   const [activeDomain, setActiveDomain] = useState<AdminNavDomain>("dashboard");
-  const [darkMode, setDarkMode] = useState(false);
   const [nowMs, setNowMs] = useState(SAMPLE_BASE_EPOCH_MS);
   const [reauthValidUntilEpochMs, setReauthValidUntilEpochMs] = useState<number | null>(
     INITIAL_ADMIN_SESSION.reauth_valid_until_epoch_ms,
@@ -511,7 +518,7 @@ function AdminAppShell() {
               size="sm"
               variant="ghost"
               aria-label={darkMode ? t("app.theme_light") : t("app.theme_dark")}
-              onClick={() => setDarkMode((prev) => !prev)}
+              onClick={onToggleDarkMode}
             >
               {darkMode ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
             </Button>
@@ -561,31 +568,59 @@ function AdminAppShell() {
             </div>
           ) : null}
 
-          <ActiveDomainPanel
-            t={t}
-            activeDomain={activeDomain}
-            activeRole={activeRole}
-            regionCode={regionCode}
-            reauthValidUntilEpochMs={reauthValidUntilEpochMs}
-            nowMs={nowMs}
-            auditLogs={SAMPLE_AUDIT_LOGS}
-            feedbackItems={feedbackItems}
-            onUpdateFeedback={handleUpdateFeedback}
-            onNavigateDomain={setActiveDomain}
-            onRequestReauth={handleTriggerReauth}
-            onRecordStatus={(message) => setStatusBanner({ tone: "ok", message })}
-          />
+          <ErrorBoundary key={activeDomain}>
+            <ActiveDomainPanel
+              t={t}
+              activeDomain={activeDomain}
+              activeRole={activeRole}
+              regionCode={regionCode}
+              reauthValidUntilEpochMs={reauthValidUntilEpochMs}
+              nowMs={nowMs}
+              auditLogs={SAMPLE_AUDIT_LOGS}
+              feedbackItems={feedbackItems}
+              onUpdateFeedback={handleUpdateFeedback}
+              onNavigateDomain={setActiveDomain}
+              onRequestReauth={handleTriggerReauth}
+              onRecordStatus={(message) => setStatusBanner({ tone: "ok", message })}
+            />
+          </ErrorBoundary>
         </main>
       </div>
     </div>
   );
 }
 
-export function App() {
+export interface AdminRootProviderProps {
+  readonly children: ReactNode;
+  readonly themeMode?: PcrThemeMode;
+  readonly onError?: (error: Error, errorInfo: ErrorInfo) => void;
+  readonly onReset?: () => void;
+}
+
+export function AdminRootProvider({
+  children,
+  themeMode = "light",
+  onError,
+  onReset,
+}: AdminRootProviderProps) {
   return (
-    <LocaleProvider messages={ADMIN_ZH_CN_MESSAGES}>
-      <AdminAppShell />
-    </LocaleProvider>
+    <PcrUiProvider themeMode={themeMode}>
+      <LocaleProvider messages={ADMIN_ZH_CN_MESSAGES}>
+        <ErrorBoundary {...(onError ? { onError } : {})} {...(onReset ? { onReset } : {})}>
+          {children}
+        </ErrorBoundary>
+      </LocaleProvider>
+    </PcrUiProvider>
+  );
+}
+
+export function App() {
+  const [darkMode, setDarkMode] = useState(false);
+
+  return (
+    <AdminRootProvider themeMode={darkMode ? "dark" : "light"}>
+      <AdminAppShell darkMode={darkMode} onToggleDarkMode={() => setDarkMode((prev) => !prev)} />
+    </AdminRootProvider>
   );
 }
 

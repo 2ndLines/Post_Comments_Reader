@@ -3,16 +3,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   FINANCIAL_MASK_TEXT_LOCALIZED,
-  LocaleProvider,
   type TsxSourceFileInput,
   scanTsxFilesForAsciiViolations,
   validateLocaleDictionary,
 } from "@pcr/ui";
-import { type ReactElement, createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { jsx } from "react/jsx-runtime";
+import { render } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
-import { App } from "../src/App.tsx";
+import { AdminRootProvider, App } from "../src/App.tsx";
 import { ADMIN_DOMAIN_DICTIONARIES, ADMIN_ZH_CN_MESSAGES } from "../src/i18n/zh-CN/index.ts";
 import {
   SAMPLE_ACCOUNTS,
@@ -59,8 +57,11 @@ function collectTsxFiles(dirPath: string): TsxSourceFileInput[] {
   return collected;
 }
 
-function stripTagsToVisibleText(html: string): string {
-  return html.replace(/<[^>]+>/g, " ");
+function renderWrappedText(node: ReactElement): string {
+  const { container, unmount } = render(<AdminRootProvider>{node}</AdminRootProvider>);
+  const text = container.textContent ?? "";
+  unmount();
+  return text;
 }
 
 describe("Admin Web Chinese localization & zero-ASCII source checks", () => {
@@ -80,185 +81,182 @@ describe("Admin Web Chinese localization & zero-ASCII source checks", () => {
   });
 
   it("renders App topbar with LanguageSwitcher (only 简体中文), localized RegionBadge/RoleSwitcher, and zero abbreviations", () => {
-    const html = renderToStaticMarkup(createElement(App));
-    expect(html).toContain('data-slot="language-switcher"');
-    expect(html).toContain("简体中文");
-    expect(html).toContain("中国大陆区");
-    expect(html).toContain("海外区");
-    expect(html).toContain("只读");
-    expect(html).toContain("运维");
-    expect(html).toContain("合规");
-    expect(html).toContain("所有者");
-    expect(html).toContain("管理后台");
-    expect(html).toContain("需通行密钥重验");
-
-    const langSelectMatch =
-      /<select[^>]*data-slot="language-switcher"[^>]*>([\s\S]*?)<\/select>/.exec(html);
-    expect(langSelectMatch).not.toBeNull();
-    const langOptions = langSelectMatch?.[1]?.match(/<option[^>]*>[^<]*<\/option>/g) ?? [];
+    const { container } = render(<App />);
+    const langSelect = container.querySelector(
+      'select[data-slot="language-switcher"]',
+    ) as HTMLSelectElement | null;
+    expect(langSelect).not.toBeNull();
+    const langOptions = langSelect ? Array.from(langSelect.options) : [];
     expect(langOptions).toHaveLength(1);
-    expect(langOptions[0]).toContain("简体中文");
+    expect(langOptions[0]?.textContent).toContain("简体中文");
 
-    const visibleText = stripTagsToVisibleText(html);
+    const visibleText = container.textContent ?? "";
+    expect(visibleText).toContain("简体中文");
+    expect(visibleText).toContain("中国大陆区");
+    expect(visibleText).toContain("海外区");
+    expect(visibleText).toContain("只读");
+    expect(visibleText).toContain("运维");
+    expect(visibleText).toContain("合规");
+    expect(visibleText).toContain("所有者");
+    expect(visibleText).toContain("管理后台");
+    expect(visibleText).toContain("需通行密钥重验");
+
     for (const forbidden of ["PCR", "SLO", "TTFA", "P95", "Passkey", "Viewer", "Ops", "Owner"]) {
       expect(visibleText).not.toContain(forbidden);
     }
   });
 
   it("renders all domain views with full Chinese labels and zero English abbreviations", () => {
-    const wrap = (node: ReactElement) =>
-      renderToStaticMarkup(jsx(LocaleProvider, { messages: ADMIN_ZH_CN_MESSAGES, children: node }));
-
-    const dashboardHtml = wrap(
-      createElement(DashboardView, {
-        activeRole: "owner",
-        regionCode: "CN-Region",
-        costReport: SAMPLE_COMPUTE_COST_BY_REGION["CN-Region"],
-      }),
+    const dashboardText = renderWrappedText(
+      <DashboardView
+        activeRole="owner"
+        regionCode="CN-Region"
+        costReport={SAMPLE_COMPUTE_COST_BY_REGION["CN-Region"]}
+      />,
     );
-    expect(dashboardHtml).toContain("服务水平目标");
-    expect(dashboardHtml).toContain("首段音频就绪耗时 95 分位");
-    expect(dashboardHtml).toContain("双人复核");
-    expect(dashboardHtml).toContain("大语言模型输入词元");
-    expect(dashboardHtml).toContain("语音对冲冗余费用");
-    expect(dashboardHtml).toContain("毫秒");
-    expect(dashboardHtml).not.toContain("TTFA");
-    expect(dashboardHtml).not.toContain("Maker-Checker");
-    expect(dashboardHtml).not.toContain("LLM Input Tokens");
-    expect(dashboardHtml).not.toContain("tts_hedged_extra");
+    expect(dashboardText).toContain("服务水平目标");
+    expect(dashboardText).toContain("首段音频就绪耗时 95 分位");
+    expect(dashboardText).toContain("双人复核");
+    expect(dashboardText).toContain("大语言模型输入词元");
+    expect(dashboardText).toContain("语音对冲冗余费用");
+    expect(dashboardText).toContain("毫秒");
+    expect(dashboardText).not.toContain("TTFA");
+    expect(dashboardText).not.toContain("Maker-Checker");
+    expect(dashboardText).not.toContain("LLM Input Tokens");
+    expect(dashboardText).not.toContain("tts_hedged_extra");
 
-    const maskedDashboardHtml = wrap(
-      createElement(DashboardView, {
-        activeRole: "viewer",
-        regionCode: "CN-Region",
-        costReport: SAMPLE_COMPUTE_COST_BY_REGION["CN-Region"],
-      }),
+    const maskedDashboardText = renderWrappedText(
+      <DashboardView
+        activeRole="viewer"
+        regionCode="CN-Region"
+        costReport={SAMPLE_COMPUTE_COST_BY_REGION["CN-Region"]}
+      />,
     );
-    expect(maskedDashboardHtml).toContain(FINANCIAL_MASK_TEXT_LOCALIZED);
-    expect(maskedDashboardHtml).not.toContain("owner");
+    expect(maskedDashboardText).toContain(FINANCIAL_MASK_TEXT_LOCALIZED);
+    expect(maskedDashboardText).not.toContain("owner");
 
-    const accountsHtml = wrap(
-      createElement(AccountsView, {
-        activeRole: "ops",
-        regionCode: "CN-Region",
-        accounts: SAMPLE_ACCOUNTS,
-        onLookup: () => undefined,
-      }),
+    const accountsText = renderWrappedText(
+      <AccountsView
+        activeRole="ops"
+        regionCode="CN-Region"
+        accounts={SAMPLE_ACCOUNTS}
+        onLookup={() => undefined}
+      />,
     );
-    expect(accountsHtml).toContain("剩余配额（毫点）");
-    expect(accountsHtml).toContain("毫点（");
-    expect(accountsHtml).toContain("进阶版");
-    expect(accountsHtml).not.toContain("NONE");
-    expect(accountsHtml).not.toContain(" mc (");
+    expect(accountsText).toContain("剩余配额（毫点）");
+    expect(accountsText).toContain("毫点（");
+    expect(accountsText).toContain("进阶版");
+    expect(accountsText).not.toContain("NONE");
+    expect(accountsText).not.toContain(" mc (");
 
-    const quotaHtml = wrap(
-      createElement(QuotaView, {
-        activeRole: "owner",
-        regionCode: "CN-Region",
-        entries: SAMPLE_QUOTA_LEDGER,
-        compMaxMc: 50_000,
-        reauthValidUntilEpochMs: NOW_MS + 120_000,
-        nowMs: NOW_MS,
-        onSubmitCompensation: () => undefined,
-      }),
+    const quotaText = renderWrappedText(
+      <QuotaView
+        activeRole="owner"
+        regionCode="CN-Region"
+        entries={SAMPLE_QUOTA_LEDGER}
+        compMaxMc={50_000}
+        reauthValidUntilEpochMs={NOW_MS + 120_000}
+        nowMs={NOW_MS}
+        onSubmitCompensation={() => undefined}
+      />,
     );
-    expect(quotaHtml).toContain("变动量（毫点）");
-    expect(quotaHtml).toContain("语音合成");
-    expect(quotaHtml).toContain("双人复核");
-    expect(quotaHtml).toContain("通行密钥重验状态");
-    expect(quotaHtml).not.toContain("Maker-Checker");
-    expect(quotaHtml).not.toContain("Passkey");
+    expect(quotaText).toContain("变动量（毫点）");
+    expect(quotaText).toContain("语音合成");
+    expect(quotaText).toContain("双人复核");
+    expect(quotaText).toContain("通行密钥重验状态");
+    expect(quotaText).not.toContain("Maker-Checker");
+    expect(quotaText).not.toContain("Passkey");
 
-    const feedHtml = wrap(
-      createElement(RecommendedFeedView, {
-        activeRole: "ops",
-        regionCode: "CN-Region",
-        items: SAMPLE_RECOMMENDED_FEED,
-        reauthValidUntilEpochMs: NOW_MS + 120_000,
-        nowMs: NOW_MS,
-        onCurate: () => undefined,
-      }),
+    const feedText = renderWrappedText(
+      <RecommendedFeedView
+        activeRole="ops"
+        regionCode="CN-Region"
+        items={SAMPLE_RECOMMENDED_FEED}
+        reauthValidUntilEpochMs={NOW_MS + 120_000}
+        nowMs={NOW_MS}
+        onCurate={() => undefined}
+      />,
     );
-    expect(feedHtml).toContain("预估时长（秒）");
-    expect(feedHtml).toContain("公开共享隔离域");
-    expect(feedHtml).not.toContain("CacheDomain");
+    expect(feedText).toContain("预估时长（秒）");
+    expect(feedText).toContain("公开共享隔离域");
+    expect(feedText).not.toContain("CacheDomain");
 
-    const releasesHtml = wrap(
-      createElement(ConfigReleasesView, {
-        activeRole: "ops",
-        regionCode: "CN-Region",
-        release: SAMPLE_CONFIG_RELEASE_BY_REGION["CN-Region"],
-        reauthValidUntilEpochMs: NOW_MS + 120_000,
-        nowMs: NOW_MS,
-        onPublishCanary: () => undefined,
-        onRollback: () => undefined,
-      }),
+    const releasesText = renderWrappedText(
+      <ConfigReleasesView
+        activeRole="ops"
+        regionCode="CN-Region"
+        release={SAMPLE_CONFIG_RELEASE_BY_REGION["CN-Region"]}
+        reauthValidUntilEpochMs={NOW_MS + 120_000}
+        nowMs={NOW_MS}
+        onPublishCanary={() => undefined}
+        onRollback={() => undefined}
+      />,
     );
-    expect(releasesHtml).toContain("制品签名有效");
-    expect(releasesHtml).toContain("签名门禁证明有效");
-    expect(releasesHtml).toContain("最短观察期（秒）");
-    expect(releasesHtml).not.toContain("Ed25519");
-    expect(releasesHtml).not.toContain("JWS");
+    expect(releasesText).toContain("制品签名有效");
+    expect(releasesText).toContain("签名门禁证明有效");
+    expect(releasesText).toContain("最短观察期（秒）");
+    expect(releasesText).not.toContain("Ed25519");
+    expect(releasesText).not.toContain("JWS");
 
-    const flagsHtml = wrap(
-      createElement(RuntimeFlagsView, {
-        activeRole: "ops",
-        regionCode: "CN-Region",
-        flags: SAMPLE_RUNTIME_FLAGS,
-        flagMaxHours: 24,
-        reauthValidUntilEpochMs: NOW_MS + 120_000,
-        nowMs: NOW_MS,
-        onUpdateFlag: () => undefined,
-      }),
+    const flagsText = renderWrappedText(
+      <RuntimeFlagsView
+        activeRole="ops"
+        regionCode="CN-Region"
+        flags={SAMPLE_RUNTIME_FLAGS}
+        flagMaxHours={24}
+        reauthValidUntilEpochMs={NOW_MS + 120_000}
+        nowMs={NOW_MS}
+        onUpdateFlag={() => undefined}
+      />,
     );
-    expect(flagsHtml).toContain("禁用对冲语音合成");
-    expect(flagsHtml).toContain("已关闭");
-    expect(flagsHtml).not.toContain("DISABLED");
-    expect(flagsHtml).not.toContain("ttl_hours");
+    expect(flagsText).toContain("禁用对冲语音合成");
+    expect(flagsText).toContain("已关闭");
+    expect(flagsText).not.toContain("DISABLED");
+    expect(flagsText).not.toContain("ttl_hours");
 
-    const alertsHtml = wrap(
-      createElement(AlertsView, { regionCode: "CN-Region", alerts: SAMPLE_ALERTS }),
+    const alertsText = renderWrappedText(
+      <AlertsView regionCode="CN-Region" alerts={SAMPLE_ALERTS} />,
     );
-    expect(alertsHtml).toContain("响应服务水平目标（秒）");
-    expect(alertsHtml).toContain("已送达");
-    expect(alertsHtml).not.toContain("SLA");
+    expect(alertsText).toContain("响应服务水平目标（秒）");
+    expect(alertsText).toContain("已送达");
+    expect(alertsText).not.toContain("SLA");
 
-    const incidentsHtml = wrap(
-      createElement(IncidentsView, { regionCode: "CN-Region", incidents: SAMPLE_INCIDENTS }),
+    const incidentsText = renderWrappedText(
+      <IncidentsView regionCode="CN-Region" incidents={SAMPLE_INCIDENTS} />,
     );
-    expect(incidentsHtml).toContain("已缓解");
-    expect(incidentsHtml).toContain("中国大陆区");
+    expect(incidentsText).toContain("已缓解");
+    expect(incidentsText).toContain("中国大陆区");
 
-    const denylistHtml = wrap(
-      createElement(CacheDenylistView, {
-        activeRole: "ops",
-        regionCode: "CN-Region",
-        entries: SAMPLE_CACHE_DENYLIST,
-        reauthValidUntilEpochMs: NOW_MS + 120_000,
-        nowMs: NOW_MS,
-        onAddDenylist: () => undefined,
-      }),
+    const denylistText = renderWrappedText(
+      <CacheDenylistView
+        activeRole="ops"
+        regionCode="CN-Region"
+        entries={SAMPLE_CACHE_DENYLIST}
+        reauthValidUntilEpochMs={NOW_MS + 120_000}
+        nowMs={NOW_MS}
+        onAddDenylist={() => undefined}
+      />,
     );
-    expect(denylistHtml).toContain("公共缓存下架禁读名单");
-    expect(denylistHtml).toContain("响度超标");
-    expect(denylistHtml).not.toContain("Denylist");
+    expect(denylistText).toContain("公共缓存下架禁读名单");
+    expect(denylistText).toContain("响度超标");
+    expect(denylistText).not.toContain("Denylist");
 
-    const complianceHtml = wrap(
-      createElement(ComplianceView, {
-        activeRole: "compliance",
-        regionCode: "CN-Region",
-        interceptions: SAMPLE_COMPLIANCE_INTERCEPTIONS,
-        complaints: SAMPLE_COMPLIANCE_COMPLAINTS,
-      }),
+    const complianceText = renderWrappedText(
+      <ComplianceView
+        activeRole="compliance"
+        regionCode="CN-Region"
+        interceptions={SAMPLE_COMPLIANCE_INTERCEPTIONS}
+        complaints={SAMPLE_COMPLIANCE_COMPLAINTS}
+      />,
     );
-    expect(complianceHtml).toContain("中国大陆区合规拦截记录");
-    expect(complianceHtml).toContain("合成前已拦截");
-    expect(complianceHtml).not.toContain("CN-Region 合规");
+    expect(complianceText).toContain("中国大陆区合规拦截记录");
+    expect(complianceText).toContain("合成前已拦截");
+    expect(complianceText).not.toContain("CN-Region 合规");
 
-    const auditHtml = wrap(createElement(AuditLogsView, { logs: SAMPLE_AUDIT_LOGS }));
-    expect(auditHtml).toContain("只追加不可变审计日志");
-    expect(auditHtml).toContain("灰度发布配置");
-    expect(auditHtml).not.toContain("Append-Only");
-    expect(auditHtml).not.toContain("Before Summary");
+    const auditText = renderWrappedText(<AuditLogsView logs={SAMPLE_AUDIT_LOGS} />);
+    expect(auditText).toContain("只追加不可变审计日志");
+    expect(auditText).toContain("灰度发布配置");
+    expect(auditText).not.toContain("Append-Only");
+    expect(auditText).not.toContain("Before Summary");
   });
 });

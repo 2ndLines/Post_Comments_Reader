@@ -1,12 +1,9 @@
 import type { AdminFeedbackItem, AdminRole } from "@pcr/contracts";
-import { LocaleProvider, validateLocaleDictionary } from "@pcr/ui";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { jsx } from "react/jsx-runtime";
+import { validateLocaleDictionary } from "@pcr/ui";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { getVisibleNavItems } from "../src/App.tsx";
+import { AdminRootProvider, getVisibleNavItems } from "../src/App.tsx";
 import { FEEDBACK_ZH_CN } from "../src/i18n/zh-CN/feedback.ts";
-import { ADMIN_ZH_CN_MESSAGES } from "../src/i18n/zh-CN/index.ts";
 import { createAdminApiClient } from "../src/lib/admin-api-client.ts";
 import {
   FeedbackView,
@@ -26,43 +23,86 @@ describe("Admin Web FeedbackView RBAC, filtering, localization, and API client a
   it("locks FeedbackView for viewer and compliance without rendering user feedback content", () => {
     const blockedRoles: readonly AdminRole[] = ["viewer", "compliance"];
     for (const role of blockedRoles) {
-      const html = renderToStaticMarkup(
-        jsx(LocaleProvider, {
-          messages: ADMIN_ZH_CN_MESSAGES,
-          children: createElement(FeedbackView, {
-            activeRole: role,
-            regionCode: "CN-Region",
-            items: SAMPLE_FEEDBACK_ITEMS,
-            onUpdateFeedback: () => undefined,
-          }),
-        }),
+      const { container, unmount } = render(
+        <AdminRootProvider>
+          <FeedbackView
+            activeRole={role}
+            regionCode="CN-Region"
+            items={SAMPLE_FEEDBACK_ITEMS}
+            onUpdateFeedback={() => undefined}
+          />
+        </AdminRootProvider>,
       );
-      expect(html).toContain('data-feedback-lock="ADMIN_RBAC_FORBIDDEN"');
-      expect(html).not.toContain("fbk_cn_20261128_01");
-      expect(html).not.toContain("SUP-CN-904218");
+      expect(container.querySelector('[data-feedback-lock="ADMIN_RBAC_FORBIDDEN"]')).not.toBeNull();
+      expect(container.textContent).not.toContain("fbk_cn_20261128_01");
+      expect(container.textContent).not.toContain("SUP-CN-904218");
+      unmount();
     }
   });
 
   it("unlocks FeedbackView for ops and owner with localized labels and zero ASCII dictionary leaks", () => {
     expect(validateLocaleDictionary(FEEDBACK_ZH_CN)).toEqual([]);
     for (const role of ["ops", "owner"] as const) {
-      const html = renderToStaticMarkup(
-        jsx(LocaleProvider, {
-          messages: ADMIN_ZH_CN_MESSAGES,
-          children: createElement(FeedbackView, {
-            activeRole: role,
-            regionCode: "CN-Region",
-            items: SAMPLE_FEEDBACK_ITEMS,
-            onUpdateFeedback: () => undefined,
-          }),
-        }),
+      const { container, unmount } = render(
+        <AdminRootProvider>
+          <FeedbackView
+            activeRole={role}
+            regionCode="CN-Region"
+            items={SAMPLE_FEEDBACK_ITEMS}
+            onUpdateFeedback={() => undefined}
+          />
+        </AdminRootProvider>,
       );
-      expect(html).toContain('data-feedback-unlocked="true"');
-      expect(html).toContain("用户意见与建议工单");
-      expect(html).toContain("fbk_cn_20261128_01");
-      expect(html).toContain("SUP-CN-904218");
-      expect(html).not.toContain("fbk_gl_20261128_01");
+      expect(container.querySelector('[data-feedback-unlocked="true"]')).not.toBeNull();
+      expect(container.textContent).toContain("用户意见与建议工单");
+      expect(container.textContent).toContain("fbk_cn_20261128_01");
+      expect(container.textContent).toContain("SUP-CN-904218");
+      expect(container.textContent).not.toContain("fbk_gl_20261128_01");
+      unmount();
     }
+  });
+
+  it("opens DetailDrawer on row click, validates update reason, submits update, and closes via Escape", () => {
+    const onUpdateFeedback = vi.fn();
+    render(
+      <AdminRootProvider>
+        <FeedbackView
+          activeRole="ops"
+          regionCode="CN-Region"
+          items={SAMPLE_FEEDBACK_ITEMS}
+          onUpdateFeedback={onUpdateFeedback}
+        />
+      </AdminRootProvider>,
+    );
+
+    fireEvent.click(screen.getByText("fbk_cn_20261128_01"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toBeTruthy();
+    expect(screen.getByText("意见详情 · fbk_cn_20261128_01")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: FEEDBACK_ZH_CN["feedback.form_submit"] }));
+    expect(screen.getByText(FEEDBACK_ZH_CN["feedback.form_reason_error"])).toBeTruthy();
+    expect(onUpdateFeedback).not.toHaveBeenCalled();
+
+    fireEvent.change(
+      screen.getByPlaceholderText(FEEDBACK_ZH_CN["feedback.form_reason_placeholder"]),
+      {
+        target: { value: "已核实并清除复现链接" },
+      },
+    );
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: FEEDBACK_ZH_CN["feedback.form_submit"] }));
+
+    expect(onUpdateFeedback).toHaveBeenCalledWith("fbk_cn_20261128_01", {
+      status: "OPEN",
+      internal_note: null,
+      external_ticket_ref: null,
+      redact_repro_url: true,
+      reason: "已核实并清除复现链接",
+    });
+
+    fireEvent.keyDown(dialog, { key: "Escape", code: "Escape", keyCode: 27 });
+    expect(screen.queryByText("意见详情 · fbk_cn_20261128_01")).toBeNull();
   });
 
   it("filters feedback strictly by region, status, supportCode, and taskId and validates update reason", () => {
