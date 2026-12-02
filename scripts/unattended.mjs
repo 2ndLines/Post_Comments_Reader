@@ -25,6 +25,8 @@ import { validateTaskCard } from "./harness/validate-task-card.mjs";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_QUEUE_REL = ".scratch/tasks";
 const DEFAULT_AGENT = "agy";
+const DEFAULT_AGY_MODEL = "gemini-4-neon-high";
+const DEFAULT_AGY_EFFORT = "high";
 const SUPPORTED_AGENTS = new Set(["agy", "claude", "codex", "gemini"]);
 const QUEUE_BUCKETS = ["pending", "review", "blocked", "done"];
 
@@ -66,10 +68,10 @@ export function buildExecutorCommand({
   }
   const quotedPrompt = shellQuoteSingle(prompt);
   if (normalized === "agy") {
-    const parts = ["agy", "-p", "--dangerously-skip-permissions"];
-    appendOptionalFlag(parts, "--model", model);
-    appendOptionalFlag(parts, "--effort", effort);
-    parts.push(quotedPrompt);
+    const parts = ["agy", "--dangerously-skip-permissions"];
+    appendOptionalFlag(parts, "--model", model || DEFAULT_AGY_MODEL);
+    appendOptionalFlag(parts, "--effort", effort || DEFAULT_AGY_EFFORT);
+    parts.push("-p", quotedPrompt);
     return parts.join(" ");
   }
   if (normalized === "claude") {

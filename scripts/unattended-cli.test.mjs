@@ -19,16 +19,19 @@ test("buildExecutorCommand builds headless commands for agy, claude, codex, and 
   const agyCmd = buildExecutorCommand({
     agent: "agy",
     model: "gemini-pro",
-    effort: "high",
+    effort: "medium",
     prompt: "Run task's checks",
   });
-  assert.ok(agyCmd.startsWith("agy -p --dangerously-skip-permissions"));
-  assert.ok(agyCmd.includes("--model 'gemini-pro'"));
-  assert.ok(agyCmd.includes("--effort 'high'"));
-  assert.ok(agyCmd.includes("'Run task'\\''s checks'"));
+  assert.equal(
+    agyCmd,
+    "agy --dangerously-skip-permissions --model 'gemini-pro' --effort 'medium' -p 'Run task'\\''s checks'",
+  );
 
-  const agyDefault = buildExecutorCommand({ agent: "agy", prompt: "hello" });
-  assert.equal(agyDefault, "agy -p --dangerously-skip-permissions 'hello'");
+  const agyDefault = buildExecutorCommand({ prompt: "hello" });
+  assert.equal(
+    agyDefault,
+    "agy --dangerously-skip-permissions --model 'gemini-4-neon-high' --effort 'high' -p 'hello'",
+  );
 
   const claudeCmd = buildExecutorCommand({ agent: "claude", prompt: "hello" });
   assert.equal(claudeCmd, "claude -p --permission-mode bypassPermissions --model 'sonnet' 'hello'");
