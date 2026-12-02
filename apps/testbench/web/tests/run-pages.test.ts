@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { LocaleProvider, scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
-import { App } from "../src/App.tsx";
+import { scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
+import { render } from "@testing-library/react";
+import { type ReactElement, createElement } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App, TestbenchRootProvider } from "../src/App.tsx";
 import { AudioSegmentStrip } from "../src/components/AudioSegmentStrip.tsx";
 import { CostMeter } from "../src/components/CostMeter.tsx";
 import { LoudnessBadge } from "../src/components/LoudnessBadge.tsx";
@@ -110,9 +110,26 @@ describe("Testbench Run Web helpers & boundary guards", () => {
   });
 });
 
+function renderWrappedHtml(element: ReactElement): string {
+  const { container, unmount } = render(createElement(TestbenchRootProvider, null, element));
+  const html = container.innerHTML;
+  unmount();
+  return html;
+}
+
 describe("Testbench Run Web components & 6 pages rendering", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
   it("renders AppShell session attributes for tb-web-ops integration", () => {
-    const html = renderToStaticMarkup(createElement(App, { initialPageId: "single-run" }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => undefined)),
+    );
+    const { container } = render(createElement(App, { initialPageId: "single-run" }));
+    const html = container.innerHTML;
     expect(html).toContain('id="pcr-tb-shell"');
     expect(html).toContain('data-tb-region="CN-Region"');
     expect(html).toContain('data-tb-role="tb-dev"');
@@ -121,93 +138,61 @@ describe("Testbench Run Web components & 6 pages rendering", () => {
   });
 
   it("renders Run Detail inspection components with read-only verbatim, collision & loudness markers", () => {
-    const scriptHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(ScriptTable, {
-          units: SAMPLE_RUN_DETAIL.script_units,
-        }),
-      ),
+    const scriptHtml = renderWrappedHtml(
+      createElement(ScriptTable, {
+        units: SAMPLE_RUN_DETAIL.script_units,
+      }),
     );
     expect(scriptHtml).toContain('data-verbatim-readonly="true"');
     expect(scriptHtml).toContain("一致");
 
-    const transHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(TranslationCheckCard, {
-          checks: SAMPLE_RUN_DETAIL.translation_checks,
-        }),
-      ),
+    const transHtml = renderWrappedHtml(
+      createElement(TranslationCheckCard, {
+        checks: SAMPLE_RUN_DETAIL.translation_checks,
+      }),
     );
     expect(transHtml).toContain('data-verdict-status="rejected"');
 
-    const provHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(TransitionProvenance, {
-          transitions: SAMPLE_RUN_DETAIL.transitions,
-          sourceUnits: SAMPLE_RUN_DETAIL.source_units,
-        }),
-      ),
+    const provHtml = renderWrappedHtml(
+      createElement(TransitionProvenance, {
+        transitions: SAMPLE_RUN_DETAIL.transitions,
+        sourceUnits: SAMPLE_RUN_DETAIL.source_units,
+      }),
     );
     expect(provHtml).toContain('data-entity-anchor="true"');
 
-    const voiceHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(VoiceAdjacencyStrip, {
-          sequence: SAMPLE_RUN_DETAIL.voice_sequence,
-        }),
-      ),
+    const voiceHtml = renderWrappedHtml(
+      createElement(VoiceAdjacencyStrip, {
+        sequence: SAMPLE_RUN_DETAIL.voice_sequence,
+      }),
     );
     expect(voiceHtml).toContain('data-voice-collision="true"');
 
-    const audioHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(AudioSegmentStrip, {
-          segments: SAMPLE_RUN_DETAIL.audio_segments,
-          explicitDisclosure: SAMPLE_RUN_DETAIL.explicit_disclosure,
-        }),
-      ),
+    const audioHtml = renderWrappedHtml(
+      createElement(AudioSegmentStrip, {
+        segments: SAMPLE_RUN_DETAIL.audio_segments,
+        explicitDisclosure: SAMPLE_RUN_DETAIL.explicit_disclosure,
+      }),
     );
     expect(audioHtml).toContain('preload="none"');
     expect(audioHtml).toContain('data-explicit-disclosure="true"');
     expect(audioHtml).toContain('data-implicit-disclosure="true"');
 
-    const loudHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(LoudnessBadge, { lufs: -16.1, truePeakDbtp: -1.4 }),
-      ),
+    const loudHtml = renderWrappedHtml(
+      createElement(LoudnessBadge, { lufs: -16.1, truePeakDbtp: -1.4 }),
     );
     expect(loudHtml).toContain("-16.1");
 
-    const costHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(CostMeter, { spentMicros: 120_000, budgetMicros: 1_000_000 }),
-      ),
+    const costHtml = renderWrappedHtml(
+      createElement(CostMeter, { spentMicros: 120_000, budgetMicros: 1_000_000 }),
     );
     expect(costHtml).toContain("$0.1200 美元");
 
-    const stepHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(StepInspector, {
-          steps: SAMPLE_RUN_DETAIL.steps,
-          onRerun: () => undefined,
-        }),
-      ),
+    const stepHtml = renderWrappedHtml(
+      createElement(StepInspector, {
+        steps: SAMPLE_RUN_DETAIL.steps,
+        onRerun: () => undefined,
+      }),
     );
     expect(stepHtml).toContain("清洗与摘要");
     expect(stepHtml).toContain("已完成");
@@ -216,109 +201,81 @@ describe("Testbench Run Web components & 6 pages rendering", () => {
   });
 
   it("renders all 6 owned pages and OverridePicker/RunCompareTable/VoiceCalibrationView without ASCII leaks", () => {
-    const singleRunGlobalHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(SingleRunPage, {
-          appEnv: "staging",
-          regionCode: "Global-Region",
-          evidenceMode: "MOCK",
-          activeRole: "tb-dev",
-          onNavigateRunDetail: () => undefined,
-        }),
-      ),
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => undefined)),
     );
-    const fixturesGlobalHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(FixturesPage, {
-          regionCode: "Global-Region",
-        }),
-      ),
+    const singleRunGlobalHtml = renderWrappedHtml(
+      createElement(SingleRunPage, {
+        appEnv: "staging",
+        regionCode: "Global-Region",
+        evidenceMode: "MOCK",
+        activeRole: "tb-dev",
+        onNavigateRunDetail: () => undefined,
+      }),
+    );
+    const fixturesGlobalHtml = renderWrappedHtml(
+      createElement(FixturesPage, {
+        regionCode: "Global-Region",
+      }),
     );
     const pagesHtml = [
       singleRunGlobalHtml,
-      renderToStaticMarkup(
-        createElement(
-          LocaleProvider,
-          null,
-          createElement(RunDetailPage, {
-            runParamId: SAMPLE_RUN_DETAIL.run_id,
-            regionCode: "CN-Region",
-            activeRole: "tb-dev",
-          }),
-        ),
+      renderWrappedHtml(
+        createElement(RunDetailPage, {
+          runParamId: SAMPLE_RUN_DETAIL.run_id,
+          regionCode: "CN-Region",
+          activeRole: "tb-dev",
+        }),
       ),
-      renderToStaticMarkup(
-        createElement(
-          LocaleProvider,
-          null,
-          createElement(RunHistoryPage, {
-            regionCode: "CN-Region",
-            onOpenRun: () => undefined,
-          }),
-        ),
+      renderWrappedHtml(
+        createElement(RunHistoryPage, {
+          regionCode: "CN-Region",
+          onOpenRun: () => undefined,
+        }),
       ),
-      renderToStaticMarkup(
-        createElement(
-          LocaleProvider,
-          null,
-          createElement(ComparePage, {
-            regionCode: "CN-Region",
-          }),
-        ),
+      renderWrappedHtml(
+        createElement(ComparePage, {
+          regionCode: "CN-Region",
+        }),
       ),
       fixturesGlobalHtml,
-      renderToStaticMarkup(
-        createElement(
-          LocaleProvider,
-          null,
-          createElement(VoiceCalibrationView, {
-            appEnv: "local",
-            report: { ...SAMPLE_CALIBRATION_REPORT, can_export_local: true },
-            running: false,
-            exporting: false,
-            exportStatus: null,
-            onRunCalibration: () => undefined,
-            onExportLocalYaml: () => undefined,
-          }),
-        ),
+      renderWrappedHtml(
+        createElement(VoiceCalibrationView, {
+          appEnv: "local",
+          report: { ...SAMPLE_CALIBRATION_REPORT, can_export_local: true },
+          running: false,
+          exporting: false,
+          exportStatus: null,
+          onRunCalibration: () => undefined,
+          onExportLocalYaml: () => undefined,
+        }),
       ),
-      renderToStaticMarkup(
-        createElement(
-          LocaleProvider,
-          null,
-          createElement(OverridePicker, {
-            value: {
-              regionCode: "CN-Region",
-              tierCode: "PRO",
-              densityTier: "STANDARD",
-              playbackStyle: "SOLO_RADIO",
-              targetLang: "zh-CN",
-              exemptLangs: ["zh-CN"],
-              readMode: "AUTO",
-              opMustRead: true,
-              pitfallBoost: true,
-              filterLowInfo: false,
-              promptVersion: "v1.3-default",
-              vendorCombo: "dashscope-qwen",
-              voiceTableVersion: "voices/cn.yaml@v1",
-              evidenceMode: "MOCK",
-            },
-            onChange: () => undefined,
-          }),
-        ),
+      renderWrappedHtml(
+        createElement(OverridePicker, {
+          value: {
+            regionCode: "CN-Region",
+            tierCode: "PRO",
+            densityTier: "STANDARD",
+            playbackStyle: "SOLO_RADIO",
+            targetLang: "zh-CN",
+            exemptLangs: ["zh-CN"],
+            readMode: "AUTO",
+            opMustRead: true,
+            pitfallBoost: true,
+            filterLowInfo: false,
+            promptVersion: "v1.3-default",
+            vendorCombo: "dashscope-qwen",
+            voiceTableVersion: "voices/cn.yaml@v1",
+            evidenceMode: "MOCK",
+          },
+          onChange: () => undefined,
+        }),
       ),
-      renderToStaticMarkup(
-        createElement(
-          LocaleProvider,
-          null,
-          createElement(RunCompareTable, {
-            result: SAMPLE_COMPARE_RESULT,
-          }),
-        ),
+      renderWrappedHtml(
+        createElement(RunCompareTable, {
+          result: SAMPLE_COMPARE_RESULT,
+        }),
       ),
     ].join("\n");
 
@@ -514,17 +471,13 @@ describe("Web <-> Runner POST /api/runs & GET /api/runs/:id contract roundtrip",
     expect(fixtureDetail?.explicit_disclosure.present).toBe(true);
 
     // Ensure RunDetailPage renders live runner RunDetailDto cleanly
-    const detailHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(RunDetailPage, {
-          runParamId: fixtureDetail?.run_id ?? null,
-          regionCode: "Global-Region",
-          activeRole: "tb-dev",
-          inspectReport: fixtureDetail?.inspect_report,
-        }),
-      ),
+    const detailHtml = renderWrappedHtml(
+      createElement(RunDetailPage, {
+        runParamId: fixtureDetail?.run_id ?? null,
+        regionCode: "Global-Region",
+        activeRole: "tb-dev",
+        inspectReport: fixtureDetail?.inspect_report,
+      }),
     );
     expect(detailHtml).toContain(fixtureCreate.runId);
 

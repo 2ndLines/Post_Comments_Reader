@@ -1,32 +1,46 @@
-import { LocaleProvider } from "@pcr/ui";
+import { render } from "@testing-library/react";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { TestbenchRootProvider } from "../src/App.tsx";
 import { serializeVendorPricingToYaml } from "../src/lib/api/vendors.ts";
 import { VendorsPage } from "../src/pages/VendorsPage.tsx";
 
-describe("Testbench VendorsPage SSR and YAML serializer", () => {
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("Testbench VendorsPage jsdom rendering and YAML serializer", () => {
   it("renders Chinese labels in local and staging modes", () => {
-    const localHtml = renderToStaticMarkup(
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => undefined)),
+    );
+
+    const { container: localContainer, unmount: unmountLocal } = render(
       createElement(
-        LocaleProvider,
+        TestbenchRootProvider,
         null,
         createElement(VendorsPage, { appEnv: "local", regionCode: "CN-Region" }),
       ),
     );
+    const localHtml = localContainer.innerHTML;
     expect(localHtml).toContain("模型配置与连通性检测");
     expect(localHtml).toContain("本地可编辑与检测");
     expect(localHtml).toContain("本机访问密钥管理");
+    unmountLocal();
 
-    const stagingHtml = renderToStaticMarkup(
+    const { container: stagingContainer, unmount: unmountStaging } = render(
       createElement(
-        LocaleProvider,
+        TestbenchRootProvider,
         null,
         createElement(VendorsPage, { appEnv: "staging", regionCode: "Global-Region" }),
       ),
     );
+    const stagingHtml = stagingContainer.innerHTML;
     expect(stagingHtml).toContain("预发只读");
     expect(stagingHtml).not.toContain("本机访问密钥管理");
+    unmountStaging();
   });
 
   it("serializes vendor pricing config with optional endpoint/protocol/env fields to YAML", () => {

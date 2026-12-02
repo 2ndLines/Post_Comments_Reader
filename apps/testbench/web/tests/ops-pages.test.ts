@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { LocaleProvider, scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
+import { scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
+import { render } from "@testing-library/react";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TestbenchRootProvider } from "../src/App.tsx";
 import { BlindReviewScorer } from "../src/components/ops/BlindReviewScorer.tsx";
 import { parseClientResultsInput } from "../src/components/ops/client-results-parser.ts";
 import {
@@ -118,7 +119,12 @@ describe("Testbench Ops pages localization & zero-ASCII redlines", () => {
     expect(scanTsxFilesForAsciiViolations(sources)).toEqual([]);
   });
 
-  it("renders all 15 ops pages cleanly in SSR with localizedOnly UI and zero ASCII abbreviations", () => {
+  it("renders all 15 ops pages cleanly in jsdom with TestbenchRootProvider, localizedOnly UI, and zero ASCII abbreviations", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => undefined)),
+    );
+
     const pages = [
       { id: "suites", comp: SuitesPage, props: {} },
       {
@@ -148,17 +154,19 @@ describe("Testbench Ops pages localization & zero-ASCII redlines", () => {
     ];
 
     for (const entry of pages) {
-      const html = renderToStaticMarkup(
+      const { container, unmount } = render(
         createElement(
-          LocaleProvider,
+          TestbenchRootProvider,
           null,
           createElement(entry.comp as React.ComponentType<Record<string, unknown>>, entry.props),
         ),
       );
+      const html = container.innerHTML;
       expect(html).toContain(`data-stub-page="${entry.id}"`);
       expect(html).not.toContain("LLM Input Tokens");
       expect(html).not.toContain("Passkey");
       expect(html).not.toContain("owner 财务视图");
+      unmount();
     }
   });
 });
@@ -203,37 +211,42 @@ describe("Testbench Ops domain invariants, parsers, session, and API wiring", ()
       deadline_epoch_ms: 1_700_100_000_000,
     };
 
-    const html = renderToStaticMarkup(
-      createElement(BlindReviewScorer, {
-        task,
-        scores: [
-          {
-            score_id: "rsc_1",
-            task_id: "rev_test_01",
-            fixture_id: "fix_pub_01",
-            reviewer_id: "rev_a",
-            blind_slot: "A",
-            score: 5,
-            rubric_version: "rubric-v1",
-            submitted_at_epoch_ms: 1_700_000_010_000,
-          },
-          {
-            score_id: "rsc_2",
-            task_id: "rev_test_01",
-            fixture_id: "fix_pub_01",
-            reviewer_id: "rev_b",
-            blind_slot: "A",
-            score: 2,
-            rubric_version: "rubric-v1",
-            submitted_at_epoch_ms: 1_700_000_020_000,
-          },
-        ],
-        reviewerId: "tb-reviewer",
-        canSubmit: true,
-        submitting: false,
-        onSubmitScore: () => undefined,
-      }),
+    const { container } = render(
+      createElement(
+        TestbenchRootProvider,
+        null,
+        createElement(BlindReviewScorer, {
+          task,
+          scores: [
+            {
+              score_id: "rsc_1",
+              task_id: "rev_test_01",
+              fixture_id: "fix_pub_01",
+              reviewer_id: "rev_a",
+              blind_slot: "A",
+              score: 5,
+              rubric_version: "rubric-v1",
+              submitted_at_epoch_ms: 1_700_000_010_000,
+            },
+            {
+              score_id: "rsc_2",
+              task_id: "rev_test_01",
+              fixture_id: "fix_pub_01",
+              reviewer_id: "rev_b",
+              blind_slot: "A",
+              score: 2,
+              rubric_version: "rubric-v1",
+              submitted_at_epoch_ms: 1_700_000_020_000,
+            },
+          ],
+          reviewerId: "tb-reviewer",
+          canSubmit: true,
+          submitting: false,
+          onSubmitScore: () => undefined,
+        }),
+      ),
     );
+    const html = container.innerHTML;
 
     expect(html).toContain("已隐藏厂商与版本信息");
     expect(html).toContain("分差超过一级，已触发加派第三位评审人");
@@ -284,48 +297,47 @@ describe("Testbench Ops domain invariants, parsers, session, and API wiring", ()
     vi.useFakeTimers();
     const createObjectURL = vi.fn(() => "blob:mock-pack");
     const revokeObjectURL = vi.fn();
-    const click = vi.fn();
-    const appendChild = vi.fn();
-    const removeChild = vi.fn();
-    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
-    vi.stubGlobal("document", {
-      createElement: () => ({ href: "", download: "", style: { display: "" }, click }),
-      body: { appendChild, removeChild },
-    });
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
 
-    triggerBlobDownload("pack.json", "{}", "application/json", 1500);
-    expect(click).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1499);
-    expect(revokeObjectURL).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-pack");
+    try {
+      triggerBlobDownload("pack.json", "{}", "application/json", 1500);
+      expect(clickSpy).toHaveBeenCalledTimes(1);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1499);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:mock-pack");
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
   });
 
   it("reads #pcr-tb-shell attributes in use-ops-session and sends x-tb-role in ops API calls", async () => {
-    vi.stubGlobal("document", {
-      getElementById: (id: string) =>
-        id === "pcr-tb-shell"
-          ? {
-              getAttribute: (attr: string) => {
-                const map: Record<string, string> = {
-                  "data-tb-region": "Global-Region",
-                  "data-tb-role": "tb-approver",
-                  "data-tb-env": "local",
-                  "data-tb-evidence": "LIVE",
-                };
-                return map[attr] ?? null;
-              },
-            }
-          : null,
-    });
+    const shellEl = document.createElement("div");
+    shellEl.id = "pcr-tb-shell";
+    shellEl.setAttribute("data-tb-region", "Global-Region");
+    shellEl.setAttribute("data-tb-role", "tb-approver");
+    shellEl.setAttribute("data-tb-env", "local");
+    shellEl.setAttribute("data-tb-evidence", "LIVE");
+    document.body.appendChild(shellEl);
 
-    expect(readOpsSessionSnapshot()).toEqual({
-      regionCode: "Global-Region",
-      activeRole: "tb-approver",
-      appEnv: "local",
-      evidenceMode: "LIVE",
-    });
+    try {
+      expect(readOpsSessionSnapshot()).toEqual({
+        regionCode: "Global-Region",
+        activeRole: "tb-approver",
+        appEnv: "local",
+        evidenceMode: "LIVE",
+      });
+    } finally {
+      shellEl.remove();
+    }
 
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({
       ok: true,
