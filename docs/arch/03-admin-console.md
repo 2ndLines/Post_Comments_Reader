@@ -2,11 +2,12 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v1.2（2026-11-29） |
+| 文档版本 | v1.3（2026-12-01） |
+| v1.3 变更 | 按 [ADR 0014](../adr/0014-web-ui-antd.md)（D-C）同步：管理后台与 `@pcr/ui` 组件库改用 Ant Design 6（`antd@6` + `@ant-design/cssinjs` + `@ant-design/icons@6`），保留 Tailwind CSS v4 仅作布局与专用可视化层；表单改用 `antd` 内置 `Form` + Zod 校验适配（不再引入 `react-hook-form`）；`ResourceTable` 随迁移改为基于 `antd` `Table`（替代 `@tanstack/react-table`）；前端组件测试环境迁至 `jsdom` + `@testing-library/react` |
 | v1.2 变更 | §4.2、§7.3、§9 中的任务（jobs）引用改为流式会话，§7.3 数据库权限按现行迁移文件；按 06 已决定事项同步（D-C）：技术栈由 Refine + Ant Design 改为 Tailwind 4 + Radix / shadcn（`@pcr/ui`），数据层为注册表驱动的 `callRoute` + TanStack Query（§2、§3、§4、§6、§12）。§7.1 接口表与 §7.2 权限矩阵改为由 `ADMIN_API_ROUTES` 与 `ADMIN_ROUTE_PERMISSIONS` 导出的现行内容；§13.2、§14.2 标注为未实现的增补设计 |
 | v1.1 变更 | 新增 §13–§14（后台闭环：开关、数据请求、告警、事件、缓存治理、系统设置、经营指标的路由与权限）；依据改为主 PRD v2.7 草案与《管理后台 PRD》；统一额度池：新增 `CreditText`、`UsageBreakdown` 组件，配额参数页展示费率表 |
-| 依据 | 主 PRD v2.7 草案（重点：7.1、7.3、9.3、9.5、9.6、11、12）；《管理后台 PRD》v1.3；`00-overview.md`、`02-backend.md` |
-| 技术基线 | React 19、TypeScript 5、Vite、Tailwind 4 + Radix / shadcn（`@pcr/ui`）、TanStack Table；TanStack Query / Router 与 react-hook-form 待引入（D-C）、ECharts |
+| 依据 | 主 PRD v2.7 草案（重点：7.1、7.3、9.3、9.5、9.6、11、12）；《管理后台 PRD》v1.3；`00-overview.md`、`02-backend.md`、`07-tech-selection-and-architecture.md`、[ADR 0014](../adr/0014-web-ui-antd.md) |
+| 技术基线 | React 19、TypeScript 5、Vite、Ant Design 6（`@pcr/ui` 封装，含内置 `Form` 与 `Table`）+ Tailwind CSS v4（仅布局与专用可视化）、TanStack Query / Router（D-C，[ADR 0014](../adr/0014-web-ui-antd.md)）、ECharts |
 | 部署 | 国内、海外各一套；静态资源在本区对象存储 + CDN，前置零信任网关；后端为 `admin-api` 角色 |
 
 ---
@@ -71,18 +72,18 @@ apps/admin-web/
 | --- | --- | --- |
 | 构建 | Vite | 纯 SPA，产物为静态文件 |
 | 框架 | React 19 + TypeScript strict | |
-| 路由 | TanStack Router（D-C，待引入） | 类型安全路由；权限在路由守卫与 `PermissionGate` 中检查 |
-| 组件库 | Tailwind 4 + Radix / shadcn（D-C） | 主题由 `@pcr/ui` 的设计令牌（`styles/tokens.css`）统一 |
-| 业务组件 | `packages/ui`（`@pcr/ui`） | 基于 Radix 原语，后台与测试台架共用 |
-| 数据请求 | `callRoute`（`packages/contracts`，读取注册表的方法、路径与 schema）+ TanStack Query（D-C，待引入） | 类型由 zod 契约推导，不手写路径与请求类型 |
-| 表单校验 | react-hook-form + 契约中的 zod schema（D-C，待引入） | 前后端同一份规则 |
+| 路由 | TanStack Router（D-C） | 类型安全路由；权限在路由守卫与 `PermissionGate` 中检查 |
+| 组件库 | Ant Design 6（`antd@6`、`@ant-design/cssinjs`、`@ant-design/icons@6`）+ Tailwind CSS v4 布局层（D-C，[ADR 0014](../adr/0014-web-ui-antd.md)） | `@pcr/ui` 根包装统一配置 `<StyleProvider layer>` 与 `<ConfigProvider locale={zhCN}>`；Tailwind v4 仅用于布局栅格与专用可视化 |
+| 业务组件 | `packages/ui`（`@pcr/ui`） | 基于 `antd@6` 统一封装主题与复合组件，后台与测试台架共用 |
+| 数据请求 | `callRoute`（`packages/contracts`，读取注册表的方法、路径与 schema）+ TanStack Query（D-C） | 类型由 zod 契约推导，不手写路径与请求类型 |
+| 表单校验 | `antd` 内置 `Form` + 契约 zod schema 校验适配（D-C，[ADR 0014](../adr/0014-web-ui-antd.md)） | 前后端同一份规则；不再引入 `react-hook-form` |
 | 图表 | ECharts（`echarts-for-react`） | 仪表盘与趋势 |
 | 日期 | dayjs | 显示本地时区，传输 UTC |
 | 认证 | `@simplewebauthn/browser` | Passkey |
 | 错误上报 | `@sentry/react`（区内实例） | `beforeSend` 去除 URL 参数与表单值 |
-| 测试 | Vitest、Testing Library、Playwright | |
+| 测试 | Vitest（`jsdom`）、Testing Library、Playwright | 覆盖真实 DOM 交互与无障碍状态；在测试 setup 中拦截 `[antd:` 弃用警告 |
 
-未选：Next.js（无 SEO 与服务端渲染需求，额外部署复杂度）、Retool 等低代码平台（数据会经第三方 SaaS，违反数据不出区）。
+未选：Next.js（无 SEO 与服务端渲染需求，额外部署复杂度）、Retool 等低代码平台（数据会经第三方 SaaS，违反数据不出区）、Refine（与 `callRoute` + TanStack Query 职责重叠）、`react-hook-form`（与 `antd` 内置 `Form` 重叠）；迁移期间及完成后不再新增 shadcn / Radix 原语。
 
 ---
 
@@ -90,7 +91,7 @@ apps/admin-web/
 
 ### 4.1 主题
 
-主题以 CSS 设计令牌定义在 `packages/ui/src/styles/tokens.css`（D-C 取代原 AntD `ThemeConfig`），包括主色、圆角、字体与区域强调色 `regionAccent`（`cn` / `intl` 各一色）。
+主题由 `@pcr/ui` 根包装组件统一封装 `<StyleProvider layer>` 与 `<ConfigProvider locale={zhCN} theme={...}>`（D-C，[ADR 0014](../adr/0014-web-ui-antd.md)），全局 CSS 顶部显式声明 `@layer theme, base, antd, components, utilities;` 以与 Tailwind CSS v4 无冲突共存，统一管理主色、圆角、字体与区域强调色 `regionAccent`（`cn` / `intl` 各一色），并确保全简体中文界面。
 
 区域主色同时用于顶栏色条与 `RegionBadge`，降低在错误区域操作的风险。
 
@@ -101,7 +102,7 @@ apps/admin-web/
 | `AppShell` | 页面框架：顶栏、侧栏、面包屑 | `region`、`user`、`menu` | 顶栏常驻区域色条 |
 | `RegionBadge` | 显示当前区域 | `region` | 不可隐藏 |
 | `RoleSwitcher` | 切换当前生效角色（最小权限原则） | `roles`、`active` | 切换高权限需重新认证 |
-| `ResourceTable<T>` | 统一列表 | `columns`、`useTableResult`、`rowKey` | 基于 TanStack Table；服务端分页与排序 |
+| `ResourceTable<T>` | 统一列表 | `columns`、`useTableResult`、`rowKey` | 基于 `antd@6` `Table` 封装（替代旧 `@tanstack/react-table`）；支持受控分页与服务端排序筛选 |
 | `FilterBar` | 列表筛选 | `fields: FilterField[]` | 文本、枚举、时间范围、ID 精确匹配 |
 | `DetailDrawer` | 侧滑详情 | `title`、`items`、`extra` | 列表页内查看详情，减少跳页 |
 | `DescriptionsCard` | 只读键值展示 | `items` | |
@@ -156,7 +157,7 @@ apps/admin-web/
 
 ## 6. 前端装配（D-C 取代原 Refine 配置）
 
-原 Refine 的 resource 声明与 dataProvider 已由 [06 §5](06-tech-stack-and-architecture.md#5-待决策项) D-C 取代。现行与目标装配：
+原 Refine 的 resource 声明与 dataProvider 已由 [ADR 0014](../adr/0014-web-ui-antd.md)（D-C）与 [07 §6.2](07-tech-selection-and-architecture.md) 取代。现行与目标装配：
 
 ### 6.1 路由声明
 
@@ -282,7 +283,7 @@ flowchart LR
 
 | 层 | 工具 | 内容 |
 | --- | --- | --- |
-| 组件 | Vitest + Testing Library | `packages/ui` 组件的渲染与交互；`JsonViewer` 脱敏；`ConfirmAction` 必填原因 |
+| 组件 | Vitest（`jsdom`）+ Testing Library | `packages/ui` 组件的真实 DOM 渲染、交互与无障碍状态；`JsonViewer` 脱敏；`ConfirmAction` 必填原因；拦截 `[antd:` 控制台弃用警告 |
 | 页面 | Vitest + MSW | 用录制的 admin API 响应测试列表、筛选、权限隐藏 |
 | 权限 | `admin-api` 集成测试 | 路由 × 角色全矩阵 |
 | 端到端 | Playwright（预发） | 登录（虚拟认证器模拟 Passkey）→ 查账户 → 补偿 → 审计可见；发布 → 灰度 → 回滚 |
@@ -292,7 +293,7 @@ flowchart LR
 ## 12. `apps/admin-web/AGENTS.md` 要点
 
 1. 新页面先在 `packages/contracts/src/admin.ts` 声明路由并运行 `pnpm contracts:gen`，再经注册表调用；不手写路径与请求类型。
-2. 只使用 `@pcr/ui`（Tailwind 4 + Radix / shadcn）组件；不引入其他 UI 库。
+2. 只使用 `@pcr/ui`（基于 `antd@6` 封装，含全局 `ConfigProvider`/`StyleProvider`）组件，布局与专用可视化使用 Tailwind CSS v4；禁止绕过 `@pcr/ui` 直接使用 `ConfigProvider`/`StyleProvider` 或调用 `antd` 静态反馈方法，不引入 Refine、`react-hook-form` 或新增 shadcn / Radix 原语。
 3. 每新增一个 `admin-api` 写接口，必须同时更新 `PERMISSIONS` 表与审计中间件覆盖，并补充权限矩阵测试。
 4. 页面上不展示邮箱明文、帖子正文、评论、译文、URL。
 5. 危险操作统一使用 `ConfirmAction`，按需要求原因与重新认证。

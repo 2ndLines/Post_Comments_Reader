@@ -2,7 +2,7 @@
 
 | 项       | 内容                                                                                                      |
 | -------- | --------------------------------------------------------------------------------------------------------- |
-| 文档版本 | v1.1（2026-11-29）：按 06 已决定事项同步 D-A、D-B、D-C；P3-SRV-01 与 §5.1 示例改为流式会话；任务编号不变 |
+| 文档版本 | v1.2（2026-12-01）：按 [ADR 0014](../adr/0014-web-ui-antd.md) 同步 D-C（`antd@6` + `@pcr/ui` 封装 + Tailwind v4 布局层，内置 `Form` 替代 `react-hook-form`）；v1.1（2026-11-29）：按 06 已决定事项同步 D-A、D-B、D-C；P3-SRV-01 与 §5.1 示例改为流式会话；任务编号不变 |
 | 读者     | 负责开发本项目的 AI 编程助手（下称「助手」）与项目负责人（下称「负责人」）                                |
 | 目标     | 指导助手在负责人监督下，从空仓库开始完成 iOS 客户端、后端、管理后台、测试台架的开发、测试、部署与上线发布 |
 | 存放位置 | 仓库 `docs/ai-dev-playbook.md`；根目录 `AGENTS.md` 引用本文                                           |
@@ -513,7 +513,7 @@ flowchart LR
 ### 7.8 新增管理后台页面（`/add-admin-page`）
 
 1. 先完成对应 `admin-api` 接口（7.1）。
-2. 在契约注册表声明路由，页面经 hooks 与 `callRoute` 调用；表单用 react-hook-form + 契约 schema（D-C）。
+2. 在契约注册表声明路由，页面经 hooks 与 `callRoute` 调用；表单用 `antd` 内置 `Form` + 契约 zod schema 校验适配（D-C，[ADR 0014](../adr/0014-web-ui-antd.md)；不引入 `react-hook-form`）。
 3. 只用 `@pcr/ui`；危险操作用 `ConfirmAction`。
 4. 页面测试（MSW）与权限隐藏测试；必要时 Playwright 用例。
 5. 确认页面不出现邮箱明文、正文、URL。
@@ -567,7 +567,7 @@ flowchart LR
 ### 8.3 管理后台
 
 - 每个写接口必须登记权限并被审计；权限矩阵测试覆盖全部路由 × 全部角色。
-- 只用 `@pcr/ui`（Tailwind 4 + Radix / shadcn，D-C）；不引入其他 UI 库。
+- 只用 `@pcr/ui`（基于 `antd@6` 封装，含 `<ConfigProvider locale={zhCN}>` 与 `<StyleProvider layer>`）及 Tailwind CSS v4 布局层（D-C，[ADR 0014](../adr/0014-web-ui-antd.md)）；不引入 Refine、`react-hook-form` 或新增 shadcn / Radix 原语。
 
 ### 8.4 测试台架
 

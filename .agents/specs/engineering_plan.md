@@ -12,7 +12,7 @@
   * `packages/canonical-spec`（零业务依赖：确定性清洗与 `uint32_be` 长度前缀指纹及黄金向量）
   * `packages/contracts` ──▶ `packages/canonical-spec`（`Zod` 权威契约源，单向生成 `contracts/` OpenAPI 与 Swift 协议模型）
   * `packages/config-schema` ──▶ `packages/contracts`（`config/` Schema 校验与 `Ed25519` 配置包签名验签）
-  * `packages/ui` ──▶ `packages/contracts`（管理后台与测试台架共用的 `React 19 + shadcn/ui + TanStack Table` 基础组件）
+  * `packages/ui` ──▶ `packages/contracts`（管理后台与测试台架共用的 `React 19 + Ant Design 6`（`@pcr/ui` 封装，含内置 `Form` 与 `Table`）`+ Tailwind CSS v4` 布局层共享组件，见 `docs/adr/0014-web-ui-antd.md`）
 * **服务端与 Web 应用（`apps/`）**：
   * `apps/server` ──▶ `packages/{canonical-spec,contracts,config-schema}`（按入口物理分离 `entry/bff.ts` 与 `entry/admin-api.ts`；内部 `modules/{editorial,llm-substrate,tts-substrate}` 严禁引用用户身份层）
   * `apps/admin-web` ──▶ `packages/{contracts,ui}`（严禁直接引用 `apps/server` 内部实现）

@@ -2,11 +2,12 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v1.2（2026-11-29） |
+| 文档版本 | v1.3（2026-12-01） |
+| v1.3 变更 | 按 [ADR 0014](../adr/0014-web-ui-antd.md)（D-C）同步：web 端 `@pcr/ui` 改为 Ant Design 6 封装并保留 Tailwind CSS v4 用于布局与波形等专用可视化 |
 | v1.2 变更 | e2e 模式与门禁 12.1、12.2、12.7 改为现行流式编排（取代 `POST /jobs` 与 WS）；按 06 已决定事项同步（D-A、D-C）：runner 为 Hono；web 为 Tailwind 4 + Radix / shadcn（`@pcr/ui`） |
 | v1.1 变更 | 新增 §13–§14（门禁 G9–G16、客户端结果导入、门禁证明、失败处置、豁免、基线）；依据改为主 PRD v2.7 草案与《测试台架 PRD》；G13 改为统一额度池指标 |
-| 依据 | 主 PRD v2.7 草案（重点：6、8、10.1、12）；《测试台架 PRD》v1.3；`00-overview.md`、`02-backend.md` |
-| 技术基线 | runner：Node.js 26 + Hono（D-A）+ BullMQ（D-D，未引入）；web：React 19 + Vite + `@pcr/ui`（Tailwind 4 + Radix / shadcn，D-C）；评测：promptfoo、Vitest；音频：ffmpeg、wavesurfer.js |
+| 依据 | 主 PRD v2.7 草案（重点：6、8、10.1、12）；《测试台架 PRD》v1.3；`00-overview.md`、`02-backend.md`、`07-tech-selection-and-architecture.md`、[ADR 0014](../adr/0014-web-ui-antd.md) |
+| 技术基线 | runner：Node.js 26 + Hono（D-A）+ BullMQ（D-D，未引入）；web：React 19 + Vite + `@pcr/ui`（Ant Design 6 封装 + Tailwind CSS v4 布局与专用可视化，D-C，[ADR 0014](../adr/0014-web-ui-antd.md)）；评测：promptfoo、Vitest；音频：ffmpeg、wavesurfer.js |
 | 部署 | 只在 `cn-staging`、`intl-staging`；永不接触生产数据 |
 
 ---
@@ -351,7 +352,7 @@ pnpm testbench gates --region intl --suite release --vendors live --junit out/in
 2. 新增门禁时同时新增「必定失败」回归样本。
 3. 默认使用 Mock 厂商；需要真实厂商时在套件中显式声明并确认预算。
 4. 台架代码只读生产代码的公开导出（`@post-reader/server/pipeline`），不复制流水线逻辑。
-5. UI 只使用 `@pcr/ui` 与本应用 `components/`。
+5. UI 只使用 `@pcr/ui`（基于 `antd@6` 封装）与本应用 `components/`（Tailwind v4 仅用于布局与波形/差异等专用可视化）；不绕过 `@pcr/ui` 直接使用 `ConfigProvider`/`StyleProvider` 或新增 shadcn / Radix 原语。
 
 ---
 

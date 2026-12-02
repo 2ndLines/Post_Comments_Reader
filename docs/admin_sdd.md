@@ -8,7 +8,7 @@
 
 * **主管收录范围 (In-Scope)**：本文档定义 `Post&Comments Reader` 管理后台（演进自 `admin-console`，目标收敛为同仓 `admin-api` 角色进程与 `apps/admin-web`）的全栈系统架构与工程契约映射，仅主管以下事项：
   * 中国大陆合规区（`CN-Region`）与海外合规区（`Global-Region`）管理后台物理隔离部署拓扑、企业零信任身份接入架构与数据库 `admin_limited` 列级最小权限约束；
-  * 同仓角色分离架构（`apps/server/src/entry/admin-api.ts` 独立进程入口）与复用共享 `packages/ui`（`React 19 + Tailwind CSS v4 + shadcn/ui + TanStack Table`）的前端模块化控制台架构；
+  * 同仓角色分离架构（`apps/server/src/entry/admin-api.ts` 独立进程入口）与复用共享 `packages/ui`（`React 19 + Ant Design 6` 封装（含内置 `Form` 与 `Table`）`+ Tailwind CSS v4` 布局层，见 `docs/adr/0014-web-ui-antd.md`）的前端模块化控制台架构；
   * 单人多角色显式切换（日常只读 `viewer`、按需切换 `ops` / `compliance` / `owner`）、硬件通行密钥（`Passkey`）短窗二次验证、离线恢复码应急机制、必填操作原因、只追加（Append-Only）操作审计、独立通道告警以及面向团队扩张保留的双人异人复核开关（`require_maker_checker`）；
   * 基于 Git 配置即代码（Config-as-Code）的 `Ed25519` 签名配置包验签与 `JWS` 门禁证明校验、确定性分桶灰度发布与一键原子回滚、以及限时运行时应急开关机制；
   * 脱敏可观测性聚合、算力与语音对冲冗余成本（`tts_hedged_extra_cost`）核算、白名单裁剪异常日志导出、支持码精确查账、故障事件单关联批量毫点补偿、公共缓存 `denylist` 禁读下架及数据擦除履约状态追踪机制；
@@ -22,15 +22,16 @@
 ### 1.2 文档元数据与版本履历
 
 * **文档名称**：Post&Comments Reader 管理后台系统设计文档 (Admin Console SDD)
-* **版本号**：v1.2.0
-* **权威上游基线**：`docs/prd/prd-admin-console.md`、`docs/sdd.md`（v2.9.0）、`docs/backend_system_design.md`（v1.2.0）及 `contracts/`、`contracts/admin/`、`packages/contracts/` 契约
+* **版本号**：v1.3.0
+* **权威上游基线**：`docs/prd/prd-admin-console.md`、`docs/sdd.md`（v2.9.0）、`docs/backend_system_design.md`（v1.2.0）、`docs/arch/07-tech-selection-and-architecture.md`、`docs/adr/0014-web-ui-antd.md` 及 `contracts/`、`contracts/admin/`、`packages/contracts/` 契约
 * **全栈技术基线**：
   * 管理端服务端（目标收敛为同仓独立角色进程 **`admin-api`**，`apps/server/src/entry/admin-api.ts`；过渡期兼容 `admin-console/server`）：`Node.js LTS` / `TypeScript` / `Hono` / `Zod` / `Drizzle ORM`
-  * 管理端 Web 前端（目标收敛为 **`apps/admin-web`**，复用共享 **`packages/ui`**；过渡期兼容 `admin-console/web`）：`React 19` / `TypeScript` / `Vite` / `Tailwind CSS v4` / `shadcn/ui` / `TanStack Table`
+  * 管理端 Web 前端（目标收敛为 **`apps/admin-web`**，复用共享 **`packages/ui`**；过渡期兼容 `admin-console/web`）：`React 19` / `TypeScript` / `Vite` / `Ant Design 6`（`@pcr/ui` 封装，含内置 `Form` 与 `Table`）/ `Tailwind CSS v4`（仅布局与专用可视化）/ `TanStack Query` / `TanStack Router`
   * 治理与审计持久化：区域独立 `PostgreSQL`（`admin-api` 独占绑定列级受限角色 **`admin_limited`**，`REVOKE SELECT` 全部加密列 `*_enc` 与 `user_keys`，`REVOKE UPDATE, DELETE` `admin_audit_logs`）+ `Redis`（运行时应急开关广播与缓存禁止名单同步）
 
 | 版本号 | 发布日期 | 变更类型 | 核心架构设计说明 |
 | :--- | :--- | :--- | :--- |
+| **v1.3.0** | 2026-12-01 | Web 组件库选型同步（ADR 0014） | 按 `docs/adr/0014-web-ui-antd.md`（D-C）将 `packages/ui`（`@pcr/ui`）与管理后台前端组件栈由 `shadcn/ui + TanStack Table` 同步更新为 `Ant Design 6`（`@pcr/ui` 统一封装 `<StyleProvider layer>`、`<ConfigProvider locale={zhCN}>` 及内置 `Form`/`Table`）+ `Tailwind CSS v4` 布局层；不引入 Refine 与 `react-hook-form`，测试底座迁至 `jsdom` + `@testing-library/react`。 |
 | **v1.2.0** | 2026-11-26 | **全栈架构融合收敛重构** | **1. 同仓角色进程与列级禁读**：管理端后端收敛为同仓独立进程 `admin-api`，数据库强制绑定 `admin_limited` 角色对密文列与 `user_keys` 执行列级物理禁读。<br>**2. 共享 UI 与模块化重构**：与测试台架共享 `packages/ui`（`React 19 + Tailwind v4 + shadcn + TanStack Table`），拆分模块化控制台页面。<br>**3. Config-as-Code 签名发布与应急开关**：取消后台在线编辑配置，改为 Git `config/` 维护、`Ed25519` 签名配置包验签（强制核验测试台架 `JWS` 门禁证明）按比例灰度发布与一键回滚，辅以限时运行时应急开关。<br>**4. 单人多角色 `Passkey` 重验与运维闭环**：确立日常只读 + 显式角色切换 + 硬件 `Passkey` 二次验证 + `argon2id` 离线恢复码 + 必填原因 + 只追加审计 + 独立通道告警（保留团队扩张开关 `require_maker_checker`）；保留推荐流策展预热代理与 `tts_hedged_extra_cost` 核算；新增支持码精确查账、故障事件单关联批量毫点补偿与公共缓存 `denylist` 下架闭环。 |
 | **v1.1.0** | 2026-11-24 | 安全基线与代理边界升级 | 启用 HS256 JWT 密码学验签、过期与吊销校验、登录/登出强审计、写接口 CSRF 校验与显式 CORS 白名单；补充公开推荐流策展代理的严格契约与区域强锁定约束；补充运行时参数字段组级 RBAC 与版本化费率表追加落库设计。 |
 | **v1.0.0** | 2026-11-20 | 初始创建 | 确立区域物理隔离零信任管理网关、同构 TypeScript 端口适配器分层架构、DDL 级异人复核与只追加审计约束、参数黄金集前置门禁及白名单日志导出架构。 |
@@ -91,7 +92,7 @@
 
 工程目录严格实施单向无环依赖（DAG），复用单仓契约与组件基座：
 * **契约与配置校验基座（只读权威源）**：`packages/contracts`（`Zod` 单一契约源及生成物）、`contracts/admin/`（兼容既有冻结 DDL 与 OpenAPI）及 `packages/config-schema`（`config/` YAML/JSON Schema 校验与 `Ed25519` 配置包验签工具）。
-* **共享前端组件库（`packages/ui`）**：基于 **`React 19 + Tailwind CSS v4 + shadcn/ui + TanStack Table`** 抽取管理后台与测试台架共用的无业务状态基础与复合组件，涵盖 `ResourceTable`、`DetailDrawer`、`ConfirmAction`、`RegionBadge`、`RoleSwitcher`、`CreditText`、`UsageBreakdown`、`ConfigDiffViewer` 与带敏感路径遮蔽的 `JsonViewer`（严格遵循双栏网格 `minmax(0,1fr)` + `min-w-0` 防溢出规范及 `shadcn` `data-slot` 样式隔离规范）。
+* **共享前端组件库（`packages/ui`）**：基于 **`React 19 + Ant Design 6`（`@pcr/ui` 统一封装 `<StyleProvider layer>`、`<ConfigProvider locale={zhCN}>` 及内置 `Form`/`Table`）`+ Tailwind CSS v4` 布局与专用可视化层**（遵循 `docs/adr/0014-web-ui-antd.md` 与 `.agents/rules/typescript-antd6.md`）抽取管理后台与测试台架共用的无业务状态基础与复合组件，涵盖 `ResourceTable`、`DetailDrawer`、`ConfirmAction`、`RegionBadge`、`RoleSwitcher`、`CreditText`、`UsageBreakdown`、`ConfigDiffViewer` 与带敏感路径遮蔽的 `JsonViewer`（严格遵循双栏网格 `minmax(0,1fr)` + `min-w-0` 防溢出规范及 `@layer theme, base, antd, components, utilities;` 样式层级隔离规范）。
 * **后端角色入口与治理模块（`apps/server/src/entry/admin-api.ts` 与 `apps/server/src/modules/admin/`、`config-release/`、`runtime-flags/`、`ops-closure/`）**：
   * `permissions.ts`：表驱动路由权限矩阵拦截器（未在权限表登记的路由在服务启动期即失败报错，彻底消除漏配鉴权的端点）；
   * `passkey-auth.ts` & `recovery-codes.ts`：硬件 `Passkey` 登录、显式角色切换、近 $T_{\text{reauth\_sec}}$ 重验守卫与 `argon2id` 哈希离线恢复码验证；

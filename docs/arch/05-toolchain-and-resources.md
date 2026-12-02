@@ -2,7 +2,8 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v1.1（2026-11-29） |
+| 文档版本 | v1.2（2026-12-01） |
+| v1.2 变更 | 按 [ADR 0014](../adr/0014-web-ui-antd.md)（D-C）同步 Web 依赖登记：`@pcr/ui` 与两个后台改用 `antd@6` + `@ant-design/cssinjs` + `@ant-design/icons@6`（内置 `Form` 替代 `react-hook-form`，`Table` 替代 `@tanstack/react-table`），保留 Tailwind CSS v4 仅作布局与专用可视化层；移除/退役 `radix-ui`、`class-variance-authority`、`shadcn` 等过渡依赖；测试环境补齐 `jsdom` + `@testing-library/react` |
 | v1.1 变更 | 按 06 已决定事项同步依赖登记（D-A、D-B、D-C、D-G、D-H、D-K）：Fastify 系列改为 Hono；去掉 `@fastify/websocket`；管理端去掉 Refine / antd / openapi-fetch，改为 `@pcr/ui` + TanStack Query / Router + react-hook-form；标明“已决定、未引入”的依赖 |
 | 依据 | PRD v2.6.5；架构文档 00–04；`ai-dev-playbook.md` |
 | 读者 | 负责人；执行开发的 AI 编程助手 |
@@ -52,7 +53,8 @@ P0–P12 与 `ai-dev-playbook.md` 第 6 节一致：P0 工程基座 · P1 契约
 | Xcode / Swift | **Xcode 27**（随附的 Swift 工具链，Swift 6 语言模式），固定到小版本 | `.xcode-version`、Xcode Cloud 工作流 | 开发机已安装 Xcode 27；App Store 自 2026-04-28 起要求至少 Xcode 26 / iOS 26 SDK，Xcode 27 满足 |
 | iOS 部署目标 | iOS 18（D8，不变） | `project.yml` | 用 iOS 27 SDK 构建不改变最低运行版本 |
 | React | 19 | `apps/admin`、`apps/testbench/web` | |
-| Tailwind CSS | 4 | `packages/ui`、`apps/admin-web` | D-C |
+| Ant Design | 6 | `packages/ui`（peer）、`apps/admin-web`、`apps/testbench/web` | D-C（[ADR 0014](../adr/0014-web-ui-antd.md)），原生支持 React 19；须经 `@pcr/ui` 封装 `<StyleProvider layer>` 与 `<ConfigProvider locale={zhCN}>` |
+| Tailwind CSS | 4 | `packages/ui`、`apps/admin-web`、`apps/testbench/web` | D-C（仅布局与专用可视化，须在全局 CSS 顶部声明 `@layer theme, base, antd, components, utilities;`） |
 | Docker 基础镜像 | `node:26-bookworm-slim`，按 digest 固定 | Dockerfile | `server-audio` 在同一基础上安装发行版 ffmpeg |
 | Pulumi CLI | 固定到补丁版本 | `.mise.toml` | 与 `@pulumi/*` 包大版本一致 |
 
@@ -70,7 +72,7 @@ P0–P12 与 `ai-dev-playbook.md` 第 6 节一致：P0 工程基座 · P1 契约
 | V4 | 本地 S3 替身（SeaweedFS）的预签名 URL、分段上传、`DeleteObjects` 与 AWS S3 / OSS 行为一致 | P0 | 换另一种 S3 替身；集成测试中对象存储相关用例在预发补测 |
 | V5 | 两区 KMS 是否都支持 Ed25519 非对称签名（配置包签名） | P0 | 不支持的区改用 ECDSA P-256 签名，客户端同时接受两种算法 |
 | V6 | Tair 与 BullMQ 兼容性（即 D6） | P10 | 换 Redis 社区版兼容实例 |
-| V7 | （已撤销：D-C 不再使用 Refine 与 antd） | — | — |
+| V7 | （已调整：按 [ADR 0014](../adr/0014-web-ui-antd.md) 采用 `antd@6` 原生支持 React 19 + Tailwind v4 `@layer`，仍不引入 Refine） | — | — |
 
 ---
 
@@ -119,6 +121,7 @@ CI 每次运行 `pnpm licenses list --json` 并与允许列表比对；iOS 依�
 | 端到端（Web） | `@playwright/test` | Cypress、Puppeteer |
 | 格式化与 lint（TS） | Biome | ESLint、Prettier |
 | 管理端状态 | TanStack Query（D-C）+ React 自身状态 | Redux、Zustand、MobX、Recoil |
+| Web 组件库与表单 | `antd@6`（`@pcr/ui` 封装，含内置 `Form`）+ Tailwind CSS v4 布局层（D-C，[ADR 0014](../adr/0014-web-ui-antd.md)） | `@refinedev/*`、`react-hook-form`、`@ant-design/v5-patch-for-react-19`、新增 `radix-ui` / `shadcn` 原语 |
 | 图表 | ECharts | Chart.js、Recharts、AntV |
 | 日期（Web） | dayjs | moment、date-fns、luxon |
 | iOS 网络 | `URLSession` + swift-openapi-generator | Alamofire、Moya |
@@ -353,17 +356,18 @@ CI 每次运行 `pnpm licenses list --json` 并与允许列表比对；iOS 依�
 | --- | --- | --- | --- | --- |
 | `react`、`react-dom` | UI | P9 | 已定 | 函数组件 + hooks |
 | `vite` | 构建 | P9 | 已定 | 产物为纯静态文件；不使用 SSR |
-| `tailwindcss` 4、`radix-ui`、`class-variance-authority`、`lucide-react` | 组件库（`@pcr/ui`，D-C） | P9 | 已引入 | 业务页面优先使用 `@pcr/ui` 封装组件；主题只经 `styles/tokens.css` |
-| `@tanstack/react-table` | 表格 | P9 | 已引入 | 服务端分页与排序 |
+| `antd` 6、`@ant-design/cssinjs`、`@ant-design/icons` 6 | 组件库与内置表单/表格（`@pcr/ui` 封装，D-C，[ADR 0014](../adr/0014-web-ui-antd.md)） | P9 | 已定 | 主版本固定为 `6`；`packages/ui` 中声明为 `peerDependencies`；业务应用须经 `@pcr/ui` 根包装（`<StyleProvider layer>` + `<ConfigProvider locale={zhCN}>`），禁止命名空间全量导入与静态反馈方法 |
+| `tailwindcss` 4 | 布局栅格与专用可视化层（D-C，[ADR 0014](../adr/0014-web-ui-antd.md)） | P9 | 已引入 | 仅用于布局与专用可视化组件；全局 CSS 顶部声明 `@layer theme, base, antd, components, utilities;` |
+| ~~`radix-ui`、`class-variance-authority`、`shadcn`、`cn`、`tw-animate-css`、`@tanstack/react-table`~~ | （已退役，[ADR 0014](../adr/0014-web-ui-antd.md)） | P9 | 待随迁移清理 | 由 `antd@6` 统一替代；迁移完成前不得新增基于 `radix-ui`/`shadcn` 的组件 |
 | `@tanstack/react-router` | 路由（D-C） | P9 | 已决定，未引入 | |
 | `@tanstack/react-query` | 数据请求与缓存（D-C） | P9 | 已决定，未引入 | 基于 `callRoute`；不另建全局状态库 |
-| `react-hook-form` | 表单（D-C） | P9 | 已决定，未引入 | 校验用契约中的 zod schema |
+| ~~`react-hook-form`~~ | （已撤销，[ADR 0014](../adr/0014-web-ui-antd.md)） | — | 禁用 | 表单改用 `antd` 内置 `Form` + 契约 zod schema 校验适配 |
 | `callRoute`（`packages/contracts` 内） | 注册表驱动的 HTTP 调用（D-C） | P9 | 建议（阶段 1） | 方法、路径与 schema 取自注册表；不手写路径与请求类型 |
 | `echarts`、`echarts-for-react` | 图表 | P9 | 已定 | 从 `echarts/core` 按需引入图表类型，避免整包打入 |
 | `dayjs` | 日期 | P9 | 已定 | 展示本地时区，传输 UTC |
 | `@simplewebauthn/browser` | Passkey | P9 | 已定 | 只在登录与重新认证页面 |
 | `@sentry/react` | 错误上报 | P9 | 已定 | 不开启 Session Replay；`beforeSend` 删除 URL 参数与表单值 |
-| `@testing-library/react`、`@playwright/test` | 测试 | P9 | 已定 | 端到端只跑本地或 staging，不碰 prod |
+| `jsdom`、`@testing-library/react`、`@playwright/test` | 测试 | P9 | 已定 | 组件测试运行于 `jsdom` + Testing Library（拦截 `[antd:` 弃用警告）；端到端只跑本地或 staging，不碰 prod |
 
 ### 4.4 测试台架（`apps/testbench`）
 
@@ -624,7 +628,7 @@ iOS 依赖的额外规则：
 | P6 | 台架 ASR（staging） | — | — | — | 校验模型厂商；海外审核方案；ASR 账号 |
 | P7 | App Store 服务器通知 URL（两个 App 各一） | `@apple/app-store-server-library` | StoreKit 配置文件测试 | — | 内购商品、沙盒测试员、Server API 私钥 |
 | P8 | — | SwiftSoup | — | skill：`add-site-adapter` | 需登录来源的条款确认 |
-| P9 | `admin-web` / `testbench-web` 静态站 + 零信任网关（海外） | React、Vite、Tailwind 4、Radix、TanStack Query / Router / Table、react-hook-form、ECharts、dayjs、SimpleWebAuthn、`@sentry/react`、`@fastify/cors` | Playwright | `playwright` MCP；skill：`add-admin-page` | 后台人员名单与角色 |
+| P9 | `admin-web` / `testbench-web` 静态站 + 零信任网关（海外） | React、Vite、Ant Design 6（`@pcr/ui`，含内置 `Form`/`Table`）、Tailwind 4（布局层）、TanStack Query / Router、ECharts、dayjs、SimpleWebAuthn、`@sentry/react`、`jsdom` + `@testing-library/react` | Playwright | `playwright` MCP；skill：`add-admin-page` | 后台人员名单与角色 |
 | P10 | 阿里云 `cn-staging` 全套；自建 Sentry；SLS 审计 | `@alicloud/kms20160120` 与其他阿里云 SDK | ACR 推送；阿里云 OIDC 部署 | 评估国内 Sentry 的 MCP 接入 | ICP 备案完成；国内厂商合同；算法备案 / 登记材料 |
 | P11 | 两区 prod stack | k6 | `deploy-prod` + Environment 审批；Xcode Cloud `Release` | skills：`phase-review`、`release-checklist` | 生产账号预算与告警；审核资料；隐私政策 |
 | P12 | 生产告警与值班 | — | 定期依赖与许可证审计（§10） | 助手只读访问 staging；生产问题由负责人提供脱敏信息 | 值班安排 |

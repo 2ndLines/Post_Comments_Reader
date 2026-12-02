@@ -2,7 +2,8 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v1.2（2026-11-29） |
+| 文档版本 | v1.3（2026-12-01） |
+| v1.3 变更 | 按 [ADR 0014](../adr/0014-web-ui-antd.md)（D-C）同步：`packages/ui`（`@pcr/ui`）改用 Ant Design 6（含内置 `Form` 与 `Table`）并保留 Tailwind CSS v4 布局层 |
 | v1.2 变更 | 按 06 已决定事项同步（D-B、D-C、D-G、D-I）：流式通道改为 SSE（§3.1 消息定义改为指向 `streams.ts`）；OpenAPI 产物改为 `generated/converged-v3.openapi.json`；`packages/ui` 改为 Tailwind 4 + Radix / shadcn。§3.1 契约目录与基础枚举改为按 `packages/contracts/src` 现状导出；§1 系统图与 §4 标识、错误改为现行流式会话（去掉 `jobs` 与 Redis Streams 拆分） |
 | v1.1 变更 | 新增 05 文档索引；待决策项 D9–D16（D16：未决事项一律取各表「未决前的默认」）；`ErrorCode` 增加 `DAILY_LIMIT`、`AUTH_REVOKED`、`SERVICE_PAUSED`、`BRANCH_DISABLED`、`SITE_RULE_DISABLED`；`config/` 补齐 `clients`、`regions`、`privacy`、`ops`、`review-accounts`、`vendors/pricing`；依据改为主 PRD v2.7 草案与三份子 PRD；新增 `config/credit-rates/<region>.yaml`（统一额度池费率系数）与 `vendors/pricing/<region>.yaml`（渠道单价），`quota.update` 改为 `remainingMc` |
 | 依据 | 主 PRD v2.7 草案；《iOS 客户端 PRD》v1.3、《管理后台 PRD》v1.3、《测试台架 PRD》v1.3；在线文档《技术选型分析》（Claude 文档）的两个标签页：「技术选型分析」页（选型结论与各端选型）与「完整技术架构」页（下文简称「完整技术架构」，即在线版系统架构设计） |
@@ -246,7 +247,7 @@ TS（Vitest）与 Swift（Swift Testing）两侧都必须 100% 通过；规则�
 
 ### 3.3 `packages/ui`
 
-管理后台与测试台架共用的 React 组件库（`@pcr/ui`），基于 Tailwind 4 + Radix / shadcn（D-C）。组件清单见 `03-admin-console.md` 第 4 节；测试台架专用组件见 `04-testbench.md` 第 5 节。
+管理后台与测试台架共用的 React 组件库（`@pcr/ui`），基于 Ant Design 6（`antd@6`，经 `@pcr/ui` 统一封装 `<StyleProvider layer>` 与 `<ConfigProvider locale={zhCN}>`）并保留 Tailwind CSS v4 作为布局与专用可视化层（D-C，[ADR 0014](../adr/0014-web-ui-antd.md)）。组件清单见 `03-admin-console.md` 第 4 节；测试台架专用组件见 `04-testbench.md` 第 5 节。
 
 ### 3.4 `packages/config-schema`
 

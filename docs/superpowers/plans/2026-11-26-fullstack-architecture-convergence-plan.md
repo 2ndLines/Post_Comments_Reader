@@ -1,10 +1,12 @@
 # Post&Comments Reader 全栈架构融合与分阶段工程改造计划
 
+> **2026-12-01 Web UI 决策同步**：本计划为 2026-11-26 制定之收敛计划，具体历史任务步骤保留原貌。Web 端共享组件库（`packages/ui`、`apps/admin-web`、`apps/testbench/web`）已于 2026-12-01 由 `docs/adr/0014-web-ui-antd.md`（D-C）更新为 **`Ant Design 6`（`@pcr/ui` 封装，含内置 `Form` 与 `Table`）+ `Tailwind CSS v4` 布局层**（不引入 Refine、`react-hook-form`，不再新增 shadcn / Radix 原语）。凡与 `docs/arch/07-tech-selection-and-architecture.md` 及已采纳 ADR 冲突之处，以 07 与对应 ADR 为准。
+>
 > **执行规程声明**：各阶段任务须遵循测试驱动开发（TDD）与目录隔离纪律执行。每项任务均以可勾选复选框（`- [ ]`）追踪，完成代码与测试并通过对应自动化门禁后独立提交本地 Git 记录（严禁使用 `--no-verify`）。
 
 * **计划目标**：在不中断现有自动化回归门禁的前提下，将项目从“TypeScript + Python 双栈及本地磁盘 JSON 存储过渡态”平滑演进至已确认的“全 TypeScript 单仓契约驱动、云原生双域存储与统一额度池结算、纯净生产网关与分层测试台架、签名配置包管理后台、以及 `iOS 18.0+` 国内外双独立安装包”目标架构。
 * **核心架构路径**：建立根目录 `pnpm workspaces + Turborepo` 单一代码仓库，以 `Zod` 为唯一契约源自动生成 OpenAPI 与 Swift 接口代码；后端合并为 `Node.js LTS + Hono + Zod + Drizzle ORM` 统一工程，按启动角色分离纯净客户端网关（`bff`）、受限数据库权限管理端（`admin-api`）与预发/本机测试运行器（`testbench-runner`）；客户端升级至 `iOS 18.0+` 并按区域拆分为两个独立 Bundle ID 构建目标。
-* **关键技术栈**：`Swift 6`、`SwiftUI`（`iOS 18.0+`）、`GRDB + SQLCipher`、`AVAudioEngine`、`TranslationSession`；`Node.js LTS`、`TypeScript`（strict）、`Hono`、`Zod`、`Drizzle ORM`、`PostgreSQL 16/17`、`Redis 7`、兼容 S3 协议区域对象存储（国内阿里云 OSS / 海外 Cloudflare R2 或 AWS S3）、区域 KMS、`FFmpeg`；`React 19`、`Vite`、`Tailwind CSS v4`、`shadcn/ui`、`TanStack Table`、`promptfoo`、`Vitest`。
+* **关键技术栈**：`Swift 6`、`SwiftUI`（`iOS 18.0+`）、`GRDB + SQLCipher`、`AVAudioEngine`、`TranslationSession`；`Node.js LTS`、`TypeScript`（strict）、`Hono`、`Zod`、`Drizzle ORM`、`PostgreSQL 16/17`、`Redis 7`、兼容 S3 协议区域对象存储（国内阿里云 OSS / 海外 Cloudflare R2 或 AWS S3）、区域 KMS、`FFmpeg`；`React 19`、`Vite`、`Ant Design 6`（`@pcr/ui` 封装，2026-12-01 `ADR 0014` 替代原 `shadcn/ui` 与 `TanStack Table`）、`Tailwind CSS v4`（仅布局与专用可视化）、`promptfoo`、`Vitest`。
 * **关联上位规格**：`docs/sdd.md`、`docs/backend_system_design.md`、`docs/deployment_and_docker_spec.md`、`admin-console/docs/admin_sdd.md`、`docs/prd/prd.md`、`docs/prd/prd-admin-console.md`、`docs/prd/prd-testbench.md`、`docs/prd/prd-ios.md`。
 
 ---
@@ -81,7 +83,7 @@ Post_Comments_Reader/
 │   ├── canonical-spec/             # 清洗规范、uint32_be 长度前缀 SHA-256 与跨端黄金测试向量 JSON
 │   ├── contracts/                  # Zod 权威契约源（公共 API、SSE 事件、Admin API、Testbench API）及 OpenAPI 生成器
 │   ├── config-schema/              # config/ 目录 YAML/JSON 校验与 Ed25519 配置包签名/验签工具
-│   └── ui/                         # 管理后台与测试台架共用的 React 19 + Tailwind v4 + shadcn + TanStack Table 组件库
+│   └── ui/                         # 管理后台与测试台架共用的 React 19 + Ant Design 6（@pcr/ui 封装，ADR 0014 替代原 shadcn + TanStack Table）+ Tailwind v4 布局层组件库
 ├── apps/
 │   ├── server/                     # 全 TypeScript 统一服务端（入口按角色分离：bff.ts / admin-api.ts；导出 ./pipeline 纯流水线）
 │   ├── admin-web/                  # 区域管理后台 SPA（重构自 admin-console/web，复用 packages/ui 与 contracts）
