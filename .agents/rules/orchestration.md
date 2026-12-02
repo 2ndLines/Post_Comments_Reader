@@ -1,4 +1,15 @@
 ---
+trigger: glob
+globs: .agents/**, .claude/**, .githooks/**, .specify/**, scripts/harness/**, scripts/precheck-compile.mjs, scripts/run-worktree-fast-gate.mjs, scripts/verify-worktree-deliverable.mjs
+paths:
+  - ".agents/**"
+  - ".claude/**"
+  - ".githooks/**"
+  - ".specify/**"
+  - "scripts/harness/**"
+  - "scripts/precheck-compile.mjs"
+  - "scripts/run-worktree-fast-gate.mjs"
+  - "scripts/verify-worktree-deliverable.mjs"
 description: >-
   Multi-agent orchestration, worktree isolation, model tiering, referee write-lock,
   port isolation, and mistake-ledger promotion rules for Post&Comments Reader.

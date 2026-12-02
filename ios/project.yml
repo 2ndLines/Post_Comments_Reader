@@ -113,6 +113,8 @@ targets:
           - "Core/**"
           - "AGENTS.md"
           - "**/AGENTS.md"
+          - "CLAUDE.md"
+          - "**/CLAUDE.md"
     dependencies:
       - target: SharedKit
       - target: ShareExtensionCore
@@ -144,6 +146,8 @@ targets:
           - "Core/**"
           - "AGENTS.md"
           - "**/AGENTS.md"
+          - "CLAUDE.md"
+          - "**/CLAUDE.md"
     dependencies:
       - target: SharedKit
       - target: ShareExtensionCore
@@ -173,10 +177,14 @@ targets:
         excludes:
           - "AGENTS.md"
           - "**/AGENTS.md"
+          - "CLAUDE.md"
+          - "**/CLAUDE.md"
       - path: App/Features
         excludes:
           - "AGENTS.md"
           - "**/AGENTS.md"
+          - "CLAUDE.md"
+          - "**/CLAUDE.md"
       - path: App/AppShell
         excludes:
           - "GoogleService-Info.plist"
@@ -238,10 +246,14 @@ targets:
         excludes:
           - "AGENTS.md"
           - "**/AGENTS.md"
+          - "CLAUDE.md"
+          - "**/CLAUDE.md"
       - path: App/Features
         excludes:
           - "AGENTS.md"
           - "**/AGENTS.md"
+          - "CLAUDE.md"
+          - "**/CLAUDE.md"
       - path: App/AppShell
       - path: App/Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
