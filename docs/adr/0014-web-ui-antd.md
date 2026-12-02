@@ -2,7 +2,7 @@
 
 * 状态：已采纳（2026-12-01，负责人）；替代 [ADR 0005](0005-web-ui-shadcn.md)。
 * 适用路径：`apps/admin-web/**`、`apps/testbench/web/**`、`packages/ui/**`
-* 依据：Ant Design 6 官方文档（React 19 原生支持、Tailwind CSS v4 `@layer` 集成、`StyleProvider` 与 `ConfigProvider` 中文语言包），2026-12-01 经 Context7 查阅；项目全栈治理台账 [08-library-governance-registry.md](../arch/08-library-governance-registry.md)（`W-01`、`W-03`、`W-05`）。
+* 依据：Ant Design 6 官方文档（React 19 原生支持、Tailwind CSS v4 `@layer` 集成、`StyleProvider` 与 `ConfigProvider` 中文语言包），2026-12-01 经 Context7 查阅；项目全栈治理台账 [library-governance-registry.md](../governance/library-governance-registry.md)（`W-01`、`W-03`、`W-05`）。
 
 ## 背景
 

@@ -1,7 +1,7 @@
 # 工程架构映射与模块单向依赖规约
 
 * **主管收录范围（In-Scope）**：定义全栈单仓（Monorepo）与客户端模块间的单向依赖有向无环图（DAG）及各模块标准增量验证命令。
-* **绝对排他范围（Out-of-Scope）**：具体接口字段定义归口 `packages/contracts/`，业务算法与安全协议归口 `docs/backend_system_design.md` 与 `docs/sdd.md`。
+* **绝对排他范围（Out-of-Scope）**：具体接口字段定义归口 `packages/contracts/`，高层架构与各端业务算法/安全协议归口 `docs/hld.md` 与 `docs/lld/`。
 
 ---
 

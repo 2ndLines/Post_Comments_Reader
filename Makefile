@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines lint test-packages test-server test-admin test-testbench test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify unattended-status unattended-dry-run unattended-once unattended-run task-list task-show task-create task-update task-delete task-merged task-requeue task-validate clean
+.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines docs-lint lint test-packages test-server test-admin test-testbench test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify unattended-status unattended-dry-run unattended-once unattended-run task-list task-show task-create task-update task-delete task-merged task-requeue task-validate clean
 
 IOS_SIM_NAME ?= iPhone 18 Pro
 
@@ -19,7 +19,8 @@ help:
 	@echo "  make check-contracts         - Validate JSON Schemas, SQL DDL, and OpenAPI structure"
 	@echo "  make guardrails            - Test/architecture guardrails G1-G11 (scripts/verify-test-guardrails.mjs)"
 	@echo "  make lint-redlines           - Scan repository for PRD/SDD architecture & content redline violations"
-	@echo "  make lint                    - Run contracts, redlines, workspace packages/apps lint+typecheck, and iOS SwiftLint/swift-format"
+	@echo "  make docs-lint               - Verify docs SSOT layout, index registration, links, boundaries, HLD cap & ADR sync"
+	@echo "  make lint                    - Run contracts, redlines, docs-lint, workspace packages/apps lint+typecheck, and iOS SwiftLint/swift-format"
 	@echo "  make generate-ios            - Generate Xcode project from ios/project.yml via XcodeGen"
 	@echo "  make test-ios                - Build and run dual-bundle iOS unit tests + CN binary scan on Simulator"
 	@echo "  make test-ios-ui             - Build and run iOS XCUITest UI automation suite on Simulator"
@@ -107,6 +108,9 @@ verify-anti-false-green:
 lint-redlines:
 	@node scripts/lint-redlines.mjs
 
+docs-lint:
+	@node scripts/verify-docs-ssot.mjs
+
 guardrails:
 	@node scripts/verify-test-guardrails.mjs
 
@@ -117,7 +121,7 @@ lint-ios:
 	@cd ios && swiftlint lint --strict --quiet
 	@xcrun swift-format lint --strict --recursive ios/SharedKit ios/IngestKit ios/ShareExtension ios/App ios/Tests
 
-lint: check-contracts verify-api-routes lint-redlines guardrails lint-packages lint-server lint-admin lint-testbench lint-ios
+lint: check-contracts verify-api-routes lint-redlines docs-lint guardrails lint-packages lint-server lint-admin lint-testbench lint-ios
 
 test-packages:
 	@pnpm --filter "./packages/*" run test

@@ -171,7 +171,8 @@ const MODULES = [
     name: '全链路黄金基准评测与 FFmpeg 物理声学检测',
     status: '已收敛验证通过 (full-e2e)',
     requiredFiles: [
-      'docs/system_module_inventory.md',
+      'docs/README.md',
+      'docs/hld.md',
       'eval/fixtures/golden_suite.json',
       'eval/verify_acoustics_ffmpeg.mjs',
       'eval/run_eval.mjs'
@@ -191,22 +192,15 @@ const DEPRECATED_ARTIFACTS = [
 
 const SPEC_CONVERGENCE_CHECKS = [
   {
-    file: 'docs/superpowers/plans/2026-11-25-python-bff-migration.md',
-    mustContain: ['已废弃', '2026-11-26-fullstack-architecture-convergence-plan.md'],
-    mustNotContain: []
-  },
-  {
-    file: 'docs/sdd.md',
+    file: 'docs/hld.md',
     mustContain: [
-      'v2.9.0',
       'iOS 18.0+',
       'com.pcr.app.cn',
       'com.pcr.app',
       'uint32_be',
-      'charge_shared_cache_hit',
-      '物理移除 /v2/ops/* 路由',
-      'server_text_sha256',
-      'audio_codec_profile'
+      '物理零 `/v2/ops/*` 路由',
+      'DEK',
+      'Hono 4'
     ],
     mustNotContain: [
       'iOS 16.0+',
@@ -218,9 +212,8 @@ const SPEC_CONVERGENCE_CHECKS = [
     ]
   },
   {
-    file: 'docs/backend_system_design.md',
+    file: 'docs/lld/backend.md',
     mustContain: [
-      'v1.2.0',
       '物理移除全部 `/v2/ops/*` 路由',
       'testbench-runner',
       'PipelineHooks',
@@ -228,6 +221,7 @@ const SPEC_CONVERGENCE_CHECKS = [
       'controller_epoch',
       'demand_revision',
       'server_text_sha256',
+      'audio_codec_profile',
       'AAC (.m4a)'
     ],
     mustNotContain: [
@@ -239,9 +233,8 @@ const SPEC_CONVERGENCE_CHECKS = [
     ]
   },
   {
-    file: 'docs/admin_sdd.md',
+    file: 'docs/lld/admin-console.md',
     mustContain: [
-      'v1.2.0',
       'admin-api',
       'admin_limited',
       'packages/ui',
@@ -259,9 +252,8 @@ const SPEC_CONVERGENCE_CHECKS = [
     ]
   },
   {
-    file: 'docs/deployment_and_docker_spec.md',
+    file: 'docs/lld/deployment.md',
     mustContain: [
-      'v1.2.0',
       '物理不包含任何 `/v2/ops/*` 路由注册',
       'testbench-runner',
       'admin-api',
@@ -339,7 +331,7 @@ function runCmd(label, cmd, args, cwd = ROOT) {
 let allOk = true;
 
 console.log('=== Post&Comments Reader 系统模块开发全景盘点 ===');
-console.log('详细依赖拓扑、三级功能拆分与验收标准见: docs/system_module_inventory.md\n');
+console.log('全仓文档总索引与 HLD/LLD 架构归口见: docs/README.md\n');
 
 for (const mod of MODULES) {
   const missing = mod.requiredFiles.filter((rel) => !fs.existsSync(path.join(ROOT, rel)));

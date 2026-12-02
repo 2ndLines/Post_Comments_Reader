@@ -1,10 +1,10 @@
 {
   "version": "2.0.0",
   "baseline_docs": [
+    "docs/README.md",
     "docs/prd/prd.md",
-    "docs/sdd.md",
-    "docs/backend_system_design.md",
-    "docs/superpowers/plans/2026-11-26-fullstack-architecture-convergence-plan.md"
+    "docs/hld.md",
+    "docs/lld/backend.md"
   ],
   "roles": {
     "coordinator": {
@@ -23,8 +23,8 @@
       ],
       "readonly_inputs": [
         "packages/canonical-spec/SPEC.md",
-        "docs/backend_system_design.md",
-        "docs/sdd.md"
+        "docs/hld.md",
+        "docs/lld/backend.md"
       ],
       "verify_command": "node scripts/harness/run-gate.mjs --suite packages && node scripts/harness/run-gate.mjs --suite monorepo-deps"
     },
@@ -42,7 +42,7 @@
         "packages/canonical-spec/",
         "packages/config-schema/",
         "apps/server/AGENTS.md",
-        "docs/backend_system_design.md"
+        "docs/lld/backend.md"
       ],
       "verify_command": "node scripts/harness/run-gate.mjs --suite redlines && node scripts/harness/run-gate.mjs --suite server"
     },
@@ -58,7 +58,7 @@
       "readonly_inputs": [
         "packages/contracts/src/admin.ts",
         "apps/admin-web/AGENTS.md",
-        "docs/admin_sdd.md"
+        "docs/lld/admin-console.md"
       ],
       "verify_command": "node scripts/harness/run-gate.mjs --suite redlines && node scripts/harness/run-gate.mjs --suite admin-web-v2"
     },
@@ -99,7 +99,7 @@
         "ios/AGENTS.md",
         "ios/ShareExtension/AGENTS.md",
         "packages/contracts/",
-        "docs/sdd.md"
+        "docs/lld/ios.md"
       ],
       "verify_command": "node scripts/harness/run-gate.mjs --suite redlines && node scripts/harness/run-gate.mjs --suite ios"
     },
@@ -169,8 +169,8 @@
         "AGENTS.md",
         "eval/AGENTS.md",
         "packages/contracts/",
-        "docs/backend_system_design.md",
-        "docs/sdd.md"
+        "docs/hld.md",
+        "docs/lld/backend.md"
       ],
       "verify_command": "node scripts/harness/run-gate.mjs --suite redlines"
     }

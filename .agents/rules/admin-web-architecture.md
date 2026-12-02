@@ -16,7 +16,7 @@ description: >-
 
 - 只与本区部署的 `admin-api` 通信（零信任网关之后）；不直连 `bff`、数据库或其他服务。每区一套部署，界面不做跨区切换。
 - 前端的角色判断只决定显示什么。授权以 `admin-api` 为准：路由权限表 `ADMIN_ROUTE_PERMISSIONS`（`apps/server/src/modules/admin/permissions.ts`）、Passkey 重验、列级受限数据库角色。不要把前端校验当作安全措施，也不要因为前端已拦截就省掉服务端检查。
-- 角色只有 `viewer`、`ops`、`compliance`、`owner`。`docs/arch/03` 中的 `support`、`publisher` 是未实现的旧设计，不要据此新增角色。
+- 角色只有 `viewer`、`ops`、`compliance`、`owner`。早期设计中的 `support`、`publisher` 未实现，不要据此新增角色。
 
 ## 接口调用（现状）
 

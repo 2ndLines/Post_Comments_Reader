@@ -19,7 +19,7 @@ F8 协作冲突（集成时）；F14 上线后才暴露。
 | `release.nightly` | `scripts/nightly-local.sh` + `install-nightly-launchd.sh`：隔离只读 worktree + 单步超时保护下执行全量门禁、真实 Postgres、UI 测试 | active |
 | `release.manual-checklist` | `docs/testing/manual-checklist.md`：真机与不稳定场景，发版前逐条执行；移出自动化必须在此登记 | active |
 | `release.cn-binary-check` | `scripts/verify-ios-cn-binary.sh`：CN 包无 Firebase 符号 | active |
-| `release.deployment-spec` | `docs/deployment_and_docker_spec.md`：容器化与生产暴露约束 | active |
+| `release.deployment-spec` | `docs/lld/deployment.md`：容器化与生产暴露约束 | active |
 | `release.production-feedback` | 线上崩溃与失败率回流到错题本 | missing |
 
 ## 缺口

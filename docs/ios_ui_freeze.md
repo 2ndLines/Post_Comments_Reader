@@ -1,7 +1,7 @@
 # iOS 界面冻结对照与 WBS-C2 实施决定
 
 * **冻结基线**：git tag `prototype-frozen-2026-11-23`（提交 `a31907e`），范围仅 `prototype/ios-app/`。
-* **行为依据**：`docs/prd.md` v2.6.3 第 7.3 节。原型只作视觉与交互参照；与 PRD 冲突时以 PRD 为准，并由 `ios-ui` 在看板回报 `uiux` 角色。
+* **行为依据**：[docs/prd/prd.md](prd/prd.md)（历史冻结基线对齐 PRD 第 7.3 节）。原型只作视觉与交互参照；与 PRD 冲突时以 PRD 为准，并由 `ios-ui` 在看板回报 `uiux` 角色。
 * **仍然作废**：`prototype/post_comments_reader_ios_v2_6.html` 与各 `prototype/*-variants` 分支（被否决的方案，不得作为依据）。
 * **产生方式**：本文件由 grill 会话（2026-11-23）形成，记录决定与对照关系，不复制 UI 细节。
 

@@ -26,14 +26,13 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 | `knowledge.skills-other` | `.agents/skills/`、`.claude/skills/` 中的其他技能（PRD、设计、动画等） | active |
 | `knowledge.skill-create-unattended-task` | `.agents/skills/create-unattended-task/SKILL.md`（`.claude/skills/` 符号链接）：交互式起草任务级 SPEC 并通过 `make task-create` 创建校验通过的无人值守任务卡 | active |
 | `knowledge.canonical-spec` | 跨端清洗与指纹算法规格 | active |
-| `knowledge.design-docs` | `docs/sdd.md`、`docs/backend_system_design.md`、`docs/arch/0*.md` | active |
-| `knowledge.ai-dev-playbook` | `docs/arch/ai-dev-playbook.md`，与本规范重叠，含失效路径 | unreconciled |
+| `knowledge.design-docs` | `docs/README.md`、`docs/hld.md`、`docs/lld/`、`docs/governance/`（由 `make docs-lint` 守卫） | active |
+| `knowledge.ai-dev-playbook` | 已迁入只读归档并退役（`B-GOV-04`） | retired |
 
 阅读路由见 [README](../README.md) 的"阅读路由"。
 
 ## 缺口
 
-- `knowledge.ai-dev-playbook` 待用户决定去留（`B-GOV-04`）。
 - 本层多数条目只读过开头（`evidence: inferred`），需通读确认后更新（`B-GOV-05`）。
 
 ## 归属与变更

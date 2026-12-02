@@ -10,12 +10,12 @@ description: >-
 
 # 服务端架构约束（`apps/server`）
 
-适用决定：D-A、D-B、D-D、D-E、D-H、D-K（索引见 `.agents/rules/architecture-decisions.md`）。身份剥离、签名规范串、双域加密与计量细则见 `apps/server/AGENTS.md`，本文不重复；职责与数据所有权的完整说明见 [07 §3](../../docs/arch/07-tech-selection-and-architecture.md#3-职责划分与数据所有权)。
+适用决定：D-A、D-B、D-D、D-E、D-H、D-K（索引见 `.agents/rules/architecture-decisions.md`）。身份剥离、签名规范串、双域加密与计量细则见 `apps/server/AGENTS.md`，本文不重复；职责与数据所有权的完整说明见 [HLD §3.2](../../docs/hld.md#32-服务端逻辑模块与数据所有权) 与 [后端 LLD](../../docs/lld/backend.md)。
 
 ## 进程与边界
 
 - 一份代码按角色启动：`bff`、`admin-api`、`testbench-runner`。调试与评测能力只放 `testbench-runner`，不在 `bff` 注册任何调试路由。
-- 编排、合成、计量都在 `bff` 进程内。不要自行拆出新进程或新服务；拆分条件见 [07 §8](../../docs/arch/07-tech-selection-and-architecture.md#8-演进路线中的结构变化)。
+- 编排、合成、计量都在 `bff` 进程内。不要自行拆出新进程或新服务；拆分条件见 [HLD §8.1](../../docs/hld.md#81-结构性演进触发条件)。
 - `admin` 只调用其他模块的公开接口，不直接读写其他模块的表。
 
 ## 数据与一致性

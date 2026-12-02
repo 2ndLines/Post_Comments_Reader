@@ -53,8 +53,7 @@ effective 1 项、costly 4 项、unproven 68 项。本项目现有做法多数�
 
 ## 缺口
 
-- 本实例与 [`docs/arch/ai-dev-playbook.md`](../../docs/arch/ai-dev-playbook.md)（未纳入版本管理）职责重叠，尚未调和（`knowledge.ai-dev-playbook`，`B-GOV-04`）。
-- 其余缺口见各层文档与 [BACKLOG.md](BACKLOG.md)。
+- 其余缺口见各层文档与 [BACKLOG.md](BACKLOG.md)（原 `B-GOV-04` `ai-dev-playbook` 已随文档 SSOT 整合迁入只读归档并退役）。
 
 ## 归属与变更
 

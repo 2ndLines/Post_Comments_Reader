@@ -13,8 +13,8 @@ ios
 
 ## Product Purpose
 
-- **核心定位**：Post&Comments Reader 是一款面向移动听觉场景的帖文与热评采编播报客户端（目标运行环境 `iOS 16.0+`，内部研发另配独立 Web 调试台架 `admin-console/`，不属面向终端用户的产品面）。
-- **成功标准（归口 `docs/prd.md`）**：
+- **核心定位**：Post&Comments Reader 是一款面向移动听觉场景的帖文与热评采编播报客户端（目标运行环境 `iOS 18.0+`，内部研发另配独立管理后台 `apps/admin-web` 与研发测试台架 `apps/testbench`，不属面向终端用户的产品面）。
+- **成功标准（归口 `docs/prd/prd.md`）**：
   - **视听信息等效度**：在不依赖屏幕阅读的前提下，生成音频在信息密度、情绪起伏、讨论脉络与事实准确度上，达到与亲自浏览原帖及热评同等或更高的获取效率。
   - **有效收听完播率**：时长超过 `3` 分钟的音频播放会话中，完播率 `≥ 68%`。
   - **信息复述忠实度**：采编编排及译制输出的关键事实、逻辑极性与作者原意在验收门禁集上保持率达 `100%`。
@@ -36,7 +36,7 @@ ios
 
 ## Capabilities and Constraints
 
-- **已确认的产品红线（归口 `AGENTS.md` 与 `docs/prd.md`）**：
+- **已确认的产品红线（归口 `AGENTS.md` 与 `docs/prd/prd.md`）**：
   - 严禁引入本地截图上传与 `Vision` OCR 文字识别。
   - 严禁引入面向终端用户的自由文本 Prompt 字段，导播偏好仅允许封闭枚举与布尔开关。
   - 严禁构建推荐流、热榜及平台虚荣指标文案。
@@ -56,8 +56,8 @@ ios
 
 ## Evidence on Hand
 
-- **权威规格文档**：`docs/prd.md`（PRD v2.6.1）、`docs/sdd.md`（SDD）、`docs/master_development_plan.md`、`AGENTS.md`。
-- **现有代码与资产**：`ios/`（原生 SwiftUI App、ShareExtension、IngestKit、SharedKit）、`contracts/`（跨端结构化契约）、`design/app-icon/`、`design/design-system/`、`admin-console/`（内部研发 Web 工作台）。
+- **权威规格文档**：`docs/prd/prd.md`、`docs/hld.md`、`docs/lld/`、`AGENTS.md`（全仓索引见 `docs/README.md`）。
+- **现有代码与资产**：`ios/`（原生 SwiftUI App、ShareExtension、IngestKit、SharedKit）、`packages/contracts/`（跨端结构化契约）、`design/app-icon/`、`design/design-system/`、`apps/admin-web/`、`apps/testbench/`。
 - **需严禁虚构的缺失素材**：当前仓库暂无真实终端用户评价、公开客户背书、第三方媒体报道或上线后真实留存统计数据；后续面向用户的界面与宣传页严禁捏造此类证明材料。
 
 ## Product Principles

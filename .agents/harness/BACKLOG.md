@@ -12,7 +12,7 @@ F12：缺口如果只写在各层文档里，没有统一的优先级和验收�
 
 | 编号 | 优先级 | 事项 | 对应资产 | 验收标准 | 需要用户 |
 |---|---|---|---|---|---|
-| B-GOV-04 | P0 | 决定 `docs/arch/ai-dev-playbook.md` 去留：被本规范取代、合并，或保留为人读指南 | `knowledge.ai-dev-playbook` | 条目 `status` 变为 `active` 或 `retired` | 是：决定 |
+| B-GOV-04 | — | 决定 `ai-dev-playbook` 去留：被本规范取代、合并，或保留为人读指南 | `knowledge.ai-dev-playbook` | 条目 `status` 变为 `active` 或 `retired` | 已完成（2026-12-01，随 HLD+LLD 整合迁入只读归档并退役） |
 | B-GOV-01 | — | 把方法论目录 `.claude/rules/harness/`、`.githooks/`、守卫与基线加入 `guard-pre-tool.mjs` 受保护集合 | `governance.meta` | `scripts/check-harness-rules.test.mjs` 新增用例：未授权写入 META、钩子与基线被拒绝 | 已完成（2026-12-01） |
 | B-VER-01 | — | 自动化"先红"：把新增或修改的测试放到 base 提交上运行，必须失败 | `verification.verify-red` | 附带样例：一个在 base 上就通过的新测试被拦住 | 已完成（2026-12-01） |
 | B-ORC-01 | — | 风险分级：模块 → 等级规则文件 + 打分脚本；等级决定审查、模型与门禁强度 | `orchestration.risk-map` | 脚本输出每个模块等级；critical 清单经用户确认 | 已完成（2026-12-01） |

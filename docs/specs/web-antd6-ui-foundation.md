@@ -3,7 +3,7 @@
 | 项 | 内容 |
 | --- | --- |
 | 文档版本 | v1.0（2026-12-01） |
-| 关联决策与规范 | [ADR 0014](../adr/0014-web-ui-antd.md)（`D-C`）、[typescript-antd6.md](../../.agents/rules/typescript-antd6.md)、[08-library-governance-registry.md](../arch/08-library-governance-registry.md)（`W-01`、`W-02`、`W-03`、`W-04`）、[DEFINITION_OF_DONE.md](../../.agents/specs/DEFINITION_OF_DONE.md) |
+| 关联决策与规范 | [ADR 0014](../adr/0014-web-ui-antd.md)（`D-C`）、[typescript-antd6.md](../../.agents/rules/typescript-antd6.md)、[library-governance-registry.md](../governance/library-governance-registry.md)（`W-01`、`W-02`、`W-03`、`W-04`）、[DEFINITION_OF_DONE.md](../../.agents/specs/DEFINITION_OF_DONE.md) |
 | 适用任务卡 | `.scratch/tasks/pending/web-antd6-ui-foundation.json` |
 | 主管收录范围（In-Scope） | 1. Web 前端与 `@pcr/ui` 的 `antd@6` 依赖安装、冗余依赖清理与 `peerDependencies` 规范化；<br>2. `@pcr/ui` 新增根包装（`PcrUiProvider`）、错误边界（`ErrorBoundary`）与 Zod-to-Antd 表单校验适配器；<br>3. `@pcr/ui` 基础与复合组件迁移至 `antd@6` 内部实现及对外 Props 兼容约定；<br>4. `apps/admin-web`、`apps/testbench/web` 的全局 CSS `@layer` 入口清理与 `@pcr/ui` `jsdom` 交互测试底座 |
 | 绝对排他范围（Out-of-Scope） | 1. 不在本任务中重写 `apps/admin-web/src/views/**` 或 `apps/testbench/web/src/pages/**` 业务页面（由下游任务卡 `admin-web-antd6-adopt` 与 `testbench-web-antd6-adopt` 承接）；<br>2. 不引入 TanStack Query / Router 或修改 `packages/contracts/` 接口契约；<br>3. 不重复复述全仓通用工程 DoD（归口 `DEFINITION_OF_DONE.md`） |

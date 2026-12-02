@@ -19,6 +19,7 @@ F12 体系自身腐化；F6（Harness 文档只写"应当"而无检查）。
 | `governance.inventory-check` | `scripts/verify-harness-inventory.mjs`：检查必填字段、路径、复审到期、F 编号、文档章节与引用。提交时改动涉及 Harness 文件即运行（不查复审期限）；夜间任务运行（含复审期限） | active |
 | `governance.gate-telemetry` | `scripts/harness/gate-telemetry.mjs`：门禁、守卫、写保护拦截逐条记录为 JSONL，只含结构字段 | active |
 | `governance.module-inventory` | `scripts/verify-module-inventory.mjs`：**产品**模块盘点（非 Harness），列此以免混淆 | active |
+| `governance.docs-ssot` | `scripts/verify-docs-ssot.mjs`（`make docs-lint`）：文档 SSOT 骨架、总索引登记、死链与归档防回流、管辖边界与 HLD 篇幅上限、ADR 索引同步 | active |
 | `governance.metrics` | 基于下列数据源生成度量报告 | missing |
 
 ### 度量

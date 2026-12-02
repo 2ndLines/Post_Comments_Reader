@@ -2,10 +2,10 @@
 
 ## 1. 权威事实源优先级
 1. 跨端结构化契约与清洗规范：`packages/contracts/`、`packages/canonical-spec/SPEC.md`、`contracts/` 与 `ios/SharedKit/Protocols/`
-2. 系统与需求规格：`docs/backend_system_design.md`、`docs/sdd.md`、`docs/admin_sdd.md` 与 `docs/prd/`（及 `docs/prd.md`）
-3. 工程实施与架构收敛计划：`docs/superpowers/plans/2026-11-26-fullstack-architecture-convergence-plan.md`（服务端结构统一以该收敛计划与 `apps/server` 为准）
-4. 容器化与部署约束：`docs/deployment_and_docker_spec.md`（严禁将 `apps/testbench`、`workbench-web` 或 `/v2/ops/*` 暴露至生产环境）
-* 历史归档边界：`prototype/` 仅 `prototype/ios-app/`（`prototype-frozen-2026-11-23`）可作为客户端界面排版参照（冲突时以 PRD 为准）；`.agents/specs/workbench_v3_contracts.md` 属历史归档参考，全部研发统一落入 `packages/*`、`apps/*` 与 `ios/`。
+2. 高层与详细系统设计及需求规格：`docs/README.md`（SSOT 总索引）、`docs/hld.md`（唯一 HLD）、`docs/lld/`（各端 LLD：`ios.md`、`backend.md`、`admin-console.md`、`testbench.md`、`deployment.md`）、`docs/governance/` 与 `docs/prd/`
+3. 架构决策记录：`docs/adr/` 与 `.agents/rules/architecture-decisions.md`
+4. 容器化与生产暴露约束：`docs/lld/deployment.md`（严禁将 `apps/testbench`、`workbench-web` 或 `/v2/ops/*` 暴露至生产环境）
+* 历史归档边界：`docs/archive/` 为永久只读历史归档区，AI 代理默认不检索且严禁回改；`prototype/` 仅 `prototype/ios-app/`（`prototype-frozen-2026-11-23`）可作为客户端界面排版参照（冲突时以 PRD 为准）；全部研发统一落入 `packages/*`、`apps/*` 与 `ios/`。文档 SSOT 与死链由 `make docs-lint`（`scripts/verify-docs-ssot.mjs`）守卫。
 
 ## 2. 全栈绝对排他禁区（触碰即阻断合入）
 * **禁止截图与光学字符识别（OCR）**：严禁引入任何本地截图上传、`Vision` 文字识别（如 `VNRecognizeTextRequest`）或截图缓存目录。

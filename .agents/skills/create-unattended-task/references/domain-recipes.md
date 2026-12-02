@@ -21,7 +21,7 @@ and `acceptance_commands` (`CMD` separated by `;;`) for each repository domain.
 - Typical `PATHS`:
   - Scoped module only (avoid `apps/server/src/` root unless cross-cutting): e.g. `apps/server/src/platform/db/,apps/server/tests/` or `apps/server/src/platform/redis/,apps/server/tests/`
 - Governing `CONTRACTS`:
-  - `.agents/rules/server-architecture.md`, `docs/arch/08-library-governance-registry.md`, `.agents/specs/DEFINITION_OF_DONE.md`
+  - `.agents/rules/server-architecture.md`, `docs/governance/library-governance-registry.md`, `.agents/specs/DEFINITION_OF_DONE.md`
 - Standard `CMD`:
   - `pnpm --filter @pcr/server run lint && pnpm --filter @pcr/server run typecheck && pnpm --filter @pcr/server run test;;node scripts/lint-redlines.mjs && node scripts/verify-test-guardrails.mjs`
   - Add `node scripts/verify-api-route-alignment.mjs` when modifying HTTP routes.
@@ -37,8 +37,8 @@ and `acceptance_commands` (`CMD` separated by `;;`) for each repository domain.
   - `cd ios && swiftlint lint --strict --quiet;;node scripts/harness/run-gate.mjs --suite ios;;node scripts/lint-redlines.mjs && node scripts/verify-test-guardrails.mjs`
 - Note: Touching `ios/project.yml`, `ios/SharedKit/Security/`, `ios/App/AudioEngine/`, or `ios/ConvergedAPI/` escalates the card to `CRITICAL` (lands in `review/` for human merge).
 
-## 4. Governance Registry Batch Conversion (`docs/arch/08-library-governance-registry.md`)
+## 4. Governance Registry Batch Conversion (`docs/governance/library-governance-registry.md`)
 
 - Group tightly coupled items in the same module (e.g. `S-01` pg Pool error listener + production timeouts) into one focused card; keep unrelated subsystems (`S-01` pg vs `S-02` ioredis vs `S-09` Hono middleware) in separate cards so a blocker in one never stalls the others.
-- **Prevent registry merge conflicts**: When creating multiple parallel or independent cards (especially `MEDIUM`/`CRITICAL` cards landing in `review/`), keep `docs/arch/08-library-governance-registry.md` read-only in `locked_contracts` and omit it from `allowed_write_paths` so concurrent branches do not collide on adjacent table rows (update registry statuses on `main` after branches merge). Only add it to `allowed_write_paths` for a standalone single-card fix when no other active cards touch the registry.
+- **Prevent registry merge conflicts**: When creating multiple parallel or independent cards (especially `MEDIUM`/`CRITICAL` cards landing in `review/`), keep `docs/governance/library-governance-registry.md` read-only in `locked_contracts` and omit it from `allowed_write_paths` so concurrent branches do not collide on adjacent table rows (update registry statuses on `main` after branches merge). Only add it to `allowed_write_paths` for a standalone single-card fix when no other active cards touch the registry.
 - Remember that `CRITICAL` paths (`apps/server/src/platform/db/`, `apps/server/src/platform/redis/`, `apps/server/src/entry/`) will land in `review/` and require `Mutation-Proof` in commit messages when modifying high-risk guard paths listed in `.agents/harness/risk-map.json`.
