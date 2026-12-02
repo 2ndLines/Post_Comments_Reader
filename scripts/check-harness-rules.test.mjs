@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { listModuleAgentDocs } from './lib/agent-docs.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -271,14 +272,10 @@ test('task_manifest.json and AGENTS.md context pointers all resolve to existing 
     }
   }
 
+  // Module AGENTS.md files are discovered (scripts/lib/agent-docs.mjs) and checked in the
+  // dedicated pointer test below, so they are not hand-listed here.
   const requiredDocs = [
     'AGENTS.md',
-    'apps/server/AGENTS.md',
-    'apps/admin-web/AGENTS.md',
-    'apps/testbench/AGENTS.md',
-    'ios/AGENTS.md',
-    'ios/ShareExtension/AGENTS.md',
-    'eval/AGENTS.md',
     'packages/canonical-spec/SPEC.md',
     '.agents/specs/engineering_plan.md',
     '.agents/mistakes/MISTAKE_LEDGER.md',
@@ -702,4 +699,74 @@ test('commit-msg hook enforces Harness-Escape on fix and concrete Mutation-Proof
   } finally {
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }
+});
+
+test('every module AGENTS.md is routed from the root pointer table and auto-loaded via a sibling CLAUDE.md', () => {
+  const moduleDocs = listModuleAgentDocs(ROOT);
+  assert.ok(moduleDocs.length > 0, 'expected module AGENTS.md files');
+  const rootAgents = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
+  for (const rel of moduleDocs) {
+    assert.ok(rootAgents.includes(`\`${rel}\``), `root AGENTS.md §5 does not route to ${rel}`);
+    // Claude Code lazy-loads nested CLAUDE.md, not AGENTS.md.
+    const shim = path.join(ROOT, path.dirname(rel), 'CLAUDE.md');
+    assert.equal(fs.existsSync(shim), true, `missing ${path.dirname(rel)}/CLAUDE.md importing @AGENTS.md`);
+    assert.match(fs.readFileSync(shim, 'utf8'), /^@AGENTS\.md\s*$/m, `${path.dirname(rel)}/CLAUDE.md must import @AGENTS.md`);
+  }
+});
+
+const AGENT_DOC_NAMES = ['AGENTS.md', 'CLAUDE.md'];
+
+function leadingSpaces(line) {
+  return line.length - line.trimStart().length;
+}
+
+/** Line-based reader for `- path:` source blocks in ios/project.yml (no YAML dependency). */
+function readIosSourceBlocks(yamlText) {
+  const lines = yamlText.split('\n');
+  const blocks = [];
+  lines.forEach((line, index) => {
+    const match = /^(\s*)- path: (\S+)\s*$/.exec(line);
+    if (!match) return;
+    const indent = match[1].length;
+    const excludes = [];
+    for (const next of lines.slice(index + 1)) {
+      if (next.trim() !== '' && leadingSpaces(next) <= indent) break;
+      const item = /^\s*- "(.+)"\s*$/.exec(next);
+      if (item) excludes.push(item[1]);
+    }
+    blocks.push({ srcPath: match[2], excludes });
+  });
+  return blocks;
+}
+
+function agentDocNamesUnder(absDir) {
+  const names = new Set();
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) walk(path.join(dir, entry.name));
+      else if (AGENT_DOC_NAMES.includes(entry.name)) names.add(entry.name);
+    }
+  };
+  walk(absDir);
+  return names;
+}
+
+function missingAgentDocExcludes(iosDir, block) {
+  const absDir = path.join(iosDir, block.srcPath);
+  if (!fs.existsSync(absDir) || !fs.statSync(absDir).isDirectory()) return [];
+  const missing = [];
+  for (const name of agentDocNamesUnder(absDir)) {
+    for (const pattern of [name, `**/${name}`]) {
+      if (!block.excludes.includes(pattern)) missing.push(`${block.srcPath}: "${pattern}"`);
+    }
+  }
+  return missing;
+}
+
+test('ios/project.yml excludes AGENTS.md / CLAUDE.md from every source path that contains them', () => {
+  const iosDir = path.join(ROOT, 'ios');
+  const blocks = readIosSourceBlocks(fs.readFileSync(path.join(iosDir, 'project.yml'), 'utf8'));
+  assert.ok(blocks.length > 0, 'no source paths parsed from ios/project.yml');
+  const missing = blocks.flatMap((block) => missingAgentDocExcludes(iosDir, block));
+  assert.deepEqual(missing, [], `agent docs would be bundled into the app; add excludes:\n${missing.join('\n')}`);
 });
