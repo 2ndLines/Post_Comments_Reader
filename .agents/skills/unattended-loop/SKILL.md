@@ -7,7 +7,7 @@ description: >-
   overnight or batch headless session, process multiple queued task cards in dependency
   order, or asks "循环清空无人值守队列", "挂机跑完所有任务卡", "批量跑无人值守",
   "执行 unattended-loop", or "执行 unattended-run". For creating task cards use
-  `unattended-create-task`; for running only the next single card use `unattended-next`.
+  `unattended-tasks`; for running only the next single card use `unattended-next`.
 ---
 
 # Unattended Loop (Continuous Queue Drainer)

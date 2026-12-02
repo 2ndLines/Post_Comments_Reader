@@ -1,5 +1,5 @@
 ---
-name: unattended-create-task
+name: unattended-tasks
 description: >-
   Create validated unattended execution task cards
   (`.scratch/tasks/pending/{task_id}.json`) for this repository using `make task-create`
@@ -7,12 +7,12 @@ description: >-
   turn existing SPECs, governance registry items, bugs, refactors, or feature requests into
   unattended background tasks, queue items, overnight/headless runs, or task cards — even
   if they just say "加入无人值守队列", "帮我生成后台任务", "挂机跑这个改造", or
-  "拆成任务卡". For drafting standalone technical SPECs use `/unattended-tech-spec`
+  "拆成任务卡". For drafting standalone technical SPECs use `/unattended-spec`
   (manual); use `unattended-next` to run the next single task or `unattended-loop` to
   continuously drain the queue.
 ---
 
-# Unattended Create Task (SPEC + Task Card Builder)
+# Unattended Tasks (Atomic Task Card Builder)
 
 Turn natural-language requests or governance registry items into deterministic,
 validated unattended task cards that headless agents (`agy`, `claude`, `codex`, `gemini`)
@@ -65,9 +65,9 @@ In your first turn, batch-read the relevant repository context rather than guess
 - **If drafting a pure technical migration or cross-module `locked_feature`** (alters
   public component/API signatures, migrates libraries, or carries design choices a
   headless agent would otherwise guess) and no `docs/specs/<topic>.md` exists yet:
-  - Recommend running `/unattended-tech-spec` first (user-invoked) to draft and lock the
+  - Recommend running `/unattended-spec` first (user-invoked) to draft and lock the
     technical SPEC with an **Execution Slices** table; if the user asks to draft it inline
-    within the current turn, follow `.agents/skills/unattended-tech-spec/references/tech-spec-template.md`
+    within the current turn, follow `.agents/skills/unattended-spec/references/tech-spec-template.md`
     (single source of truth — do not invent a separate parallel plan document) and confirm
     the draft before queuing cards.
   - Surface any genuine product or policy trade-offs as concise **Option A (Recommended)

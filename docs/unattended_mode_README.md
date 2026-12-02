@@ -115,7 +115,7 @@
 
 1. 新任务卡统一存放在已被 `.gitignore` 忽略的本地目录（推荐 `.scratch/tasks/<task_id>.json`），**不要把未提交任务卡放在未被忽略的仓库目录中**，否则本地 `main` 会被判定为脏工作区并触发 `DEFERRED_MAIN_WORKTREE_DIRTY`。
 2. 任务卡不需要也不应登记到 `.agents/harness/inventory.json`（该清单仅管理长期复用的 Harness 基础设施资产）。
-3. 复制 `.agents/specs/task_card.template.json` 或直接调用项目专属 Skill（`.agents/skills/unattended-create-task/SKILL.md`，触发 `/unattended-create-task`）由交互式 AI 调研目录、按需起草任务级 SPEC 并通过 `make task-create` 写入 `.scratch/tasks/pending/`：
+3. 复制 `.agents/specs/task_card.template.json` 或直接调用项目专属 Skill（`.agents/skills/unattended-tasks/SKILL.md`，触发 `/unattended-tasks`）由交互式 AI 调研目录、基于 `/unattended-spec` 锁定的技术 SPEC 通过 `make task-create` 写入 `.scratch/tasks/pending/`：
    * `type`：`maintenance` 或 `locked_feature`（后者必须填写仓库中真实存在的 `locked_contracts`）；
    * `allowed_write_paths`：精确目录或文件白名单，禁止通配符 `*` 或受保护裁判路径；
    * `acceptance_commands`：至少一条可由程序判定退出码的验收命令，禁止包含 `--no-verify`、`--passWithNoTests` 或 `git push`。
@@ -161,7 +161,7 @@ cat .agents/harness/runs/<task_id>/handoff.json
 
 ### 极简 Make 命令、同族 Skills 与 Task CRUD（推荐入口）
 
-日常操作可通过 `unattended` 族技能（`/unattended-tech-spec` 手动起草技术 SPEC 与切片、`/unattended-create-task` 原子拆卡、`/unattended-next` 单卡预检推进与交接、`/unattended-loop` 队列预演与循环排空），或直接在终端运行 `Makefile` 封装命令（底层调用 `scripts/unattended.mjs`），默认使用 Antigravity CLI（`AGENT=agy`），也可通过 `AGENT=claude|codex|gemini`、`MODEL=...`、`EFFORT=...` 按需切换：
+日常操作可通过 `unattended` 族技能（`/unattended-spec` 手动起草技术 SPEC 与切片、`/unattended-tasks` 原子拆卡、`/unattended-next` 单卡预检推进与交接、`/unattended-loop` 队列预演与循环排空），或直接在终端运行 `Makefile` 封装命令（底层调用 `scripts/unattended.mjs`），默认使用 Antigravity CLI（`AGENT=agy`），也可通过 `AGENT=claude|codex|gemini`、`MODEL=...`、`EFFORT=...` 按需切换：
 
 ```bash
 # 查看队列状态与预演校验

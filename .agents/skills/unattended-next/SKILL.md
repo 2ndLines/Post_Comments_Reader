@@ -7,7 +7,7 @@ description: >-
   the next ready task card, execute a specific card ID/path headlessly in an isolated
   worktree, or asks "跑下一张无人值守任务", "试跑下一张任务卡", "无人值守跑这个卡",
   "执行 unattended-next", or "执行 unattended-once". For creating task cards use
-  `unattended-create-task`; for continuously draining the ready queue use `unattended-loop`.
+  `unattended-tasks`; for continuously draining the ready queue use `unattended-loop`.
 ---
 
 # Unattended Next (Single-Task Headless Runner)

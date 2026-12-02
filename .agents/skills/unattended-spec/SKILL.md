@@ -1,15 +1,15 @@
 ---
-name: unattended-tech-spec
+name: unattended-spec
 description: Draft a locked technical SPEC (`docs/specs/{slug}.md`) with Execution Slices and falsifiable ACs for library migrations, refactors, and unattended task cards.
 disable-model-invocation: true
 ---
 
-# Unattended Tech Spec (Technical SPEC Builder)
+# Unattended Spec (Technical SPEC Builder)
 
 Draft a concise, implementation-locked technical SPEC under `docs/specs/<slug>.md` for
 library migrations, infrastructure upgrades, shared-package refactors, or cross-module
 technical changes that have no new end-user business story (where `/speckit-specify` is
-the wrong tool) and need a single technical anchor for downstream `/unattended-create-task`
+the wrong tool) and need a single technical anchor for downstream `/unattended-tasks`
 atomic cards.
 
 ## Core Principles
@@ -82,5 +82,5 @@ boundaries. Summarize concisely for the user:
 - SPEC path (`docs/specs/<slug>.md`) and `make docs-lint` result;
 - Planned **Execution Slices** with expected risk tiers (`CRITICAL`/`MEDIUM` vs `LOW`) and
   `AC-*` coverage;
-- Exact next step: review/commit the SPEC, then invoke `/unattended-create-task` pointing
+- Exact next step: review/commit the SPEC, then invoke `/unattended-tasks` pointing
   at `docs/specs/<slug>.md` to generate validated task cards in `.scratch/tasks/pending/`.
