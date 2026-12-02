@@ -14,6 +14,21 @@ import { fileURLToPath } from "node:url";
 const DEFAULT_HEARTBEAT_MS = 15_000;
 const WATCH_POLL_MS = 250;
 const MAX_DETAIL_LENGTH = 80;
+const RUNS_REL_PREFIX = ".agents/harness/runs/";
+const HANDOFF_NOTICE =
+  "上游交接只读参考；若与当前 worktree 真实代码或 locked_contracts 冲突，一律以真实代码与锁定契约为准。";
+const AGENT_HANDOFF_FIELDS = [
+  "task_id",
+  "status",
+  "merged_sha",
+  "summary",
+  "changed_files",
+  "assumptions",
+  "implementation_choices",
+  "public_interfaces",
+  "deferred_items",
+  "pitfalls",
+];
 const SENSITIVE_ASSIGN_RE =
   /\b(token|secret|password|passwd|cookie|authorization|api[_-]?key)\s*[:=]\s*\S+/gi;
 
@@ -220,16 +235,116 @@ function finalizeWrapExit({ isAgy, agyState, agent, emit, startedMs, code, signa
   process.exit(exitCode);
 }
 
-function runWrapMode(agent, commandParts) {
+function normalizeSafeRunsRelPath(rawPath) {
+  if (typeof rawPath !== "string") return null;
+  const cleaned = rawPath.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+  if (!cleaned || path.isAbsolute(cleaned) || cleaned.includes("..")) return null;
+  if (!cleaned.startsWith(RUNS_REL_PREFIX) || !cleaned.endsWith("/handoff.json")) return null;
+  return cleaned;
+}
+
+function collectSafeRunsPaths(candidates) {
+  const refs = [];
+  for (const raw of candidates) {
+    const safe = normalizeSafeRunsRelPath(raw);
+    if (safe && !refs.includes(safe)) {
+      refs.push(safe);
+    }
+  }
+  return refs;
+}
+
+function resolveCardHandoffRefs(card) {
+  if (Array.isArray(card?.upstream_handoffs)) {
+    return collectSafeRunsPaths(card.upstream_handoffs);
+  }
+  if (!Array.isArray(card?.depends_on)) {
+    return [];
+  }
+  const derived = card.depends_on
+    .filter((depId) => typeof depId === "string" && depId.trim().length > 0)
+    .map((depId) => `${RUNS_REL_PREFIX}${depId.trim()}/handoff.json`);
+  return collectSafeRunsPaths(derived);
+}
+
+export function compactHandoffForAgent(rawHandoff) {
+  if (!rawHandoff || typeof rawHandoff !== "object") return null;
+  const compacted = { _notice: HANDOFF_NOTICE };
+  for (const field of AGENT_HANDOFF_FIELDS) {
+    const val = rawHandoff[field];
+    if (val !== undefined && val !== null) {
+      compacted[field] = val;
+    }
+  }
+  return compacted;
+}
+
+function readJsonSilent(filePath) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+export function stageUpstreamHandoffs({ cardPath, repoRoot, worktreeDir }) {
+  if (!cardPath || !repoRoot || !worktreeDir) return [];
+  const absRepo = path.resolve(repoRoot);
+  const absWt = path.resolve(worktreeDir);
+  if (absRepo === absWt) return [];
+
+  const card = readJsonSilent(cardPath);
+  const refs = resolveCardHandoffRefs(card);
+  const staged = [];
+
+  for (const relPath of refs) {
+    const srcPath = path.resolve(absRepo, relPath);
+    if (!srcPath.startsWith(`${absRepo}${path.sep}`) || !fs.existsSync(srcPath)) continue;
+    const raw = readJsonSilent(srcPath);
+    const compacted = compactHandoffForAgent(raw);
+    if (!compacted) continue;
+
+    const destPath = path.resolve(absWt, relPath);
+    if (!destPath.startsWith(`${absWt}${path.sep}`)) continue;
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    fs.writeFileSync(destPath, `${JSON.stringify(compacted, null, 2)}\n`, "utf8");
+    staged.push(relPath);
+  }
+  return staged;
+}
+
+function parseWrapArgs(argv) {
+  const agent = (argv[1] ?? "agy").trim().toLowerCase();
+  const sepIdx = argv.indexOf("--");
+  const flagSlice = sepIdx >= 0 ? argv.slice(2, sepIdx) : argv.slice(2);
+  const commandParts = sepIdx >= 0 ? argv.slice(sepIdx + 1) : [];
+  const repoRoot = readFlag(flagSlice, "--repo-root") ?? "";
+  const silent = flagSlice.includes("--silent");
+  return { agent, repoRoot, silent, commandParts };
+}
+
+function runWrapMode({ agent, repoRoot, silent, commandParts }) {
   if (commandParts.length === 0) {
-    console.error("Usage: unattended-progress.mjs --wrap <agent> -- <cmd> [args...]");
+    console.error(
+      "Usage: unattended-progress.mjs --wrap <agent> [--repo-root <dir>] [--silent] -- <cmd> [args...]",
+    );
     process.exit(2);
   }
-  const progressFile = process.env.PCR_PROGRESS_FILE ?? "";
-  const liveLogFile = process.env.PCR_RUN_DIR ? path.join(process.env.PCR_RUN_DIR, "live.log") : "";
+  const progressFile = silent ? "" : (process.env.PCR_PROGRESS_FILE ?? "");
+  const liveLogFile =
+    !silent && process.env.PCR_RUN_DIR ? path.join(process.env.PCR_RUN_DIR, "live.log") : "";
   const emit = createLineEmitter(progressFile, liveLogFile);
   const startedMs = Date.now();
-  const isAgy = agent === "agy";
+  const isAgyStream = agent === "agy" && !silent;
+
+  const stagedHandoffs = stageUpstreamHandoffs({
+    cardPath: process.env.PCR_TASK_CARD ?? "",
+    repoRoot,
+    worktreeDir: process.env.PCR_WORKTREE_DIR || process.cwd(),
+  });
+  if (stagedHandoffs.length > 0) {
+    emit(`[handoff] 已同步 ${stagedHandoffs.length} 份上游 handoff.json 至工作副本`);
+  }
 
   emit(`[start] 启动 ${agent} 执行器`);
 
@@ -240,7 +355,7 @@ function runWrapMode(agent, commandParts) {
 
   const agyState = { finalResponse: null, plainLines: [] };
 
-  if (isAgy) {
+  if (isAgyStream) {
     wireStreamLines(child.stdout, (line) => handleAgyStdoutLine(line, emit, agyState));
   } else {
     child.stdout.on("data", (chunk) => process.stdout.write(chunk));
@@ -257,7 +372,7 @@ function runWrapMode(agent, commandParts) {
   });
 
   child.on("close", (code, signal) => {
-    finalizeWrapExit({ isAgy, agyState, agent, emit, startedMs, code, signal });
+    finalizeWrapExit({ isAgy: isAgyStream, agyState, agent, emit, startedMs, code, signal });
   });
 }
 
@@ -345,10 +460,7 @@ function readFlag(argv, flag) {
 function main() {
   const argv = process.argv.slice(2);
   if (argv[0] === "--wrap") {
-    const agent = (argv[1] ?? "agy").trim().toLowerCase();
-    const sepIdx = argv.indexOf("--");
-    const cmdParts = sepIdx >= 0 ? argv.slice(sepIdx + 1) : argv.slice(2);
-    runWrapMode(agent, cmdParts);
+    runWrapMode(parseWrapArgs(argv));
     return;
   }
   if (argv[0] === "--watch") {

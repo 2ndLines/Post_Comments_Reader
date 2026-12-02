@@ -7,12 +7,15 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
+  compactHandoffForAgent,
   formatAgyStreamLine,
   formatElapsedMs,
   sanitizeProgressDetail,
+  stageUpstreamHandoffs,
 } from "./lib/unattended-progress.mjs";
 import {
   buildExecutorCommand,
+  buildUpstreamHandoffPaths,
   createTaskCardFile,
   deleteTaskCardFile,
   listTaskCards,
@@ -61,9 +64,121 @@ test("buildExecutorCommand builds headless commands for agy, claude, codex, and 
   assert.throws(() => buildExecutorCommand({ agent: "unknown-agent" }), /UNSUPPORTED_AGENT/);
 
   const agyProgress = buildExecutorCommand({ agent: "agy", prompt: "hello", progress: true });
-  assert.ok(agyProgress.includes("--wrap 'agy' --"));
+  assert.ok(agyProgress.includes("--wrap 'agy' --repo-root"));
   assert.ok(agyProgress.includes("--output-format stream-json"));
   assert.ok(agyProgress.endsWith("-p 'hello'"));
+
+  const agySilentStage = buildExecutorCommand({
+    agent: "agy",
+    prompt: "hello",
+    progress: false,
+    stageHandoffs: true,
+  });
+  assert.ok(agySilentStage.includes("--silent --"));
+  assert.ok(!agySilentStage.includes("--output-format stream-json"));
+});
+
+test("upstream_handoffs staging compacts upstream handoff.json into worktree at same relative path", () => {
+  assert.deepEqual(buildUpstreamHandoffPaths(["dep-a", "dep-b", "dep-a"]), [
+    ".agents/harness/runs/dep-a/handoff.json",
+    ".agents/harness/runs/dep-b/handoff.json",
+  ]);
+
+  const compacted = compactHandoffForAgent({
+    task_id: "dep-a",
+    status: "DONE",
+    merged_sha: "abc1234",
+    summary: ["完成了基础封装"],
+    changed_files: ["packages/ui/src/index.ts"],
+    assumptions: ["暂留过渡依赖"],
+    verification_evidence: [{ cmd: "huge log", tail: "noise" }],
+    risk: { tier: "CRITICAL", files: [] },
+  });
+  assert.equal(compacted?.task_id, "dep-a");
+  assert.deepEqual(compacted?.assumptions, ["暂留过渡依赖"]);
+  assert.equal("verification_evidence" in (compacted ?? {}), false);
+  assert.equal("risk" in (compacted ?? {}), false);
+  assert.ok(typeof compacted?._notice === "string" && compacted._notice.length > 0);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pcr_handoff_stage_"));
+  const repoDir = path.join(tmpDir, "repo");
+  const wtDir = path.join(tmpDir, "wt");
+  fs.mkdirSync(path.join(repoDir, ".agents/harness/runs/dep-a"), { recursive: true });
+  fs.mkdirSync(wtDir, { recursive: true });
+
+  try {
+    const upstreamPath = path.join(repoDir, ".agents/harness/runs/dep-a/handoff.json");
+    const rawUpstream = {
+      task_id: "dep-a",
+      status: "READY_FOR_HUMAN_REVIEW",
+      summary: ["实现方式摘要"],
+      changed_files: ["packages/ui/src/index.ts"],
+      assumptions: ["保留兼容导出"],
+      verification_evidence: [{ cmd: "pnpm test", tail: "noise" }],
+    };
+    fs.writeFileSync(upstreamPath, JSON.stringify(rawUpstream, null, 2), "utf8");
+
+    const cardPath = path.join(tmpDir, "child.json");
+    fs.writeFileSync(
+      cardPath,
+      JSON.stringify({
+        task_id: "child-task",
+        depends_on: ["dep-a"],
+        upstream_handoffs: [
+          ".agents/harness/runs/dep-a/handoff.json",
+          "../escape/handoff.json",
+          "/etc/passwd",
+        ],
+      }),
+      "utf8",
+    );
+
+    // Same repoRoot and worktreeDir must be a no-op to protect main repo original handoff.json
+    assert.deepEqual(
+      stageUpstreamHandoffs({ cardPath, repoRoot: repoDir, worktreeDir: repoDir }),
+      [],
+    );
+
+    const staged = stageUpstreamHandoffs({ cardPath, repoRoot: repoDir, worktreeDir: wtDir });
+    assert.deepEqual(staged, [".agents/harness/runs/dep-a/handoff.json"]);
+
+    const stagedObj = JSON.parse(
+      fs.readFileSync(path.join(wtDir, ".agents/harness/runs/dep-a/handoff.json"), "utf8"),
+    );
+    assert.equal(stagedObj.task_id, "dep-a");
+    assert.deepEqual(stagedObj.assumptions, ["保留兼容导出"]);
+    assert.equal("verification_evidence" in stagedObj, false);
+
+    // Original main repo handoff remains untouched
+    const originalObj = JSON.parse(fs.readFileSync(upstreamPath, "utf8"));
+    assert.equal(originalObj.verification_evidence.length, 1);
+
+    // End-to-end --wrap check from inside worktree reading relative path directly
+    const wrapRead = spawnSync(
+      process.execPath,
+      [
+        PROGRESS_HELPER,
+        "--wrap",
+        "codex",
+        "--repo-root",
+        repoDir,
+        "--silent",
+        "--",
+        process.execPath,
+        "-e",
+        'const fs=require("node:fs"); console.log(JSON.parse(fs.readFileSync(".agents/harness/runs/dep-a/handoff.json","utf8")).task_id);',
+      ],
+      {
+        cwd: wtDir,
+        encoding: "utf8",
+        env: { ...process.env, PCR_TASK_CARD: cardPath, PCR_WORKTREE_DIR: wtDir },
+      },
+    );
+    assert.equal(wrapRead.status, 0);
+    assert.equal(wrapRead.stdout.trim(), "dep-a");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test("unattended-progress formats agy stream-json events and redacts secrets", () => {
@@ -290,6 +405,7 @@ test("task CRUD lifecycle creates, reads, updates, validates, and deletes cards 
     const shown = showTaskCard({ queueDir, id: "crud-child" });
     assert.equal(shown.bucket, "pending");
     assert.deepEqual(shown.card.depends_on, ["crud-base"]);
+    assert.deepEqual(shown.card.upstream_handoffs, [".agents/harness/runs/crud-base/handoff.json"]);
 
     // Update
     const updated = updateTaskCardFile({
@@ -300,6 +416,7 @@ test("task CRUD lifecycle creates, reads, updates, validates, and deletes cards 
     assert.equal(updated.card.priority, 5);
     assert.equal(updated.card.goal, "Updated child goal description");
     assert.deepEqual(updated.card.depends_on, []);
+    assert.deepEqual(updated.card.upstream_handoffs, []);
 
     // Validate all pending cards
     const validation = validateQueueCards({ queueDir });

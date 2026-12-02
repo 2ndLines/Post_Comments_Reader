@@ -40,10 +40,11 @@ export function buildUnattendedPrompt() {
   return [
     "严格遵循 .agents/specs/UNATTENDED_PROTOCOL.md 与 .agents/specs/DEFINITION_OF_DONE.md 执行本次无人值守任务。",
     "1. 读取环境变量 PCR_TASK_CARD 指向的任务卡及其 locked_contracts 列表中的全部规格与 ADR；",
-    "2. 若 PCR_LAST_FAILURE_PATH 指向的文件存在，先阅读上次失败日志定位根因；",
-    "3. 新 worktree 初始不含 node_modules，需要运行 pnpm/vitest/tsc 前请先执行 pnpm install；",
-    "4. 仅在 allowed_write_paths 内实施变更并补齐覆盖全部 acceptance_criteria 的自动化测试；",
-    "5. 完成后将结构化交接 JSON（含 summary、assumptions、criteria_evidence、status）写入 PCR_AGENT_REPORT_PATH；遇规格冲突或需求空白立即写 status=NEEDS_HUMAN 并停止。",
+    "2. 若任务卡包含 upstream_handoffs 且对应相对路径文件存在于当前工作副本，先读取这些上游 handoff.json 了解既有实现方式、过渡假设与避坑提示（若与当前工作区真实代码或 locked_contracts 冲突，一律以真实代码与锁定契约为准）；",
+    "3. 若 PCR_LAST_FAILURE_PATH 指向的文件存在，先阅读上次失败日志定位根因；",
+    "4. 新 worktree 初始不含 node_modules，需要运行 pnpm/vitest/tsc 前请先执行 pnpm install；",
+    "5. 仅在 allowed_write_paths 内实施变更并补齐覆盖全部 acceptance_criteria 的自动化测试；",
+    "6. 完成后将结构化交接 JSON（含 summary、assumptions、criteria_evidence、status）写入 PCR_AGENT_REPORT_PATH；遇规格冲突或需求空白立即写 status=NEEDS_HUMAN 并停止。",
   ].join(" ");
 }
 
@@ -54,15 +55,49 @@ function appendOptionalFlag(parts, flag, value) {
   }
 }
 
-function wrapCommandWithProgress(agent, rawCommand) {
-  return [
+function wrapCommandWithHelper(agent, rawCommand, { repoDir = ROOT, silent = false } = {}) {
+  const parts = [
     "node",
     shellQuoteSingle(PROGRESS_HELPER_PATH),
     "--wrap",
     shellQuoteSingle(agent),
-    "--",
-    rawCommand,
-  ].join(" ");
+    "--repo-root",
+    shellQuoteSingle(path.resolve(repoDir)),
+  ];
+  if (silent) {
+    parts.push("--silent");
+  }
+  parts.push("--", rawCommand);
+  return parts.join(" ");
+}
+
+function buildRawAgentCommand(normalized, { model, effort, quotedPrompt, progress }) {
+  if (normalized === "agy") {
+    const parts = ["agy", "--dangerously-skip-permissions"];
+    appendOptionalFlag(parts, "--model", model || DEFAULT_AGY_MODEL);
+    appendOptionalFlag(parts, "--effort", effort || DEFAULT_AGY_EFFORT);
+    if (progress) {
+      parts.push("--output-format", "stream-json");
+    }
+    parts.push("-p", quotedPrompt);
+    return parts.join(" ");
+  }
+  if (normalized === "claude") {
+    const parts = ["claude", "-p", "--permission-mode", "bypassPermissions"];
+    appendOptionalFlag(parts, "--model", model || "sonnet");
+    parts.push(quotedPrompt);
+    return parts.join(" ");
+  }
+  if (normalized === "codex") {
+    const parts = ["codex", "exec", "--sandbox", "workspace-write"];
+    appendOptionalFlag(parts, "-m", model);
+    parts.push(quotedPrompt);
+    return parts.join(" ");
+  }
+  const parts = ["gemini", "--approval-mode", "yolo"];
+  appendOptionalFlag(parts, "-m", model);
+  parts.push("-p", quotedPrompt);
+  return parts.join(" ");
 }
 
 export function buildExecutorCommand({
@@ -71,6 +106,8 @@ export function buildExecutorCommand({
   effort = "",
   prompt = buildUnattendedPrompt(),
   progress = false,
+  stageHandoffs = false,
+  repoDir = ROOT,
 } = {}) {
   const normalized = String(agent || DEFAULT_AGENT)
     .trim()
@@ -80,34 +117,16 @@ export function buildExecutorCommand({
       `UNSUPPORTED_AGENT: "${agent}" (expected one of: ${[...SUPPORTED_AGENTS].join(", ")})`,
     );
   }
-  const quotedPrompt = shellQuoteSingle(prompt);
-  let rawCommand = "";
-  if (normalized === "agy") {
-    const parts = ["agy", "--dangerously-skip-permissions"];
-    appendOptionalFlag(parts, "--model", model || DEFAULT_AGY_MODEL);
-    appendOptionalFlag(parts, "--effort", effort || DEFAULT_AGY_EFFORT);
-    if (progress) {
-      parts.push("--output-format", "stream-json");
-    }
-    parts.push("-p", quotedPrompt);
-    rawCommand = parts.join(" ");
-  } else if (normalized === "claude") {
-    const parts = ["claude", "-p", "--permission-mode", "bypassPermissions"];
-    appendOptionalFlag(parts, "--model", model || "sonnet");
-    parts.push(quotedPrompt);
-    rawCommand = parts.join(" ");
-  } else if (normalized === "codex") {
-    const parts = ["codex", "exec", "--sandbox", "workspace-write"];
-    appendOptionalFlag(parts, "-m", model);
-    parts.push(quotedPrompt);
-    rawCommand = parts.join(" ");
-  } else {
-    const parts = ["gemini", "--approval-mode", "yolo"];
-    appendOptionalFlag(parts, "-m", model);
-    parts.push("-p", quotedPrompt);
-    rawCommand = parts.join(" ");
+  const rawCommand = buildRawAgentCommand(normalized, {
+    model,
+    effort,
+    quotedPrompt: shellQuoteSingle(prompt),
+    progress,
+  });
+  if (progress || stageHandoffs) {
+    return wrapCommandWithHelper(normalized, rawCommand, { repoDir, silent: !progress });
   }
-  return progress ? wrapCommandWithProgress(normalized, rawCommand) : rawCommand;
+  return rawCommand;
 }
 
 function splitCsv(raw) {
@@ -192,7 +211,20 @@ function normalizeStringList(raw) {
   return Array.isArray(raw) ? raw : splitCsv(raw);
 }
 
+export function buildUpstreamHandoffPaths(dependsOn) {
+  const list = normalizeStringList(dependsOn);
+  const paths = [];
+  for (const depId of list) {
+    const candidate = `.agents/harness/runs/${depId}/handoff.json`;
+    if (!paths.includes(candidate)) {
+      paths.push(candidate);
+    }
+  }
+  return paths;
+}
+
 function buildNewCardObject(taskId, opts) {
+  const dependsOn = normalizeStringList(opts.dependsOn);
   return {
     version: 1,
     task_id: taskId,
@@ -201,7 +233,8 @@ function buildNewCardObject(taskId, opts) {
     goal: String(opts.goal ?? "").trim(),
     allowed_write_paths: normalizeStringList(opts.paths),
     locked_contracts: normalizeStringList(opts.contracts),
-    depends_on: normalizeStringList(opts.dependsOn),
+    depends_on: dependsOn,
+    upstream_handoffs: buildUpstreamHandoffPaths(dependsOn),
     acceptance_criteria: Array.isArray(opts.ac) ? opts.ac : parseAcceptanceCriteriaInput(opts.ac),
     acceptance_commands: buildAcceptanceCommandList(opts.cmd),
     budgets: {
@@ -258,7 +291,10 @@ function applyCardPatch(card, patch) {
   if (prio !== undefined) next.priority = prio;
   if (patch.paths !== undefined) next.allowed_write_paths = splitCsv(patch.paths);
   if (patch.contracts !== undefined) next.locked_contracts = splitCsv(patch.contracts);
-  if (patch.dependsOn !== undefined) next.depends_on = splitCsv(patch.dependsOn);
+  if (patch.dependsOn !== undefined) {
+    next.depends_on = splitCsv(patch.dependsOn);
+    next.upstream_handoffs = buildUpstreamHandoffPaths(next.depends_on);
+  }
   if (patch.ac !== undefined) next.acceptance_criteria = parseAcceptanceCriteriaInput(patch.ac);
   if (patch.cmd !== undefined && String(patch.cmd).trim() !== "") {
     next.acceptance_commands = buildAcceptanceCommandList(patch.cmd);
@@ -453,7 +489,7 @@ function startProgressSession(enabled) {
   };
 }
 
-function resolveRunOptions(argv) {
+function resolveRunOptions(argv, repoDir = ROOT) {
   const agent = readFlag(argv, "--agent") ?? process.env.AGENT ?? DEFAULT_AGENT;
   const model = readFlag(argv, "--model") ?? process.env.MODEL ?? "";
   const effort = readFlag(argv, "--effort") ?? process.env.EFFORT ?? "";
@@ -465,7 +501,14 @@ function resolveRunOptions(argv) {
     process.env.PCR_NO_PROGRESS !== "1";
   const executorCmd = dryRun
     ? ""
-    : buildExecutorCommand({ agent, model, effort, progress: showProgress });
+    : buildExecutorCommand({
+        agent,
+        model,
+        effort,
+        progress: showProgress,
+        stageHandoffs: true,
+        repoDir,
+      });
   if (!dryRun) runPreflightCheck(agent);
   return {
     dryRun,
@@ -477,7 +520,7 @@ function resolveRunOptions(argv) {
 }
 
 function handleRunOrOnce(subcommand, argv, repoDir, queueDir) {
-  const { showProgress, ...opts } = resolveRunOptions(argv);
+  const { showProgress, ...opts } = resolveRunOptions(argv, repoDir);
   const explicitCard = readFlag(argv, "--card");
   const progressSession = startProgressSession(showProgress);
   let exitCode = 0;
