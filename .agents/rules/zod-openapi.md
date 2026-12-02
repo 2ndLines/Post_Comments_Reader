@@ -53,7 +53,7 @@ description: >-
 
 ## 4. 各端
 
-**服务端**（模块边界见 `.agents/rules/server-architecture.md`）
+**服务端**（模块边界见 [apps/server/AGENTS.md](../../apps/server/AGENTS.md)）
 - 已迁移到 `app.openapi(...)` 的域：在处理函数中读取 `c.req.valid("param" | "json")`，按契约声明的状态码与结构返回。
 - 未迁移的域：沿用该文件现有写法，路径一律取自注册表常量，请求体用契约 schema 的 `safeParse`。
 - 迁移按“一个进程 + 一个业务域”为一次提交；HMAC v3 验签必须在 zod 解析之前读取原始请求体字节；SSE 与二进制响应手动写出，只有入参走契约校验。

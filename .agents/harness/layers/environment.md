@@ -13,7 +13,7 @@ F7 环境问题。
 | id | 说明 | 状态 |
 |---|---|---|
 | `environment.make-targets` | `Makefile` 中的 `dev-*`、`testbench-db*`、`test-*`、`generate-ios` 等入口 | active |
-| `environment.port-isolation` | 根 `AGENTS.md` §5：自测禁止占用常驻端口，使用内存实例或动态端口 | active |
+| `environment.port-isolation` | `.agents/rules/orchestration.md`：自测禁止占用常驻端口，使用内存实例或动态端口 | active |
 | `environment.preview-launch` | `.claude/launch.json`：Claude Code 预览服务配置，目前只有原型 | active |
 | `environment.ui-test-stubs` | iOS `--uitest` 启动参数切换的确定性桩服务（`#if DEBUG`） | active |
 | `environment.real-db` | Docker Postgres；`PCR_REQUIRE_REAL_DB=1` 时缺依赖直接失败 | active |

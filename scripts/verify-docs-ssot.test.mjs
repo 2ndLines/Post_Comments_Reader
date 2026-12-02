@@ -111,7 +111,7 @@ test("docs-lint D3 rejects dead links, archive backflow links, and local file://
   }
 });
 
-test("docs-lint D4 rejects retired legacy path literals in active docs", () => {
+test("docs-lint D4 rejects retired legacy path literals in active docs and module AGENTS.md", () => {
   const dir = createMinimalValidRepo();
   try {
     writeDoc(
@@ -119,9 +119,11 @@ test("docs-lint D4 rejects retired legacy path literals in active docs", () => {
       "docs/lld/backend.md",
       "# Backend\nIn-Scope: be. Out-of-Scope: fe.\nLegacy ref: `docs/backend_system_design.md`\n",
     );
+    writeDoc(dir, "apps/testbench/AGENTS.md", "# Testbench\nOld ref: `docs/admin_sdd.md`\n");
     const res = runDocsLint({ repoDir: dir });
     assert.equal(res.ok, false);
     assert.ok(res.violations.some((v) => v.rule === "D4" && v.file === "docs/lld/backend.md"));
+    assert.ok(res.violations.some((v) => v.rule === "D4" && v.file === "apps/testbench/AGENTS.md"));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

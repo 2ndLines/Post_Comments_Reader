@@ -182,8 +182,17 @@ function checkReadmeRegistration(repoDir, violations) {
   }
 }
 
+const MODULE_AGENTS_FILES = [
+  "apps/server/AGENTS.md",
+  "apps/admin-web/AGENTS.md",
+  "apps/testbench/AGENTS.md",
+  "ios/AGENTS.md",
+  "ios/ShareExtension/AGENTS.md",
+  "eval/AGENTS.md",
+];
+
 function collectLinkAuditFiles(repoDir) {
-  const fixed = ["AGENTS.md", "GLOSSARY.md", "PRODUCT.md"].filter((rel) =>
+  const fixed = ["AGENTS.md", "GLOSSARY.md", "PRODUCT.md", ...MODULE_AGENTS_FILES].filter((rel) =>
     fs.existsSync(path.join(repoDir, rel)),
   );
   const dirs = [
@@ -263,6 +272,7 @@ function collectLegacyRefAuditFiles(repoDir) {
     "docs/README.md",
     "docs/hld.md",
     "docs/ios_ui_freeze.md",
+    ...MODULE_AGENTS_FILES,
   ].filter((rel) => fs.existsSync(path.join(repoDir, rel)));
   const dirs = [
     ...listMarkdownFiles(path.join(repoDir, "docs/lld"), repoDir),

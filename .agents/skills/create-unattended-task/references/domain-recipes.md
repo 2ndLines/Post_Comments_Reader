@@ -21,7 +21,7 @@ and `acceptance_commands` (`CMD` separated by `;;`) for each repository domain.
 - Typical `PATHS`:
   - Scoped module only (avoid `apps/server/src/` root unless cross-cutting): e.g. `apps/server/src/platform/db/,apps/server/tests/` or `apps/server/src/platform/redis/,apps/server/tests/`
 - Governing `CONTRACTS`:
-  - `.agents/rules/server-architecture.md`, `docs/governance/library-governance-registry.md`, `.agents/specs/DEFINITION_OF_DONE.md`
+  - `apps/server/AGENTS.md`, `docs/governance/library-governance-registry.md`, `.agents/specs/DEFINITION_OF_DONE.md`
 - Standard `CMD`:
   - `pnpm --filter @pcr/server run lint && pnpm --filter @pcr/server run typecheck && pnpm --filter @pcr/server run test;;node scripts/lint-redlines.mjs && node scripts/verify-test-guardrails.mjs`
   - Add `node scripts/verify-api-route-alignment.mjs` when modifying HTTP routes.
@@ -32,7 +32,7 @@ and `acceptance_commands` (`CMD` separated by `;;`) for each repository domain.
 - Typical `PATHS`:
   - Narrow to feature/service target: e.g. `ios/App/AppShell/Services/,ios/Tests/FeaturesTests/` or `ios/SharedKit/Security/,ios/Tests/SharedKitTests/`
 - Governing `CONTRACTS`:
-  - `.agents/rules/ios-architecture.md`, `docs/adr/0011-ios-network-swift-openapi-generator.md`, `.agents/specs/DEFINITION_OF_DONE.md`
+  - `ios/AGENTS.md`, `docs/adr/0011-ios-network-swift-openapi-generator.md`, `.agents/specs/DEFINITION_OF_DONE.md`
 - Standard `CMD`:
   - `cd ios && swiftlint lint --strict --quiet;;node scripts/harness/run-gate.mjs --suite ios;;node scripts/lint-redlines.mjs && node scripts/verify-test-guardrails.mjs`
 - Note: Touching `ios/project.yml`, `ios/SharedKit/Security/`, `ios/App/AudioEngine/`, or `ios/ConvergedAPI/` escalates the card to `CRITICAL` (lands in `review/` for human merge).

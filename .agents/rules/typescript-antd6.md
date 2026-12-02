@@ -12,7 +12,7 @@ description: >-
 
 # TypeScript + Ant Design 6（`antd@6`）开发规范与工程实践
 
-本规则承接 [ADR 0014](../../docs/adr/0014-web-ui-antd.md)（`D-C`），主管 `packages/ui`、`apps/admin-web` 与 `apps/testbench/web` 中 TypeScript 与 `antd@6` 的官方用法、样式隔离、类型安全、中文红线与测试标准。业务权限边界见 [admin-web-architecture.md](admin-web-architecture.md)，跨端接口契约见 [zod-openapi.md](zod-openapi.md)，全栈静态红线与复杂度上限以根 `AGENTS.md` 及 `biome.json` 为准，本文不复述。
+本规则承接 [ADR 0014](../../docs/adr/0014-web-ui-antd.md)（`D-C`），主管 `packages/ui`、`apps/admin-web` 与 `apps/testbench/web` 中 TypeScript 与 `antd@6` 的官方用法、样式隔离、类型安全、中文红线与测试标准。业务权限边界见 [apps/admin-web/AGENTS.md](../../apps/admin-web/AGENTS.md)，跨端接口契约见 [zod-openapi.md](zod-openapi.md)，全栈静态红线与复杂度上限以根 `AGENTS.md` 及 `biome.json` 为准，本文不复述。
 
 ## 1. 版本、依赖与封装边界
 

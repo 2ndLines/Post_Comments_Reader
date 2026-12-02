@@ -12,15 +12,16 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 
 | id | 说明 | 状态 |
 |---|---|---|
-| `knowledge.agents-root` | 根 `AGENTS.md`：事实源优先级、红线、命名、编排、测试纪律 | active |
+| `knowledge.agents-root` | 根 `AGENTS.md`：精简入口（事实源优先级、绝对禁区、量纲底线、常用验证命令与按需指针） | active |
 | `knowledge.runtime-entries` | `CLAUDE.md`：仅 `@AGENTS.md` 导入，不定义规则 | active |
-| `knowledge.agents-modules` | 各模块 `AGENTS.md`（server、admin-web、testbench、ios、ShareExtension、eval） | active |
-| `knowledge.rule-zod-openapi` | `.agents/rules/zod-openapi.md`（`.claude/rules/` 符号链接）：契约编写与跨端消费，按路径加载 | active |
-| `knowledge.rule-architecture-decisions` | `.agents/rules/architecture-decisions.md`（`.claude/rules/` 符号链接）：常驻加载的决策索引 D-A–D-K，逐条链接 `docs/adr/0003`–`0014` | active |
-| `knowledge.rule-server-architecture` | `.agents/rules/server-architecture.md`（`.claude/rules/` 符号链接）：`apps/server/**` 按路径加载的模块边界与适用决策 | active |
-| `knowledge.rule-ios-architecture` | `.agents/rules/ios-architecture.md`（`.claude/rules/` 符号链接）：`ios/` 按路径加载的代码归属、端侧数据归属与适用决策 | active |
-| `knowledge.rule-admin-web-architecture` | `.agents/rules/admin-web-architecture.md`（`.claude/rules/` 符号链接）：`apps/admin-web/**` 按路径加载的边界、授权归属与适用决策 | active |
-| `knowledge.rule-typescript-antd6` | `.agents/rules/typescript-antd6.md`（`.claude/rules/` 符号链接）：`packages/ui/**`、`apps/admin-web/**`、`apps/testbench/web/**` 按路径加载的 TypeScript + `antd@6` 官方规范与工程实践 | active |
+| `knowledge.agents-modules` | 各子模块唯一 `AGENTS.md`（合并原单目录 `*-architecture.md`，含模块命令、架构归属与陷阱） | active |
+| `knowledge.rule-zod-openapi` | `.agents/rules/zod-openapi.md`（`.claude/rules/` 符号链接）：跨端契约编写与消费，按路径加载 | active |
+| `knowledge.rule-architecture-decisions` | `.agents/rules/architecture-decisions.md`（`.claude/rules/` 符号链接）：常驻决策索引 D-A–D-K，逐条链接 `docs/adr/0003`–`0014` | active |
+| `knowledge.rule-server-architecture` | 已合入 `apps/server/AGENTS.md` 消除双轨重复并退役 | retired |
+| `knowledge.rule-ios-architecture` | 已合入 `ios/AGENTS.md` 消除双轨重复并退役 | retired |
+| `knowledge.rule-admin-web-architecture` | 已合入 `apps/admin-web/AGENTS.md` 消除双轨重复并退役 | retired |
+| `knowledge.rule-typescript-antd6` | `.agents/rules/typescript-antd6.md`（`.claude/rules/` 符号链接）：Web 共享 TypeScript + `antd@6` 规范，按路径加载 | active |
+| `knowledge.rule-testing-discipline` | `.agents/rules/testing-discipline.md`（`.claude/rules/` 符号链接）：全栈测试分层、G1–G11 与稳定性纪律，按测试路径加载 | active |
 | `knowledge.skill-worker-tdd-loop` | 开发代理的 TDD 与提交前防御清单 | active |
 | `knowledge.skill-verifier-audit` | 审查代理的验收与证据标准 | active |
 | `knowledge.skills-other` | `.agents/skills/`、`.claude/skills/` 中的其他技能（PRD、设计、动画等） | active |

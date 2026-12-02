@@ -1,24 +1,24 @@
-# Unified Server 编码与安全规约（`apps/server`）
+# Unified Server 研发与安全规约（`apps/server`）
 
-> 适用的架构决定与模块边界见 `.agents/rules/server-architecture.md`（决策索引：`.agents/rules/architecture-decisions.md`）。
+> 适用架构决策：D-A、D-B、D-D、D-E、D-H、D-K（见 `.agents/rules/architecture-decisions.md`）；详设见 [docs/lld/backend.md](../../docs/lld/backend.md)；路由与契约步骤见 `.agents/rules/zod-openapi.md`。
 
-## 1. 角色入口物理分离与架构边界
-* **多入口同库隔离**：正式客户端网关（`src/entry/bff.ts`）统一挂载 `/v3/*` 客户端契约路由（含 `DELETE /v3/account/erasure`），物理禁止注册或引用任何 `/v2/ops/*` 路由；管理端入口（`src/entry/admin-api.ts`）独立进程运行并强制使用列级受限数据库角色；流水线核心经 `./pipeline` 与 `./ops-ports` 导出供 `apps/testbench/runner` 进程内调用。
-* **每会话请求签名（HMAC v3）**：强制签名路由以 `packages/contracts/src/routes.ts` 中 `hmacRequired: true` 的声明为唯一事实源（不在本文件另列清单），使用与 iOS 端一致的每会话区域绑定 HMAC v3 规范串（`UPPER(METHOD)\nPATH\nREGION\nTIMESTAMP_SEC\nNONCE\n` 拼接原始体 UTF-8 字节，密钥为解密后的 `requestSigningKey`）。
-* **服务端硬编码来源标签**：进入编排、模型基座与熔断器的请求必须由入口层硬编码注入封闭枚举 `callerSource`，严禁信任客户端请求头或请求体自报来源；测试台架流量（`workbench_*`）的错误严禁计入生产熔断器。
-* **生产启动默认阻断（Fail-Closed）**：当 `NODE_ENV === "production"` 时，若未开启 `OIDC` / `StoreKit` 验签、缺失区域签名密钥或 `PCR_EMAIL_HASH_PEPPER` / `PCR_ACCOUNT_SCOPE_PEPPER`、或混入开发默认密钥与调试开关（`PCR_ENABLE_DEBUG_PASSWORD_LOGIN=1`、`PCR_DEV_SEED_ACCOUNTS=1`），服务启动阶段必须立即抛错终止。
+## 1. 常用验证命令
+- 增量快检：`pnpm --filter @pcr/server run lint && pnpm --filter @pcr/server run typecheck && pnpm --filter @pcr/server run test`
+- 模块门禁（含故障注入金丝雀）：`node scripts/harness/run-gate.mjs --suite server`
+- 路由对齐与覆盖率：`make verify-api-routes`、`pnpm --filter @pcr/server run test:coverage`
 
-## 2. 身份剥离、双域加密存储与双层毫点账本
-* **编排与模型层零用户身份**：`src/modules/{editorial,llm-substrate,tts-substrate}/` 内严禁出现 `userId` 或 `user_id` 标识符，仅允许传递 `ephemeralTaskId`。
-* **公私双域缓存与密码学擦除**：缓存域取客户端声明与服务端非免登公开源判定的最严值（任一非公开即锁定 `PRIVATE`）；`PRIVATE` 产物按 `accountScopeHash` 隔离并以每用户独立 `DEK`（`AES-256-GCM` 信封加密）落盘，严禁写入明文目录；注销擦除须在同一闭环内吊销会话、销毁用户 `DEK`、清理私有前缀并假名化账本关联。
-* **双层计量与公共缓存扣点**：底层模型调用按厂商原口径记录真实用量与货币微单位（`*_micros`）；用户侧在同一数据库事务行锁下以整数毫点（`*_mc`）核销，主备容错切流取 `Math.min(actualMc, primaryEquivalentMc)` 确保容错不加价；跨账号命中有效 `PUBLIC` 音频缓存时底层厂商成本记 `0`，按 `charge_shared_cache_hit` 策略仅核销语音合成毫点。
-* **管理端权限防线**：数据库 `admin_limited` 角色物理撤销密文列（`*_enc`）与 `user_keys` 查询权限及审计表改删权限；日常默认 `viewer` 只读角色，提权及敏感写操作强制校验有效窗口内的 `Passkey` 重验记录与必填原因，未登记路由在表驱动权限拦截器启动期直接报错。
+## 2. 进程角色、模块边界与数据一致性
+- **同库按角色分离进程**：`src/entry/bff.ts` 仅挂载 `/v3/*` 客户端路由，物理零 `/v2/ops/*`；`src/entry/admin-api.ts` 独立部署并独占列级禁读数据库角色 `admin_limited`；流水线经 `./pipeline` 与 `./ops-ports` 导出供 `apps/testbench/runner` 库级调用。
+- **热路径留 `bff` 进程内**：编排、合成与计量保持在 `bff` 进程内，不自行拆分新进程或服务（拆分条件见 [docs/hld.md §8.1](../../docs/hld.md#81-结构性演进触发条件)）；`admin` 仅调用他模块公开接口，不直接读写他模块表。
+- **存储与异步归属**：流式会话放 PostgreSQL（`stream_sessions`），不放进程内存（须支持跨实例续传）；Redis 仅存可丢失短期状态（nonce、限流、single-flight），不放账务权威数据；注销擦除、导出、保留期清理与对账归口 BullMQ 异步任务（D-D，未引入前先上报，不自建定时器）。
 
-## 3. 提交前强制防御自检项
-* 所有数值参数与时间戳入参必须先经 `Number.isFinite` / `Number.isSafeInteger` 校验（阻断 `NaN`、`Infinity` 绕过比较运算符）；过期、防重放与重验窗口逻辑必须支持注入时钟函数 `nowMs` 以便确定性测试；连接中断时 `AbortSignal` 须级联终止子进程（如 `ffmpeg`）并清理临时缓冲。
+## 3. 安全、双域加密与双层毫点计量
+- **签名与来源标签**：强制签名路由以 `packages/contracts/src/routes.ts` 中 `hmacRequired: true` 为唯一来源，HMAC v3 验签先于 zod 解析；入口层硬编码注入封闭枚举 `callerSource`，`workbench_*` 错误严禁计入生产熔断器。
+- **生产 Fail-Closed**：`NODE_ENV === "production"` 下缺失 OIDC/StoreKit 验签、区域签名密钥或 `PCR_EMAIL_HASH_PEPPER` / `PCR_ACCOUNT_SCOPE_PEPPER`，或开启调试开关（`PCR_ENABLE_DEBUG_PASSWORD_LOGIN=1`、`PCR_DEV_SEED_ACCOUNTS=1`）时启动即抛错退出。
+- **双域缓存与密码学擦除**：缓存域取端云最严并集（非公开即锁定 `PRIVATE`）；`PRIVATE` 按 `accountScopeHash` 隔离并以每用户 `DEK`（`AES-256-GCM`）加密落盘；注销须在同一闭环吊销会话、销毁 `DEK`、清理私有前缀并假名化账本。
+- **事务核销与管理防线**：额度核销统一走 `QuotaService.settleCall`（单事务行锁 + 业务幂等键），底层记厂商原口径与 `*_micros`，用户侧核销 `*_mc`；容错切备取 `Math.min(actualMc, primaryEquivalentMc)`；跨账号命中 `PUBLIC` 音频缓存底层成本记 `0` 并受 `charge_shared_cache_hit` 控制。`admin_limited` 撤销 `*_enc`、`user_keys` 查询及审计表改删权限；敏感写操作校验 `Passkey` 重验窗口与原因，未登记路由启动即报错。
 
-## 4. 服务端测试差异项（通用纪律见根 `AGENTS.md` §6）
-* **目录与后缀**：`tests/*.test.ts` 为单元与服务层测试，`tests/component/*.component.test.ts` 为内存替身装配测试，`tests/int/*.int.ts` 为真实依赖测试（由 `vitest.config.ts` 显式收录，不被 node:test 覆盖率门禁的 vitest 替身加载），`tests/e2e/` 为真实子进程冒烟（动态端口）。
-* **数据库端口**：`DbTransactionPort` 的每个方法须在 `tests/int/database-port-contract.int.ts` 中对 `InMemoryServerDatabase` 与 Postgres 双后端同时断言；计费、锁与幂等类改动须在 Postgres 上跑并发用例，并在提交中给出破坏证明（例：去掉 `lockQuotaBalance` 的 `FOR UPDATE` 后 3 个 Postgres 用例失败）。
-* **开发环境签名放行**：非生产环境下会话缺少 `requestSigningKey` 时 HMAC 校验被跳过；评测与冒烟必须使用真实签名密钥并包含篡改签名 `401` 反例，否则通过结果无效。
-* **覆盖率**：`verify-anti-false-green` 守住函数与块覆盖率下限；定位薄弱文件用 `pnpm --filter @pcr/server run test:coverage`（逐文件报告）。
+## 4. 编码防御与服务端测试差异（通用守卫见 `.agents/rules/testing-discipline.md`）
+- 数值与时间戳入参须经 `Number.isFinite` / `Number.isSafeInteger` 校验；超时与重验逻辑注入 `nowMs` 时钟；连接断开时 `AbortSignal` 级联中止子进程（如 `ffmpeg`）并清理临时缓冲。
+- 测试分层：`tests/*.test.ts`（单元/服务）、`tests/component/*.component.test.ts`（内存替身装配）、`tests/int/*.int.ts`（真实依赖，经 `vitest.config.ts` 收录）、`tests/e2e/`（真实子进程动态端口）。
+- 计费、行锁与幂等改动须在 Postgres 运行并发用例，并在提交信息附 `Mutation-Proof`；`verify-anti-false-green` 守卫函数与块覆盖率下限。

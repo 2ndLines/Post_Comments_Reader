@@ -1,15 +1,17 @@
 # Admin Web 区域管理后台前端规约（`apps/admin-web`）
 
-> 边界、授权归属、接口调用现状与适用的架构决定见 `.agents/rules/admin-web-architecture.md`（决策索引：`.agents/rules/architecture-decisions.md`）。
+> 适用架构决策：D-C、D-F（见 `.agents/rules/architecture-decisions.md`）；详设见 [docs/lld/admin-console.md](../../docs/lld/admin-console.md)；`antd@6` 细则见 `.agents/rules/typescript-antd6.md`；契约步骤见 `.agents/rules/zod-openapi.md`。
 
-## 1. 组件复用与布局约束
-* 统一复用 `@pcr/ui` 共享组件库与 `@pcr/contracts/admin` 强类型契约，禁止复制独立样式令牌副本或编写内联未校验请求。
-* 顶栏必须常驻不可隐藏的当前部署区域标识（`RegionBadge`）与角色切换器（`RoleSwitcher`）；双栏与宽表格容器统一使用 `minmax(0, 1fr)` 与 `min-w-0` 防止水平溢出，数值列启用等宽对齐 `tabular-nums`。
+## 1. 常用验证命令
+- 增量快检：`pnpm --filter @pcr/admin-web run lint && pnpm --filter @pcr/admin-web run typecheck && pnpm --filter @pcr/admin-web run test && pnpm --filter @pcr/admin-web run build`
+- 模块门禁：`node scripts/harness/run-gate.mjs --suite admin-web-v2`
 
-## 2. 安全交互、脱敏与数值防御硬约束
-* **单人多角色重验守卫**：从 `viewer` 切换至高权限角色（`ops`、`compliance`、`owner`）及提交任何写操作（`ConfirmAction`）前，必须在渲染期与提交回调内实时校验 `nowMs ?? Date.now()` 处于有效 `Passkey` 重验窗口内（严禁依赖过期闭包状态），且强制校验非空操作原因长度下限。
-* **全变体敏感脱敏与 `BigInt` 安全**：通用详情与日志渲染（`JsonViewer`）必须同时执行键名级遮蔽（覆盖 `*_enc`、`*-enc`、`*Enc`、`*dek*`、密钥与令牌字段）与字符串值级擦除（PEM 私钥块、`Bearer <token>`、`sk-*`），并安全转换 `bigint` 避免 `JSON.stringify` 抛出异常；非财务角色（如纯技术运维）必须隐藏金额列。
-* **输入边界校验**：所有额度毫点、观察时长与时间窗口输入框必须经 `Number.isSafeInteger` 与显式上下界校验（拒绝 `NaN`、浮点数及模糊通配符 `[*%?]` 扫表查询）；配置内容仅支持验签包比对、按比例灰度发布与回滚，严禁提供在线自由编辑系统提示词入口。
+## 2. 边界、授权与接口调用
+- **单区零信任边界**：仅与本区 `admin-api` 通信，不直连 `bff` 或数据库，界面不提供跨区切换。
+- **服务端权威授权**：前端角色判断仅控展示，安全授权以 `admin-api` 路由权限表 `ADMIN_ROUTE_PERMISSIONS`（`apps/server/src/modules/admin/permissions.ts`）、`Passkey` 重验与 `admin_limited` 为准；合法角色仅限 `viewer`、`ops`、`compliance`、`owner`（不新增已弃用的 `support`/`publisher`）。
+- **强类型契约请求**：所有请求经 `src/lib/admin-api-client.ts` 与 `ADMIN_ROUTE_BY_ID`（`@pcr/contracts` Schema），不在视图直接 `fetch` 或手写路径字面量。新增接口须先在 `ADMIN_API_ROUTES` 声明并在 `ADMIN_ROUTE_PERMISSIONS` 登记，再补客户端调用。
 
-## 3. 全界面简体中文与零英文缩写红线
-* **零英文字符呈现**：`apps/admin-web/src/**/*.tsx` 的界面可见文本节点与 `aria-label`、`title`、`placeholder` 字面量须逐步收敛至全简体中文并经 `@pcr/ui` 的 `useT()` 读取；语言切换器仅提供简体中文，中文词典值及组件呈现层严禁残留意图展示给操作者的 `[A-Za-z]` 英文缩写（如将区域、角色与计量单位映射为中文全称与美元换算展示，并经 `validateLocaleDictionary` 与 `scanTsxSourceForAsciiViolations` 校验）。
+## 3. 组件复用、安全交互与全中文呈现
+- **统一复用 `@pcr/ui`**：通用组件沉淀并复用于 `packages/ui`（遵循 `.agents/rules/typescript-antd6.md`，不另建样式副本或绕过 `@pcr/ui`）；顶栏常驻不可隐藏的 `RegionBadge` 与 `RoleSwitcher`；双栏与宽表格容器使用 `minmax(0, 1fr)`、`min-w-0` 与 `tabular-nums`。
+- **重验与输入防御**：角色提权与所有写操作（`ConfirmAction`）在渲染期与提交回调内实时校验 `nowMs ?? Date.now()` 处于有效 `Passkey` 重验窗口且填写合规操作原因；毫点、时长与窗口输入经 `Number.isSafeInteger` 与上下界校验（拒绝模糊通配符扫表）；配置仅支持验签包比对、灰度发布与回滚，不开放提示词在线编辑。
+- **脱敏与零英文字符**：`JsonViewer` 同时做键名级（`*_enc`/`*-enc`/`*Enc`/`*dek*`/密钥令牌）与值级（PEM、`Bearer`、`sk-*`）擦除并安全序列化 `bigint`；非财务角色隐藏金额列。所有可见文案与 `aria-label`/`title`/`placeholder` 统一经 `@pcr/ui` 的 `useT()` 读取纯简体中文，通过 `validateLocaleDictionary` 与 `scanTsxSourceForAsciiViolations` 门禁。

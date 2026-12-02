@@ -358,6 +358,10 @@ let allPassed = true;
 
 if (suites.has('redlines')) {
   allPassed = runStep('Contracts & Redline Gate', process.execPath, ['scripts/lint-redlines.mjs']) && allPassed;
+  if (fs.existsSync(path.join(ROOT, 'scripts/verify-docs-ssot.mjs'))) {
+    allPassed =
+      runStep('Documentation SSOT & Link Gate', process.execPath, ['scripts/verify-docs-ssot.mjs']) && allPassed;
+  }
   if (fs.existsSync(path.join(ROOT, 'scripts/verify-module-inventory.mjs'))) {
     allPassed =
       runStep('Module Inventory & Spec Convergence Gate', process.execPath, ['scripts/verify-module-inventory.mjs']) &&
@@ -379,6 +383,9 @@ if (suites.has('monorepo-deps') && fs.existsSync(path.join(ROOT, 'scripts/check-
     }
     if (fs.existsSync(path.join(ROOT, 'scripts/harness-batch4.test.mjs'))) {
       ruleTests.push('scripts/harness-batch4.test.mjs');
+    }
+    if (fs.existsSync(path.join(ROOT, 'scripts/verify-docs-ssot.test.mjs'))) {
+      ruleTests.push('scripts/verify-docs-ssot.test.mjs');
     }
     allPassed =
       runStep('Harness Rules & Guard Self-Tests', process.execPath, ['--test', ...ruleTests]) &&

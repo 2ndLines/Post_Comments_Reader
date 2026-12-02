@@ -14,7 +14,7 @@ F11 重复犯错。
 |---|---|---|
 | `learning.mistake-ledger` | `.agents/mistakes/MISTAKE_LEDGER.md`：标准化 `pattern_id`、累计次数、提升状态 | active |
 | `learning.role-mistakes` | `.agents/mistakes/mistakes_<角色>.md` | active |
-| `learning.promotion-rule` | 根 `AGENTS.md` §5：同一 `pattern_id` 超过 3 次提升为规则 | active |
+| `learning.promotion-rule` | `.agents/rules/orchestration.md`：同一 `pattern_id` 超过 3 次提升为规则或守卫 | active |
 | `learning.mistake-to-asset` | 错误第一次出现就把触发输入加入 fixture 或守卫 | missing |
 | `learning.friction-log` | `.agents/mistakes/FRICTION_LOG.md`：记录规则或机制本身造成的问题（误报、冲突、代价），与错题本对称 | active |
 | `learning.escape-analysis` | `.githooks/commit-msg`：`fix` 提交必须带 `Harness-Escape:` 说明，指出本应拦住缺陷的资产 | active |
