@@ -90,10 +90,12 @@ Summarize cleanly in four groups:
 - **Merged to local `main` (`DONE`)**: `task_id` list, commits, and reminder that `git push`
   remains manual.
 - **Ready for human review (`review/`)**: `task_id`, `unattended/<task_id>` branch, risk
-  tier, and exact post-merge command (`make task-merged ID=<id>`) to unlock dependents.
+  tier, and exact post-merge command (`make task-merged ID=<id>`) to unlock dependents
+  before running the next `/unattended-next` or `/unattended-loop`.
 - **Needs human decision or blocked (`blocked/`)**: `task_id`, concrete root cause or open
-  questions from `handoff.json`, and recovery command (`make task-update` /
-  `make task-requeue ID=<id>`).
+  questions from `handoff.json`, and recovery steps (**commit any SPEC or `locked_contracts`
+  revisions to `main` first** so rerun worktrees read the updated spec, then run
+  `make task-update` / `make task-requeue ID=<id>`).
 - **Remaining in `pending/`**: why each card did not run (waiting on `review/` upstream,
   upstream blocked, or `MAX_TASKS`/`MAX_MIN` budget reached), plus the path to `report_md`.
 

@@ -6,9 +6,11 @@ disable-model-invocation: true
 
 # Unattended Tasks (Atomic Task Card Builder)
 
-Turn natural-language requests or governance registry items into deterministic,
-validated unattended task cards that headless agents (`agy`, `claude`, `codex`, `gemini`)
-can execute cleanly without stalling on ambiguity or violating repository boundaries.
+Turn locked technical SPECs (`docs/specs/<slug>.md`, especially their **Execution Slices**
+table), `spec-kit` bundles (`spec.md` + `plan.md`), governance registry items, or narrow
+maintenance requests into deterministic, validated unattended task cards that headless
+agents (`agy`, `claude`, `codex`, `gemini`) can execute cleanly without stalling on
+ambiguity or violating repository boundaries.
 
 ## Core Principles
 
@@ -37,12 +39,14 @@ can execute cleanly without stalling on ambiguity or violating repository bounda
 ### Step 1: Parallel Context Discovery
 
 In your first turn, batch-read the relevant repository context rather than guessing paths:
-1. Run `make unattended-status` to inspect existing `pending`, `review`, `blocked`, and `done`
-   task IDs, priorities, and dependencies.
+1. Run `make unattended-status` and `git status --short` to inspect existing `pending`,
+   `review`, `blocked`, and `done` task IDs, priorities, dependencies, and whether any
+   target `locked_contracts` files are still uncommitted on `main`.
 2. Read `.agents/harness/risk-map.json` (to anticipate `LOW` / `MEDIUM` / `CRITICAL` tiering
    and blast-radius limits) and `.agents/specs/DEFINITION_OF_DONE.md`.
-3. Read the target source directories, related ADRs (`docs/adr/`), and module `AGENTS.md`
-   so `allowed_write_paths` and `locked_contracts` reflect real files.
+3. Read the input SPEC (`docs/specs/<slug>.md` or `specs/<NNN>/spec.md` + `plan.md`),
+   target source directories, related ADRs (`docs/adr/`), and module `AGENTS.md` so
+   `allowed_write_paths` and `locked_contracts` reflect real files.
 4. Consult `references/domain-recipes.md` in this skill folder for verified per-domain
    `acceptance_commands` templates.
 
@@ -73,6 +77,11 @@ In your first turn, batch-read the relevant repository context rather than guess
 Split large requests so each card is independently verifiable, stays within
 `.agents/harness/risk-map.json` budgets, and avoids escalating unrelated code to higher
 review tiers:
+- **Consume `Execution Slices` first when present**: If the input `docs/specs/<slug>.md`
+  already defines an **Execution Slices** table, map each `无人值守卡` row directly to a
+  task card, skip rows marked `人工前置` (surface them as manual prerequisites to land on
+  `main` before running downstream cards), and assign non-colliding `priority` integers
+  incrementing above the highest active priority from `make unattended-status`.
 - **Isolate high-risk foundations from `LOW`-risk implementation**: Put `CRITICAL`/`MEDIUM`
   prerequisites (`pnpm-lock.yaml`, shared root providers, package manifests, or contract
   foundations) in a small upstream card with a lower `priority` number for one focused
@@ -134,8 +143,9 @@ After creating or updating cards, **always verify deterministically**:
 make task-validate && make unattended-dry-run
 ```
 
-Confirm every card reports `ok: true`, `cycle_detected: 0`, and `invalid: 0`. Clean up the
-dry-run report file if unwanted, or leave it for audit.
+Confirm every card reports `ok: true`, `cycle_detected: 0`, and `invalid: 0`. The dry-run
+snapshot report is written under git-ignored `.agents/harness/runs/` and does not dirty
+`git status`.
 
 ### Step 5: Report Ready Queue to the User
 
@@ -143,6 +153,12 @@ Summarize concisely in a table:
 - `task_id`, `priority`, `type`, `depends_on`
 - Expected risk tier from `.agents/harness/risk-map.json` (`LOW` auto-merges to local
   `main`; `MEDIUM`/`CRITICAL` lands on `unattended/<task_id>` in `review/` for human merge)
+- **Commit gate check**: If `git status --short` showed any `locked_contracts` file (such
+  as a newly written `docs/specs/<slug>.md`, `docs/README.md`, or `specs/<NNN>/plan.md`)
+  is still uncommitted on `main`, surface a clear blocker warning telling the user to
+  commit those files to `main` first — isolated worktrees branch from `main` `HEAD`, so
+  uncommitted SPECs will be missing inside the worktree and dirty `main` will defer `LOW`
+  merges (`DEFERRED_MAIN_WORKTREE_DIRTY`).
 - Key `AC-*` highlights and the exact command or sibling skill to start:
   - Next single task: `/unattended-next` (runs `make unattended-once AGENT=agy|claude|codex|gemini`)
   - Continuous queue drain: `/unattended-loop` (runs `make unattended-run AGENT=agy|claude|codex|gemini`)

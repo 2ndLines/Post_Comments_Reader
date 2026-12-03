@@ -62,6 +62,10 @@ trade-offs remain.
 1. Read `references/tech-spec-template.md` in this skill folder and follow its structure
    without leaving unexplained placeholder tokens.
 2. Design **Execution Slices** so every planned card is atomic and leaves `main` green:
+   - Use relative execution order (`Slice 1 -> Slice 2`) and mark each slice's execution
+     mode (`无人值守卡` vs `人工前置` when touching protected referee paths such as
+     `contracts/*.schema.json`). Leave concrete integer `priority` assignment to
+     `/unattended-tasks` after it inspects `make unattended-status`.
    - Isolate `CRITICAL`/`MEDIUM` prerequisites (`pnpm-lock.yaml`, shared manifests, test
      runtime setup) into a small upstream slice so downstream pure source/test slices stay
      `LOW` risk.
@@ -80,7 +84,10 @@ text, verifiable `AC-*` items, and valid relative Markdown links.
 Run `make docs-lint` to verify SSOT index registration, relative links, and archive
 boundaries. Summarize concisely for the user:
 - SPEC path (`docs/specs/<slug>.md`) and `make docs-lint` result;
-- Planned **Execution Slices** with expected risk tiers (`CRITICAL`/`MEDIUM` vs `LOW`) and
-  `AC-*` coverage;
-- Exact next step: review/commit the SPEC, then invoke `/unattended-tasks` pointing
-  at `docs/specs/<slug>.md` to generate validated task cards in `.scratch/tasks/pending/`.
+- Planned **Execution Slices** with execution mode (`无人值守卡` / `人工前置`), expected
+  risk tiers (`CRITICAL`/`MEDIUM` vs `LOW`), and `AC-*` coverage;
+- Mandatory commit handoff before downstream execution: instruct the user to review and
+  commit `docs/specs/<slug>.md` and `docs/README.md` to `main` before launching any
+  headless run (isolated worktrees branch from `main` `HEAD`, so an uncommitted SPEC is
+  invisible inside the worktree and triggers `DEFERRED_MAIN_WORKTREE_DIRTY`), then invoke
+  `/unattended-tasks` pointing at `docs/specs/<slug>.md`.

@@ -86,8 +86,8 @@ Present a concise status report based on the external harness verdict:
 | Final Status | What Happened | Next Action to Surface |
 | --- | --- | --- |
 | `DONE` | `LOW`-risk diff passed verification, `verify-red`, and local merge queue onto `main` | Summarize commit and `AC-*` evidence; remind user `git push` is manual. If direct `CARD=` mode was used and downstream cards depend on it, remind user to move the card from `pending/` to `done/`. |
-| `READY_FOR_HUMAN_REVIEW` | `MEDIUM` or `CRITICAL` diff passed verification and is staged on `unattended/<task_id>` | Show branch name, risk tier, and changed files; after manual review & merge to `main`, run `make task-merged ID=<task_id>` to unlock dependents. |
-| `NEEDS_HUMAN` | Agent hit spec ambiguity, conflict, or missing decision; branch preserved | Surface the exact questions/options from `handoff.json`; once decided, update the spec/card (`make task-update`) and run `make task-requeue ID=<task_id>`. |
+| `READY_FOR_HUMAN_REVIEW` | `MEDIUM` or `CRITICAL` diff passed verification and is staged on `unattended/<task_id>` | Show branch name, risk tier, and changed files; after manual review & merge to `main`, run `make task-merged ID=<task_id>` to unlock dependents, then continue with `/unattended-next` or `/unattended-loop` once `git status` is clean. |
+| `NEEDS_HUMAN` | Agent hit spec ambiguity, conflict, or missing decision; branch preserved | Surface the exact questions/options from `handoff.json`; once decided, update the spec/card (**commit any SPEC or `locked_contracts` edits to `main` first** so the new worktree sees them), run `make task-update` if needed, and run `make task-requeue ID=<task_id>`. |
 | `BLOCKED` / `REJECTED_ADMISSION` / `DEFERRED` | Circuit breaker tripped, `verify-red` failed, card invalid, or `main` dirty | Quote the concrete root cause and log path from `handoff.json`; give exact remediation (`git status` cleanup, card fix, or `make task-requeue ID=<task_id>`). |
 
 For full runtime protocol and state definitions, refer to `docs/unattended_mode_README.md`
