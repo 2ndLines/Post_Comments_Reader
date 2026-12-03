@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios contracts-watch check-contracts verify-api-routes lint-redlines docs-lint lint test-packages test-server test-admin test-testbench test-int test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify unattended-status unattended-dry-run unattended-once unattended-run task-list task-show task-create task-update task-delete task-merged task-requeue task-validate clean clean-cache
+.PHONY: help status-inventory verify-workspace verify-affected precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios contracts-watch check-contracts verify-api-routes lint-redlines docs-lint lint test-packages test-server test-admin test-testbench test-int test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify unattended-status unattended-dry-run unattended-once unattended-run task-list task-show task-create task-update task-delete task-merged task-requeue task-validate clean clean-cache
 
 IOS_SIM_NAME ?= $(shell node scripts/harness/run-gate.mjs --print-ios-sim)
 PCR_SPM_CACHE_DIR ?= $(HOME)/Library/Caches/pcr-spm
@@ -11,6 +11,7 @@ help:
 	@echo "  make unlock-referee          - Host-only short-lived referee unlock token (default TTL_MIN=10)"
 	@echo "  make lock-referee            - Immediately revoke active host referee unlock token"
 	@echo "  make verify-workspace        - Verify monorepo dependency alignment and run pnpm verify (lint/typecheck/test)"
+	@echo "  make verify-affected         - Run boundaries + affected contracts/lint/typecheck/test/build (optional BASE=<ref>)"
 	@echo "  make dev-bff                 - Start converged Regional BFF service standalone (127.0.0.1:8787)"
 	@echo "  make dev-admin-api           - Start converged Admin API service standalone (127.0.0.1:8791)"
 	@echo "  make dev-admin-web           - Start converged Admin Web UI dev server (127.0.0.1:5178)"
@@ -66,6 +67,9 @@ lock-referee:
 
 verify-workspace:
 	@node --test scripts/check-workspace-deps.test.mjs && pnpm verify
+
+verify-affected:
+	@$(if $(BASE),TURBO_SCM_BASE="$(BASE)" ,)pnpm run verify:affected
 
 dev-bff:
 	@pnpm --filter @pcr/server dev:local
@@ -261,4 +265,4 @@ clean:
 	@rm -rf ios/DerivedData ios/build apps/admin-web/dist apps/testbench/web/dist
 
 clean-cache:
-	@rm -rf .turbo
+	@rm -rf .turbo packages/*/node_modules/.tmp apps/*/node_modules/.tmp apps/testbench/*/node_modules/.tmp

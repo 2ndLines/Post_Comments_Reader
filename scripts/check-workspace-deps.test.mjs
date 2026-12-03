@@ -287,14 +287,20 @@ test("root package.json pins packageManager and defines verify script covering l
   const scripts = rootPkg.scripts ?? {};
   for (const scriptName of [
     "lint",
+    "lint:affected",
     "lint:staged",
     "typecheck",
+    "typecheck:affected",
     "test",
+    "test:affected",
     "build",
+    "build:affected",
+    "affected:query",
     "contracts:gen",
     "contracts:watch",
     "contracts:check",
     "verify",
+    "verify:affected",
   ]) {
     assert.equal(
       typeof scripts[scriptName],
@@ -352,6 +358,10 @@ test("packages/tooling provides strict tsconfig.base.json and all workspace tsco
   assert.equal(opts.verbatimModuleSyntax, true);
   assert.equal(opts.erasableSyntaxOnly, true);
   assert.equal(opts.moduleDetection, "force");
+  assert.equal(opts.incremental, true);
+  const expectedBuildInfo = ["$", "{configDir}/node_modules/.tmp/tsconfig.tsbuildinfo"].join("");
+  assert.equal(opts.tsBuildInfoFile, expectedBuildInfo);
+  assert.equal(opts.composite, undefined);
 
   const unalignedTsconfigs = collectWorkspaceTsconfigPaths().filter((relPath) => {
     if (relPath === "packages/tooling/tsconfig.base.json") return false;
@@ -451,6 +461,21 @@ test("turbo.json and biome.json enforce caching, boundaries, VCS, CSS, and Node 
   const turboConfig = readJsonFile("turbo.json");
   assert.ok(Boolean(turboConfig.cacheMaxAge), "turbo.json must configure cacheMaxAge");
   assert.ok(Boolean(turboConfig.cacheMaxSize), "turbo.json must configure cacheMaxSize");
+  assert.equal(
+    turboConfig.futureFlags?.affectedUsingTaskInputs,
+    true,
+    "turbo.json must enable futureFlags.affectedUsingTaskInputs",
+  );
+  assert.equal(
+    turboConfig.futureFlags?.filterUsingTasks,
+    true,
+    "turbo.json must enable futureFlags.filterUsingTasks",
+  );
+  assert.equal(
+    turboConfig.futureFlags?.githubActionsRemoteBaseRefFallback,
+    true,
+    "turbo.json must enable futureFlags.githubActionsRemoteBaseRefFallback",
+  );
   assert.ok(
     Object.keys(turboConfig.boundaries?.tags ?? {}).length >= 4,
     "turbo.json must define architectural boundaries.tags rules",

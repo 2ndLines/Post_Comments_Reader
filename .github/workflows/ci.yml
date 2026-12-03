@@ -28,6 +28,9 @@ jobs:
     needs: contracts-and-redlines
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -47,8 +50,11 @@ jobs:
         run: command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
       - name: Verify Contracts Codegen, Lint, Typecheck, Tests & Production Builds
         run: |
-          pnpm contracts:check
-          pnpm verify
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            pnpm verify:affected
+          else
+            pnpm verify
+          fi
       - name: Run Testbench Dual-Region Smoke Gates & Anti-False-Green Coverage/Canaries
         run: |
           APP_ENV=local pnpm testbench gates --region cn --suite smoke

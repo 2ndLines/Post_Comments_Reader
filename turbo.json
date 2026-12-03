@@ -3,6 +3,12 @@
   "noUpdateNotifier": true,
   "cacheMaxAge": "14d",
   "cacheMaxSize": "8GB",
+  "futureFlags": {
+    "affectedUsingTaskInputs": true,
+    "filterUsingTasks": true,
+    "githubActionsRemoteBaseRefFallback": true,
+    "watchUsingTaskInputs": true
+  },
   "globalDependencies": ["biome.json", "packages/tooling/tsconfig.base.json"],
   "boundaries": {
     "tags": {
@@ -55,20 +61,23 @@
     },
     "build": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/README.md", "!**/AGENTS.md"],
       "env": ["NODE_ENV", "APP_ENV", "PCR_DEPLOY_REGION"],
       "outputs": ["dist/**"]
     },
     "lint": {
       "dependsOn": [],
+      "inputs": ["$TURBO_DEFAULT$", "!**/README.md", "!**/AGENTS.md"],
       "outputs": []
     },
     "typecheck": {
       "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/README.md", "!**/AGENTS.md"],
       "outputs": []
     },
     "test": {
       "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/README.md", "!**/AGENTS.md"],
       "env": ["NODE_ENV", "APP_ENV", "PCR_DEPLOY_REGION"],
       "outputs": []
     },

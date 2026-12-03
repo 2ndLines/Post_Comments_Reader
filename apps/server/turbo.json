@@ -4,7 +4,13 @@
   "tags": ["layer:server", "env:prod"],
   "tasks": {
     "test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/config/**", "$TURBO_ROOT$/contracts/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/README.md",
+        "!**/AGENTS.md",
+        "$TURBO_ROOT$/config/**",
+        "$TURBO_ROOT$/contracts/**"
+      ]
     }
   }
 }

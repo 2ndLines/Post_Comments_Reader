@@ -6,6 +6,8 @@
     "test": {
       "inputs": [
         "$TURBO_DEFAULT$",
+        "!**/README.md",
+        "!**/AGENTS.md",
         "$TURBO_ROOT$/config/**",
         "$TURBO_ROOT$/contracts/**",
         "$TURBO_ROOT$/evals/**"
