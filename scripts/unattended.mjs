@@ -593,6 +593,62 @@ function handleRunOrOnce(subcommand, argv, repoDir, queueDir) {
   }
 }
 
+function buildCleanGitEnv() {
+  const env = { ...process.env };
+  for (const key of [
+    "GIT_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  ]) {
+    Reflect.deleteProperty(env, key);
+  }
+  return env;
+}
+
+function deleteMergedUnattendedBranch(repoDir, taskId) {
+  const branch = `unattended/${String(taskId ?? "").trim()}`;
+  const gitEnv = buildCleanGitEnv();
+  const existsRes = spawnSync("git", ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`], {
+    cwd: repoDir,
+    encoding: "utf8",
+    env: gitEnv,
+  });
+  if (existsRes.status !== 0) {
+    return { branch, branch_deleted: false, branch_cleanup_note: "not_found" };
+  }
+  const delRes = spawnSync("git", ["branch", "-d", branch], {
+    cwd: repoDir,
+    encoding: "utf8",
+    env: gitEnv,
+  });
+  if (delRes.status === 0) {
+    return { branch, branch_deleted: true, branch_cleanup_note: "deleted" };
+  }
+  const warning = `${delRes.stderr ?? ""}\n${delRes.stdout ?? ""}`
+    .trim()
+    .split(/\r?\n/)
+    .find((line) => line.trim().length > 0);
+  return {
+    branch,
+    branch_deleted: false,
+    branch_cleanup_note: "retained_unmerged",
+    ...(warning ? { branch_cleanup_warning: warning } : {}),
+  };
+}
+
+export function markTaskMergedAndCleanup({
+  repoDir = ROOT,
+  queueDir = path.join(ROOT, DEFAULT_QUEUE_REL),
+  taskId,
+}) {
+  const moved = markQueueTaskMerged({ taskId, queueDir });
+  const cleanup = deleteMergedUnattendedBranch(repoDir, taskId);
+  return { ...moved, ...cleanup };
+}
+
 function handleTaskSubcommand(argv, repoDir, queueDir) {
   const action = argv[1];
   const rest = argv.slice(2);
@@ -640,7 +696,7 @@ function handleTaskSubcommand(argv, repoDir, queueDir) {
         },
       }),
     delete: () => deleteTaskCardFile({ queueDir, id, bucket }),
-    merged: () => markQueueTaskMerged({ taskId: id, queueDir }),
+    merged: () => markTaskMergedAndCleanup({ repoDir, queueDir, taskId: id }),
     requeue: () => requeueBlockedTask({ taskId: id, queueDir }),
     validate: () => validateQueueCards({ repoDir, queueDir, id: id || null }),
   };

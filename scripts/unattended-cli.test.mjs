@@ -27,6 +27,7 @@ import {
   createTaskCardFile,
   deleteTaskCardFile,
   listTaskCards,
+  markTaskMergedAndCleanup,
   parseAcceptanceCriteriaInput,
   showTaskCard,
   updateTaskCardFile,
@@ -707,6 +708,82 @@ test("task CRUD lifecycle creates, reads, updates, validates, and deletes cards 
     const deleted = deleteTaskCardFile({ queueDir, id: "crud-child" });
     assert.equal(deleted.deleted_from, "pending");
     assert.throws(() => showTaskCard({ queueDir, id: "crud-child" }), /TASK_NOT_FOUND/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("markTaskMergedAndCleanup safely deletes merged unattended branch and retains unmerged branch", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pcr_task_merged_cleanup_"));
+  const repoDir = path.join(tmpDir, "repo");
+  const queueDir = path.join(tmpDir, "tasks");
+  const reviewDir = path.join(queueDir, "review");
+  fs.mkdirSync(repoDir, { recursive: true });
+  fs.mkdirSync(reviewDir, { recursive: true });
+
+  const git = (args) => {
+    const res = spawnSync("git", args, { cwd: repoDir, encoding: "utf8" });
+    assert.equal(res.status, 0, `git ${args.join(" ")} failed: ${res.stderr}`);
+    return res.stdout.trim();
+  };
+
+  try {
+    git(["init", "-b", "main"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test User"]);
+    fs.writeFileSync(path.join(repoDir, "README.md"), "base\n", "utf8");
+    git(["add", "README.md"]);
+    git(["commit", "-m", "chore: init"]);
+
+    // Case 1: merged branch is safely deleted
+    git(["checkout", "-b", "unattended/task-merged-ok"]);
+    fs.writeFileSync(path.join(repoDir, "a.txt"), "ok\n", "utf8");
+    git(["add", "a.txt"]);
+    git(["commit", "-m", "feat: merged work"]);
+    git(["checkout", "main"]);
+    git(["merge", "--no-ff", "unattended/task-merged-ok", "-m", "merge ok"]);
+    fs.writeFileSync(
+      path.join(reviewDir, "task-merged-ok.json"),
+      JSON.stringify({ task_id: "task-merged-ok" }),
+      "utf8",
+    );
+
+    const resOk = markTaskMergedAndCleanup({ repoDir, queueDir, taskId: "task-merged-ok" });
+    assert.equal(resOk.moved_to, "done");
+    assert.equal(resOk.branch, "unattended/task-merged-ok");
+    assert.equal(resOk.branch_deleted, true);
+    assert.equal(resOk.branch_cleanup_note, "deleted");
+    assert.equal(git(["branch", "--list", "unattended/task-merged-ok"]), "");
+
+    // Case 2: unmerged branch is safely retained with warning
+    git(["checkout", "-b", "unattended/task-unmerged"]);
+    fs.writeFileSync(path.join(repoDir, "b.txt"), "unmerged\n", "utf8");
+    git(["add", "b.txt"]);
+    git(["commit", "-m", "feat: unmerged work"]);
+    git(["checkout", "main"]);
+    fs.writeFileSync(
+      path.join(reviewDir, "task-unmerged.json"),
+      JSON.stringify({ task_id: "task-unmerged" }),
+      "utf8",
+    );
+
+    const resKeep = markTaskMergedAndCleanup({ repoDir, queueDir, taskId: "task-unmerged" });
+    assert.equal(resKeep.moved_to, "done");
+    assert.equal(resKeep.branch_deleted, false);
+    assert.equal(resKeep.branch_cleanup_note, "retained_unmerged");
+    assert.ok(typeof resKeep.branch_cleanup_warning === "string");
+    assert.ok(git(["branch", "--list", "unattended/task-unmerged"]).includes("task-unmerged"));
+
+    // Case 3: missing branch succeeds cleanly without error
+    fs.writeFileSync(
+      path.join(reviewDir, "task-no-branch.json"),
+      JSON.stringify({ task_id: "task-no-branch" }),
+      "utf8",
+    );
+    const resMissing = markTaskMergedAndCleanup({ repoDir, queueDir, taskId: "task-no-branch" });
+    assert.equal(resMissing.moved_to, "done");
+    assert.equal(resMissing.branch_deleted, false);
+    assert.equal(resMissing.branch_cleanup_note, "not_found");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

@@ -185,7 +185,7 @@ make task-show ID=web-antd6-ui-foundation      # 查看任务卡详情与最近�
 make task-create ID=<id> GOAL="..." PATHS="dir1/,dir2/" CMD="..." PRIORITY=50 DEPENDS="" CONTRACTS="" AC="AC-1:描述;AC-2:描述"
 make task-update ID=<id> PRIORITY=10 DEPENDS="upstream-id"
 make task-delete ID=<id>                       # 删除任务卡（多桶重名时传 BUCKET=）
-make task-merged ID=web-antd6-ui-foundation    # 人工审阅合入分支后移至 done/ 解锁下游
+make task-merged ID=web-antd6-ui-foundation    # 人工审阅合入分支后移至 done/ 解锁下游并自动安全删除已合入临时分支（git branch -d）
 make task-requeue ID=<id>                      # 将 blocked/ 任务卡移回 pending/
 make task-validate                             # 校验 pending/ 中全部任务卡（可传 ID= 单卡校验）
 ```
