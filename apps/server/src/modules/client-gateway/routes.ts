@@ -1,18 +1,12 @@
 import crypto from "node:crypto";
-import {
-  AppleSignInRequestSchema,
-  CLIENT_ROUTE_BY_ID,
-  ClientCanonicalPostSchema,
-  ClientLogoutResponseSchema,
-  DebugPasswordLoginRequestSchema,
-  type ErrorCode,
-  FeedPostsListResponseSchema,
-  type RegionCode,
-  SendEmailCodeRequestSchema,
-  VerifyEmailCodeRequestSchema,
-} from "@pcr/contracts";
-import type { Context, Hono } from "hono";
+import { CLIENT_ROUTE_BY_ID, type ErrorCode, type RegionCode } from "@pcr/contracts";
+import type { Context, MiddlewareHandler } from "hono";
 import { SessionAuthError } from "../../platform/db/uow.ts";
+import {
+  createContractRoute,
+  jsonContractOk,
+  type ServerOpenApiApp,
+} from "../../platform/http/openapi-router.ts";
 import type { DataExportService } from "../erasure/data-export-service.ts";
 import { scrubSecrets } from "../llm-substrate/index.ts";
 import type { CnComplianceComplaintsService } from "../ops-closure/complaints-service.ts";
@@ -36,6 +30,12 @@ import {
 import { registerV14ClientRoutes } from "./v14-routes.ts";
 
 const MAX_API_ERROR_MESSAGE_CHARS = 500;
+
+declare module "hono" {
+  interface ContextVariableMap {
+    authenticatedClient: AuthenticatedClient;
+  }
+}
 
 export interface ClientGatewayRouteDeps {
   readonly regionCode: RegionCode;
@@ -132,12 +132,63 @@ export async function authenticateSameRegion(
   }
 }
 
-async function readJsonBodySafely(c: Context): Promise<unknown | null> {
-  try {
-    return await c.req.json();
-  } catch {
-    return null;
-  }
+export function createHeaderRegionGuardMiddleware(deployedRegion: RegionCode): MiddlewareHandler {
+  return async (c, next) => {
+    const headerRegion = c.req.raw.headers.get("x-region-code")?.trim();
+    if (headerRegion && headerRegion !== deployedRegion) {
+      return jsonGatewayError(
+        c,
+        403,
+        "REGION_MISMATCH",
+        `Header X-Region-Code ${headerRegion} does not match deployed region ${deployedRegion}`,
+      );
+    }
+    await next();
+    return undefined;
+  };
+}
+
+export function createBearerAuthMiddleware(
+  authVerifier: AuthVerifier,
+  deployedRegion: RegionCode,
+): MiddlewareHandler {
+  return async (c, next) => {
+    const auth = await authenticateSameRegion(c, authVerifier, deployedRegion);
+    if ("errorResponse" in auth) {
+      return auth.errorResponse;
+    }
+    c.set("authenticatedClient", auth.client);
+    await next();
+    return undefined;
+  };
+}
+
+export function createBearerAndHmacMiddleware(params: {
+  readonly authVerifier: AuthVerifier;
+  readonly deployedRegion: RegionCode;
+  readonly verifyHmac?: (
+    c: Context,
+    client: AuthenticatedClient,
+    rawBody: string,
+  ) => Promise<Response | null>;
+}): MiddlewareHandler {
+  return async (c, next) => {
+    const auth = await authenticateSameRegion(c, params.authVerifier, params.deployedRegion);
+    if ("errorResponse" in auth) {
+      return auth.errorResponse;
+    }
+    if (params.verifyHmac !== undefined) {
+      // Read from a cloned Request so raw bytes are verified BEFORE Zod parses c.req.json().
+      const rawBody = await c.req.raw.clone().text();
+      const hmacErr = await params.verifyHmac(c, auth.client, rawBody);
+      if (hmacErr !== null) {
+        return hmacErr;
+      }
+    }
+    c.set("authenticatedClient", auth.client);
+    await next();
+    return undefined;
+  };
 }
 
 function handleGatewayError(c: Context, err: unknown): Response {
@@ -147,224 +198,199 @@ function handleGatewayError(c: Context, err: unknown): Response {
   return jsonGatewayError(c, 503, "SERVICE_UNAVAILABLE", "Gateway request failed");
 }
 
-function checkHeaderRegionMismatch(c: Context, deployedRegion: RegionCode): Response | null {
-  const headerRegion = c.req.raw.headers.get("x-region-code")?.trim();
-  if (headerRegion && headerRegion !== deployedRegion) {
-    return jsonGatewayError(
-      c,
-      403,
-      "REGION_MISMATCH",
-      `Header X-Region-Code ${headerRegion} does not match deployed region ${deployedRegion}`,
-    );
-  }
-  return null;
-}
-
-async function handleSendEmailCode(c: Context, deps: ClientGatewayRouteDeps): Promise<Response> {
-  const regionErr = checkHeaderRegionMismatch(c, deps.regionCode);
-  if (regionErr !== null) {
-    return regionErr;
-  }
-  const parsed = SendEmailCodeRequestSchema.safeParse(await readJsonBodySafely(c));
-  if (!parsed.success) {
-    return jsonGatewayError(c, 400, "INVALID_PAYLOAD", "Invalid send email code request");
-  }
-  try {
-    assertStorefrontMatchesRegion(parsed.data.storefront_country_code, deps.regionCode);
-    const result = await deps.emailCodeService.sendCode(parsed.data.email, parsed.data.home_region);
-    return c.json(result);
-  } catch (err) {
-    return handleGatewayError(c, err);
-  }
-}
-
-async function handleVerifyEmailCode(c: Context, deps: ClientGatewayRouteDeps): Promise<Response> {
-  const regionErr = checkHeaderRegionMismatch(c, deps.regionCode);
-  if (regionErr !== null) {
-    return regionErr;
-  }
-  const parsed = VerifyEmailCodeRequestSchema.safeParse(await readJsonBodySafely(c));
-  if (!parsed.success) {
-    return jsonGatewayError(c, 400, "INVALID_PAYLOAD", "Invalid verify email code request");
-  }
-  try {
-    assertStorefrontMatchesRegion(parsed.data.storefront_country_code, deps.regionCode);
-    const result = await deps.emailCodeService.verifyCode(
-      parsed.data.email,
-      parsed.data.code,
-      parsed.data.home_region,
-    );
-    return c.json(result);
-  } catch (err) {
-    return handleGatewayError(c, err);
-  }
-}
-
-async function handleAppleAuth(c: Context, deps: ClientGatewayRouteDeps): Promise<Response> {
-  const regionErr = checkHeaderRegionMismatch(c, deps.regionCode);
-  if (regionErr !== null) {
-    return regionErr;
-  }
-  const parsed = AppleSignInRequestSchema.safeParse(await readJsonBodySafely(c));
-  if (!parsed.success) {
-    return jsonGatewayError(c, 400, "INVALID_PAYLOAD", "Invalid Apple sign-in request");
-  }
-  try {
-    assertStorefrontMatchesRegion(parsed.data.storefront_country_code, deps.regionCode);
-    const result = await deps.sessionAuth.signInWithApple({
-      identityToken: parsed.data.identity_token,
-      authorizationCode: parsed.data.authorization_code,
-      homeRegion: parsed.data.home_region,
-    });
-    return c.json(result);
-  } catch (err) {
-    return handleGatewayError(c, err);
-  }
-}
-
-async function handleDebugPasswordLogin(
-  c: Context,
+function registerUnauthenticatedAuthRoutes(
+  app: ServerOpenApiApp,
   deps: ClientGatewayRouteDeps,
-): Promise<Response> {
-  if (isProductionEnv() || deps.debugPasswordLogin === undefined) {
-    return jsonGatewayError(c, 404, "RESOURCE_NOT_FOUND", "Route not found");
-  }
-  const parsed = DebugPasswordLoginRequestSchema.safeParse(await readJsonBodySafely(c));
-  if (!parsed.success) {
-    return jsonGatewayError(c, 400, "INVALID_PAYLOAD", "Invalid login payload");
-  }
-  try {
-    const result = await deps.debugPasswordLogin.login(parsed.data.email, parsed.data.password);
-    return c.json(result);
-  } catch (err) {
-    return handleGatewayError(c, err);
-  }
-}
+): void {
+  const regionGuard = createHeaderRegionGuardMiddleware(deps.regionCode);
 
-async function handleLogout(c: Context, deps: ClientGatewayRouteDeps): Promise<Response> {
-  const auth = await authenticateSameRegion(c, deps.authVerifier, deps.regionCode);
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const token = extractBearerToken(c.req.raw.headers);
-  if (token !== null) {
-    await deps.sessionAuth.revokeBearerToken(token);
-  }
-  return c.json(ClientLogoutResponseSchema.parse({ logged_out: true }));
-}
-
-async function handleAccountMe(c: Context, deps: ClientGatewayRouteDeps): Promise<Response> {
-  const auth = await authenticateSameRegion(c, deps.authVerifier, deps.regionCode);
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  try {
-    return c.json(await deps.accountService.getAccountMe(auth.client));
-  } catch (err) {
-    return handleGatewayError(c, err);
-  }
-}
-
-async function handleAccountPreferences(
-  c: Context,
-  deps: ClientGatewayRouteDeps,
-): Promise<Response> {
-  const auth = await authenticateSameRegion(c, deps.authVerifier, deps.regionCode);
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const rawBody = await readJsonBodySafely(c);
-  try {
-    return c.json(await deps.accountService.updatePreferences(auth.client, rawBody));
-  } catch (err) {
-    return handleGatewayError(c, err);
-  }
-}
-
-async function handleAccountPosts(c: Context, deps: ClientGatewayRouteDeps): Promise<Response> {
-  const auth = await authenticateSameRegion(c, deps.authVerifier, deps.regionCode);
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const items = await deps.contentPort.listAccountPosts(auth.client.userId, deps.regionCode);
-  return c.json(FeedPostsListResponseSchema.parse({ items: [...items] }));
-}
-
-async function handleAccountPostCanonical(
-  c: Context,
-  deps: ClientGatewayRouteDeps,
-): Promise<Response> {
-  const auth = await authenticateSameRegion(c, deps.authVerifier, deps.regionCode);
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const postId = c.req.param("postId")?.trim() ?? "";
-  const canonical = await deps.contentPort.getAccountCanonicalPost(
-    auth.client.userId,
-    deps.regionCode,
-    postId,
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.auth_email_code_send, { middleware: [regionGuard] }),
+    async (c) => {
+      const body = c.req.valid("json");
+      try {
+        assertStorefrontMatchesRegion(body.storefront_country_code, deps.regionCode);
+        const result = await deps.emailCodeService.sendCode(body.email, body.home_region);
+        return jsonContractOk(c, CLIENT_ROUTE_BY_ID.auth_email_code_send, result);
+      } catch (err) {
+        return handleGatewayError(c, err);
+      }
+    },
   );
-  if (canonical === null) {
-    return jsonGatewayError(c, 404, "RESOURCE_NOT_FOUND", "Account post not found");
-  }
-  return c.json(ClientCanonicalPostSchema.parse(canonical));
-}
 
-async function handleFeedRecommended(c: Context, deps: ClientGatewayRouteDeps): Promise<Response> {
-  const auth = await authenticateSameRegion(c, deps.authVerifier, deps.regionCode);
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const items = await deps.contentPort.listRecommendedFeed(deps.regionCode);
-  return c.json(FeedPostsListResponseSchema.parse({ items: [...items] }));
-}
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.auth_email_code_verify, { middleware: [regionGuard] }),
+    async (c) => {
+      const body = c.req.valid("json");
+      try {
+        assertStorefrontMatchesRegion(body.storefront_country_code, deps.regionCode);
+        const result = await deps.emailCodeService.verifyCode(
+          body.email,
+          body.code,
+          body.home_region,
+        );
+        return jsonContractOk(c, CLIENT_ROUTE_BY_ID.auth_email_code_verify, result);
+      } catch (err) {
+        return handleGatewayError(c, err);
+      }
+    },
+  );
 
-async function handleFeedPostCanonical(
-  c: Context,
-  deps: ClientGatewayRouteDeps,
-): Promise<Response> {
-  const auth = await authenticateSameRegion(c, deps.authVerifier, deps.regionCode);
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const postId = c.req.param("postId")?.trim() ?? "";
-  const canonical = await deps.contentPort.getRecommendedCanonicalPost(deps.regionCode, postId);
-  if (canonical === null) {
-    return jsonGatewayError(c, 404, "RESOURCE_NOT_FOUND", "Feed post not found");
-  }
-  return c.json(ClientCanonicalPostSchema.parse(canonical));
-}
-
-export function registerClientGatewayRoutes(app: Hono, deps: ClientGatewayRouteDeps): void {
-  app.post(CLIENT_ROUTE_BY_ID.auth_email_code_send.path, (c) => handleSendEmailCode(c, deps));
-  app.post(CLIENT_ROUTE_BY_ID.auth_email_code_verify.path, (c) => handleVerifyEmailCode(c, deps));
-  app.post(CLIENT_ROUTE_BY_ID.auth_apple.path, (c) => handleAppleAuth(c, deps));
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.auth_apple, { middleware: [regionGuard] }),
+    async (c) => {
+      const body = c.req.valid("json");
+      try {
+        assertStorefrontMatchesRegion(body.storefront_country_code, deps.regionCode);
+        const result = await deps.sessionAuth.signInWithApple({
+          identityToken: body.identity_token,
+          authorizationCode: body.authorization_code,
+          homeRegion: body.home_region,
+        });
+        return jsonContractOk(c, CLIENT_ROUTE_BY_ID.auth_apple, result);
+      } catch (err) {
+        return handleGatewayError(c, err);
+      }
+    },
+  );
 
   if (
     !isProductionEnv() &&
     deps.enableDebugPasswordLogin === true &&
     deps.debugPasswordLogin !== undefined
   ) {
-    app.post(CLIENT_ROUTE_BY_ID.auth_login.path, (c) => handleDebugPasswordLogin(c, deps));
+    const debugLogin = deps.debugPasswordLogin;
+    app.openapi(createContractRoute(CLIENT_ROUTE_BY_ID.auth_login), async (c) => {
+      if (isProductionEnv()) {
+        return jsonGatewayError(c, 404, "RESOURCE_NOT_FOUND", "Route not found");
+      }
+      const body = c.req.valid("json");
+      try {
+        const result = await debugLogin.login(body.email, body.password);
+        return jsonContractOk(c, CLIENT_ROUTE_BY_ID.auth_login, result);
+      } catch (err) {
+        return handleGatewayError(c, err);
+      }
+    });
   }
+}
 
-  app.post(CLIENT_ROUTE_BY_ID.auth_logout.path, (c) => handleLogout(c, deps));
-  app.get(CLIENT_ROUTE_BY_ID.account_me.path, (c) => handleAccountMe(c, deps));
-  app.patch(CLIENT_ROUTE_BY_ID.account_preferences.path, (c) => handleAccountPreferences(c, deps));
-  app.get(CLIENT_ROUTE_BY_ID.account_posts.path, (c) => handleAccountPosts(c, deps));
-  app.get(CLIENT_ROUTE_BY_ID.account_post_canonical.path, (c) =>
-    handleAccountPostCanonical(c, deps),
+function registerAuthenticatedAccountAndFeedRoutes(
+  app: ServerOpenApiApp,
+  deps: ClientGatewayRouteDeps,
+  bearerAuth: MiddlewareHandler,
+): void {
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.auth_logout, { middleware: [bearerAuth] }),
+    async (c) => {
+      const token = extractBearerToken(c.req.raw.headers);
+      if (token !== null) {
+        await deps.sessionAuth.revokeBearerToken(token);
+      }
+      return jsonContractOk(c, CLIENT_ROUTE_BY_ID.auth_logout, { logged_out: true });
+    },
   );
-  app.get(CLIENT_ROUTE_BY_ID.feed_recommended.path, (c) => handleFeedRecommended(c, deps));
-  app.get(CLIENT_ROUTE_BY_ID.feed_post_canonical.path, (c) => handleFeedPostCanonical(c, deps));
+
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.account_me, { middleware: [bearerAuth] }),
+    async (c) => {
+      try {
+        const result = await deps.accountService.getAccountMe(c.get("authenticatedClient"));
+        return jsonContractOk(c, CLIENT_ROUTE_BY_ID.account_me, result);
+      } catch (err) {
+        return handleGatewayError(c, err);
+      }
+    },
+  );
+
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.account_preferences, { middleware: [bearerAuth] }),
+    async (c) => {
+      const body = c.req.valid("json");
+      try {
+        const result = await deps.accountService.updatePreferences(
+          c.get("authenticatedClient"),
+          body,
+        );
+        return jsonContractOk(c, CLIENT_ROUTE_BY_ID.account_preferences, result);
+      } catch (err) {
+        return handleGatewayError(c, err);
+      }
+    },
+  );
+
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.account_posts, { middleware: [bearerAuth] }),
+    async (c) => {
+      const client = c.get("authenticatedClient");
+      const items = await deps.contentPort.listAccountPosts(client.userId, deps.regionCode);
+      return jsonContractOk(c, CLIENT_ROUTE_BY_ID.account_posts, { items: [...items] });
+    },
+  );
+
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.account_post_canonical, { middleware: [bearerAuth] }),
+    async (c) => {
+      const client = c.get("authenticatedClient");
+      const { postId } = c.req.valid("param");
+      const canonical = await deps.contentPort.getAccountCanonicalPost(
+        client.userId,
+        deps.regionCode,
+        postId.trim(),
+      );
+      if (canonical === null) {
+        return jsonGatewayError(c, 404, "RESOURCE_NOT_FOUND", "Account post not found");
+      }
+      return jsonContractOk(c, CLIENT_ROUTE_BY_ID.account_post_canonical, canonical);
+    },
+  );
+
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.feed_recommended, { middleware: [bearerAuth] }),
+    async (c) => {
+      const items = await deps.contentPort.listRecommendedFeed(deps.regionCode);
+      return jsonContractOk(c, CLIENT_ROUTE_BY_ID.feed_recommended, { items: [...items] });
+    },
+  );
+
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.feed_post_canonical, { middleware: [bearerAuth] }),
+    async (c) => {
+      const { postId } = c.req.valid("param");
+      const canonical = await deps.contentPort.getRecommendedCanonicalPost(
+        deps.regionCode,
+        postId.trim(),
+      );
+      if (canonical === null) {
+        return jsonGatewayError(c, 404, "RESOURCE_NOT_FOUND", "Feed post not found");
+      }
+      return jsonContractOk(c, CLIENT_ROUTE_BY_ID.feed_post_canonical, canonical);
+    },
+  );
+}
+
+export function registerClientGatewayRoutes(
+  app: ServerOpenApiApp,
+  deps: ClientGatewayRouteDeps,
+): void {
+  const bearerAuth = createBearerAuthMiddleware(deps.authVerifier, deps.regionCode);
+  const bearerAndHmac = createBearerAndHmacMiddleware({
+    authVerifier: deps.authVerifier,
+    deployedRegion: deps.regionCode,
+    ...(deps.verifyHmac !== undefined ? { verifyHmac: deps.verifyHmac } : {}),
+  });
+
+  registerUnauthenticatedAuthRoutes(app, deps);
+  registerAuthenticatedAccountAndFeedRoutes(app, deps, bearerAuth);
+
   registerV14ClientRoutes(app, {
     regionCode: deps.regionCode,
     authVerifier: deps.authVerifier,
     sessionAuth: deps.sessionAuth,
-    authenticate: (c) => authenticateSameRegion(c, deps.authVerifier, deps.regionCode),
+    bearerAuth,
+    bearerAndHmac,
     extractBearerToken,
     errorJson: (c, status, code, message) => jsonGatewayError(c, status, code, message),
-    ...(deps.verifyHmac !== undefined ? { verifyHmac: deps.verifyHmac } : {}),
     ...(deps.subscriptionSyncService !== undefined
       ? { subscriptionSyncService: deps.subscriptionSyncService }
       : {}),

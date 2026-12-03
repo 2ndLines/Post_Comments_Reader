@@ -9,16 +9,13 @@ import {
   QuotasConfigSchema,
 } from "@pcr/config-schema";
 import {
-  AdminComputeCostReportSchema,
-  AdminFeedbackItemSchema,
-  AdminFeedbackListResponseSchema,
-  AdminFeedbackUpdateRequestSchema,
-  AdminPasskeyAuthRequestSchema,
-  AdminPasskeyReauthRequestSchema,
-  AdminPasskeyReauthResponseSchema,
-  AdminRoleSwitchRequestSchema,
-  AdminRoleSwitchResponseSchema,
+  ADMIN_ROUTE_BY_ID,
+  type AdminFeedbackUpdateRequest,
+  type AdminPasskeyAuthRequest,
+  type AdminPasskeyReauthRequest,
+  type AdminRoleSwitchRequest,
   AdminSessionProfileSchema,
+  type ApiRouteSpec,
   type BatchCompensationRequest,
   BatchCompensationRequestSchema,
   type BatchCompensationResponse,
@@ -27,12 +24,12 @@ import {
   type ErrorCode,
   type FeedbackStatus,
   FeedbackStatusSchema,
+  PROBE_ROUTE_BY_ID,
   type RegionCode,
   RegionCodeSchema,
-  SupportAccountSummarySchema,
-  SupportCodeLookupBaseSchema,
+  type SupportCodeLookupRequest,
 } from "@pcr/contracts";
-import { type Context, Hono, type MiddlewareHandler } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import {
   ADMIN_ROUTE_PERMISSIONS,
@@ -67,15 +64,20 @@ import {
 import { computeRemainingMc } from "../modules/quota/index.ts";
 import { RuntimeFlagService } from "../modules/runtime-flags/index.ts";
 import {
+  createContractRoute,
+  createOpenApiServerApp,
   type DualDomainCacheRepository,
   InMemoryRedisAdapter,
   InMemoryServerDatabase,
+  jsonContractOk,
   loadRegionConfigSet,
   type RedisClientPort,
   type ServerDatabasePort,
+  type ServerOpenApiApp,
 } from "../platform/index.ts";
 import {
   type AdminOpsRouteDeps,
+  createAdminSessionGuard,
   executeVerifiedConfigPublish,
   mapOpsRouteError,
   registerAdminOpsClosureRoutes,
@@ -150,6 +152,7 @@ const ChallengeRequestSchema = z
     purpose: z.enum(["login", "reauth"]).default("login"),
   })
   .strict();
+type ChallengeRequest = z.infer<typeof ChallengeRequestSchema>;
 
 const RecoveryBindPasskeyRequestSchema = z
   .object({
@@ -166,6 +169,7 @@ const RecoveryBindPasskeyRequestSchema = z
     reason: z.string().min(4).max(500),
   })
   .strict();
+type RecoveryBindPasskeyRequest = z.infer<typeof RecoveryBindPasskeyRequestSchema>;
 
 const ApprovalActionRequestSchema = z
   .object({
@@ -173,6 +177,7 @@ const ApprovalActionRequestSchema = z
     reauth_token_id: z.string().min(4).max(128),
   })
   .strict();
+type ApprovalActionRequest = z.infer<typeof ApprovalActionRequestSchema>;
 
 function isProductionRuntimeEnv(env: NodeJS.ProcessEnv = process.env): boolean {
   const nodeEnv = env.NODE_ENV?.trim().toLowerCase();
@@ -284,12 +289,15 @@ function mapAdminAuthError(c: Context, err: unknown): Response {
   return jsonAdminError(c, 503, "ADMIN_UNAUTHENTICATED", "Admin service temporarily unavailable");
 }
 
-async function readJsonBody(c: Context): Promise<unknown | null> {
-  try {
-    return await c.req.json();
-  } catch {
-    return null;
-  }
+function createAdminRegionHeaderGuard(deployedRegion: RegionCode): MiddlewareHandler {
+  return async (c, next) => {
+    const headerErr = verifyRegionHeader(c, deployedRegion);
+    if (headerErr !== null) {
+      return headerErr;
+    }
+    await next();
+    return undefined;
+  };
 }
 
 function extractBearerToken(headers: Headers): string | null {
@@ -435,20 +443,9 @@ async function authorizeSessionRoute(
   return { session, rule, financialFieldsVisible: access.financialFieldsVisible };
 }
 
-async function handleChallenge(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const headerErr = verifyRegionHeader(c, ctx.regionCode);
-  if (headerErr !== null) {
-    return headerErr;
-  }
-  const validated = ChallengeRequestSchema.safeParse(await readJsonBody(c));
-  if (!validated.success) {
-    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid Passkey challenge request");
-  }
+function handleChallenge(c: Context, ctx: AdminRuntimeContext, req: ChallengeRequest): Response {
   try {
-    const challenge = ctx.authService.issueChallenge(
-      validated.data.region_code,
-      validated.data.purpose,
-    );
+    const challenge = ctx.authService.issueChallenge(req.region_code, req.purpose);
     return c.json({
       challenge_id: challenge.challengeId,
       challenge_b64url: challenge.challengeB64Url,
@@ -459,19 +456,15 @@ async function handleChallenge(c: Context, ctx: AdminRuntimeContext): Promise<Re
   }
 }
 
-async function handlePasskeyLogin(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const headerErr = verifyRegionHeader(c, ctx.regionCode);
-  if (headerErr !== null) {
-    return headerErr;
-  }
-  const validated = AdminPasskeyAuthRequestSchema.safeParse(await readJsonBody(c));
-  if (!validated.success) {
-    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid Passkey login payload");
-  }
+async function handlePasskeyLogin(
+  c: Context,
+  ctx: AdminRuntimeContext,
+  req: AdminPasskeyAuthRequest,
+): Promise<Response> {
   try {
     const { sessionToken, session } = ctx.authService.loginWithPasskey(
-      validated.data.region_code,
-      validated.data.assertion,
+      req.region_code,
+      req.assertion,
     );
     await ctx.auditLogger.append({
       adminId: session.adminId,
@@ -515,16 +508,11 @@ async function handleRecoveryBindFailure(
   return jsonAdminError(c, 401, "ADMIN_UNAUTHENTICATED", "Invalid or consumed recovery code");
 }
 
-async function handleRecoveryBindPasskey(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const headerErr = verifyRegionHeader(c, ctx.regionCode);
-  if (headerErr !== null) {
-    return headerErr;
-  }
-  const validated = RecoveryBindPasskeyRequestSchema.safeParse(await readJsonBody(c));
-  if (!validated.success) {
-    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid recovery Passkey binding payload");
-  }
-  const req = validated.data;
+async function handleRecoveryBindPasskey(
+  c: Context,
+  ctx: AdminRuntimeContext,
+  req: RecoveryBindPasskeyRequest,
+): Promise<Response> {
   if (req.region_code !== ctx.regionCode) {
     return jsonAdminError(c, 403, "ADMIN_REGION_MISMATCH", "Recovery request region mismatch");
   }
@@ -599,28 +587,24 @@ async function handleRecoveryBindPasskey(c: Context, ctx: AdminRuntimeContext): 
   }
 }
 
-async function handleReauth(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const auth = await authorizeSessionRoute(c, ctx, "POST", "/v3/admin/auth/reauth");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const validated = AdminPasskeyReauthRequestSchema.safeParse(await readJsonBody(c));
-  if (!validated.success) {
-    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid Passkey reauth payload");
-  }
+async function handleReauth(
+  c: Context,
+  ctx: AdminRuntimeContext,
+  req: AdminPasskeyReauthRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
   try {
     const token = ctx.authService.issueReauthToken({
       session: auth.session,
-      regionCode: validated.data.region_code,
-      targetAction: validated.data.target_action,
-      assertion: validated.data.assertion,
+      regionCode: req.region_code,
+      targetAction: req.target_action,
+      assertion: req.assertion,
     });
-    const resPayload = AdminPasskeyReauthResponseSchema.parse({
+    return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_auth_reauth, {
       reauth_token_id: token.reauthTokenId,
       verified_at_epoch_ms: token.verifiedAtEpochMs,
       valid_for_sec: ctx.authService.reauthSec,
     });
-    return c.json(resPayload);
   } catch (err) {
     await ctx.alertNotifier.dispatch({
       severity: "WARN",
@@ -628,33 +612,30 @@ async function handleReauth(c: Context, ctx: AdminRuntimeContext): Promise<Respo
       regionCode: ctx.regionCode,
       adminId: auth.session.adminId,
       activeRole: auth.session.activeRole,
-      summary: `Passkey reauth failed for target action ${validated.data.target_action}`,
+      summary: `Passkey reauth failed for target action ${req.target_action}`,
     });
     return mapAdminAuthError(c, err);
   }
 }
 
-async function handleSwitchRole(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const auth = await authorizeSessionRoute(c, ctx, "POST", "/v3/admin/session/switch-role");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const validated = AdminRoleSwitchRequestSchema.safeParse(await readJsonBody(c));
-  if (!validated.success) {
-    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid role switch payload");
-  }
+async function handleSwitchRole(
+  c: Context,
+  ctx: AdminRuntimeContext,
+  req: AdminRoleSwitchRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
   try {
     const outcome = ctx.authService.switchActiveRole({
       session: auth.session,
-      targetRole: validated.data.target_role,
-      reauthTokenId: validated.data.reauth_token_id,
+      targetRole: req.target_role,
+      reauthTokenId: req.reauth_token_id,
     });
     const audit = await ctx.auditLogger.append({
       adminId: auth.session.adminId,
       activeRole: outcome.activeRole,
       action: "ADMIN_ROLE_SWITCH",
       targetType: "ADMIN_SESSION",
-      reason: validated.data.reason,
+      reason: req.reason,
       beforeSummary: { active_role: outcome.previousRole },
       afterSummary: { active_role: outcome.activeRole },
     });
@@ -669,29 +650,23 @@ async function handleSwitchRole(c: Context, ctx: AdminRuntimeContext): Promise<R
         auditId: audit.auditId,
       });
     }
-    return c.json(
-      AdminRoleSwitchResponseSchema.parse({
-        previous_role: outcome.previousRole,
-        active_role: outcome.activeRole,
-        switched_at_epoch_ms: outcome.switchedAtEpochMs,
-        audit_id: audit.auditId,
-      }),
-    );
+    return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_session_switch_role, {
+      previous_role: outcome.previousRole,
+      active_role: outcome.activeRole,
+      switched_at_epoch_ms: outcome.switchedAtEpochMs,
+      audit_id: audit.auditId,
+    });
   } catch (err) {
     return mapAdminAuthError(c, err);
   }
 }
 
-async function handleSupportLookup(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const auth = await authorizeSessionRoute(c, ctx, "POST", "/v3/admin/accounts/support-lookup");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const baseParsed = SupportCodeLookupBaseSchema.safeParse(await readJsonBody(c));
-  if (!baseParsed.success) {
-    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid support lookup request");
-  }
-  const req = baseParsed.data;
+async function handleSupportLookup(
+  c: Context,
+  ctx: AdminRuntimeContext,
+  req: SupportCodeLookupRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
   if (req.region_code !== ctx.regionCode) {
     return jsonAdminError(c, 403, "ADMIN_REGION_MISMATCH", "Support lookup region mismatch");
   }
@@ -732,18 +707,16 @@ async function handleSupportLookup(c: Context, ctx: AdminRuntimeContext): Promis
 
   const remainingMc =
     found.latestBalance !== null ? Math.max(0, computeRemainingMc(found.latestBalance)) : 0;
-  return c.json(
-    SupportAccountSummarySchema.parse({
-      masked_account_id: computeMaskedAccountId(ctx.auditHmacSecret, found.user.userId),
-      support_code: found.user.supportCode,
-      home_region: found.user.homeRegion,
-      tier_code: found.latestBalance?.tier ?? "FREE",
-      remaining_mc: remainingMc,
-      daily_calls_used: 0,
-      last_error_code: null,
-      erased: found.user.status === "ERASED",
-    }),
-  );
+  return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_support_lookup, {
+    masked_account_id: computeMaskedAccountId(ctx.auditHmacSecret, found.user.userId),
+    support_code: found.user.supportCode,
+    home_region: found.user.homeRegion,
+    tier_code: found.latestBalance?.tier ?? "FREE",
+    remaining_mc: remainingMc,
+    daily_calls_used: 0,
+    last_error_code: null,
+    erased: found.user.status === "ERASED",
+  });
 }
 
 interface ComputeCostTotals {
@@ -798,10 +771,7 @@ function aggregateComputeCostRows(
 }
 
 async function handleComputeCost(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const auth = await authorizeSessionRoute(c, ctx, "GET", "/v3/admin/metrics/compute-cost");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
+  const auth = c.get("authorizedAdmin");
   const windowHours = Number.parseInt(c.req.query("window_hours") ?? "24", 10);
   if (!Number.isInteger(windowHours) || windowHours < 1 || windowHours > 720) {
     return jsonAdminError(c, 400, "INVALID_PAYLOAD", "window_hours must be an integer 1..720");
@@ -811,7 +781,7 @@ async function handleComputeCost(c: Context, ctx: AdminRuntimeContext): Promise<
     tx.listVendorUsageByRegionSince(ctx.regionCode, since),
   );
   const totals = aggregateComputeCostRows(rows);
-  const currency = ctx.regionCode === "CN-Region" ? "CNY" : "USD";
+  const currency: "CNY" | "USD" = ctx.regionCode === "CN-Region" ? "CNY" : "USD";
   const hedgedCost = auth.financialFieldsVisible
     ? {
         amount_micros: totals.ttsHedgedExtraCostMicros,
@@ -820,18 +790,16 @@ async function handleComputeCost(c: Context, ctx: AdminRuntimeContext): Promise<
       }
     : null;
 
-  return c.json(
-    AdminComputeCostReportSchema.parse({
-      region_code: ctx.regionCode,
-      window_hours: windowHours,
-      financial_fields_visible: auth.financialFieldsVisible,
-      llm_input_tokens_total: totals.llmInputTokens,
-      llm_output_tokens_total: totals.llmOutputTokens,
-      tts_primary_chars_total: totals.ttsPrimaryChars,
-      tts_hedged_extra_chars_total: totals.ttsHedgedExtraChars,
-      tts_hedged_extra_cost: hedgedCost,
-    }),
-  );
+  return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_metrics_compute_cost, {
+    region_code: ctx.regionCode,
+    window_hours: windowHours,
+    financial_fields_visible: auth.financialFieldsVisible,
+    llm_input_tokens_total: totals.llmInputTokens,
+    llm_output_tokens_total: totals.llmOutputTokens,
+    tts_primary_chars_total: totals.ttsPrimaryChars,
+    tts_hedged_extra_chars_total: totals.ttsHedgedExtraChars,
+    tts_hedged_extra_cost: hedgedCost,
+  });
 }
 
 function computeCompensationFingerprint(req: BatchCompensationRequest): string {
@@ -1152,16 +1120,12 @@ async function proposeMakerCheckerCompensation(params: {
   );
 }
 
-async function handleQuotaCompensate(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const auth = await authorizeSessionRoute(c, ctx, "POST", "/v3/admin/quota/compensate");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const validated = BatchCompensationRequestSchema.safeParse(await readJsonBody(c));
-  if (!validated.success) {
-    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid batch compensation request");
-  }
-  const req = validated.data;
+async function handleQuotaCompensate(
+  c: Context,
+  ctx: AdminRuntimeContext,
+  req: BatchCompensationRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
   if (req.region_code !== ctx.regionCode) {
     return jsonAdminError(c, 403, "ADMIN_REGION_MISMATCH", "Compensation region mismatch");
   }
@@ -1221,7 +1185,7 @@ async function handleQuotaCompensate(c: Context, ctx: AdminRuntimeContext): Prom
     fingerprint,
     reservations: [reservation.reservation],
   });
-  return c.json(result);
+  return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_quota_compensate, result);
 }
 
 function reserveDualMakerCheckerCaps(params: {
@@ -1264,7 +1228,6 @@ function buildAdminOpsRouteDeps(ctx: AdminRuntimeContext): AdminOpsRouteDeps {
     complaintsService: ctx.complaintsService,
     recommendedFeedService: ctx.recommendedFeedService,
     authorizeRoute: (c, method, pathPattern) => authorizeSessionRoute(c, ctx, method, pathPattern),
-    readJsonBody,
     jsonAdminError,
   };
 }
@@ -1315,23 +1278,16 @@ async function handleApproveConfigPublishTicket(params: {
   }
 }
 
-async function handleApproveTicket(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const auth = await authorizeSessionRoute(
-    c,
-    ctx,
-    "POST",
-    "/v3/admin/approvals/:approvalId/approve",
-  );
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const approvalId = c.req.param("approvalId")?.trim() ?? "";
+async function handleApproveTicket(
+  c: Context,
+  ctx: AdminRuntimeContext,
+  rawApprovalId: string,
+  req: ApprovalActionRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
+  const approvalId = rawApprovalId.trim();
   if (approvalId.length === 0) {
     return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Missing approvalId path parameter");
-  }
-  const validated = ApprovalActionRequestSchema.safeParse(await readJsonBody(c));
-  if (!validated.success) {
-    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid approval payload");
   }
 
   let eligibleTicket: ReturnType<PasskeyAuthService["validateApprovalEligibility"]>;
@@ -1360,8 +1316,8 @@ async function handleApproveTicket(c: Context, ctx: AdminRuntimeContext): Promis
       ctx,
       approvalId,
       approverSession: auth.session,
-      reauthTokenId: validated.data.reauth_token_id,
-      reason: validated.data.reason,
+      reauthTokenId: req.reauth_token_id,
+      reason: req.reason,
       ticketPayload: eligibleTicket.payload,
     });
   }
@@ -1390,7 +1346,7 @@ async function handleApproveTicket(c: Context, ctx: AdminRuntimeContext): Promis
     approvedTicket = ctx.authService.approveTicket({
       approvalId,
       approverSession: auth.session,
-      reauthTokenId: validated.data.reauth_token_id,
+      reauthTokenId: req.reauth_token_id,
     });
   } catch (err) {
     releaseReservations(ctx, dualCaps.reservations);
@@ -1411,7 +1367,7 @@ async function handleApproveTicket(c: Context, ctx: AdminRuntimeContext): Promis
     activeRole: auth.session.activeRole,
     action: "MAKER_CHECKER_APPROVED",
     targetType: "APPROVAL_TICKET",
-    reason: validated.data.reason,
+    reason: req.reason,
     afterSummary: {
       approval_id: approvedTicket.approvalId,
       requester: approvedTicket.requesterAdminId,
@@ -1430,14 +1386,7 @@ async function handleComplianceList(
   ctx: AdminRuntimeContext,
   kind: "interceptions" | "complaints",
 ): Promise<Response> {
-  const pathPattern =
-    kind === "interceptions"
-      ? "/v3/admin/compliance/interceptions"
-      : "/v3/admin/compliance/complaints";
-  const auth = await authorizeSessionRoute(c, ctx, "GET", pathPattern);
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
+  const auth = c.get("authorizedAdmin");
   await ctx.auditLogger.append({
     adminId: auth.session.adminId,
     activeRole: auth.session.activeRole,
@@ -1454,10 +1403,6 @@ async function handleComplianceList(
 }
 
 async function handleAuditLogsList(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const auth = await authorizeSessionRoute(c, ctx, "GET", "/v3/admin/audit-logs");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
   const subjectRef = c.req.query("subject_ref")?.trim();
   const limitRaw = c.req.query("limit");
   const limit = limitRaw ? Math.max(1, Math.min(200, Number.parseInt(limitRaw, 10) || 100)) : 100;
@@ -1511,15 +1456,11 @@ function parseFeedbackListQuery(c: Context): ListFeedbackFilter {
   return { status, supportCode, taskId, sinceEpochMs, untilEpochMs };
 }
 
-async function handleFeedbackList(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const auth = await authorizeSessionRoute(c, ctx, "GET", "/v3/admin/feedback");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
+function handleFeedbackList(c: Context, ctx: AdminRuntimeContext): Response {
   try {
     const filter = parseFeedbackListQuery(c);
     const result = ctx.feedbackService.listFeedback(filter);
-    return c.json(AdminFeedbackListResponseSchema.parse(result));
+    return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_feedback_list, result);
   } catch (err) {
     if (err instanceof OpsClosureError) {
       return jsonAdminError(c, err.statusCode, err.errorCode, err.message);
@@ -1528,22 +1469,20 @@ async function handleFeedbackList(c: Context, ctx: AdminRuntimeContext): Promise
   }
 }
 
-async function handleFeedbackUpdate(c: Context, ctx: AdminRuntimeContext): Promise<Response> {
-  const auth = await authorizeSessionRoute(c, ctx, "PATCH", "/v3/admin/feedback/:feedbackId");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const feedbackId = c.req.param("feedbackId")?.trim() ?? "";
+async function handleFeedbackUpdate(
+  c: Context,
+  ctx: AdminRuntimeContext,
+  rawFeedbackId: string,
+  req: AdminFeedbackUpdateRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
+  const feedbackId = rawFeedbackId.trim();
   if (feedbackId.length === 0) {
     return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Missing feedbackId path parameter");
   }
-  const parsed = AdminFeedbackUpdateRequestSchema.safeParse(await readJsonBody(c));
-  if (!parsed.success) {
-    return jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid feedback update payload");
-  }
   const before = ctx.feedbackService.getFeedback(feedbackId);
   try {
-    const updated = ctx.feedbackService.updateFeedback(feedbackId, parsed.data, {
+    const updated = ctx.feedbackService.updateFeedback(feedbackId, req, {
       adminId: auth.session.adminId,
       activeRole: auth.session.activeRole,
     });
@@ -1552,7 +1491,7 @@ async function handleFeedbackUpdate(c: Context, ctx: AdminRuntimeContext): Promi
       activeRole: auth.session.activeRole,
       action: "ADMIN_FEEDBACK_UPDATED",
       targetType: "USER_FEEDBACK",
-      reason: parsed.data.reason,
+      reason: req.reason,
       beforeSummary: before
         ? {
             feedback_id: before.feedback_id,
@@ -1570,7 +1509,7 @@ async function handleFeedbackUpdate(c: Context, ctx: AdminRuntimeContext): Promi
         external_ticket_ref: updated.external_ticket_ref,
       },
     });
-    return c.json(AdminFeedbackItemSchema.parse(updated));
+    return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_feedback_update, updated);
   } catch (err) {
     if (err instanceof OpsClosureError) {
       return jsonAdminError(c, err.statusCode, err.errorCode, err.message);
@@ -1744,22 +1683,138 @@ function buildAdminRuntimeContext(options: CreateAdminApiOptions): AdminRuntimeC
   };
 }
 
+function registerAdminCoreRoutes(app: ServerOpenApiApp, ctx: AdminRuntimeContext): void {
+  const regionHeaderGuard = createAdminRegionHeaderGuard(ctx.regionCode);
+  const guard = (spec: Pick<ApiRouteSpec, "method" | "path">) =>
+    createAdminSessionGuard(spec, (c, method, pathPattern) =>
+      authorizeSessionRoute(c, ctx, method, pathPattern),
+    );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_auth_challenge, {
+      requestSchemaOverride: ChallengeRequestSchema,
+      middleware: [regionHeaderGuard],
+    }),
+    (c) => handleChallenge(c, ctx, c.req.valid("json")),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_auth_passkey_login, {
+      middleware: [regionHeaderGuard],
+    }),
+    (c) => handlePasskeyLogin(c, ctx, c.req.valid("json")),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_auth_recovery_bind_passkey, {
+      requestSchemaOverride: RecoveryBindPasskeyRequestSchema,
+      middleware: [regionHeaderGuard],
+    }),
+    (c) => handleRecoveryBindPasskey(c, ctx, c.req.valid("json")),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_session_me, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_session_me)],
+    }),
+    (c) =>
+      jsonContractOk(
+        c,
+        ADMIN_ROUTE_BY_ID.admin_session_me,
+        ctx.authService.toSessionProfile(c.get("authorizedAdmin").session),
+      ),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_auth_reauth, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_auth_reauth)],
+    }),
+    (c) => handleReauth(c, ctx, c.req.valid("json")),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_session_switch_role, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_session_switch_role)],
+    }),
+    (c) => handleSwitchRole(c, ctx, c.req.valid("json")),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_support_lookup, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_support_lookup)],
+    }),
+    (c) => handleSupportLookup(c, ctx, c.req.valid("json")),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_metrics_compute_cost, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_metrics_compute_cost)],
+    }),
+    (c) => handleComputeCost(c, ctx),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_quota_compensate, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_quota_compensate)],
+    }),
+    (c) => handleQuotaCompensate(c, ctx, c.req.valid("json")),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_approval_approve, {
+      requestSchemaOverride: ApprovalActionRequestSchema,
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_approval_approve)],
+    }),
+    (c) => handleApproveTicket(c, ctx, c.req.valid("param").approvalId, c.req.valid("json")),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_compliance_interceptions, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_compliance_interceptions)],
+    }),
+    (c) => handleComplianceList(c, ctx, "interceptions"),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_compliance_complaints, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_compliance_complaints)],
+    }),
+    (c) => handleComplianceList(c, ctx, "complaints"),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_audit_logs, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_audit_logs)],
+    }),
+    (c) => handleAuditLogsList(c, ctx),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_feedback_list, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_feedback_list)],
+    }),
+    (c) => handleFeedbackList(c, ctx),
+  );
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_feedback_update, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_feedback_update)],
+    }),
+    (c) => handleFeedbackUpdate(c, ctx, c.req.valid("param").feedbackId, c.req.valid("json")),
+  );
+}
+
 /**
  * Standalone admin-api Hono application factory.
  * Enforces Fail-Startup permission registry completeness, Passkey multi-role reauth,
  * admin_limited DB physical isolation, and append-only HMAC-pseudonymized auditing.
  */
-export function createAdminApiApp(options: CreateAdminApiOptions = {}): Hono {
+export function createAdminApiApp(options: CreateAdminApiOptions = {}): ServerOpenApiApp {
   const ctx = buildAdminRuntimeContext(options);
   const permissionRules = options.permissionRules ?? ADMIN_ROUTE_PERMISSIONS;
-  const app = new Hono();
+  const app = createOpenApiServerApp({
+    validationError: (c, message) => jsonAdminError(c, 400, "INVALID_PAYLOAD", message),
+    httpExceptionError: (c, status, _code, message) => {
+      const adminCode: ErrorCode =
+        status === 401
+          ? "ADMIN_UNAUTHENTICATED"
+          : status === 403
+            ? "ADMIN_RBAC_FORBIDDEN"
+            : "INVALID_PAYLOAD";
+      return jsonAdminError(c, status, adminCode, message);
+    },
+    unexpectedError: (c) =>
+      jsonAdminError(c, 503, "ADMIN_UNAUTHENTICATED", "Admin service temporarily unavailable"),
+  });
 
-  app.onError((_err, c) =>
-    jsonAdminError(c, 503, "ADMIN_UNAUTHENTICATED", "Admin service temporarily unavailable"),
-  );
-
-  app.get("/healthz", (c) =>
-    c.json({
+  app.openapi(createContractRoute(PROBE_ROUTE_BY_ID.healthz), (c) =>
+    jsonContractOk(c, PROBE_ROUTE_BY_ID.healthz, {
       status: "ok",
       service: "pcr-server-admin-api",
       region_code: ctx.regionCode,
@@ -1767,7 +1822,7 @@ export function createAdminApiApp(options: CreateAdminApiOptions = {}): Hono {
     }),
   );
 
-  app.get("/readyz", (c) => {
+  app.openapi(createContractRoute(PROBE_ROUTE_BY_ID.readyz), (c) => {
     if (
       isProductionRuntimeEnv(process.env) &&
       collectAdminProductionViolations(options).length > 0
@@ -1783,7 +1838,7 @@ export function createAdminApiApp(options: CreateAdminApiOptions = {}): Hono {
         503,
       );
     }
-    return c.json({
+    return jsonContractOk(c, PROBE_ROUTE_BY_ID.readyz, {
       status: "ready",
       service: "pcr-server-admin-api",
       region_code: ctx.regionCode,
@@ -1806,34 +1861,10 @@ export function createAdminApiApp(options: CreateAdminApiOptions = {}): Hono {
     await next();
   };
   const allowedMiddlewareHandlers = new Set<unknown>([productionFailClosedGuard]);
-  app.use("/v3/admin/*", productionFailClosedGuard);
+  const adminWildcardPrefix = `${ADMIN_ROUTE_BY_ID.admin_session_me.path.split("/").slice(0, 3).join("/")}/*`;
+  app.use(adminWildcardPrefix, productionFailClosedGuard);
 
-  app.post("/v3/admin/auth/challenge", (c) => handleChallenge(c, ctx));
-  app.post("/v3/admin/auth/passkey-login", (c) => handlePasskeyLogin(c, ctx));
-  app.post("/v3/admin/auth/recovery-bind-passkey", (c) => handleRecoveryBindPasskey(c, ctx));
-
-  app.get("/v3/admin/session/me", async (c) => {
-    const auth = await authorizeSessionRoute(c, ctx, "GET", "/v3/admin/session/me");
-    if ("errorResponse" in auth) {
-      return auth.errorResponse;
-    }
-    return c.json(AdminSessionProfileSchema.parse(ctx.authService.toSessionProfile(auth.session)));
-  });
-
-  app.post("/v3/admin/auth/reauth", (c) => handleReauth(c, ctx));
-  app.post("/v3/admin/session/switch-role", (c) => handleSwitchRole(c, ctx));
-  app.post("/v3/admin/accounts/support-lookup", (c) => handleSupportLookup(c, ctx));
-  app.get("/v3/admin/metrics/compute-cost", (c) => handleComputeCost(c, ctx));
-  app.post("/v3/admin/quota/compensate", (c) => handleQuotaCompensate(c, ctx));
-  app.post("/v3/admin/approvals/:approvalId/approve", (c) => handleApproveTicket(c, ctx));
-  app.get("/v3/admin/compliance/interceptions", (c) =>
-    handleComplianceList(c, ctx, "interceptions"),
-  );
-  app.get("/v3/admin/compliance/complaints", (c) => handleComplianceList(c, ctx, "complaints"));
-  app.get("/v3/admin/audit-logs", (c) => handleAuditLogsList(c, ctx));
-  app.get("/v3/admin/feedback", (c) => handleFeedbackList(c, ctx));
-  app.patch("/v3/admin/feedback/:feedbackId", (c) => handleFeedbackUpdate(c, ctx));
-
+  registerAdminCoreRoutes(app, ctx);
   registerAdminOpsClosureRoutes(app, buildAdminOpsRouteDeps(ctx));
 
   options.routeExtensions?.(app);

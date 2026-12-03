@@ -3,25 +3,25 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import {
+  type AccountErasureResponse,
+  AppleIapWebhookRequestSchema,
   CLIENT_ROUTE_BY_ID,
   type ErrorCode,
   type OnboardingSampleItem,
-  OnboardingSamplesResponseSchema,
   type OrchestrateStreamRequest,
-  OrchestrateStreamRequestSchema,
   PROBE_ROUTE_BY_ID,
   type RegionCode,
   RegionCodeSchema,
   type StreamEvent,
   WEBHOOK_ROUTE_BY_ID,
 } from "@pcr/contracts";
-import { type Context, Hono } from "hono";
-import { z } from "zod";
+import type { Context, MiddlewareHandler } from "hono";
 import {
   type AuthenticatedClient,
   type AuthVerifier,
-  authenticateSameRegion,
   type ClientGatewayRouteDeps,
+  createBearerAndHmacMiddleware,
+  createBearerAuthMiddleware,
   createLocalDevGatewayAssembly,
   DEFAULT_DEV_ACCOUNT_SCOPE_PEPPER,
   DEFAULT_DEV_EMAIL_HASH_PEPPER,
@@ -43,11 +43,15 @@ import {
   type ProductionStreamPlan,
 } from "../ops-ports.ts";
 import {
+  createContractRoute,
+  createOpenApiServerApp,
   type DualDomainCacheRepository,
   InMemoryRedisAdapter,
+  jsonContractOk,
   PrivateCacheForbiddenError,
   type RedisClientPort,
   ReplayNonceStore,
+  type ServerOpenApiApp,
 } from "../platform/index.ts";
 
 export type { AuthenticatedClient, AuthVerifier };
@@ -202,17 +206,11 @@ export interface StartServerOptions extends ConvergedBffOptions {
   readonly onServerListening?: (info: { readonly host: string; readonly port: number }) => void;
 }
 
-const AppleIapPayloadSchema = z
-  .object({
-    notification_uuid: z.string().min(1).max(128),
-    original_transaction_id: z.string().min(1).max(128),
-    transaction_id: z.string().min(1).max(128),
-    product_id: z.string().min(1).max(128),
-    notification_type: z.string().min(1).max(64),
-    environment: z.enum(["Sandbox", "Production"]),
-    account_scope_hash: z.string().min(1).max(128).optional(),
-  })
-  .strict();
+declare module "hono" {
+  interface ContextVariableMap {
+    verifiedWebhookTx: VerifiedAppleIapTransaction;
+  }
+}
 
 export function computeClientRequestHmacV3(input: ClientRequestHmacV3Input): string {
   const prefix = `${input.method.toUpperCase()}\n${input.path}\n${input.regionCode}\n${input.timestampSec}\n${input.nonce}\n`;
@@ -269,7 +267,7 @@ export function createHmacAppleIapWebhookHandler(
       if (parsedJson === null) {
         return null;
       }
-      const validated = AppleIapPayloadSchema.safeParse(parsedJson);
+      const validated = AppleIapWebhookRequestSchema.safeParse(parsedJson);
       if (!validated.success) {
         return null;
       }
@@ -473,7 +471,7 @@ function formatSseFrame(eventName: string, payload: Record<string, unknown>): Ui
   return SSE_ENCODER.encode(`event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`);
 }
 
-function serializeErasureReceipt(receipt: ErasureReceipt): Record<string, unknown> {
+function serializeErasureReceipt(receipt: ErasureReceipt): AccountErasureResponse {
   return {
     receipt_id: receipt.receiptId,
     account_scope_hash: receipt.accountScopeHash,
@@ -814,43 +812,12 @@ async function resolveStreamPlanOrReplay(params: {
 
 async function handleStreamOrchestrate(params: {
   readonly c: Context;
+  readonly client: AuthenticatedClient;
+  readonly reqBody: OrchestrateStreamRequest;
   readonly regionCode: RegionCode;
-  readonly authVerifier: AuthVerifier;
   readonly productionPort: ProductionOrchestrationPort;
   readonly streamSession: SlidingWindowStreamSession | undefined;
-  readonly nonceStore: ReplayNonceStore;
-  readonly maxSkewSec: number;
-  readonly nowMs: () => number;
 }): Promise<Response> {
-  const authOutcome = await authenticateSameRegion(
-    params.c,
-    params.authVerifier,
-    params.regionCode,
-  );
-  if ("errorResponse" in authOutcome) {
-    return authOutcome.errorResponse;
-  }
-
-  const rawBody = await params.c.req.text();
-  const hmacError = await verifyRequestHmacV3({
-    c: params.c,
-    deployedRegion: params.regionCode,
-    client: authOutcome.client,
-    rawBody,
-    nonceStore: params.nonceStore,
-    maxSkewSec: params.maxSkewSec,
-    nowMs: params.nowMs,
-  });
-  if (hmacError !== null) {
-    return hmacError;
-  }
-
-  const parsedJson = parseJsonSafely(rawBody);
-  const validated = OrchestrateStreamRequestSchema.safeParse(parsedJson);
-  if (!validated.success) {
-    const issue = validated.error.issues[0]?.message ?? "Invalid stream orchestration payload";
-    return jsonError(params.c, 400, "INVALID_PAYLOAD", issue);
-  }
   if (params.streamSession === undefined) {
     return jsonError(
       params.c,
@@ -860,7 +827,7 @@ async function handleStreamOrchestrate(params: {
     );
   }
 
-  const reqBody = validated.data;
+  const { reqBody, client } = params;
   const ephemeralTaskId =
     reqBody.resume_cursor?.ephemeral_task_id ??
     `tsk_${crypto.randomUUID().replaceAll("-", "").slice(0, 24)}`;
@@ -869,7 +836,7 @@ async function handleStreamOrchestrate(params: {
   const planOutcome = await resolveStreamPlanOrReplay({
     c: params.c,
     regionCode: params.regionCode,
-    client: authOutcome.client,
+    client,
     reqBody,
     ephemeralTaskId,
     productionPort: params.productionPort,
@@ -887,7 +854,7 @@ async function handleStreamOrchestrate(params: {
     return buildBlockedSseResponse({
       ephemeralTaskId,
       reqBody,
-      client: authOutcome.client,
+      client,
       regionCode: params.regionCode,
       plan,
     });
@@ -895,9 +862,9 @@ async function handleStreamOrchestrate(params: {
 
   const generator = params.streamSession.streamWindow({
     ephemeralTaskId,
-    userId: authOutcome.client.userId,
-    accountScopeHash: authOutcome.client.accountScopeHash,
-    billingPeriodKey: authOutcome.client.billingPeriodKey,
+    userId: client.userId,
+    accountScopeHash: client.accountScopeHash,
+    billingPeriodKey: client.billingPeriodKey,
     postId: reqBody.post_id,
     effectiveCacheDomain: reqBody.client_cache_domain,
     detectedSourceLang: plan.detectedSourceLang,
@@ -926,49 +893,46 @@ async function handleStreamOrchestrate(params: {
     linkedAbort,
     ephemeralTaskId,
     reqBody,
-    client: authOutcome.client,
+    client,
     regionCode: params.regionCode,
     plan,
   });
 }
 
-async function handleAppleIapWebhook(
-  c: Context,
+function createAppleIapSignatureMiddleware(
   handler: AppleIapWebhookHandler | undefined,
-): Promise<Response> {
-  if (handler === undefined) {
-    const hasSig =
-      c.req.raw.headers.has("x-apple-jws-signature") ||
-      c.req.raw.headers.has("x-pcr-apple-signature");
-    return jsonError(
-      c,
-      hasSig ? 503 : 401,
-      "AUTH_UNAUTHENTICATED",
-      "Apple IAP webhook verification is not configured",
-    );
-  }
-  const rawBody = await c.req.text();
-  let verified: VerifiedAppleIapTransaction | null = null;
-  try {
-    verified = await handler.verifySignature(rawBody, c.req.raw.headers);
-  } catch {
-    verified = null;
-  }
-  if (verified === null) {
-    return jsonError(
-      c,
-      401,
-      "AUTH_UNAUTHENTICATED",
-      "Apple IAP webhook signature verification failed",
-    );
-  }
-  const grant = await handler.grantIdempotent(verified);
-  return c.json({
-    accepted: grant.accepted,
-    idempotent_replay: grant.idempotentReplay,
-    transaction_id: grant.transactionId,
-    granted_mc: grant.grantedMc,
-  });
+): MiddlewareHandler {
+  return async (c, next) => {
+    if (handler === undefined) {
+      const hasSig =
+        c.req.raw.headers.has("x-apple-jws-signature") ||
+        c.req.raw.headers.has("x-pcr-apple-signature");
+      return jsonError(
+        c,
+        hasSig ? 503 : 401,
+        "AUTH_UNAUTHENTICATED",
+        "Apple IAP webhook verification is not configured",
+      );
+    }
+    const rawBody = await c.req.raw.clone().text();
+    let verified: VerifiedAppleIapTransaction | null = null;
+    try {
+      verified = await handler.verifySignature(rawBody, c.req.raw.headers);
+    } catch {
+      verified = null;
+    }
+    if (verified === null) {
+      return jsonError(
+        c,
+        401,
+        "AUTH_UNAUTHENTICATED",
+        "Apple IAP webhook signature verification failed",
+      );
+    }
+    c.set("verifiedWebhookTx", verified);
+    await next();
+    return undefined;
+  };
 }
 
 function detectAudioContentType(payload: Uint8Array): "audio/wav" | "audio/mp4" {
@@ -987,18 +951,10 @@ function detectAudioContentType(payload: Uint8Array): "audio/wav" | "audio/mp4" 
 
 async function handleStreamAudioFetch(params: {
   readonly c: Context;
-  readonly regionCode: RegionCode;
-  readonly authVerifier: AuthVerifier;
+  readonly client: AuthenticatedClient;
+  readonly cacheKey: string;
   readonly cacheRepo: DualDomainCacheRepository | undefined;
 }): Promise<Response> {
-  const authOutcome = await authenticateSameRegion(
-    params.c,
-    params.authVerifier,
-    params.regionCode,
-  );
-  if ("errorResponse" in authOutcome) {
-    return authOutcome.errorResponse;
-  }
   if (params.cacheRepo === undefined) {
     return jsonError(
       params.c,
@@ -1007,14 +963,14 @@ async function handleStreamAudioFetch(params: {
       "Audio cache repository not configured",
     );
   }
-  const cacheKey = params.c.req.param("cacheKey") ?? "";
+  const cacheKey = params.cacheKey.trim();
   if (!cacheKey) {
     return jsonError(params.c, 404, "RESOURCE_NOT_FOUND", "Audio slice key missing");
   }
   try {
     const cached = await params.cacheRepo.get({
       cacheKey,
-      requesterAccountScopeHash: authOutcome.client.accountScopeHash,
+      requesterAccountScopeHash: params.client.accountScopeHash,
     });
     if (cached === null) {
       return jsonError(params.c, 404, "RESOURCE_NOT_FOUND", "Audio slice not found");
@@ -1067,10 +1023,10 @@ export function createLocalDevBffOptions(
 }
 
 /**
- * Pure production BFF Hono application factory.
+ * Pure production BFF OpenAPIHono application factory (ADR 0010 D-H).
  * Physically registers ZERO /v2/ops/* debug routes regardless of NODE_ENV or env flags.
  */
-export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
+export function createConvergedBffApp(options: ConvergedBffOptions = {}): ServerOpenApiApp {
   const regionCode = resolveRegionCode(options.regionCode);
   const version = options.serviceVersion ?? "1.0.0";
   const authVerifier = options.authVerifier ?? createFailClosedAuthVerifier();
@@ -1081,11 +1037,29 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
   const nonceStore = new ReplayNonceStore(options.redis ?? new InMemoryRedisAdapter({ nowMs }));
   const maxSkewSec = options.hmacClockSkewSec ?? DEFAULT_HMAC_CLOCK_SKEW_SEC;
 
-  const app = new Hono();
+  const verifyHmac = (c: Context, client: AuthenticatedClient, rawBody: string) =>
+    verifyRequestHmacV3({
+      c,
+      deployedRegion: regionCode,
+      client,
+      rawBody,
+      nonceStore,
+      maxSkewSec,
+      nowMs,
+    });
+  const bearerAuth = createBearerAuthMiddleware(authVerifier, regionCode);
+  const bearerAndHmac = createBearerAndHmacMiddleware({
+    authVerifier,
+    deployedRegion: regionCode,
+    verifyHmac,
+  });
 
-  app.onError((_err, c) =>
-    jsonError(c, 503, "SERVER_TTS_UNAVAILABLE_FALLBACK", "Service temporarily unavailable"),
-  );
+  const app = createOpenApiServerApp({
+    validationError: (c, message) => jsonError(c, 400, "INVALID_PAYLOAD", message),
+    httpExceptionError: (c, status, code, message) => jsonError(c, status, code, message),
+    unexpectedError: (c) =>
+      jsonError(c, 503, "SERVER_TTS_UNAVAILABLE_FALLBACK", "Service temporarily unavailable"),
+  });
 
   if (options.readyPromise !== undefined) {
     const readyPromise = options.readyPromise;
@@ -1095,8 +1069,8 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
     });
   }
 
-  app.get(PROBE_ROUTE_BY_ID.healthz.path, (c) =>
-    c.json({
+  app.openapi(createContractRoute(PROBE_ROUTE_BY_ID.healthz), (c) =>
+    jsonContractOk(c, PROBE_ROUTE_BY_ID.healthz, {
       status: "ok",
       service: "pcr-server-bff",
       region_code: regionCode,
@@ -1104,7 +1078,7 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
     }),
   );
 
-  app.get(PROBE_ROUTE_BY_ID.readyz.path, (c) => {
+  app.openapi(createContractRoute(PROBE_ROUTE_BY_ID.readyz), (c) => {
     if (
       isProductionRuntimeEnv(process.env) &&
       collectProductionConfigViolations(options, process.env).length > 0
@@ -1120,7 +1094,7 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
         503,
       );
     }
-    return c.json({
+    return jsonContractOk(c, PROBE_ROUTE_BY_ID.readyz, {
       status: "ready",
       service: "pcr-server-bff",
       region_code: regionCode,
@@ -1131,81 +1105,75 @@ export function createConvergedBffApp(options: ConvergedBffOptions = {}): Hono {
   if (options.clientGateway !== undefined) {
     registerClientGatewayRoutes(app, {
       ...options.clientGateway,
-      verifyHmac: (c, client, rawBody) =>
-        verifyRequestHmacV3({
-          c,
-          deployedRegion: regionCode,
-          client,
-          rawBody,
-          nonceStore,
-          maxSkewSec,
-          nowMs,
-        }),
+      verifyHmac,
     });
   }
 
-  app.get(CLIENT_ROUTE_BY_ID.onboarding_samples.path, async (c) => {
-    const authOutcome = await authenticateSameRegion(c, authVerifier, regionCode);
-    if ("errorResponse" in authOutcome) {
-      return authOutcome.errorResponse;
-    }
-    const payload = OnboardingSamplesResponseSchema.parse({ samples: [...samples] });
-    return c.json(payload);
-  });
-
-  app.delete(CLIENT_ROUTE_BY_ID.account_erasure.path, async (c) => {
-    const authOutcome = await authenticateSameRegion(c, authVerifier, regionCode);
-    if ("errorResponse" in authOutcome) {
-      return authOutcome.errorResponse;
-    }
-    const rawBody = await c.req.text();
-    const hmacError = await verifyRequestHmacV3({
-      c,
-      deployedRegion: regionCode,
-      client: authOutcome.client,
-      rawBody,
-      nonceStore,
-      maxSkewSec,
-      nowMs,
-    });
-    if (hmacError !== null) {
-      return hmacError;
-    }
-    if (options.erasureService === undefined) {
-      return jsonError(c, 503, "RESOURCE_NOT_FOUND", "Account erasure service not configured");
-    }
-    const receipt = await options.erasureService.eraseAccount({
-      userId: authOutcome.client.userId,
-      regionCode,
-      fallbackAccountScopeHash: authOutcome.client.accountScopeHash,
-    });
-    return c.json(serializeErasureReceipt(receipt));
-  });
-
-  app.post(CLIENT_ROUTE_BY_ID.streams_orchestrate.path, (c) =>
-    handleStreamOrchestrate({
-      c,
-      regionCode,
-      authVerifier,
-      productionPort,
-      streamSession: options.streamSession,
-      nonceStore,
-      maxSkewSec,
-      nowMs,
-    }),
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.onboarding_samples, { middleware: [bearerAuth] }),
+    (c) => jsonContractOk(c, CLIENT_ROUTE_BY_ID.onboarding_samples, { samples: [...samples] }),
   );
 
-  app.get(CLIENT_ROUTE_BY_ID.stream_audio_fetch.path, (c) =>
-    handleStreamAudioFetch({
-      c,
-      regionCode,
-      authVerifier,
-      cacheRepo: options.cacheRepo,
-    }),
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.account_erasure, { middleware: [bearerAndHmac] }),
+    async (c) => {
+      if (options.erasureService === undefined) {
+        return jsonError(c, 503, "RESOURCE_NOT_FOUND", "Account erasure service not configured");
+      }
+      const client = c.get("authenticatedClient");
+      const receipt = await options.erasureService.eraseAccount({
+        userId: client.userId,
+        regionCode,
+        fallbackAccountScopeHash: client.accountScopeHash,
+      });
+      return jsonContractOk(
+        c,
+        CLIENT_ROUTE_BY_ID.account_erasure,
+        serializeErasureReceipt(receipt),
+      );
+    },
   );
 
-  app.post(WEBHOOK_ROUTE_BY_ID.apple_iap_webhook.path, (c) =>
-    handleAppleIapWebhook(c, options.appleIapWebhook),
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.streams_orchestrate, { middleware: [bearerAndHmac] }),
+    (c) =>
+      handleStreamOrchestrate({
+        c,
+        client: c.get("authenticatedClient"),
+        reqBody: c.req.valid("json"),
+        regionCode,
+        productionPort,
+        streamSession: options.streamSession,
+      }),
+  );
+
+  app.openapi(
+    createContractRoute(CLIENT_ROUTE_BY_ID.stream_audio_fetch, { middleware: [bearerAuth] }),
+    (c) =>
+      handleStreamAudioFetch({
+        c,
+        client: c.get("authenticatedClient"),
+        cacheKey: c.req.valid("param").cacheKey,
+        cacheRepo: options.cacheRepo,
+      }),
+  );
+
+  const appleSigGuard = createAppleIapSignatureMiddleware(options.appleIapWebhook);
+  app.openapi(
+    createContractRoute(WEBHOOK_ROUTE_BY_ID.apple_iap_webhook, { middleware: [appleSigGuard] }),
+    async (c) => {
+      const handler = options.appleIapWebhook;
+      if (handler === undefined) {
+        return jsonError(c, 503, "AUTH_UNAUTHENTICATED", "Apple IAP webhook not configured");
+      }
+      const grant = await handler.grantIdempotent(c.get("verifiedWebhookTx"));
+      return jsonContractOk(c, WEBHOOK_ROUTE_BY_ID.apple_iap_webhook, {
+        accepted: grant.accepted,
+        idempotent_replay: grant.idempotentReplay,
+        transaction_id: grant.transactionId,
+        granted_mc: grant.grantedMc,
+      });
+    },
   );
 
   return app;

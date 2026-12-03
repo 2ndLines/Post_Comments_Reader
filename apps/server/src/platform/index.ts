@@ -10,6 +10,17 @@ export {
 } from "./config/config-loader.ts";
 export * from "./db/client.ts";
 export {
+  type ContractRouteOptions,
+  createContractRoute,
+  createOpenApiServerApp,
+  formatZodValidationMessage,
+  jsonContractOk,
+  type OpenApiServerAppOptions,
+  type ServerOpenApiApp,
+  type ToOpenApiPath,
+  type TypedContractRouteConfig,
+} from "./http/openapi-router.ts";
+export {
   computeAccountScopeHash,
   DekNotFoundError,
   EnvelopeEncryptionService,

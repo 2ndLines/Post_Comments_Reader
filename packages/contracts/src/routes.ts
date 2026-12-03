@@ -1186,14 +1186,18 @@ export type WebhookRouteId = (typeof WEBHOOK_API_ROUTES)[number]["id"];
 export type ProbeRouteId = (typeof PROBE_ROUTES)[number]["id"];
 export type AdminRouteId = (typeof ADMIN_API_ROUTES)[number]["id"];
 
+export type RouteMapById<TRoute extends ApiRouteSpec> = {
+  readonly [R in TRoute as R["id"]]: R;
+};
+
 function indexRoutesById<TRoute extends ApiRouteSpec>(
   routes: readonly TRoute[],
-): Readonly<Record<TRoute["id"], TRoute>> {
+): RouteMapById<TRoute> {
   const mapped: Record<string, TRoute> = {};
   for (const route of routes) {
     mapped[route.id] = route;
   }
-  return mapped as Readonly<Record<TRoute["id"], TRoute>>;
+  return mapped as unknown as RouteMapById<TRoute>;
 }
 
 export const CLIENT_ROUTE_BY_ID = indexRoutesById(CLIENT_API_ROUTES);

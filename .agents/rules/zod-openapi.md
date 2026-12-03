@@ -27,7 +27,7 @@ description: >-
 | 环节 | 现在 | 目标 |
 | --- | --- | --- |
 | 契约导出 | 已实现：`codegen.ts` 生成 OpenAPI 3.1、JSON Schema、iOS 子集 | — |
-| 服务端注册 | 路径取自注册表常量，`app.get(PATH, handler)` 逐条注册，处理函数内手动 `safeParse`；仓库中还没有 `OpenAPIHono` | 按业务域迁到 `app.openapi(route, handler)`（ADR 0010） |
+| 服务端注册 | `@pcr/server`（`bff`、`client-gateway`、`admin-api`、`admin-ops-routes`）已迁至 `OpenAPIHono` + `app.openapi(createContractRoute(spec), handler)` + `jsonContractOk`；`apps/testbench/runner` 仍为传统注册 | 将 `apps/testbench/runner` 补齐契约 schema 后迁至 `app.openapi(route, handler)`（ADR 0010） |
 | Web 调用 | `apps/admin-web/src/lib/admin-api-client.ts` 手写；**`callRoute` 尚不存在** | 通用 `callRoute` + TanStack Query |
 | iOS 调用 | 19 个接口走生成客户端 | 其余可迁移的接口逐步迁入 |
 | 路由注册表 `ApiRouteSpec` | 有方法、路径、`auth`、`hmacRequired`、请求 / 响应 schema、`responseContentType`、路由专属错误状态 `errorStatuses`；**没有查询参数** | 建模查询参数 |

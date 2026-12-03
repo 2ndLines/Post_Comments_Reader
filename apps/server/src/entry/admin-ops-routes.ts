@@ -1,24 +1,22 @@
 import type { OpsConfig } from "@pcr/config-schema";
 import {
+  ADMIN_ROUTE_BY_ID,
+  type ApiRouteSpec,
   type ConfigCanaryPublishRequest,
-  ConfigCanaryPublishRequestSchema,
   type ConfigReleaseState,
   ConfigReleaseStateSchema,
-  ConfigRollbackRequestSchema,
+  type ConfigRollbackRequest,
   type ErrorCode,
   IncidentSeveritySchema,
   IncidentStatusSchema,
-  PublicCacheDenylistAddRequestSchema,
-  PublicCacheDenylistEntrySchema,
+  type PublicCacheDenylistAddRequest,
   PublicCacheDenylistReasonSchema,
-  RecommendedFeedCurateRequestSchema,
-  RecommendedFeedItemSchema,
+  type RecommendedFeedCurateRequest,
   type RegionCode,
   RegionCodeSchema,
-  RuntimeFlagStateSchema,
-  SetRuntimeFlagRequestSchema,
+  type SetRuntimeFlagRequest,
 } from "@pcr/contracts";
-import type { Context, Hono } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import {
   type AdminAlertNotifier,
@@ -36,10 +34,17 @@ import {
   type RecommendedFeedAdminService,
 } from "../modules/ops-closure/index.ts";
 import { RuntimeFlagError, type RuntimeFlagService } from "../modules/runtime-flags/index.ts";
+import { createContractRoute, jsonContractOk, type ServerOpenApiApp } from "../platform/index.ts";
 
 export interface AuthorizedRouteContext {
   readonly session: AdminSessionRecord;
   readonly financialFieldsVisible: boolean;
+}
+
+declare module "hono" {
+  interface ContextVariableMap {
+    authorizedAdmin: AuthorizedRouteContext;
+  }
 }
 
 export type AuthorizeRouteFn = (
@@ -68,8 +73,22 @@ export interface AdminOpsRouteDeps {
   readonly complaintsService: CnComplianceComplaintsService;
   readonly recommendedFeedService: RecommendedFeedAdminService;
   readonly authorizeRoute: AuthorizeRouteFn;
-  readonly readJsonBody: (c: Context) => Promise<unknown | null>;
   readonly jsonAdminError: JsonAdminErrorFn;
+}
+
+export function createAdminSessionGuard(
+  spec: Pick<ApiRouteSpec, "method" | "path">,
+  authorizeRoute: AuthorizeRouteFn,
+): MiddlewareHandler {
+  return async (c, next) => {
+    const auth = await authorizeRoute(c, spec.method, spec.path);
+    if ("errorResponse" in auth) {
+      return auth.errorResponse;
+    }
+    c.set("authorizedAdmin", auth);
+    await next();
+    return undefined;
+  };
 }
 
 const CreateIncidentRequestSchema = z
@@ -83,6 +102,7 @@ const CreateIncidentRequestSchema = z
     reauth_token_id: z.string().min(4).max(128),
   })
   .strict();
+type CreateIncidentRequest = z.infer<typeof CreateIncidentRequestSchema>;
 
 const TransitionIncidentStatusRequestSchema = z
   .object({
@@ -92,6 +112,7 @@ const TransitionIncidentStatusRequestSchema = z
     reauth_token_id: z.string().min(4).max(128),
   })
   .strict();
+type TransitionIncidentStatusRequest = z.infer<typeof TransitionIncidentStatusRequestSchema>;
 
 const ResolveComplianceComplaintRequestSchema = z
   .object({
@@ -102,6 +123,7 @@ const ResolveComplianceComplaintRequestSchema = z
     reauth_token_id: z.string().min(4).max(128),
   })
   .strict();
+type ResolveComplianceComplaintRequest = z.infer<typeof ResolveComplianceComplaintRequestSchema>;
 
 export function mapOpsRouteError(
   c: Context,
@@ -233,28 +255,12 @@ async function proposeMakerCheckerConfigPublish(params: {
   );
 }
 
-async function handleConfigReleasesList(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "GET", "/v3/admin/config-releases");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  return c.json({
-    region_code: deps.regionCode,
-    current: deps.configReleaseService.getState(),
-    history: deps.configReleaseService.listHistory(),
-  });
-}
-
-async function handleConfigReleasePublish(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "POST", "/v3/admin/config-releases/publish");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const parsed = ConfigCanaryPublishRequestSchema.safeParse(await deps.readJsonBody(c));
-  if (!parsed.success) {
-    return deps.jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid config release publish payload");
-  }
-  const req = parsed.data;
+async function handleConfigReleasePublish(
+  c: Context,
+  deps: AdminOpsRouteDeps,
+  req: ConfigCanaryPublishRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
   const reauthErr = consumeMutationReauth({
     c,
     deps,
@@ -276,22 +282,18 @@ async function handleConfigReleasePublish(c: Context, deps: AdminOpsRouteDeps): 
       actorRole: "owner",
       req,
     });
-    return c.json(state);
+    return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_config_releases_publish, state);
   } catch (err) {
     return mapOpsRouteError(c, deps, err);
   }
 }
 
-async function handleConfigReleaseRollback(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "POST", "/v3/admin/config-releases/rollback");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const parsed = ConfigRollbackRequestSchema.safeParse(await deps.readJsonBody(c));
-  if (!parsed.success) {
-    return deps.jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid config rollback payload");
-  }
-  const req = parsed.data;
+async function handleConfigReleaseRollback(
+  c: Context,
+  deps: AdminOpsRouteDeps,
+  req: ConfigRollbackRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
   const reauthErr = consumeMutationReauth({
     c,
     deps,
@@ -329,35 +331,18 @@ async function handleConfigReleaseRollback(c: Context, deps: AdminOpsRouteDeps):
       summary: `Rolled back config to ${outcome.state.active_config_version} (release ${outcome.state.release_id})`,
       auditId: audit.auditId,
     });
-    return c.json(ConfigReleaseStateSchema.parse(outcome.state));
+    return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_config_releases_rollback, outcome.state);
   } catch (err) {
     return mapOpsRouteError(c, deps, err);
   }
 }
 
-async function handleRuntimeFlagsList(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "GET", "/v3/admin/flags");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  return c.json({
-    region_code: deps.regionCode,
-    flag_max_hours: deps.runtimeFlagService.flagMaxHours,
-    flag_apply_sec: deps.runtimeFlagService.flagApplySec,
-    flags: deps.runtimeFlagService.listFlags(),
-  });
-}
-
-async function handleRuntimeFlagSet(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "POST", "/v3/admin/flags/set");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const parsed = SetRuntimeFlagRequestSchema.safeParse(await deps.readJsonBody(c));
-  if (!parsed.success) {
-    return deps.jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid runtime flag payload");
-  }
-  const req = parsed.data;
+async function handleRuntimeFlagSet(
+  c: Context,
+  deps: AdminOpsRouteDeps,
+  req: SetRuntimeFlagRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
   const reauthErr = consumeMutationReauth({
     c,
     deps,
@@ -402,33 +387,18 @@ async function handleRuntimeFlagSet(c: Context, deps: AdminOpsRouteDeps): Promis
       summary: `Runtime flag ${state.flag_key}=${String(state.enabled)} applied to ${state.applied_instance_count} instance(s)`,
       auditId: audit.auditId,
     });
-    return c.json(RuntimeFlagStateSchema.parse(state));
+    return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_flags_set, state);
   } catch (err) {
     return mapOpsRouteError(c, deps, err);
   }
 }
 
-async function handleIncidentsList(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "GET", "/v3/admin/incidents");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  return c.json({
-    region_code: deps.regionCode,
-    incidents: deps.incidentService.listIncidents(),
-  });
-}
-
-async function handleIncidentCreate(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "POST", "/v3/admin/incidents");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const parsed = CreateIncidentRequestSchema.safeParse(await deps.readJsonBody(c));
-  if (!parsed.success) {
-    return deps.jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid create incident payload");
-  }
-  const req = parsed.data;
+async function handleIncidentCreate(
+  c: Context,
+  deps: AdminOpsRouteDeps,
+  req: CreateIncidentRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
   const reauthErr = consumeMutationReauth({
     c,
     deps,
@@ -477,20 +447,14 @@ async function handleIncidentCreate(c: Context, deps: AdminOpsRouteDeps): Promis
 async function handleIncidentStatusTransition(
   c: Context,
   deps: AdminOpsRouteDeps,
+  rawIncidentId: string,
+  req: TransitionIncidentStatusRequest,
 ): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "POST", "/v3/admin/incidents/:incidentId/status");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const incidentId = c.req.param("incidentId")?.trim() ?? "";
+  const auth = c.get("authorizedAdmin");
+  const incidentId = rawIncidentId.trim();
   if (incidentId.length === 0) {
     return deps.jsonAdminError(c, 400, "INVALID_PAYLOAD", "Missing incidentId path parameter");
   }
-  const parsed = TransitionIncidentStatusRequestSchema.safeParse(await deps.readJsonBody(c));
-  if (!parsed.success) {
-    return deps.jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid incident status payload");
-  }
-  const req = parsed.data;
   if (req.region_code !== deps.regionCode) {
     return deps.jsonAdminError(c, 403, "ADMIN_REGION_MISMATCH", "Incident region mismatch");
   }
@@ -534,28 +498,12 @@ async function handleIncidentStatusTransition(
   }
 }
 
-async function handleCacheDenylistList(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "GET", "/v3/admin/cache-denylist");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  return c.json({
-    region_code: deps.regionCode,
-    purge_max_sec: deps.publicCacheDenylistService.purgeMaxSec,
-    entries: deps.publicCacheDenylistService.listEntries(),
-  });
-}
-
-async function handleCacheDenylistAdd(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "POST", "/v3/admin/cache-denylist");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const parsed = PublicCacheDenylistAddRequestSchema.safeParse(await deps.readJsonBody(c));
-  if (!parsed.success) {
-    return deps.jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid cache denylist payload");
-  }
-  const req = parsed.data;
+async function handleCacheDenylistAdd(
+  c: Context,
+  deps: AdminOpsRouteDeps,
+  req: PublicCacheDenylistAddRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
   const reauthErr = consumeMutationReauth({
     c,
     deps,
@@ -594,7 +542,7 @@ async function handleCacheDenylistAdd(c: Context, deps: AdminOpsRouteDeps): Prom
       summary: `Public cache denylisted ${outcome.entry.content_sha256.slice(0, 12)} (${outcome.entry.reason_code})`,
       auditId: audit.auditId,
     });
-    return c.json(PublicCacheDenylistEntrySchema.parse(outcome.entry));
+    return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_cache_denylist_add, outcome.entry);
   } catch (err) {
     return mapOpsRouteError(c, deps, err);
   }
@@ -603,24 +551,14 @@ async function handleCacheDenylistAdd(c: Context, deps: AdminOpsRouteDeps): Prom
 async function handleComplianceComplaintResolve(
   c: Context,
   deps: AdminOpsRouteDeps,
+  rawComplaintId: string,
+  req: ResolveComplianceComplaintRequest,
 ): Promise<Response> {
-  const auth = await deps.authorizeRoute(
-    c,
-    "POST",
-    "/v3/admin/compliance/complaints/:complaintId/resolve",
-  );
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const complaintId = c.req.param("complaintId")?.trim() ?? "";
+  const auth = c.get("authorizedAdmin");
+  const complaintId = rawComplaintId.trim();
   if (complaintId.length === 0) {
     return deps.jsonAdminError(c, 400, "INVALID_PAYLOAD", "Missing complaintId path parameter");
   }
-  const parsed = ResolveComplianceComplaintRequestSchema.safeParse(await deps.readJsonBody(c));
-  if (!parsed.success) {
-    return deps.jsonAdminError(c, 400, "INVALID_PAYLOAD", "Invalid complaint resolve payload");
-  }
-  const req = parsed.data;
   if (req.region_code !== deps.regionCode) {
     return deps.jsonAdminError(c, 403, "ADMIN_REGION_MISMATCH", "Compliance region mismatch");
   }
@@ -672,32 +610,12 @@ async function handleComplianceComplaintResolve(
   }
 }
 
-async function handleRecommendedFeedList(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "GET", "/v3/admin/recommended-feed");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  return c.json({
-    region_code: deps.regionCode,
-    items: deps.recommendedFeedService.listItems(),
-  });
-}
-
-async function handleRecommendedFeedCurate(c: Context, deps: AdminOpsRouteDeps): Promise<Response> {
-  const auth = await deps.authorizeRoute(c, "POST", "/v3/admin/recommended-feed/curate");
-  if ("errorResponse" in auth) {
-    return auth.errorResponse;
-  }
-  const parsed = RecommendedFeedCurateRequestSchema.safeParse(await deps.readJsonBody(c));
-  if (!parsed.success) {
-    return deps.jsonAdminError(
-      c,
-      400,
-      "INVALID_PAYLOAD",
-      "Invalid recommended feed curation payload",
-    );
-  }
-  const req = parsed.data;
+async function handleRecommendedFeedCurate(
+  c: Context,
+  deps: AdminOpsRouteDeps,
+  req: RecommendedFeedCurateRequest,
+): Promise<Response> {
+  const auth = c.get("authorizedAdmin");
   const reauthErr = consumeMutationReauth({
     c,
     deps,
@@ -732,28 +650,141 @@ async function handleRecommendedFeedCurate(c: Context, deps: AdminOpsRouteDeps):
       summary: `Curated public recommended-feed item ${item.post_id} (published=${String(item.published)})`,
       auditId: audit.auditId,
     });
-    return c.json(RecommendedFeedItemSchema.parse(item));
+    return jsonContractOk(c, ADMIN_ROUTE_BY_ID.admin_recommended_feed_curate, item);
   } catch (err) {
     return mapOpsRouteError(c, deps, err);
   }
 }
 
-export function registerAdminOpsClosureRoutes(app: Hono, deps: AdminOpsRouteDeps): void {
-  app.get("/v3/admin/config-releases", (c) => handleConfigReleasesList(c, deps));
-  app.post("/v3/admin/config-releases/publish", (c) => handleConfigReleasePublish(c, deps));
-  app.post("/v3/admin/config-releases/rollback", (c) => handleConfigReleaseRollback(c, deps));
-  app.get("/v3/admin/flags", (c) => handleRuntimeFlagsList(c, deps));
-  app.post("/v3/admin/flags/set", (c) => handleRuntimeFlagSet(c, deps));
-  app.get("/v3/admin/incidents", (c) => handleIncidentsList(c, deps));
-  app.post("/v3/admin/incidents", (c) => handleIncidentCreate(c, deps));
-  app.post("/v3/admin/incidents/:incidentId/status", (c) =>
-    handleIncidentStatusTransition(c, deps),
+export function registerAdminOpsClosureRoutes(
+  app: ServerOpenApiApp,
+  deps: AdminOpsRouteDeps,
+): void {
+  const guard = (spec: Pick<ApiRouteSpec, "method" | "path">) =>
+    createAdminSessionGuard(spec, deps.authorizeRoute);
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_config_releases_list, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_config_releases_list)],
+    }),
+    (c) =>
+      c.json({
+        region_code: deps.regionCode,
+        current: deps.configReleaseService.getState(),
+        history: deps.configReleaseService.listHistory(),
+      }),
   );
-  app.get("/v3/admin/cache-denylist", (c) => handleCacheDenylistList(c, deps));
-  app.post("/v3/admin/cache-denylist", (c) => handleCacheDenylistAdd(c, deps));
-  app.post("/v3/admin/compliance/complaints/:complaintId/resolve", (c) =>
-    handleComplianceComplaintResolve(c, deps),
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_config_releases_publish, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_config_releases_publish)],
+    }),
+    (c) => handleConfigReleasePublish(c, deps, c.req.valid("json")),
   );
-  app.get("/v3/admin/recommended-feed", (c) => handleRecommendedFeedList(c, deps));
-  app.post("/v3/admin/recommended-feed/curate", (c) => handleRecommendedFeedCurate(c, deps));
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_config_releases_rollback, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_config_releases_rollback)],
+    }),
+    (c) => handleConfigReleaseRollback(c, deps, c.req.valid("json")),
+  );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_flags_list, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_flags_list)],
+    }),
+    (c) =>
+      c.json({
+        region_code: deps.regionCode,
+        flag_max_hours: deps.runtimeFlagService.flagMaxHours,
+        flag_apply_sec: deps.runtimeFlagService.flagApplySec,
+        flags: deps.runtimeFlagService.listFlags(),
+      }),
+  );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_flags_set, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_flags_set)],
+    }),
+    (c) => handleRuntimeFlagSet(c, deps, c.req.valid("json")),
+  );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_incidents_list, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_incidents_list)],
+    }),
+    (c) =>
+      c.json({
+        region_code: deps.regionCode,
+        incidents: deps.incidentService.listIncidents(),
+      }),
+  );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_incidents_create, {
+      requestSchemaOverride: CreateIncidentRequestSchema,
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_incidents_create)],
+    }),
+    (c) => handleIncidentCreate(c, deps, c.req.valid("json")),
+  );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_incident_status_transition, {
+      requestSchemaOverride: TransitionIncidentStatusRequestSchema,
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_incident_status_transition)],
+    }),
+    (c) =>
+      handleIncidentStatusTransition(c, deps, c.req.valid("param").incidentId, c.req.valid("json")),
+  );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_cache_denylist_list, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_cache_denylist_list)],
+    }),
+    (c) =>
+      c.json({
+        region_code: deps.regionCode,
+        purge_max_sec: deps.publicCacheDenylistService.purgeMaxSec,
+        entries: deps.publicCacheDenylistService.listEntries(),
+      }),
+  );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_cache_denylist_add, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_cache_denylist_add)],
+    }),
+    (c) => handleCacheDenylistAdd(c, deps, c.req.valid("json")),
+  );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_compliance_complaint_resolve, {
+      requestSchemaOverride: ResolveComplianceComplaintRequestSchema,
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_compliance_complaint_resolve)],
+    }),
+    (c) =>
+      handleComplianceComplaintResolve(
+        c,
+        deps,
+        c.req.valid("param").complaintId,
+        c.req.valid("json"),
+      ),
+  );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_recommended_feed_list, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_recommended_feed_list)],
+    }),
+    (c) =>
+      c.json({
+        region_code: deps.regionCode,
+        items: deps.recommendedFeedService.listItems(),
+      }),
+  );
+
+  app.openapi(
+    createContractRoute(ADMIN_ROUTE_BY_ID.admin_recommended_feed_curate, {
+      middleware: [guard(ADMIN_ROUTE_BY_ID.admin_recommended_feed_curate)],
+    }),
+    (c) => handleRecommendedFeedCurate(c, deps, c.req.valid("json")),
+  );
 }

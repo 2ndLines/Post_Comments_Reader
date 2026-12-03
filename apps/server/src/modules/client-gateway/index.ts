@@ -40,6 +40,9 @@ export {
 export {
   authenticateSameRegion,
   type ClientGatewayRouteDeps,
+  createBearerAndHmacMiddleware,
+  createBearerAuthMiddleware,
+  createHeaderRegionGuardMiddleware,
   extractBearerToken,
   jsonGatewayError,
   registerClientGatewayRoutes,
