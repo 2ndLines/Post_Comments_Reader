@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct AudioEngineEdgeCaseTests {
   @Test func `Runtime config parses contract JSON values accurately`() throws {

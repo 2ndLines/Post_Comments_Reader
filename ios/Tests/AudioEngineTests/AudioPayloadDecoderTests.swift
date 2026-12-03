@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct AudioPayloadDecoderTests {
   @Test func `OrchestrateRequestWire encodes explicit JSON null for nullable contract fields`()

@@ -10,47 +10,59 @@
  *
  * Exit 0 when every check passes, 1 otherwise. Each error line starts with a stable code.
  */
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const LAYERS = [
-  'intent',
-  'knowledge',
-  'orchestration',
-  'boundaries',
-  'environment',
-  'verification',
-  'release',
-  'learning',
-  'governance'
+  "intent",
+  "knowledge",
+  "orchestration",
+  "boundaries",
+  "environment",
+  "verification",
+  "release",
+  "learning",
+  "governance",
 ];
-const TYPES = ['doc', 'rule', 'contract', 'fixture', 'test', 'script', 'gate', 'hook', 'config', 'agent', 'ledger'];
-const STATUSES = ['active', 'missing', 'stale', 'unreconciled', 'retired'];
-const OWNERS = ['human', 'agent'];
-const EVIDENCE = ['verified', 'inferred'];
-const ASSESSMENTS = ['effective', 'costly', 'unproven', 'harmful'];
+const TYPES = [
+  "doc",
+  "rule",
+  "contract",
+  "fixture",
+  "test",
+  "script",
+  "gate",
+  "hook",
+  "config",
+  "agent",
+  "ledger",
+];
+const STATUSES = ["active", "missing", "stale", "unreconciled", "retired"];
+const OWNERS = ["human", "agent"];
+const EVIDENCE = ["verified", "inferred"];
+const ASSESSMENTS = ["effective", "costly", "unproven", "harmful"];
 const REQUIRED_FIELDS = [
-  'id',
-  'layer',
-  'type',
-  'paths',
-  'purpose',
-  'failures',
-  'owner',
-  'enforceable',
-  'self_test',
-  'evidence',
-  'status',
-  'review_after',
-  'assessment',
-  'assessment_evidence'
+  "id",
+  "layer",
+  "type",
+  "paths",
+  "purpose",
+  "failures",
+  "owner",
+  "enforceable",
+  "self_test",
+  "evidence",
+  "status",
+  "review_after",
+  "assessment",
+  "assessment_evidence",
 ];
-const REQUIRED_SECTIONS = ['目的', '应对的失败', '资产', '缺口', '归属与变更'];
+const REQUIRED_SECTIONS = ["目的", "应对的失败", "资产", "缺口", "归属与变更"];
 const MAX_DOC_LINES = 200;
 const FAILURE_ID = /^F(?:[1-9]|1[0-4])$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ID_REF = new RegExp(`\`((?:${LAYERS.join('|')})\\.[a-z0-9-]+)\``, 'g');
+const ID_REF = new RegExp(`\`((?:${LAYERS.join("|")})\\.[a-z0-9-]+)\``, "g");
 
 function readArg(argv, flag) {
   const idx = argv.indexOf(flag);
@@ -63,26 +75,28 @@ function todayIso() {
 
 function checkEnum(asset, field, allowed, errors) {
   if (!allowed.includes(asset[field])) {
-    errors.push(`HARNESS_ENUM_INVALID ${asset.id}: ${field}="${asset[field]}" not in [${allowed.join(', ')}]`);
+    errors.push(
+      `HARNESS_ENUM_INVALID ${asset.id}: ${field}="${asset[field]}" not in [${allowed.join(", ")}]`,
+    );
   }
 }
 
 function checkFields(asset, errors) {
   const missing = REQUIRED_FIELDS.filter((field) => !(field in asset));
   for (const field of missing) {
-    errors.push(`HARNESS_FIELD_MISSING ${asset.id ?? '<no id>'}: ${field}`);
+    errors.push(`HARNESS_FIELD_MISSING ${asset.id ?? "<no id>"}: ${field}`);
   }
   if (missing.length > 0) return false;
-  checkEnum(asset, 'layer', LAYERS, errors);
-  checkEnum(asset, 'type', TYPES, errors);
-  checkEnum(asset, 'status', STATUSES, errors);
-  checkEnum(asset, 'owner', OWNERS, errors);
-  checkEnum(asset, 'evidence', EVIDENCE, errors);
-  checkEnum(asset, 'assessment', ASSESSMENTS, errors);
-  if (typeof asset.enforceable !== 'boolean') {
+  checkEnum(asset, "layer", LAYERS, errors);
+  checkEnum(asset, "type", TYPES, errors);
+  checkEnum(asset, "status", STATUSES, errors);
+  checkEnum(asset, "owner", OWNERS, errors);
+  checkEnum(asset, "evidence", EVIDENCE, errors);
+  checkEnum(asset, "assessment", ASSESSMENTS, errors);
+  if (typeof asset.enforceable !== "boolean") {
     errors.push(`HARNESS_ENUM_INVALID ${asset.id}: enforceable must be boolean`);
   }
-  if (typeof asset.assessment_evidence !== 'string' || asset.assessment_evidence.trim() === '') {
+  if (typeof asset.assessment_evidence !== "string" || asset.assessment_evidence.trim() === "") {
     errors.push(`HARNESS_ASSESSMENT_EVIDENCE_MISSING ${asset.id}`);
   }
   return true;
@@ -106,17 +120,19 @@ function checkFailures(asset, errors) {
 
 function checkPaths(asset, root, errors) {
   const paths = Array.isArray(asset.paths) ? asset.paths : [];
-  const needsPaths = asset.status !== 'missing' && asset.status !== 'retired';
-  if (needsPaths && paths.length === 0) errors.push(`HARNESS_PATH_MISSING ${asset.id}: no paths for status ${asset.status}`);
+  const needsPaths = asset.status !== "missing" && asset.status !== "retired";
+  if (needsPaths && paths.length === 0)
+    errors.push(`HARNESS_PATH_MISSING ${asset.id}: no paths for status ${asset.status}`);
   if (!needsPaths) return;
   for (const rel of paths) {
-    if (!fs.existsSync(path.join(root, rel))) errors.push(`HARNESS_PATH_MISSING ${asset.id}: ${rel}`);
+    if (!fs.existsSync(path.join(root, rel)))
+      errors.push(`HARNESS_PATH_MISSING ${asset.id}: ${rel}`);
   }
 }
 
 function checkSelfTest(asset, root, errors) {
   if (asset.self_test === null) return;
-  if (typeof asset.self_test !== 'string' || !fs.existsSync(path.join(root, asset.self_test))) {
+  if (typeof asset.self_test !== "string" || !fs.existsSync(path.join(root, asset.self_test))) {
     errors.push(`HARNESS_SELF_TEST_MISSING ${asset.id}: ${String(asset.self_test)}`);
   }
 }
@@ -126,8 +142,10 @@ function checkReview(asset, today, errors) {
     errors.push(`HARNESS_DATE_INVALID ${asset.id}: review_after="${asset.review_after}"`);
     return;
   }
-  if (today !== null && asset.status !== 'retired' && asset.review_after < today) {
-    errors.push(`HARNESS_REVIEW_EXPIRED ${asset.id}: review_after ${asset.review_after} < ${today}`);
+  if (today !== null && asset.status !== "retired" && asset.review_after < today) {
+    errors.push(
+      `HARNESS_REVIEW_EXPIRED ${asset.id}: review_after ${asset.review_after} < ${today}`,
+    );
   }
 }
 
@@ -146,23 +164,29 @@ export function checkAssets(assets, root, today) {
 }
 
 function listDocs(docsDir) {
-  const top = fs.readdirSync(docsDir).filter((name) => name.endsWith('.md'));
+  const top = fs.readdirSync(docsDir).filter((name) => name.endsWith(".md"));
   const docs = top.map((name) => path.join(docsDir, name));
-  const layersDir = path.join(docsDir, 'layers');
+  const layersDir = path.join(docsDir, "layers");
   if (!fs.existsSync(layersDir)) return docs;
-  const layerDocs = fs.readdirSync(layersDir).filter((name) => name.endsWith('.md'));
+  const layerDocs = fs.readdirSync(layersDir).filter((name) => name.endsWith(".md"));
   return docs.concat(layerDocs.map((name) => path.join(layersDir, name)));
 }
 
 function checkDoc(file, root, ids, errors) {
-  const text = fs.readFileSync(file, 'utf8');
+  const text = fs.readFileSync(file, "utf8");
   const rel = path.relative(root, file);
-  const headings = new Set(text.split('\n').filter((line) => line.startsWith('## ')).map((line) => line.slice(3).trim()));
+  const headings = new Set(
+    text
+      .split("\n")
+      .filter((line) => line.startsWith("## "))
+      .map((line) => line.slice(3).trim()),
+  );
   for (const section of REQUIRED_SECTIONS) {
     if (!headings.has(section)) errors.push(`HARNESS_DOC_SECTION_MISSING ${rel}: ## ${section}`);
   }
-  const lines = text.split('\n').length;
-  if (lines > MAX_DOC_LINES) errors.push(`HARNESS_DOC_TOO_LONG ${rel}: ${lines} > ${MAX_DOC_LINES} lines`);
+  const lines = text.split("\n").length;
+  if (lines > MAX_DOC_LINES)
+    errors.push(`HARNESS_DOC_TOO_LONG ${rel}: ${lines} > ${MAX_DOC_LINES} lines`);
   const referenced = new Set();
   for (const match of text.matchAll(ID_REF)) {
     referenced.add(match[1]);
@@ -177,11 +201,11 @@ export function checkDocs(docsDir, root, assets) {
   const documented = new Set();
   for (const file of listDocs(docsDir)) {
     const referenced = checkDoc(file, root, ids, errors);
-    const isLayerDoc = path.basename(path.dirname(file)) === 'layers';
+    const isLayerDoc = path.basename(path.dirname(file)) === "layers";
     if (isLayerDoc) for (const id of referenced) documented.add(id);
   }
   for (const asset of assets) {
-    if (asset.status !== 'retired' && !documented.has(asset.id)) {
+    if (asset.status !== "retired" && !documented.has(asset.id)) {
       errors.push(`HARNESS_ASSET_UNDOCUMENTED ${asset.id}: not listed in any layers/*.md`);
     }
   }
@@ -189,7 +213,7 @@ export function checkDocs(docsDir, root, assets) {
 }
 
 function checkMethodDoc(file, root, errors) {
-  const text = fs.readFileSync(file, 'utf8');
+  const text = fs.readFileSync(file, "utf8");
   const rel = path.relative(root, file);
   if (!/^---\n(?:[\s\S]*?\n)?paths:\n[\s\S]*?\n---\n/.test(text)) {
     errors.push(`HARNESS_METHOD_FRONTMATTER_MISSING ${rel}: needs "paths" front matter`);
@@ -199,25 +223,27 @@ function checkMethodDoc(file, root, errors) {
     errors.push(`HARNESS_METHOD_PROJECT_REF ${rel}: method docs must not cite project asset ${id}`);
   }
   for (const error of sink) {
-    if (!error.startsWith('HARNESS_DOC_UNKNOWN_ID')) errors.push(error);
+    if (!error.startsWith("HARNESS_DOC_UNKNOWN_ID")) errors.push(error);
   }
 }
 
 export function checkMethodDocs(methodDir, root) {
   const errors = [];
-  if (!fs.existsSync(methodDir)) return [`HARNESS_METHOD_MISSING ${path.relative(root, methodDir)}`];
-  for (const name of fs.readdirSync(methodDir).filter((n) => n.endsWith('.md'))) {
+  if (!fs.existsSync(methodDir))
+    return [`HARNESS_METHOD_MISSING ${path.relative(root, methodDir)}`];
+  for (const name of fs.readdirSync(methodDir).filter((n) => n.endsWith(".md"))) {
     checkMethodDoc(path.join(methodDir, name), root, errors);
   }
   return errors;
 }
 
 export function verifyHarness({ root, today }) {
-  const docsDir = path.join(root, '.agents/harness');
-  const methodDir = path.join(root, '.claude/rules/harness');
-  const inventoryPath = path.join(docsDir, 'inventory.json');
-  if (!fs.existsSync(inventoryPath)) return { errors: [`HARNESS_INVENTORY_MISSING ${inventoryPath}`], assets: [] };
-  const parsed = JSON.parse(fs.readFileSync(inventoryPath, 'utf8'));
+  const docsDir = path.join(root, ".agents/harness");
+  const methodDir = path.join(root, ".claude/rules/harness");
+  const inventoryPath = path.join(docsDir, "inventory.json");
+  if (!fs.existsSync(inventoryPath))
+    return { errors: [`HARNESS_INVENTORY_MISSING ${inventoryPath}`], assets: [] };
+  const parsed = JSON.parse(fs.readFileSync(inventoryPath, "utf8"));
   const assets = Array.isArray(parsed.assets) ? parsed.assets : [];
   const errors = checkAssets(assets, root, today)
     .concat(checkDocs(docsDir, root, assets))
@@ -229,17 +255,19 @@ function summarize(assets) {
   const count = (predicate) => assets.filter(predicate).length;
   return [
     `assets=${assets.length}`,
-    `missing=${count((a) => a.status === 'missing')}`,
-    `inferred=${count((a) => a.evidence === 'inferred')}`,
-    `enforceable_without_self_test=${count((a) => a.enforceable && a.self_test === null && a.status === 'active')}`
-  ].join(' ');
+    `missing=${count((a) => a.status === "missing")}`,
+    `inferred=${count((a) => a.evidence === "inferred")}`,
+    `enforceable_without_self_test=${count((a) => a.enforceable && a.self_test === null && a.status === "active")}`,
+  ].join(" ");
 }
 
 function main() {
-  const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const root = path.resolve(readArg(process.argv, '--root') ?? defaultRoot);
+  const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const root = path.resolve(readArg(process.argv, "--root") ?? defaultRoot);
   // --skip-review-dates: commit-time structural check only; overdue reviews are reported nightly.
-  const today = process.argv.includes('--skip-review-dates') ? null : (readArg(process.argv, '--today') ?? todayIso());
+  const today = process.argv.includes("--skip-review-dates")
+    ? null
+    : (readArg(process.argv, "--today") ?? todayIso());
   const { errors, assets } = verifyHarness({ root, today });
   for (const error of errors) console.error(error);
   if (errors.length > 0) {

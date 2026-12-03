@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private actor DynamicTestKeyProvider: HmacSigningKeyProviding {
   private var key: String

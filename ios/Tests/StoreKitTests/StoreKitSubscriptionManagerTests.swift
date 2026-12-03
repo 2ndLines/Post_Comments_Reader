@@ -3,7 +3,7 @@ import StoreKit
 import StoreKitTest
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// Exercises the real `SystemStoreKitSubscriptionManager` against a local StoreKit Test
 /// session (Config/PCRProducts.storekit). No App Store account or network is involved.

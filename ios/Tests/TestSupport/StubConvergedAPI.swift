@@ -4,7 +4,7 @@ import SharedKit
 import Synchronization
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// A generated operation as the stub sees it (`Operations.X` already has `id`, `Input`, `Output`).
 protocol StubbableOperation {

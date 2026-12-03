@@ -12,11 +12,14 @@
     "boundaries": "turbo boundaries",
     "lint": "turbo run lint",
     "lint:affected": "turbo run lint --affected",
+    "lint:scripts": "node scripts/lint-scripts.mjs",
     "lint:staged": "biome check --staged --md-formatter-enabled=false --yaml-formatter-enabled=false --no-errors-on-unmatched",
     "typecheck": "turbo run typecheck",
     "typecheck:affected": "turbo run typecheck --affected",
     "test": "turbo run test",
     "test:affected": "turbo run test --affected",
+    "test:projects": "vitest run",
+    "test:watch": "vitest",
     "test:int": "turbo run test:int",
     "build": "turbo run build",
     "build:affected": "turbo run build --affected",
@@ -25,12 +28,18 @@
     "contracts:watch": "pnpm --filter @pcr/contracts run watch",
     "contracts:check": "pnpm --filter @pcr/contracts run check",
     "testbench": "pnpm --filter @pcr/testbench-runner",
-    "verify": "turbo boundaries && turbo run //#contracts:check lint typecheck test build",
-    "verify:affected": "turbo boundaries && turbo run //#contracts:check lint typecheck test build --affected"
+    "task": "node --no-warnings scripts/unattended.mjs task",
+    "unattended": "node --no-warnings scripts/unattended.mjs",
+    "verify": "turbo boundaries && turbo run //#contracts:check //#lint:scripts lint typecheck test build",
+    "verify:affected": "turbo boundaries && turbo run //#contracts:check //#lint:scripts lint typecheck test build --affected"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
+    "@types/node": "catalog:",
+    "@vitest/coverage-v8": "catalog:",
+    "jsdom": "catalog:",
     "turbo": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

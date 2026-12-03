@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct OfflineFallbackRemoteAndPrivacyTests {
   @Test func `Quota exhausted handover finishes current segment and reads remaining offline`()

@@ -5,7 +5,7 @@ import SharedKit
 import Testing
 import os
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private final class LockedEpochClock: Sendable {
   private let lock: OSAllocatedUnfairLock<Int64>

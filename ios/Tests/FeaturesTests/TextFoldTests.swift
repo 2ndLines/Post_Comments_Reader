@@ -1,6 +1,6 @@
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct TextFoldTests {
   @Test func `Text at the limit is shown whole`() {

@@ -59,6 +59,10 @@
       ],
       "outputs": []
     },
+    "//#lint:scripts": {
+      "inputs": ["scripts/**/*.mjs", "scripts/**/*.js", "scripts/**/*.ts", "biome.json"],
+      "outputs": []
+    },
     "build": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "!**/README.md", "!**/AGENTS.md"],

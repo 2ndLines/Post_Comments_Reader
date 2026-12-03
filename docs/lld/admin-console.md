@@ -557,7 +557,7 @@ flowchart LR
 
 ### 5.2 上线与合入硬门禁清单
 
-* **静态契约与红线门禁（`make check-contracts && make lint-redlines`）**：验证契约 Schema 合法性、DDL 零明文敏感列与防删改触发器、OpenAPI 零自由文本 Prompt、以及全量源码零违规词汇。
+* **静态契约与红线门禁（`make lint-redlines`）**：验证契约 Schema 合法性、DDL 零明文敏感列与防删改触发器、OpenAPI 零自由文本 Prompt、以及全量源码零违规词汇。
 * **安全与治理不变量自动化测试**：
   * 跨区请求（持 `CN-Region` 凭据请求 `Global-Region`）拦截率 `100%`；
   * 未登记路由启动即阻断、`owner` 未持 `compliance` 角色读取国内机审记录拦截率 `100%`、技术角色财务金额掩码率 `100%`；

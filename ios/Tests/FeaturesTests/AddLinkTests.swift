@@ -3,7 +3,7 @@ import SharedKit
 import Testing
 import os
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private final class SpyClipboard: ClipboardReading, Sendable {
   private let reads = OSAllocatedUnfairLockBox()

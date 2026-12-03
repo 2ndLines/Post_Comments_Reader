@@ -2,7 +2,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// Drives the generated OpenAPI client (D-I) with the server-generated shared fixtures in
 /// `packages/contracts/fixtures/` (bundled as test resources), so a contract change that the

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import Translation
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private actor FakePackStatusProvider: LanguagePackStatusProviding {
   private var statuses: [String: LanguagePackStatus]

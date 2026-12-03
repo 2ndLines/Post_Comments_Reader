@@ -1,6 +1,6 @@
 ---
 name: unattended-tasks
-description: Split a locked SPEC or maintenance request into atomic, validated unattended task cards (`.scratch/tasks/pending/{task_id}.json`) via `make task-create`.
+description: Split a locked SPEC or maintenance request into atomic, validated unattended task cards (`.scratch/tasks/pending/{task_id}.json`) via `pnpm task create`.
 disable-model-invocation: true
 ---
 
@@ -28,7 +28,7 @@ ambiguity or violating repository boundaries.
   floors, and put only behavior-specific Acceptance Criteria (`AC-*`) in the task SPEC
   and card.
 - **Keep `main` clean**: Store task cards exclusively under `.scratch/tasks/pending/`
-  (git-ignored) via `make task-create` or `scripts/unattended.mjs`. Writing untracked cards
+  (git-ignored) via `pnpm task create` or `scripts/unattended.mjs`. Writing untracked cards
   into tracked directories triggers `DEFERRED_MAIN_WORKTREE_DIRTY` during auto-merge.
 - **Prevent wasted headless tokens**: Always wire `depends_on` when a downstream card
   relies on an upstream card (especially `MEDIUM`/`CRITICAL` cards that land in `review/`
@@ -108,39 +108,39 @@ review tiers:
 Create each card through the repository CLI so schema validation runs before writing:
 
 ```bash
-make task-create \
-  ID=<kebab-case-id> \
-  TYPE=<maintenance|locked_feature> \
-  PRIORITY=<int> \
-  GOAL="<concrete verifiable outcome>" \
-  PATHS="<comma-separated repo-relative paths>" \
-  CMD="<cmd1>;;<cmd2>" \
-  DEPENDS="<comma-separated upstream task_ids>" \
-  CONTRACTS="<comma-separated existing spec/ADR paths>" \
-  SKILLS="<optional comma-separated skill short names>" \
-  AC="AC-1:<falsifiable check>;AC-2:<falsifiable check>" \
-  MAX_MIN=<minutes> \
-  MAX_FILES=<non-test-file-cap>
+pnpm task create \
+  --id <kebab-case-id> \
+  --type <maintenance|locked_feature> \
+  --priority <int> \
+  --goal "<concrete verifiable outcome>" \
+  --paths "<comma-separated repo-relative paths>" \
+  --cmd "<cmd1>;;<cmd2>" \
+  --depends-on "<comma-separated upstream task_ids>" \
+  --contracts "<comma-separated existing spec/ADR paths>" \
+  --skills "<optional comma-separated skill short names>" \
+  --ac "AC-1:<falsifiable check>;AC-2:<falsifiable check>" \
+  --max-min <minutes> \
+  --max-files <non-test-file-cap>
 ```
 
 Tips:
 - Separate multiple acceptance commands with double semicolons `;;` (single commands may
   contain `&&`).
-- Wrap `CMD` or `GOAL` in single quotes `'...'` if they contain `$` or double quotes.
-- Always include `.agents/specs/DEFINITION_OF_DONE.md` in `CONTRACTS` for `locked_feature`
+- Wrap `--cmd` or `--goal` in single quotes `'...'` if they contain `$` or double quotes.
+- Always include `.agents/specs/DEFINITION_OF_DONE.md` in `--contracts` for `locked_feature`
   cards alongside the task SPEC and governing ADR.
-- `make task-create` automatically attaches deterministic baseline `skills`
+- `pnpm task create` automatically attaches deterministic baseline `skills`
   (`superpowers/test-driven-development`, `worker-tdd-loop`, plus `write-swift` for `ios/`).
-  Pass additional intent-specific engineering skills via `SKILLS="..."` using short names
+  Pass additional intent-specific engineering skills via `--skills "..."` using short names
   (or `<plugin>/<name>` when disambiguating global plugins, e.g. `vercel-react-best-practices`);
   do **not** attach interactive/creative brainstorming or visual-exploration skills to headless cards.
-- If a card needs minor adjustment after creation, use `make task-update ID=<id> ...`
+- If a card needs minor adjustment after creation, use `pnpm task update <id> ...`
   instead of hand-editing JSON blindly.
 
 After creating or updating cards, **always verify deterministically**:
 
 ```bash
-make task-validate && make unattended-dry-run
+pnpm task validate && make unattended-dry-run
 ```
 
 Confirm every card reports `ok: true`, `cycle_detected: 0`, and `invalid: 0`. The dry-run

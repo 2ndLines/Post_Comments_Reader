@@ -1,10 +1,6 @@
-import { defineConfig } from "vitest/config";
+import { createSharedVitestConfig } from "@pcr/tooling/vitest.shared";
 
-export default defineConfig({
-  test: {
-    include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
-    environment: "jsdom",
-    setupFiles: ["./tests/setup.ts"],
-    passWithNoTests: false,
-  },
+export default createSharedVitestConfig({
+  environment: "jsdom",
+  setupFiles: ["./tests/setup.ts"],
 });

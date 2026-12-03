@@ -1,5 +1,6 @@
 import Foundation
 import SharedKit
+import os
 
 /// Describes one algorithm or synthesis service disclosed in the CN regional filing page.
 struct AlgorithmFilingItem: Sendable, Equatable, Identifiable {
@@ -11,21 +12,24 @@ struct AlgorithmFilingItem: Sendable, Equatable, Identifiable {
 
 /// Compile-time and bundle-level regional isolation profile for the CN (`com.pcr.app.cn`) and
 /// International (`com.pcr.app`) application targets.
-enum RegionBundleProfile: Sendable {
+public enum RegionBundleProfile: Sendable {
+  private static let compiledCnBinaryOverride = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+
+  public static func configureCompiledRegion(isCnBinary: Bool) {
+    compiledCnBinaryOverride.withLock { $0 = isCnBinary }
+  }
+
   static var compiledDefaultRegion: RegionCode {
-    #if PCR_REGION_CN
-      return .cnRegion
-    #else
-      return .globalRegion
-    #endif
+    isCnCompiledBinary ? .cnRegion : .globalRegion
   }
 
   static var isCnCompiledBinary: Bool {
-    #if PCR_REGION_CN
-      return true
-    #else
-      return false
-    #endif
+    if let configured = compiledCnBinaryOverride.withLock({ $0 }) {
+      return configured
+    }
+    let raw = (Bundle.main.infoDictionary?["PCRHomeRegion"] as? String)?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    return raw == RegionCode.cnRegion.rawValue
   }
 
   static func resolveHomeRegion(infoDictionary: [String: Any]? = Bundle.main.infoDictionary)
@@ -39,13 +43,11 @@ enum RegionBundleProfile: Sendable {
     return compiledDefaultRegion
   }
 
-  static func allowsExternalCrashTelemetry(for region: RegionCode) -> Bool {
-    #if PCR_REGION_CN
-      _ = region
+  public static func allowsExternalCrashTelemetry(for region: RegionCode) -> Bool {
+    if isCnCompiledBinary {
       return false
-    #else
-      return RegionalTelemetryPolicy.allowsExternalCrashTelemetry(for: region)
-    #endif
+    }
+    return RegionalTelemetryPolicy.allowsExternalCrashTelemetry(for: region)
   }
 
   static func shouldShowAlgorithmFiling(for region: RegionCode) -> Bool {

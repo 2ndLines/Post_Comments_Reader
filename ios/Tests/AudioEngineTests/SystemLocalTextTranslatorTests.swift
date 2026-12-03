@@ -2,7 +2,7 @@ import Foundation
 import Testing
 import Translation
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// Real Translation framework. On the iOS 27 simulator it lists 21 supported languages yet reports
 /// every pair `unsupported` (observed 2026-11-24), so actual translation is verified on a device.

@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct RegionalSecurityAndSseTests {
   @Test func `Regional router binds immutably to home region and rejects mismatch`() throws {

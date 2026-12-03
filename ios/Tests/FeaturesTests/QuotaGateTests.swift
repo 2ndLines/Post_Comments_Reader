@@ -2,7 +2,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private actor GateServices: QuotaGateServicing {
   var status: QuotaStatus

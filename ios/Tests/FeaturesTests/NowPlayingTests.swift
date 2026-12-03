@@ -2,7 +2,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 actor SpyController: PlaybackControlling, PlaybackResuming, PlaybackSeeking {
   var state: PlaybackSessionState = .paused(postId: "p", chapterId: "c", elapsedMs: 1_000)

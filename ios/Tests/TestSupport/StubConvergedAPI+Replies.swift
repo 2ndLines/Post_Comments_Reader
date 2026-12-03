@@ -2,7 +2,7 @@ import ConvergedAPI
 import Foundation
 import OpenAPIRuntime
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// Typed replies for `StubConvergedAPI`, mirroring what the generated client and
 /// `HTTPErrorMiddleware` surface: 200 decodes the success body; a declared error status with an

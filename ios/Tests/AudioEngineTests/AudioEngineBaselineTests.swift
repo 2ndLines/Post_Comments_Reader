@@ -1,7 +1,7 @@
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct AudioEngineBaselineTests {
   @Test func `Playback stub transitions to buffering`() async throws {

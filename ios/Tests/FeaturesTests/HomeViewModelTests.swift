@@ -2,7 +2,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private actor SpyServices: PostPlaybackStarting, QuotaReserving, PlaybackQueueManaging {
   private(set) var reserved: [String] = []

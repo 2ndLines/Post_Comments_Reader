@@ -6,7 +6,7 @@ import SwiftUI
 import Testing
 import UIKit
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct ShareOverlayTests {
   @Test func `Signed out does not process link and guides to sign in`() {

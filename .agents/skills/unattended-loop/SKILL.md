@@ -17,12 +17,12 @@ structured morning/batch handoff summary.
   running `make unattended-status` and `make unattended-dry-run` to prove `invalid: 0`
   and `cycle_detected: 0`. Note that `make unattended-dry-run` writes its snapshot report
   under git-ignored `.agents/harness/runs/` and does **not** dirty `git status` (if a
-  strictly zero-write check is ever required, `make task-validate` validates cards without
+  strictly zero-write check is ever required, `pnpm task validate` validates cards without
   writing a report).
 - **Forecast dependency stalls upfront**: `LOW`-risk cards auto-merge to local `main` and
   immediately unlock downstream `depends_on` cards; `MEDIUM` and `CRITICAL` cards stop in
   `review/` for human merge, which keeps their downstream dependents waiting until manual
-  `make task-merged ID=<upstream>`. Surface this cascade upfront so the user knows which
+  `pnpm task merged <upstream>`. Surface this cascade upfront so the user knows which
   cards can actually run in one batch.
 - **Guard token & time budgets**: Default queue caps are `MAX_TASKS=20` and `MAX_MIN=180`.
   Confirm the execution plan (ready cards, agent/model, budgets) before launching unless
@@ -48,7 +48,7 @@ Stop before launching if any of these hold:
 - `invalid > 0` or `cycle_detected > 0` → report exact card errors and fix before running.
 - Zero `READY` cards in `pending/` → explain why (empty queue, or all remaining cards wait
   on `review/` or `blocked/` upstreams) and list the exact unlock commands
-  (`make task-merged ID=<id>` / `make task-requeue ID=<id>`).
+  (`pnpm task merged <id>` / `pnpm task requeue <id>`).
 - Dirty tracked files on `main` → warn the user that `LOW`-risk merges will defer and ask
   how to proceed without touching user files.
 
@@ -90,12 +90,12 @@ Summarize cleanly in four groups:
 - **Merged to local `main` (`DONE`)**: `task_id` list, commits, and reminder that `git push`
   remains manual.
 - **Ready for human review (`review/`)**: `task_id`, `unattended/<task_id>` branch, risk
-  tier, and exact post-merge command (`make task-merged ID=<id>`) to unlock dependents
+  tier, and exact post-merge command (`pnpm task merged <id>`) to unlock dependents
   before running the next `/unattended-next` or `/unattended-loop`.
 - **Needs human decision or blocked (`blocked/`)**: `task_id`, concrete root cause or open
   questions from `handoff.json`, and recovery steps (**commit any SPEC or `locked_contracts`
   revisions to `main` first** so rerun worktrees read the updated spec, then run
-  `make task-update` / `make task-requeue ID=<id>`).
+  `pnpm task update <id> ...` / `pnpm task requeue <id>`).
 - **Remaining in `pending/`**: why each card did not run (waiting on `review/` upstream,
   upstream blocked, or `MAX_TASKS`/`MAX_MIN` budget reached), plus the path to `report_md`.
 

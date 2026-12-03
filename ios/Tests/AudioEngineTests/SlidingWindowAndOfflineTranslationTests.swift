@@ -4,7 +4,7 @@ import SharedKit
 import Testing
 import Translation
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct SlidingWindowAndOfflineTranslationTests {
   @Test

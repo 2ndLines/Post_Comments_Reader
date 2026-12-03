@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// `HTTPErrorMiddleware` hands a declared error status with an `ApiError` body to the generated
 /// `Output`; anything else stays a thrown `ConvergedHTTPError` (ADR 0011). Driven through the real

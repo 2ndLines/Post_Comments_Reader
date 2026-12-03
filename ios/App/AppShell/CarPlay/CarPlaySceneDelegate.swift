@@ -4,8 +4,8 @@ import UIKit
 
 /// Bridges the SwiftUI `AppRootModel` lifecycle into UIKit's `CarPlaySceneDelegate`.
 @MainActor
-final class CarPlayAppBridge {
-  static let shared = CarPlayAppBridge()
+public final class CarPlayAppBridge {
+  public static let shared = CarPlayAppBridge()
 
   private weak var rootModel: AppRootModel?
   private var onStateChanged: (() -> Void)?
@@ -15,7 +15,7 @@ final class CarPlayAppBridge {
 
   /// Refreshes CarPlay templates only when the snapshot they render actually changes
   /// (`@Observable` tracks exactly the root/playlist/settings properties the snapshot reads).
-  func attach(rootModel: AppRootModel) {
+  public func attach(rootModel: AppRootModel) {
     self.rootModel = rootModel
     snapshotLoop?.cancel()
     snapshotLoop = ObservationLoop(
@@ -83,10 +83,10 @@ private final class AppRootModelCarPlayDataSource: CarPlayDataSource {
 
 /// UIKit scene delegate for `CPTemplateApplicationSceneSessionRoleApplication` (`IOS-SYS-03`).
 @MainActor
-final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
+public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
   private var coordinator: CarPlayTemplateCoordinator?
 
-  func templateApplicationScene(
+  public func templateApplicationScene(
     _ templateApplicationScene: CPTemplateApplicationScene,
     didConnect interfaceController: CPInterfaceController
   ) {
@@ -100,7 +100,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
   }
 
-  func templateApplicationScene(
+  public func templateApplicationScene(
     _ templateApplicationScene: CPTemplateApplicationScene,
     didDisconnectInterfaceController interfaceController: CPInterfaceController
   ) {

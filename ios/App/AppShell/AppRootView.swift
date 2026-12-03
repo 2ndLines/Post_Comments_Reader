@@ -2,13 +2,17 @@ import Combine
 import SharedKit
 import SwiftUI
 
-struct AppRootView: View {
+public struct AppRootView: View {
   @State var model: AppRootModel
   @Environment(\.scenePhase) private var scenePhase
   /// Keeps the mini player in step with the playback core while no player screen is open.
   private let playbackTicker = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
-  var body: some View {
+  public init(model: AppRootModel) {
+    _model = State(initialValue: model)
+  }
+
+  public var body: some View {
     Group {
       if model.isForceUpgradeRequired {
         ForceUpgradeOverlayView(

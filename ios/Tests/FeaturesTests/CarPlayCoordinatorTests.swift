@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 @MainActor
 private final class MockCarPlayDataSource: CarPlayDataSource {

@@ -1,6 +1,6 @@
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// The shared "same language?" rule used by local reading and the 本地朗读语言包 settings list.
 struct SpokenLanguageTests {

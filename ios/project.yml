@@ -50,6 +50,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.SharedKit
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
+        MERGEABLE_LIBRARY: YES
 
   # Generated OpenAPI client and types (D-I). Only the two app targets link it; the Share Extension does not.
   ConvergedAPI:
@@ -72,6 +73,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.ConvergedAPI
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
+        MERGEABLE_LIBRARY: YES
 
   ShareExtensionCore:
     type: framework
@@ -85,6 +87,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.ShareExtensionCore
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
+        MERGEABLE_LIBRARY: YES
         APPLICATION_EXTENSION_API_ONLY: YES
 
   IngestKit:
@@ -100,6 +103,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.IngestKit
         GENERATE_INFOPLIST_FILE: YES
         DEFINES_MODULE: YES
+        MERGEABLE_LIBRARY: YES
 
   PostCommentsShareExtensionCN:
     type: app-extension
@@ -166,12 +170,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.app.share
         APPLICATION_EXTENSION_API_ONLY: YES
 
-  PostCommentsReaderCN:
-    type: application
+  # Region-agnostic application core compiled once and shared by both CN and Intl app bundles.
+  PostCommentsCore:
+    type: framework
     platform: iOS
-    configFiles:
-      Debug: Config/CN.xcconfig
-      Release: Config/CN.xcconfig
     sources:
       - path: App/AudioEngine
         excludes:
@@ -187,17 +189,45 @@ targets:
           - "**/CLAUDE.md"
       - path: App/AppShell
         excludes:
+          - "Assets.xcassets"
+          - "Assets.xcassets/**"
           - "GoogleService-Info.plist"
-      - path: App/Resources/PrivacyInfo.xcprivacy
-        buildPhase: resources
-      - path: App/Resources/bundled_config_bundle.json
-        buildPhase: resources
+          - "PostCommentsReaderApp.swift"
+          - "Diagnostics/FirebaseCrashlyticsRuntime.swift"
       - path: ShareExtension/UI
     dependencies:
       - target: SharedKit
       - target: ShareExtensionCore
       - target: IngestKit
       - target: ConvergedAPI
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pcr.PostCommentsCore
+        GENERATE_INFOPLIST_FILE: YES
+        DEFINES_MODULE: YES
+        MERGEABLE_LIBRARY: YES
+
+  PostCommentsReaderCN:
+    type: application
+    platform: iOS
+    configFiles:
+      Debug: Config/CN.xcconfig
+      Release: Config/CN.xcconfig
+    sources:
+      - path: App/AppShell/PostCommentsReaderApp.swift
+      - path: App/AppShell/Diagnostics/FirebaseCrashlyticsRuntime.swift
+      - path: App/AppShell/Assets.xcassets
+        buildPhase: resources
+      - path: App/Resources/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: App/Resources/bundled_config_bundle.json
+        buildPhase: resources
+    dependencies:
+      - target: SharedKit
+      - target: ShareExtensionCore
+      - target: IngestKit
+      - target: ConvergedAPI
+      - target: PostCommentsCore
       - target: PostCommentsShareExtensionCN
     entitlements:
       path: App/PostCommentsReader.entitlements
@@ -215,7 +245,7 @@ targets:
             CPTemplateApplicationSceneSessionRoleApplication:
               - UISceneClassName: CPTemplateApplicationScene
                 UISceneConfigurationName: CarPlayAudio
-                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
+                UISceneDelegateClassName: PostCommentsCore.CarPlaySceneDelegate
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         CFBundleURLTypes:
@@ -229,7 +259,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.app.cn
         PRODUCT_MODULE_NAME: PostCommentsReader
         GENERATE_INFOPLIST_FILE: YES
-        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+        MERGED_BINARY_TYPE: automatic
         ENABLE_USER_SCRIPT_SANDBOXING: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSCameraUsageDescription: 扫描二维码添加帖子链接
@@ -242,29 +272,22 @@ targets:
       Debug: Config/Intl.xcconfig
       Release: Config/Intl.xcconfig
     sources:
-      - path: App/AudioEngine
-        excludes:
-          - "AGENTS.md"
-          - "**/AGENTS.md"
-          - "CLAUDE.md"
-          - "**/CLAUDE.md"
-      - path: App/Features
-        excludes:
-          - "AGENTS.md"
-          - "**/AGENTS.md"
-          - "CLAUDE.md"
-          - "**/CLAUDE.md"
-      - path: App/AppShell
+      - path: App/AppShell/PostCommentsReaderApp.swift
+      - path: App/AppShell/Diagnostics/FirebaseCrashlyticsRuntime.swift
+      - path: App/AppShell/Assets.xcassets
+        buildPhase: resources
+      - path: App/AppShell/GoogleService-Info.plist
+        buildPhase: resources
       - path: App/Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: App/Resources/bundled_config_bundle.json
         buildPhase: resources
-      - path: ShareExtension/UI
     dependencies:
       - target: SharedKit
       - target: ShareExtensionCore
       - target: IngestKit
       - target: ConvergedAPI
+      - target: PostCommentsCore
       - target: PostCommentsShareExtensionIntl
       - package: Firebase
         product: FirebaseCore
@@ -286,7 +309,7 @@ targets:
             CPTemplateApplicationSceneSessionRoleApplication:
               - UISceneClassName: CPTemplateApplicationScene
                 UISceneConfigurationName: CarPlayAudio
-                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
+                UISceneDelegateClassName: PostCommentsCore.CarPlaySceneDelegate
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         FirebaseCrashlyticsCollectionEnabled: false
@@ -301,7 +324,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.pcr.app
         PRODUCT_MODULE_NAME: PostCommentsReader
         GENERATE_INFOPLIST_FILE: YES
-        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+        MERGED_BINARY_TYPE: automatic
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_NSCameraUsageDescription: 扫描二维码添加帖子链接
@@ -332,6 +355,7 @@ targets:
     dependencies:
       - target: SharedKit
       - target: IngestKit
+      - target: PostCommentsCore
       - target: PostCommentsReaderCN
     settings:
       base:
@@ -361,6 +385,7 @@ targets:
       - path: Tests/TestSupport
     dependencies:
       - target: SharedKit
+      - target: PostCommentsCore
       - target: PostCommentsReaderCN
     settings:
       base:
@@ -380,6 +405,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: SharedKit
+      - target: PostCommentsCore
       - target: PostCommentsReaderCN
     settings:
       base:
@@ -398,6 +424,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: SharedKit
+      - target: PostCommentsCore
       - target: PostCommentsReaderCN
     settings:
       base:
@@ -415,6 +442,7 @@ targets:
     dependencies:
       - target: SharedKit
       - target: IngestKit
+      - target: PostCommentsCore
       - target: PostCommentsReaderIntl
     settings:
       base:
@@ -430,6 +458,7 @@ targets:
       - path: Tests/TestSupport
     dependencies:
       - target: SharedKit
+      - target: PostCommentsCore
       - target: PostCommentsReaderIntl
     settings:
       base:
@@ -449,6 +478,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: SharedKit
+      - target: PostCommentsCore
       - target: PostCommentsReaderIntl
     settings:
       base:
@@ -464,6 +494,7 @@ targets:
         buildPhase: resources
     dependencies:
       - target: SharedKit
+      - target: PostCommentsCore
       - target: PostCommentsReaderIntl
     settings:
       base:
@@ -492,6 +523,7 @@ schemes:
         SharedKit: all
         ShareExtensionCore: all
         IngestKit: all
+        PostCommentsCore: all
         PostCommentsShareExtensionCN: all
         PostCommentsReaderCN: all
         SharedKitTests: [test]
@@ -515,16 +547,15 @@ schemes:
         SharedKit: all
         ShareExtensionCore: all
         IngestKit: all
+        PostCommentsCore: all
         PostCommentsShareExtensionIntl: all
         PostCommentsReaderIntl: all
-        IngestKitTests: [test]
         SharedKitTestsIntl: [test]
         AudioEngineTestsIntl: [test]
         FeaturesTestsIntl: [test]
         StoreKitTestsIntl: [test]
     test:
       targets:
-        - IngestKitTests
         - SharedKitTestsIntl
         - AudioEngineTestsIntl
         - FeaturesTestsIntl
@@ -538,6 +569,7 @@ schemes:
         SharedKit: all
         ShareExtensionCore: all
         IngestKit: all
+        PostCommentsCore: all
         PostCommentsShareExtensionCN: all
         PostCommentsReaderCN: all
         PostCommentsReaderUITests: [test]

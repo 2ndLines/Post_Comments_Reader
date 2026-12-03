@@ -56,7 +56,7 @@
 					<key>UISceneConfigurationName</key>
 					<string>CarPlayAudio</string>
 					<key>UISceneDelegateClassName</key>
-					<string>$(PRODUCT_MODULE_NAME).CarPlaySceneDelegate</string>
+					<string>PostCommentsCore.CarPlaySceneDelegate</string>
 				</dict>
 			</array>
 		</dict>

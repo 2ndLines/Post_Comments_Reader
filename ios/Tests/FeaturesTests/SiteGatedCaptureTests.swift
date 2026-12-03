@@ -4,7 +4,7 @@ import SharedKit
 import Testing
 import UIKit
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private actor RecordingCapturer: PostCapturing {
   private(set) var calls: [String] = []

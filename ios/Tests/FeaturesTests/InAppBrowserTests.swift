@@ -4,7 +4,7 @@ import Testing
 import UIKit
 import WebKit
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 @MainActor
 private final class FakeEngine: BrowserEngine {

@@ -1,0 +1,16 @@
+# Child SwiftLint configuration for ios/Tests:
+# Retains all security, concurrency, and architecture redlines from ios/.swiftlint.yml
+# (force_unwrapping, force_cast, force_try, no_unchecked_sendable, no_ocr_vision,
+# no_sceneless_storekit_purchase, no_legacy_observable_object) while relaxing size and
+# natural-language Swift Testing identifier rules.
+disabled_rules:
+  - identifier_name
+  - file_length
+  - type_body_length
+  - function_body_length
+  - function_parameter_count
+  - cyclomatic_complexity
+  - large_tuple
+  - optional_data_string_conversion
+  - function_name_whitespace
+  - closure_parameter_position

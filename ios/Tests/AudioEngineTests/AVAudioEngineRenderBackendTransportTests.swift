@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// Drives the real AVAudioEngine graph on the Simulator. Regression for the reported symptoms:
 /// pause that does not hold, progress that moves without sound, and silence after the system

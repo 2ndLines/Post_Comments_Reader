@@ -4,7 +4,7 @@
  * and Task Card CRUD (`pending` / `review` / `blocked` / `done`).
  *
  * Keeps long headless prompts and agent-specific CLI flags hidden behind short
- * `make unattended-*` and `make task-*` commands while delegating execution and
+ * `make unattended-*` and `pnpm task <subcommand>` commands while delegating execution and
  * safety enforcement to the referee-protected `scripts/harness/*` engine.
  */
 import { spawn, spawnSync } from "node:child_process";
@@ -716,7 +716,7 @@ function handleTaskSubcommand(argv, repoDir, queueDir) {
 function printUsage() {
   console.error(
     [
-      "Usage: node scripts/unattended.mjs <command> [options]",
+      "Usage: pnpm unattended <command> [options]  (or: pnpm task <subcommand> [options])",
       "  status                                    Inspect queue status and dependency readiness",
       "  once   [--agent agy|claude|codex|gemini] [--model <m>] [--effort <e>] [--card <id|path>] [--no-progress] [--no-strict-skills]",
       "  run    [--agent agy|claude|codex|gemini] [--model <m>] [--effort <e>] [--max-tasks N] [--max-total-min M] [--dry-run] [--no-progress] [--no-strict-skills]",

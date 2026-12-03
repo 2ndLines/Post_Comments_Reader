@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// The audio cache must survive an app restart: a new store over the same directory finds earlier
 /// segments, counts them against the budget, attributes them to their post, and can shred them.

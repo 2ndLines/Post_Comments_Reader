@@ -3,7 +3,7 @@ import Foundation
 import HTTPTypes
 import OpenAPIRuntime
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// Test doubles of `StreamingHttpTransport` stub `fetchData`. Production clients run on the
 /// official `URLSessionTransport` over the pinned session (ADR 0011); doubles get this test-only

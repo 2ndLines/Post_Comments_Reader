@@ -3,7 +3,7 @@ import SharedKit
 import Testing
 import os
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private final class ClockBox: Sendable {
   private let state = OSAllocatedUnfairLock(initialState: Int64(1_000_000))

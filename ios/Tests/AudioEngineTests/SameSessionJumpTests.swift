@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// A tap on any block moves playback within the post's session: verified audio is kept, the
 /// track is rebuilt in post order from the tapped unit, and only missing audio is requested.

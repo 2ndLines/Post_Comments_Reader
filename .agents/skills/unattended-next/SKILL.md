@@ -49,11 +49,11 @@ proceed anyway or commit/stash first — never discard or rewrite user changes.
 - **Queue mode (default, no `CARD=`)**:
   - Confirm at least one `pending` card has `readiness: "READY"`.
   - If none are ready, stop without launching and report the exact blocker (e.g., upstream
-    card waiting in `review/` → merge branch and run `make task-merged ID=<upstream>`;
-    upstream in `blocked/` → inspect with `make task-show ID=<upstream>` and fix/requeue;
+    card waiting in `review/` → merge branch and run `pnpm task merged <upstream>`;
+    upstream in `blocked/` → inspect with `pnpm task show <upstream>` and fix/requeue;
     `INVALID_CARD` or `CYCLE_DETECTED` → fix card first).
 - **Direct card mode (user specified a task ID or path)**:
-  - Run `make task-show ID=<id>` and `make task-validate ID=<id>`.
+  - Run `pnpm task show <id>` and `pnpm task validate <id>`.
   - Inspect `depends_on`: if any upstream task is not in `done/` (and not already landed
     on `main`), warn the user before executing because direct `CARD=` mode bypasses queue
     dependency checks.
@@ -86,9 +86,9 @@ Present a concise status report based on the external harness verdict:
 | Final Status | What Happened | Next Action to Surface |
 | --- | --- | --- |
 | `DONE` | `LOW`-risk diff passed verification, `verify-red`, and local merge queue onto `main` | Summarize commit and `AC-*` evidence; remind user `git push` is manual. If direct `CARD=` mode was used and downstream cards depend on it, remind user to move the card from `pending/` to `done/`. |
-| `READY_FOR_HUMAN_REVIEW` | `MEDIUM` or `CRITICAL` diff passed verification and is staged on `unattended/<task_id>` | Show branch name, risk tier, and changed files; after manual review & merge to `main`, run `make task-merged ID=<task_id>` to unlock dependents, then continue with `/unattended-next` or `/unattended-loop` once `git status` is clean. |
-| `NEEDS_HUMAN` | Agent hit spec ambiguity, conflict, or missing decision; branch preserved | Surface the exact questions/options from `handoff.json`; once decided, update the spec/card (**commit any SPEC or `locked_contracts` edits to `main` first** so the new worktree sees them), run `make task-update` if needed, and run `make task-requeue ID=<task_id>`. |
-| `BLOCKED` / `REJECTED_ADMISSION` / `DEFERRED` | Circuit breaker tripped, `verify-red` failed, card invalid, or `main` dirty | Quote the concrete root cause and log path from `handoff.json`; give exact remediation (`git status` cleanup, card fix, or `make task-requeue ID=<task_id>`). |
+| `READY_FOR_HUMAN_REVIEW` | `MEDIUM` or `CRITICAL` diff passed verification and is staged on `unattended/<task_id>` | Show branch name, risk tier, and changed files; after manual review & merge to `main`, run `pnpm task merged <task_id>` to unlock dependents, then continue with `/unattended-next` or `/unattended-loop` once `git status` is clean. |
+| `NEEDS_HUMAN` | Agent hit spec ambiguity, conflict, or missing decision; branch preserved | Surface the exact questions/options from `handoff.json`; once decided, update the spec/card (**commit any SPEC or `locked_contracts` edits to `main` first** so the new worktree sees them), run `pnpm task update <task_id> ...` if needed, and run `pnpm task requeue <task_id>`. |
+| `BLOCKED` / `REJECTED_ADMISSION` / `DEFERRED` | Circuit breaker tripped, `verify-red` failed, card invalid, or `main` dirty | Quote the concrete root cause and log path from `handoff.json`; give exact remediation (`git status` cleanup, card fix, or `pnpm task requeue <task_id>`). |
 
 For full runtime protocol and state definitions, refer to `docs/unattended_mode_README.md`
 and `.agents/specs/UNATTENDED_PROTOCOL.md` without duplicating their rules here.

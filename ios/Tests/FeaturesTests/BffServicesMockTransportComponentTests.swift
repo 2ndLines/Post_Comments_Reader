@@ -5,7 +5,7 @@ import Security
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private actor MockBffTransport: StreamingHttpTransport {
   private var handlers: [String: @Sendable (URL, String, [String: String], Data?) -> (Int, Data)] =

@@ -4,7 +4,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private actor InMemoryInstallSentinelStore: InstallSentinelStoring {
   private var keys: Set<String> = []

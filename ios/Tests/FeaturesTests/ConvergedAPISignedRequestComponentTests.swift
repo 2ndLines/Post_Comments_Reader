@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct ConvergedAPISignedRequestComponentTests {
   /// The HMAC v3 signature must cover the exact bytes the generated client sends (batch C):

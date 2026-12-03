@@ -14,6 +14,7 @@ const REQUIRED_ROOT_AND_TOOLING_FILES = [
   "pnpm-lock.yaml",
   "turbo.json",
   "biome.json",
+  "vitest.config.ts",
   "packages/tooling/package.json",
   "packages/tooling/tsconfig.base.json",
   "packages/tooling/vitest.shared.ts",
@@ -241,6 +242,16 @@ test("pnpm-workspace.yaml defines catalog, excludes prototype, and avoids catalo
     Object.keys(wsConfig.catalog).length >= 20,
     "pnpm-workspace.yaml catalog must centralize shared workspace dependencies",
   );
+  assert.match(
+    String(wsConfig.catalog.vitest ?? ""),
+    /^\d+\.\d+\.\d+$/,
+    "pnpm-workspace.yaml catalog.vitest must pin exact version x.y.z",
+  );
+  assert.equal(
+    wsConfig.catalog.vitest,
+    wsConfig.catalog["@vitest/coverage-v8"],
+    "pnpm-workspace.yaml must lock vitest and @vitest/coverage-v8 to the exact same version",
+  );
 
   const manifests = {};
   for (const relPath of collectWorkspacePackageJsonPaths()) {
@@ -288,17 +299,22 @@ test("root package.json pins packageManager and defines verify script covering l
   for (const scriptName of [
     "lint",
     "lint:affected",
+    "lint:scripts",
     "lint:staged",
     "typecheck",
     "typecheck:affected",
     "test",
     "test:affected",
+    "test:projects",
+    "test:watch",
     "build",
     "build:affected",
     "affected:query",
     "contracts:gen",
     "contracts:watch",
     "contracts:check",
+    "task",
+    "unattended",
     "verify",
     "verify:affected",
   ]) {
@@ -320,6 +336,7 @@ test("root package.json pins packageManager and defines verify script covering l
   for (const requiredTask of [
     "transit",
     "//#contracts:check",
+    "//#lint:scripts",
     "lint",
     "typecheck",
     "test",
@@ -342,6 +359,18 @@ test("root package.json pins packageManager and defines verify script covering l
   assert.ok(
     Array.isArray(tasks.dev?.passThroughEnv) && tasks.dev.passThroughEnv.includes("PCR_*"),
     "turbo.json tasks.dev.passThroughEnv must forward local PCR_* variables in strict mode",
+  );
+});
+
+test("Makefile converges onto single-screen core targets and unified task CLI", () => {
+  const makefileRaw = fs.readFileSync(path.join(ROOT, "Makefile"), "utf8");
+  assert.match(makefileRaw, /^task:\n/m, "Makefile must define unified task target");
+  assert.equal(
+    /^(?:task-(?:list|show|create|update|delete|merged|requeue|validate)|lint-(?:packages|server|admin|testbench)|test-(?:packages|server|admin|testbench)):/m.test(
+      makefileRaw,
+    ),
+    false,
+    "Makefile must not reintroduce per-subcommand task-* or manual per-package lint-*/test-* passthrough targets",
   );
 });
 
@@ -379,6 +408,23 @@ test("packages/tooling provides strict tsconfig.base.json and all workspace tsco
     unalignedTsconfigs,
     [],
     `Workspace tsconfig files must extend @pcr/tooling/tsconfig.base.json: ${unalignedTsconfigs.join(", ")}`,
+  );
+  const rootVitestRaw = fs.readFileSync(path.join(ROOT, "vitest.config.ts"), "utf8");
+  assert.ok(
+    rootVitestRaw.includes("createRootVitestProjectsConfig"),
+    "Root vitest.config.ts must delegate to createRootVitestProjectsConfig from vitest.shared.ts",
+  );
+  const vitestConfigs = [];
+  for (const scanRoot of NESTED_SCAN_ROOTS) {
+    findFilesByName(scanRoot, new Set(["vitest.config.ts"]), vitestConfigs);
+  }
+  const unsharedVitestConfigs = vitestConfigs.filter(
+    (relPath) => !fs.readFileSync(path.join(ROOT, relPath), "utf8").includes("vitest.shared"),
+  );
+  assert.deepEqual(
+    unsharedVitestConfigs,
+    [],
+    `Workspace vitest.config.ts files must build upon @pcr/tooling/vitest.shared: ${unsharedVitestConfigs.join(", ")}`,
   );
 });
 

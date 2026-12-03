@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import SharedKit
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct RecordedHttpRequest: Sendable {
   let url: URL

@@ -6,7 +6,7 @@ import SharedKit
 import Testing
 import os
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 private final class MutableClock: Sendable {
   private let state: OSAllocatedUnfairLock<Int64>

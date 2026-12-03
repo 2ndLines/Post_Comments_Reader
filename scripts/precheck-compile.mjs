@@ -40,6 +40,9 @@ const hasTsWorkspace = dirty.some(
     f === "turbo.json" ||
     f === "biome.json",
 );
+const hasManagedScripts = dirty.some(
+  (f) => (f.startsWith("scripts/") && /\.(?:mjs|js|ts)$/.test(f)) || f === "biome.json",
+);
 const hasIos = dirty.some((f) => f.startsWith("ios/") || f.startsWith("apps/ios/"));
 const hasRouteSurface = dirty.some(
   (f) =>
@@ -52,6 +55,7 @@ const hasRouteSurface = dirty.some(
 );
 
 const planned = ["redlines"];
+if (hasManagedScripts) planned.push("scripts-lint");
 if (hasTsWorkspace) planned.push("ts-lint-typecheck");
 if (hasRouteSurface) planned.push("api-route-alignment");
 if (hasIos) planned.push("ios-compile-only");
@@ -82,6 +86,16 @@ if (existingDirty.length > 0) {
     ? ["scripts/lint-redlines.mjs"]
     : ["scripts/lint-redlines.mjs", "--files", existingDirty.join(",")];
   if (!runStep("Redlines Fast Scan", process.execPath, redlineArgs, { cwd: ROOT })) {
+    ok = false;
+  }
+}
+
+if (hasManagedScripts) {
+  if (
+    !runStep("Managed Scripts Biome Check", "pnpm", ["exec", "turbo", "run", "//#lint:scripts"], {
+      cwd: ROOT,
+    })
+  ) {
     ok = false;
   }
 }

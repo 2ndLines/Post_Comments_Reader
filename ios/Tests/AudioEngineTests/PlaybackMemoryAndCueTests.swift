@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// Resident PCM stays bounded (10 s preload window ahead, released speech behind) and chapter cues
 /// sound when the chapter starts playing, not when its event arrives.

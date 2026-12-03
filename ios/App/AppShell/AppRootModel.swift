@@ -5,7 +5,7 @@ import SwiftUI
 /// Follows the authentication phase: signed out stays in the sign-in flow, signed in shows the main interface.
 @MainActor
 @Observable
-final class AppRootModel {
+public final class AppRootModel {
   private(set) var phase: AuthPhase?
   let signIn: SignInViewModel
   let home: HomeViewModel
@@ -97,6 +97,20 @@ final class AppRootModel {
         epochMsProvider: epochMsProvider
       )
     )
+  }
+
+  public static func makeDefault(processArguments: [String]) -> AppRootModel {
+    let services: AppServiceContainer
+    #if DEBUG
+      if processArguments.contains("--uitest") {
+        services = AppServiceContainer.makeUITestStub(arguments: processArguments)
+      } else {
+        services = AppServiceContainer.makeProduction()
+      }
+    #else
+      services = AppServiceContainer.makeProduction()
+    #endif
+    return AppRootModel(services: services)
   }
 
   deinit {

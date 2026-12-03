@@ -2,7 +2,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// The local route reads a post verbatim when its language (any region) is the 播报语言 or a
 /// 免译语言, and translates only real language or script changes.

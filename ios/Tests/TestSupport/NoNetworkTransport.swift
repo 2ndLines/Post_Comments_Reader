@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// A `StreamingHttpTransport` for services whose generated-client calls go through an injected
 /// `StubConvergedClients`: any request that still reaches the network layer records an issue.

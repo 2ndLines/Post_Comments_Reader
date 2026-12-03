@@ -4,7 +4,7 @@
 
 ## 1. 常用验证命令
 
-- 增量快检与测试构建：`make lint-testbench`（`lint` + `typecheck`）、`make test-testbench`（`test` + `build`）
+- 增量快检与测试构建：`make verify-affected`（或 `pnpm exec turbo run lint typecheck test build --filter=@pcr/testbench-runner --filter=@pcr/testbench-web`）
 - 冒烟门禁与模块全检：`make testbench-gates`、`node scripts/harness/run-gate.mjs --suite testbench`
 
 ## 2. 双环境硬隔离、预算熔断与 `JWS` 证明

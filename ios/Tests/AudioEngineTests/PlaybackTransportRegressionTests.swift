@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// Engine-level regressions for "tap play and nothing plays / pause does not pause / progress moves
 /// without sound". The in-memory backend's playhead only moves while audio is audible, so any

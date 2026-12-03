@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// The system synthesizer must produce PCM without playing it, cancel cleanly, and ignore late
 /// delegate callbacks that belong to an earlier utterance.

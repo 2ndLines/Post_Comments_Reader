@@ -1,3 +1,4 @@
+import PostCommentsCore
 import SharedKit
 import SwiftUI
 
@@ -6,18 +7,15 @@ struct PostCommentsReaderApp: App {
   @State private var rootModel: AppRootModel
 
   init() {
-    ExternalCrashTelemetryRuntime.configureIfAvailable()
-    let services: AppServiceContainer
-    #if DEBUG
-      if ProcessInfo.processInfo.arguments.contains("--uitest") {
-        services = AppServiceContainer.makeUITestStub(arguments: ProcessInfo.processInfo.arguments)
-      } else {
-        services = AppServiceContainer.makeProduction()
-      }
+    #if PCR_REGION_CN
+      RegionBundleProfile.configureCompiledRegion(isCnBinary: true)
+      ExternalCrashTelemetryRuntime.install(nil)
     #else
-      services = AppServiceContainer.makeProduction()
+      RegionBundleProfile.configureCompiledRegion(isCnBinary: false)
+      ExternalCrashTelemetryRuntime.install(FirebaseCrashlyticsTelemetrySink())
     #endif
-    let model = AppRootModel(services: services)
+    ExternalCrashTelemetryRuntime.configureIfAvailable()
+    let model = AppRootModel.makeDefault(processArguments: ProcessInfo.processInfo.arguments)
     CarPlayAppBridge.shared.attach(rootModel: model)
     _rootModel = State(initialValue: model)
   }

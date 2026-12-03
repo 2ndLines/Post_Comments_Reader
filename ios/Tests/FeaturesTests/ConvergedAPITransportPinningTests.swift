@@ -6,7 +6,7 @@ import SharedKit
 import Synchronization
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// The generated client runs on the official `URLSessionTransport` over the app's `URLSession`
 /// (ADR 0011). Certificate pinning lives in that session's delegate (`SpkiPinnedSessionDelegate`),

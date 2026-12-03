@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// Interruptions (calls, navigation prompts) resume by themselves only when the system says so and
 /// the listener did not pause meanwhile; the audio session is handed back once nothing more plays.

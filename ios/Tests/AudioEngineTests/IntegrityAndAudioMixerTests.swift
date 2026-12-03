@@ -3,7 +3,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct IntegrityAndAudioMixerTests {
   @Test func `Tampered text SHA-256 halts session and blocks decoding 100 percent`() async throws {

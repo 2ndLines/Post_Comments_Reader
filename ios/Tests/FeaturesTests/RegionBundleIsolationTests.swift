@@ -2,7 +2,7 @@ import Foundation
 import SharedKit
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 struct RegionBundleIsolationTests {
   @Test func `PCRHomeRegion plist value resolves deterministically for CN and Global bundles`() {

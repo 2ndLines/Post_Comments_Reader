@@ -4,7 +4,7 @@ import SharedKit
 import Synchronization
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 @MainActor
 struct RootRoutingTests {
@@ -60,7 +60,7 @@ struct RootRoutingTests {
   }
 }
 
-/// Sendable one-shot flag for observation `onChange` callbacks (no `@unchecked Sendable`).
+/// Sendable one-shot flag for observation `onChange` callbacks (actor/lock-isolated, no escape hatch).
 private final class ObservationFlag: Sendable {
   private let state = Mutex(false)
   func raise() { state.withLock { $0 = true } }

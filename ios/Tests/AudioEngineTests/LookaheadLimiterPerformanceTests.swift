@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import PostCommentsReader
+@testable import PostCommentsCore
 
 /// The limiter's lookahead peak must match the original per-frame window scan exactly, while
 /// running in linear time (decoding now happens during playback, on the mixer actor).

@@ -1,4 +1,5 @@
 import Foundation
+import PostCommentsCore
 import SharedKit
 
 #if !PCR_REGION_CN && canImport(FirebaseCore) && canImport(FirebaseCrashlytics)
@@ -6,41 +7,13 @@ import SharedKit
   import FirebaseCrashlytics
 #endif
 
-/// Region-isolated external crash telemetry facade.
-/// In `PostCommentsReaderCN` (`PCR_REGION_CN`), no Firebase or Crashlytics type/symbol is compiled.
-enum ExternalCrashTelemetryRuntime {
-  @MainActor
-  static func configureIfAvailable() {
-    #if !PCR_REGION_CN
-      FirebaseCrashlyticsRuntime.configureIfAvailable()
-    #endif
-  }
-
-  @MainActor
-  static func applyCollectionEnabled(_ enabled: Bool, region: RegionCode) {
-    #if !PCR_REGION_CN
-      FirebaseCrashlyticsRuntime.applyCollectionEnabled(enabled, region: region)
-    #else
-      _ = enabled
-      _ = region
-    #endif
-  }
-
-  @MainActor
-  static func recordSanitizedNonFatal(_ event: SanitizedDiagnosticEvent) {
-    #if !PCR_REGION_CN
-      FirebaseCrashlyticsRuntime.recordSanitizedNonFatal(event)
-    #else
-      _ = event
-    #endif
-  }
-}
-
 #if !PCR_REGION_CN
-  private enum FirebaseCrashlyticsRuntime {
-    @MainActor
-    static func configureIfAvailable() {
-      guard !isRunningUnitTests else { return }
+  /// Region-isolated external crash telemetry sink compiled only into the International target.
+  /// In `PostCommentsReaderCN` (`PCR_REGION_CN`), no Firebase or Crashlytics type/symbol is compiled.
+  @MainActor
+  struct FirebaseCrashlyticsTelemetrySink: ExternalCrashTelemetrySink {
+    func configureIfAvailable() {
+      guard !Self.isRunningUnitTests else { return }
       #if canImport(FirebaseCore) && canImport(FirebaseCrashlytics)
         guard Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil else {
           return
@@ -52,9 +25,8 @@ enum ExternalCrashTelemetryRuntime {
       #endif
     }
 
-    @MainActor
-    static func applyCollectionEnabled(_ enabled: Bool, region: RegionCode) {
-      guard !isRunningUnitTests else { return }
+    func applyCollectionEnabled(_ enabled: Bool, region: RegionCode) {
+      guard !Self.isRunningUnitTests else { return }
       #if canImport(FirebaseCore) && canImport(FirebaseCrashlytics)
         guard FirebaseApp.app() != nil else { return }
         let allowed = enabled && RegionBundleProfile.allowsExternalCrashTelemetry(for: region)
@@ -68,9 +40,8 @@ enum ExternalCrashTelemetryRuntime {
       #endif
     }
 
-    @MainActor
-    static func recordSanitizedNonFatal(_ event: SanitizedDiagnosticEvent) {
-      guard !isRunningUnitTests else { return }
+    func recordSanitizedNonFatal(_ event: SanitizedDiagnosticEvent) {
+      guard !Self.isRunningUnitTests else { return }
       #if canImport(FirebaseCore) && canImport(FirebaseCrashlytics)
         guard FirebaseApp.app() != nil else { return }
         var userInfo: [String: Any] = [
