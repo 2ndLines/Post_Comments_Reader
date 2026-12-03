@@ -79,12 +79,27 @@ test("buildExecutorCommand builds headless commands for agy, claude, codex, and 
 });
 
 test("upstream_handoffs staging compacts upstream handoff.json into worktree at same relative path", () => {
+  const templatePath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../.agents/harness/templates/task-handoff.template.json",
+  );
+  const template = JSON.parse(fs.readFileSync(templatePath, "utf8"));
+  assert.deepEqual(Object.keys(template), [
+    "task_id",
+    "landed_commit",
+    "implementation_choices",
+    "public_interfaces",
+    "deferred_items",
+    "pitfalls",
+  ]);
+
   assert.deepEqual(buildUpstreamHandoffPaths(["dep-a", "dep-b", "dep-a"]), [
     ".agents/harness/runs/dep-a/handoff.json",
     ".agents/harness/runs/dep-b/handoff.json",
   ]);
 
-  const compacted = compactHandoffForAgent({
+  // Fallback compaction from legacy runner handoff when agent-report.json is absent
+  const legacyCompacted = compactHandoffForAgent({
     task_id: "dep-a",
     status: "DONE",
     merged_sha: "abc1234",
@@ -94,12 +109,23 @@ test("upstream_handoffs staging compacts upstream handoff.json into worktree at 
     verification_evidence: [{ cmd: "huge log", tail: "noise" }],
     risk: { tier: "CRITICAL", files: [] },
   });
-  assert.equal(compacted?.task_id, "dep-a");
-  assert.deepEqual(compacted?.assumptions, ["暂留过渡依赖"]);
-  assert.equal("verification_evidence" in (compacted ?? {}), false);
-  assert.equal("risk" in (compacted ?? {}), false);
-  assert.ok(typeof compacted?._notice === "string" && compacted._notice.length > 0);
+  assert.deepEqual(Object.keys(legacyCompacted ?? {}), [
+    "_notice",
+    "task_id",
+    "landed_commit",
+    "implementation_choices",
+    "public_interfaces",
+    "deferred_items",
+    "pitfalls",
+  ]);
+  assert.equal(legacyCompacted?.task_id, "dep-a");
+  assert.equal(legacyCompacted?.landed_commit, "abc1234");
+  assert.deepEqual(legacyCompacted?.implementation_choices, ["完成了基础封装"]);
+  assert.deepEqual(legacyCompacted?.public_interfaces, ["packages/ui/src/index.ts"]);
+  assert.deepEqual(legacyCompacted?.deferred_items, ["暂留过渡依赖"]);
+  assert.deepEqual(legacyCompacted?.pitfalls, []);
 
+  // Agent-authored fields in agent-report.json take precedence over runner handoff
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pcr_handoff_stage_"));
   const repoDir = path.join(tmpDir, "repo");
   const wtDir = path.join(tmpDir, "wt");
@@ -108,15 +134,26 @@ test("upstream_handoffs staging compacts upstream handoff.json into worktree at 
 
   try {
     const upstreamPath = path.join(repoDir, ".agents/harness/runs/dep-a/handoff.json");
+    const agentReportPath = path.join(repoDir, ".agents/harness/runs/dep-a/agent-report.json");
     const rawUpstream = {
       task_id: "dep-a",
       status: "READY_FOR_HUMAN_REVIEW",
-      summary: ["实现方式摘要"],
+      merged_sha: "cd4c53d",
+      summary: ["旧摘要"],
       changed_files: ["packages/ui/src/index.ts"],
-      assumptions: ["保留兼容导出"],
+      assumptions: ["旧假设"],
       verification_evidence: [{ cmd: "pnpm test", tail: "noise" }],
     };
+    const agentAuthored = {
+      task_id: "dep-a",
+      landed_commit: "cd4c53d",
+      implementation_choices: ["采用 PcrUiProvider 单点封装"],
+      public_interfaces: ["packages/ui/src/index.ts -> PcrUiProvider"],
+      deferred_items: ["暂留 @tanstack/react-table"],
+      pitfalls: ["@ant-design/cssinjs 锁定单实例"],
+    };
     fs.writeFileSync(upstreamPath, JSON.stringify(rawUpstream, null, 2), "utf8");
+    fs.writeFileSync(agentReportPath, JSON.stringify(agentAuthored, null, 2), "utf8");
 
     const cardPath = path.join(tmpDir, "child.json");
     fs.writeFileSync(
@@ -146,7 +183,11 @@ test("upstream_handoffs staging compacts upstream handoff.json into worktree at 
       fs.readFileSync(path.join(wtDir, ".agents/harness/runs/dep-a/handoff.json"), "utf8"),
     );
     assert.equal(stagedObj.task_id, "dep-a");
-    assert.deepEqual(stagedObj.assumptions, ["保留兼容导出"]);
+    assert.equal(stagedObj.landed_commit, "cd4c53d");
+    assert.deepEqual(stagedObj.implementation_choices, ["采用 PcrUiProvider 单点封装"]);
+    assert.deepEqual(stagedObj.public_interfaces, ["packages/ui/src/index.ts -> PcrUiProvider"]);
+    assert.deepEqual(stagedObj.deferred_items, ["暂留 @tanstack/react-table"]);
+    assert.deepEqual(stagedObj.pitfalls, ["@ant-design/cssinjs 锁定单实例"]);
     assert.equal("verification_evidence" in stagedObj, false);
 
     // Original main repo handoff remains untouched
@@ -166,7 +207,7 @@ test("upstream_handoffs staging compacts upstream handoff.json into worktree at 
         "--",
         process.execPath,
         "-e",
-        'const fs=require("node:fs"); console.log(JSON.parse(fs.readFileSync(".agents/harness/runs/dep-a/handoff.json","utf8")).task_id);',
+        'const fs=require("node:fs"); console.log(JSON.parse(fs.readFileSync(".agents/harness/runs/dep-a/handoff.json","utf8")).pitfalls[0]);',
       ],
       {
         cwd: wtDir,
@@ -175,7 +216,7 @@ test("upstream_handoffs staging compacts upstream handoff.json into worktree at 
       },
     );
     assert.equal(wrapRead.status, 0);
-    assert.equal(wrapRead.stdout.trim(), "dep-a");
+    assert.equal(wrapRead.stdout.trim(), "@ant-design/cssinjs 锁定单实例");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

@@ -44,7 +44,7 @@ export function buildUnattendedPrompt() {
     "3. 若 PCR_LAST_FAILURE_PATH 指向的文件存在，先阅读上次失败日志定位根因；",
     "4. 新 worktree 初始不含 node_modules，需要运行 pnpm/vitest/tsc 前请先执行 pnpm install；",
     "5. 仅在 allowed_write_paths 内实施变更并补齐覆盖全部 acceptance_criteria 的自动化测试；",
-    "6. 完成后将结构化交接 JSON（含 summary、assumptions、criteria_evidence、status）写入 PCR_AGENT_REPORT_PATH；遇规格冲突或需求空白立即写 status=NEEDS_HUMAN 并停止。",
+    "6. 完成后严格参照 .agents/harness/templates/task-handoff.template.json 将面向下游 Agent 的交接 JSON（task_id、landed_commit、implementation_choices、public_interfaces、deferred_items、pitfalls，同时附 status、summary、assumptions 供外部调度器读取）写入 PCR_AGENT_REPORT_PATH；遇规格冲突或需求空白立即写 status=NEEDS_HUMAN 与 blocker 并停止。",
   ].join(" ");
 }
 

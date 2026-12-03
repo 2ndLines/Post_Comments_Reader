@@ -17,18 +17,6 @@ const MAX_DETAIL_LENGTH = 80;
 const RUNS_REL_PREFIX = ".agents/harness/runs/";
 const HANDOFF_NOTICE =
   "上游交接只读参考；若与当前 worktree 真实代码或 locked_contracts 冲突，一律以真实代码与锁定契约为准。";
-const AGENT_HANDOFF_FIELDS = [
-  "task_id",
-  "status",
-  "merged_sha",
-  "summary",
-  "changed_files",
-  "assumptions",
-  "implementation_choices",
-  "public_interfaces",
-  "deferred_items",
-  "pitfalls",
-];
 const SENSITIVE_ASSIGN_RE =
   /\b(token|secret|password|passwd|cookie|authorization|api[_-]?key)\s*[:=]\s*\S+/gi;
 
@@ -267,16 +255,55 @@ function resolveCardHandoffRefs(card) {
   return collectSafeRunsPaths(derived);
 }
 
-export function compactHandoffForAgent(rawHandoff) {
-  if (!rawHandoff || typeof rawHandoff !== "object") return null;
-  const compacted = { _notice: HANDOFF_NOTICE };
-  for (const field of AGENT_HANDOFF_FIELDS) {
-    const val = rawHandoff[field];
-    if (val !== undefined && val !== null) {
-      compacted[field] = val;
+function toStringArray(raw) {
+  if (Array.isArray(raw)) {
+    return raw.filter((item) => typeof item === "string" && item.trim().length > 0);
+  }
+  if (typeof raw === "string" && raw.trim().length > 0) {
+    return [raw.trim()];
+  }
+  return [];
+}
+
+function firstNonEmptyList(...candidates) {
+  for (const candidate of candidates) {
+    const list = toStringArray(candidate);
+    if (list.length > 0) return list;
+  }
+  return [];
+}
+
+function pickFirstText(...candidates) {
+  for (const candidate of candidates) {
+    if (typeof candidate === "string" && candidate.trim().length > 0) {
+      return candidate.trim();
     }
   }
-  return compacted;
+  return "";
+}
+
+export function compactHandoffForAgent(rawHandoff, agentReport = null) {
+  const runnerObj = rawHandoff && typeof rawHandoff === "object" ? rawHandoff : null;
+  const agentObj = agentReport && typeof agentReport === "object" ? agentReport : null;
+  if (!runnerObj && !agentObj) return null;
+
+  return {
+    _notice: HANDOFF_NOTICE,
+    task_id: pickFirstText(agentObj?.task_id, runnerObj?.task_id),
+    landed_commit: pickFirstText(agentObj?.landed_commit, runnerObj?.merged_sha),
+    implementation_choices: firstNonEmptyList(
+      agentObj?.implementation_choices,
+      agentObj?.summary,
+      runnerObj?.summary,
+    ),
+    public_interfaces: firstNonEmptyList(agentObj?.public_interfaces, runnerObj?.changed_files),
+    deferred_items: firstNonEmptyList(
+      agentObj?.deferred_items,
+      agentObj?.assumptions,
+      runnerObj?.assumptions,
+    ),
+    pitfalls: firstNonEmptyList(agentObj?.pitfalls),
+  };
 }
 
 function readJsonSilent(filePath) {
@@ -287,30 +314,34 @@ function readJsonSilent(filePath) {
   }
 }
 
+function readOptionalJson(filePath) {
+  return fs.existsSync(filePath) ? readJsonSilent(filePath) : null;
+}
+
+function stageSingleHandoff(absRepo, absWt, relPath) {
+  const srcPath = path.resolve(absRepo, relPath);
+  if (!srcPath.startsWith(`${absRepo}${path.sep}`)) return false;
+
+  const rawHandoff = readOptionalJson(srcPath);
+  const agentReport = readOptionalJson(path.join(path.dirname(srcPath), "agent-report.json"));
+  const compacted = compactHandoffForAgent(rawHandoff, agentReport);
+  if (!compacted) return false;
+
+  const destPath = path.resolve(absWt, relPath);
+  if (!destPath.startsWith(`${absWt}${path.sep}`)) return false;
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  fs.writeFileSync(destPath, `${JSON.stringify(compacted, null, 2)}\n`, "utf8");
+  return true;
+}
+
 export function stageUpstreamHandoffs({ cardPath, repoRoot, worktreeDir }) {
   if (!cardPath || !repoRoot || !worktreeDir) return [];
   const absRepo = path.resolve(repoRoot);
   const absWt = path.resolve(worktreeDir);
   if (absRepo === absWt) return [];
 
-  const card = readJsonSilent(cardPath);
-  const refs = resolveCardHandoffRefs(card);
-  const staged = [];
-
-  for (const relPath of refs) {
-    const srcPath = path.resolve(absRepo, relPath);
-    if (!srcPath.startsWith(`${absRepo}${path.sep}`) || !fs.existsSync(srcPath)) continue;
-    const raw = readJsonSilent(srcPath);
-    const compacted = compactHandoffForAgent(raw);
-    if (!compacted) continue;
-
-    const destPath = path.resolve(absWt, relPath);
-    if (!destPath.startsWith(`${absWt}${path.sep}`)) continue;
-    fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    fs.writeFileSync(destPath, `${JSON.stringify(compacted, null, 2)}\n`, "utf8");
-    staged.push(relPath);
-  }
-  return staged;
+  const refs = resolveCardHandoffRefs(readJsonSilent(cardPath));
+  return refs.filter((relPath) => stageSingleHandoff(absRepo, absWt, relPath));
 }
 
 function parseWrapArgs(argv) {
