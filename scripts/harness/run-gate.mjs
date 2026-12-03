@@ -527,7 +527,7 @@ if (suites.has('eval') && fs.existsSync(path.join(ROOT, 'eval/run_eval.mjs'))) {
     runStep(
       'Golden Evaluation Gate',
       process.execPath,
-      ['--experimental-transform-types', '--no-warnings', 'eval/run_eval.mjs'],
+      ['--no-warnings', 'eval/run_eval.mjs'],
       ROOT
     ) && allPassed;
 }

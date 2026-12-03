@@ -67,7 +67,7 @@ dev-bff:
 	@pnpm --filter @pcr/server dev:local
 
 dev-admin-api:
-	@cd apps/server && node --experimental-transform-types --no-warnings src/entry/admin-api.ts
+	@cd apps/server && node --no-warnings src/entry/admin-api.ts
 
 dev-admin-web:
 	@pnpm --filter @pcr/admin-web dev

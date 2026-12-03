@@ -29,8 +29,8 @@
     "test:int": "vitest run tests/pg-store-contract.test.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "gates": "node --experimental-transform-types --no-warnings src/cli.ts gates",
-    "dev": "node --experimental-transform-types --no-warnings src/main.ts"
+    "gates": "node --no-warnings src/cli.ts gates",
+    "dev": "node --no-warnings src/main.ts"
   },
   "dependencies": {
     "@hono/node-server": "catalog:",

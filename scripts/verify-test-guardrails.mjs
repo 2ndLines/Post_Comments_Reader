@@ -81,7 +81,7 @@ function loadRoutes() {
   `;
   const res = spawnSync(
     process.execPath,
-    ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-e', script],
+    ['--no-warnings', '--input-type=module', '-e', script],
     { cwd: ROOT, encoding: 'utf8' }
   );
   if (res.status !== 0) throw new Error(`cannot load route contracts:\n${res.stderr}`);

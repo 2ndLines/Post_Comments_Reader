@@ -1,4 +1,4 @@
-FROM node:22-slim AS base
+FROM node:26-slim AS base
 
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
@@ -29,7 +29,7 @@ COPY --from=pruner /app/out/full/ .
 COPY contracts ./contracts
 COPY config ./config
 
-FROM node:22-slim AS runtime
+FROM node:26-slim AS runtime
 
 ENV NODE_ENV=production \
     PCR_SERVER_ROLE=bff \
@@ -56,4 +56,4 @@ EXPOSE 8787
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=5 \
     CMD node -e "fetch('http://127.0.0.1:' + (process.env.PCR_BFF_PORT || '8787') + '/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
-CMD ["node", "--experimental-transform-types", "--no-warnings", "src/entry/bff.ts"]
+CMD ["node", "--no-warnings", "src/entry/bff.ts"]

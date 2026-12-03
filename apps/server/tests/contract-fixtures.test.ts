@@ -15,9 +15,13 @@ describe("shared contract fixtures stay in sync with the server", () => {
     const onDisk = fs.readdirSync(FIXTURES_DIR).filter((name) => name.endsWith(".json"));
     expect(onDisk.sort()).toEqual([...generated.keys()].sort());
     for (const [name, fixture] of generated) {
-      expect(fs.readFileSync(path.join(FIXTURES_DIR, name), "utf8"), name).toBe(
-        serializeFixture(fixture),
-      );
+      expect({
+        name,
+        body: fs.readFileSync(path.join(FIXTURES_DIR, name), "utf8"),
+      }).toEqual({
+        name,
+        body: serializeFixture(fixture),
+      });
     }
   });
 });

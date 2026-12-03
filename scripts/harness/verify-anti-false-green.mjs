@@ -201,7 +201,7 @@ function runServerNativeCoverageFloor() {
   try {
     const res = spawnSync(
       process.execPath,
-      ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-e', runnerScript],
+      ['--no-warnings', '--input-type=module', '-e', runnerScript],
       {
         cwd: SERVER_DIR,
         encoding: 'utf8',
@@ -471,7 +471,7 @@ function runConvergedFaultCanaries() {
 
   const res = spawnSync(
     process.execPath,
-    ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-e', canaryScript],
+    ['--no-warnings', '--input-type=module', '-e', canaryScript],
     {
       cwd: TESTBENCH_RUNNER_DIR,
       encoding: 'utf8',

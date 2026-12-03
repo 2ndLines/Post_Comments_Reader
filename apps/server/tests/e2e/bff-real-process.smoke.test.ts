@@ -85,43 +85,35 @@ describe("Real-process E2E smoke for standalone BFF and Admin API", () => {
     const bffBase = `http://127.0.0.1:${bffPort}`;
     const adminBase = `http://127.0.0.1:${adminPort}`;
 
-    const bffProc = spawn(
-      process.execPath,
-      ["--experimental-transform-types", "--no-warnings", "src/entry/bff.ts"],
-      {
-        cwd: SERVER_DIR,
-        env: {
-          ...process.env,
-          NODE_ENV: "development",
-          APP_ENV: "local",
-          PCR_DEPLOY_REGION: "Global-Region",
-          PCR_BFF_HOST: "127.0.0.1",
-          PCR_BFF_PORT: String(bffPort),
-          PCR_DEV_EXPOSE_EMAIL_CODE: "1",
-          PCR_ENABLE_DEBUG_PASSWORD_LOGIN: "1",
-          PCR_DEV_SEED_ACCOUNTS: "1",
-          PCR_LOCAL_TTS_MODE: "tone",
-        },
-        stdio: "ignore",
+    const bffProc = spawn(process.execPath, ["--no-warnings", "src/entry/bff.ts"], {
+      cwd: SERVER_DIR,
+      env: {
+        ...process.env,
+        NODE_ENV: "development",
+        APP_ENV: "local",
+        PCR_DEPLOY_REGION: "Global-Region",
+        PCR_BFF_HOST: "127.0.0.1",
+        PCR_BFF_PORT: String(bffPort),
+        PCR_DEV_EXPOSE_EMAIL_CODE: "1",
+        PCR_ENABLE_DEBUG_PASSWORD_LOGIN: "1",
+        PCR_DEV_SEED_ACCOUNTS: "1",
+        PCR_LOCAL_TTS_MODE: "tone",
       },
-    );
+      stdio: "ignore",
+    });
 
-    const adminProc = spawn(
-      process.execPath,
-      ["--experimental-transform-types", "--no-warnings", "src/entry/admin-api.ts"],
-      {
-        cwd: SERVER_DIR,
-        env: {
-          ...process.env,
-          NODE_ENV: "development",
-          APP_ENV: "local",
-          PCR_DEPLOY_REGION: "Global-Region",
-          PCR_ADMIN_HOST: "127.0.0.1",
-          PCR_ADMIN_PORT: String(adminPort),
-        },
-        stdio: "ignore",
+    const adminProc = spawn(process.execPath, ["--no-warnings", "src/entry/admin-api.ts"], {
+      cwd: SERVER_DIR,
+      env: {
+        ...process.env,
+        NODE_ENV: "development",
+        APP_ENV: "local",
+        PCR_DEPLOY_REGION: "Global-Region",
+        PCR_ADMIN_HOST: "127.0.0.1",
+        PCR_ADMIN_PORT: String(adminPort),
       },
-    );
+      stdio: "ignore",
+    });
 
     try {
       await Promise.all([waitForHealthz(bffBase), waitForHealthz(adminBase)]);

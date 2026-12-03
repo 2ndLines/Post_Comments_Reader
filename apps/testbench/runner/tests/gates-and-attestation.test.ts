@@ -636,16 +636,7 @@ describe("Runner HTTP Routes (/api/gates/run, /api/calibrator/voices, /api/asr/b
     for (const region of ["cn", "intl"] as const) {
       const { stdout } = await execFileAsync(
         process.execPath,
-        [
-          "--experimental-transform-types",
-          "--no-warnings",
-          CLI_PATH,
-          "gates",
-          "--region",
-          region,
-          "--suite",
-          "smoke",
-        ],
+        ["--no-warnings", CLI_PATH, "gates", "--region", region, "--suite", "smoke"],
         { cwd: RUNNER_ROOT },
       );
       const parsed = JSON.parse(stdout.trim()) as {

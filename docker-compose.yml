@@ -30,7 +30,7 @@ services:
     build:
       context: .
       dockerfile: apps/server/Dockerfile
-    command: ["node", "--experimental-transform-types", "--no-warnings", "src/entry/admin-api.ts"]
+    command: ["node", "--no-warnings", "src/entry/admin-api.ts"]
     restart: unless-stopped
     env_file:
       - path: .env
@@ -56,7 +56,7 @@ services:
       args:
         TURBO_SCOPE: "@pcr/testbench-runner"
     working_dir: /app/apps/testbench/runner
-    command: ["node", "--experimental-transform-types", "--no-warnings", "src/main.ts"]
+    command: ["node", "--no-warnings", "src/main.ts"]
     restart: unless-stopped
     environment:
       NODE_ENV: development

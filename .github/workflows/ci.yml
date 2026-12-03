@@ -55,7 +55,7 @@ jobs:
           APP_ENV=local pnpm testbench gates --region intl --suite smoke
           node scripts/harness/verify-anti-false-green.mjs --scope all
       - name: Run Golden Evaluation & FFmpeg Acoustic Gate
-        run: node --experimental-transform-types --no-warnings eval/run_eval.mjs
+        run: node --no-warnings eval/run_eval.mjs
 
   ios-build-and-test:
     name: iOS Dual-Bundle (CN & Intl) Client & ShareExtension Gate

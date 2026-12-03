@@ -87,7 +87,7 @@ export function resolveTestCommand(worktreeDir, relPath) {
 
   return {
     cmd: process.execPath,
-    args: ['--experimental-transform-types', '--no-warnings', '--test', norm],
+    args: ['--no-warnings', '--test', norm],
     cwd: worktreeDir
   };
 }

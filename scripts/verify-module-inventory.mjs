@@ -177,7 +177,7 @@ const MODULES = [
       'eval/verify_acoustics_ffmpeg.mjs',
       'eval/run_eval.mjs'
     ],
-    verifyCmd: 'node --experimental-transform-types --no-warnings eval/run_eval.mjs'
+    verifyCmd: 'node --no-warnings eval/run_eval.mjs'
   }
 ];
 
@@ -362,7 +362,6 @@ if (runChecks) {
   allOk = runCmd('Testbench Runner Suite', 'pnpm', ['--filter', '@pcr/testbench-runner', 'test'], ROOT) && allOk;
   allOk =
     runCmd('Golden Evaluation Full-E2E', process.execPath, [
-      '--experimental-transform-types',
       '--no-warnings',
       'eval/run_eval.mjs'
     ]) && allOk;

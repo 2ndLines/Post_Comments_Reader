@@ -388,9 +388,11 @@ test(".npmrc, .node-version, workflows, Dockerfile, and turbo.json stay strictly
 
   const nodeMajor = fs.readFileSync(path.join(ROOT, ".node-version"), "utf8").trim();
   assert.match(nodeMajor, /^\d+$/, `.node-version must specify major version (got "${nodeMajor}")`);
+  const nextMajor = Number(nodeMajor) + 1;
+  const enginesNode = String(rootPkg.engines?.node ?? "");
   assert.ok(
-    String(rootPkg.engines?.node ?? "").startsWith(`>=${nodeMajor}.`),
-    `package.json engines.node must start with >=${nodeMajor}. matching .node-version`,
+    enginesNode.startsWith(`>=${nodeMajor}.`) && enginesNode.includes(`<${nextMajor}`),
+    `package.json engines.node (${enginesNode}) must bound >=${nodeMajor}.x <${nextMajor} matching .node-version`,
   );
   const typesNodeSpec = String(catalog["@types/node"] ?? "");
   assert.match(
@@ -483,6 +485,31 @@ test(".npmrc, .node-version, workflows, Dockerfile, and turbo.json stay strictly
       `${pkgTurboRel} must declare non-empty boundaries tags`,
     );
   }
+
+  const removedNode26Flag = ["--experimental", "transform-types"].join("-");
+  const flagScanFiles = [
+    "Makefile",
+    "docker-compose.yml",
+    "apps/server/Dockerfile",
+    ".githooks/pre-commit",
+    ".github/workflows/ci.yml",
+    ".github/workflows/release.yml",
+    "eval/run_eval.mjs",
+    "scripts/verify-test-guardrails.mjs",
+    "scripts/verify-module-inventory.mjs",
+    "scripts/harness/run-gate.mjs",
+    "scripts/harness/verify-anti-false-green.mjs",
+    "scripts/harness/verify-red.mjs",
+    ...collectWorkspacePackageJsonPaths(),
+  ];
+  const staleFlagFiles = flagScanFiles.filter((rel) =>
+    fs.readFileSync(path.join(ROOT, rel), "utf8").includes(removedNode26Flag),
+  );
+  assert.deepEqual(
+    staleFlagFiles,
+    [],
+    `Node 26 removed ${removedNode26Flag}; delete it from: ${staleFlagFiles.join(", ")}`,
+  );
 });
 
 // Architecture decisions (docs/adr) expressed as dependency bans. Each rule names the ADR

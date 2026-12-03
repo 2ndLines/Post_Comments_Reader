@@ -11,7 +11,7 @@ node scripts/verify-test-guardrails.mjs
 # so run the golden eval (about 1 s) to catch stale imports / signing schemes.
 if git diff --cached --name-only | grep -Eq '^(apps/server/src/index\.ts|apps/server/src/entry/|packages/contracts/src/)'; then
   echo "[Harness Pre-Commit] Server exports or route contracts changed -> golden eval consumers..."
-  node --experimental-transform-types --no-warnings eval/run_eval.mjs >/dev/null
+  node --no-warnings eval/run_eval.mjs >/dev/null
 fi
 
 # Harness assets changed: inventory, method docs and review dates must stay consistent (< 1 s).

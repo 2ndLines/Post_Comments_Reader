@@ -528,7 +528,7 @@ function runConvergedLiveEndToEndSuite(fixturesCount) {
 
   const res = spawnSync(
     process.execPath,
-    ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-e', runnerCode],
+    ['--no-warnings', '--input-type=module', '-e', runnerCode],
     {
       cwd: TESTBENCH_RUNNER_DIR,
       encoding: 'utf8',
