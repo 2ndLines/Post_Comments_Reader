@@ -89,7 +89,8 @@
 | `PCR_UNATTENDED` | 设为 `1` 开启无人值守硬边界（强制拦截全部 `git push`） | `scripts/harness/guard-pre-tool.mjs` |
 | `PCR_TASK_ID` / `PCR_TASK_CARD` | 调度器注入给执行器的当前任务编号与任务卡绝对路径 | `scripts/harness/unattended-runner.mjs` |
 | `PCR_WORKTREE_DIR` / `PCR_RUN_DIR` | 调度器分配的隔离工作副本目录与运行态产物目录 | `scripts/harness/unattended-runner.mjs` |
-| `PCR_AGENT_REPORT_PATH` | 执行器可选写入的结构化回报路径（用于上报 `NEEDS_HUMAN` 与 `assumptions`） | `scripts/harness/unattended-runner.mjs` |
+| `PCR_AGENT_REPORT_PATH` | 执行器写入的结构化交接路径（参照 `.agents/harness/templates/task-handoff.template.json`，或上报 `NEEDS_HUMAN`） | `scripts/harness/unattended-runner.mjs` |
+| `PCR_RESOLVED_SKILLS_PATH` | 包装器在启动执行器前按优先级解析任务卡 `skills` 短名生成的真实 `SKILL.md` 路径清单 | `scripts/lib/unattended-skills.mjs` |
 | `PCR_LAST_FAILURE_PATH` | 调度器落盘的上一轮失败日志尾部，供下一轮全新上下文读取 | `scripts/harness/unattended-runner.mjs` |
 | `PCR_ATTEMPT_NUM` | 当前执行尝试轮次编号（从 `1` 递增） | `scripts/harness/unattended-runner.mjs` |
 | `budgets.max_duration_min` | 单任务运行时间熔断阈值（单位：分钟，任务卡可配） | 默认 `30`（参数接口，可按任务覆写） |
@@ -162,7 +163,7 @@ cat .agents/harness/runs/<task_id>/handoff.json
 
 ### 极简 Make 命令、同族 Skills 与 Task CRUD（推荐入口）
 
-日常操作可通过 `unattended` 族技能（`/unattended-spec` 手动起草技术 SPEC 与切片、`/unattended-tasks` 原子拆卡、`/unattended-next` 单卡预检推进与交接、`/unattended-loop` 队列预演与循环排空），或直接在终端运行 `Makefile` 封装命令（底层调用 `scripts/unattended.mjs`），默认使用 Antigravity CLI（`AGENT=agy`、`MODEL=gemini-4-neon-high`、`EFFORT=high`）并在宿主机终端 `stderr` 实时输出工具动作与心跳进度（同时写入 `.agents/harness/runs/<task_id>/live.log`，保持 `stdout` 仅输出最终 JSON；可设 `PCR_NO_PROGRESS=1` 关闭），也可通过 `AGENT=claude|codex|gemini`、`MODEL=...`、`EFFORT=...` 按需切换。`make task-create` / `make task-update` 会随 `depends_on` 自动维护任务卡的 `upstream_handoffs` 相对路径列表，任务启动前由包装器将上游 `handoff.json` 精简后自动复制到临时隔离 `worktree` 的相同相对路径供下游 Agent 直接读取（受 `.gitignore` 忽略，零污染 Git 状态）：
+日常操作可通过 `unattended` 族技能（`/unattended-spec` 手动起草技术 SPEC 与切片、`/unattended-tasks` 原子拆卡、`/unattended-next` 单卡预检推进与交接、`/unattended-loop` 队列预演与循环排空），或直接在终端运行 `Makefile` 封装命令（底层调用 `scripts/unattended.mjs`），默认使用 Antigravity CLI（`AGENT=agy`、`MODEL=gemini-4-neon-high`、`EFFORT=high`、默认开启严格 skill 白名单 `--disable-slash-commands`，可传 `STRICT_SKILLS=0` 关闭）并在宿主机终端 `stderr` 实时输出工具动作与心跳进度（同时写入 `.agents/harness/runs/<task_id>/live.log`，保持 `stdout` 仅输出最终 JSON；可设 `PCR_NO_PROGRESS=1` 关闭），也可通过 `AGENT=claude|codex|gemini`、`MODEL=...`、`EFFORT=...` 按需切换。`make task-create` / `make task-update` 会随 `depends_on` 自动维护 `upstream_handoffs` 并自动关联基线 `skills`（支持通过 `SKILLS=` 追加短名或 `<plugin>/<name>`），任务启动前由包装器将上游 `handoff.json` 精简复制到临时隔离 `worktree` 相同相对路径，并将解析后的 `SKILL.md` 路径清单经 `PCR_RESOLVED_SKILLS_PATH` 传给执行器：
 
 ```bash
 # 查看队列状态与预演校验

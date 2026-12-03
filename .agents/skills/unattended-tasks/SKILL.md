@@ -108,6 +108,7 @@ make task-create \
   CMD="<cmd1>;;<cmd2>" \
   DEPENDS="<comma-separated upstream task_ids>" \
   CONTRACTS="<comma-separated existing spec/ADR paths>" \
+  SKILLS="<optional comma-separated skill short names>" \
   AC="AC-1:<falsifiable check>;AC-2:<falsifiable check>" \
   MAX_MIN=<minutes> \
   MAX_FILES=<non-test-file-cap>
@@ -119,6 +120,11 @@ Tips:
 - Wrap `CMD` or `GOAL` in single quotes `'...'` if they contain `$` or double quotes.
 - Always include `.agents/specs/DEFINITION_OF_DONE.md` in `CONTRACTS` for `locked_feature`
   cards alongside the task SPEC and governing ADR.
+- `make task-create` automatically attaches deterministic baseline `skills`
+  (`superpowers/test-driven-development`, `worker-tdd-loop`, plus `write-swift` for `ios/`).
+  Pass additional intent-specific engineering skills via `SKILLS="..."` using short names
+  (or `<plugin>/<name>` when disambiguating global plugins, e.g. `vercel-react-best-practices`);
+  do **not** attach interactive/creative brainstorming or visual-exploration skills to headless cards.
 - If a card needs minor adjustment after creation, use `make task-update ID=<id> ...`
   instead of hand-editing JSON blindly.
 

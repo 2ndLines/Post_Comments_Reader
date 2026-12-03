@@ -280,4 +280,70 @@ test('validate-task-card accepts valid cards and rejects ambiguous, protected-sc
   );
   assert.equal(unsafeCmd.ok, false);
   assert.ok(unsafeCmd.errors.some((e) => e.startsWith('TASK_ACCEPTANCE_FORBIDDEN')));
+
+  // Skill short-name & plugin disambiguation validation inside validate-task-card
+  const tmpSkillsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pcr_batch2_skills_'));
+  const skillSearchRoots = {
+    workspaceDir: path.join(tmpSkillsRoot, 'ws'),
+    userAgentsDir: path.join(tmpSkillsRoot, 'user'),
+    geminiSkillsDir: path.join(tmpSkillsRoot, 'global'),
+    geminiPluginsDir: path.join(tmpSkillsRoot, 'plugins')
+  };
+  try {
+    for (const rel of [
+      'ws/worker-tdd-loop',
+      'plugins/superpowers/skills/test-driven-development',
+      'plugins/p1/skills/dup-skill',
+      'plugins/p2/skills/dup-skill'
+    ]) {
+      fs.mkdirSync(path.join(tmpSkillsRoot, rel), { recursive: true });
+      fs.writeFileSync(path.join(tmpSkillsRoot, rel, 'SKILL.md'), '# skill\n', 'utf8');
+    }
+
+    const validWithSkills = validateTaskCard(
+      {
+        version: 1,
+        task_id: 'good-with-skills',
+        type: 'maintenance',
+        goal: 'Run maintenance with validated skills',
+        allowed_write_paths: ['apps/admin-web/src/views/'],
+        skills: ['superpowers/test-driven-development', 'worker-tdd-loop'],
+        acceptance_commands: [{ label: 'check', cmd: 'pnpm --filter @pcr/admin-web run test', expect_exit: 0 }]
+      },
+      { repoDir: ROOT, skillSearchRoots }
+    );
+    assert.equal(validWithSkills.ok, true, JSON.stringify(validWithSkills.errors));
+
+    const badMissingSkill = validateTaskCard(
+      {
+        version: 1,
+        task_id: 'bad-missing-skill',
+        type: 'maintenance',
+        goal: 'Reference a missing skill short name',
+        allowed_write_paths: ['apps/admin-web/src/views/'],
+        skills: ['no-such-skill'],
+        acceptance_commands: [{ label: 'check', cmd: 'pnpm --filter @pcr/admin-web run test', expect_exit: 0 }]
+      },
+      { repoDir: ROOT, skillSearchRoots }
+    );
+    assert.equal(badMissingSkill.ok, false);
+    assert.ok(badMissingSkill.errors.some((e) => e.startsWith('SKILL_NOT_FOUND')));
+
+    const badAmbigSkill = validateTaskCard(
+      {
+        version: 1,
+        task_id: 'bad-ambig-skill',
+        type: 'maintenance',
+        goal: 'Reference ambiguous plugin skill',
+        allowed_write_paths: ['apps/admin-web/src/views/'],
+        skills: ['dup-skill'],
+        acceptance_commands: [{ label: 'check', cmd: 'pnpm --filter @pcr/admin-web run test', expect_exit: 0 }]
+      },
+      { repoDir: ROOT, skillSearchRoots }
+    );
+    assert.equal(badAmbigSkill.ok, false);
+    assert.ok(badAmbigSkill.errors.some((e) => e.startsWith('SKILL_AMBIGUOUS')));
+  } finally {
+    fs.rmSync(tmpSkillsRoot, { recursive: true, force: true });
+  }
 });

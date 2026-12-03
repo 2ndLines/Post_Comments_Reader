@@ -30,12 +30,12 @@ help:
 	@echo "  make harness-verify          - Full deterministic verification gate for Agents & CI (--suite all)"
 	@echo "  make unattended-status       - Inspect unattended queue status and dependency readiness"
 	@echo "  make unattended-dry-run      - Validate queue admission and dependency graph without running agent"
-	@echo "  make unattended-once         - Run 1 ready task (AGENT=agy|claude|codex|gemini, MODEL=, EFFORT=, CARD=)"
-	@echo "  make unattended-run          - Drain ready queue sequentially (AGENT=, MODEL=, MAX_TASKS=, MAX_MIN=)"
+	@echo "  make unattended-once         - Run 1 ready task (AGENT=agy|claude|codex|gemini, MODEL=, EFFORT=, CARD=, STRICT_SKILLS=1|0)"
+	@echo "  make unattended-run          - Drain ready queue sequentially (AGENT=, MODEL=, MAX_TASKS=, MAX_MIN=, STRICT_SKILLS=1|0)"
 	@echo "  make task-list               - List unattended task cards (optional BUCKET=pending|review|blocked|done)"
 	@echo "  make task-show ID=<id>       - Show task card details and latest handoff"
-	@echo "  make task-create ID=<id> GOAL=\"...\" PATHS=\"...\" CMD=\"...\" - Create validated task card in pending/"
-	@echo "  make task-update ID=<id>     - Update task card fields (GOAL=, PRIORITY=, DEPENDS=, PATHS=, CONTRACTS=, AC=, CMD=)"
+	@echo "  make task-create ID=<id> GOAL=\"...\" PATHS=\"...\" CMD=\"...\" - Create validated task card in pending/ (optional SKILLS=)"
+	@echo "  make task-update ID=<id>     - Update task card fields (GOAL=, PRIORITY=, DEPENDS=, PATHS=, CONTRACTS=, SKILLS=, AC=, CMD=)"
 	@echo "  make task-delete ID=<id>     - Delete task card (optional BUCKET=)"
 	@echo "  make task-merged ID=<id>     - Move human-merged review card to done/ to unlock dependents"
 	@echo "  make task-requeue ID=<id>    - Move blocked card back to pending/"
@@ -184,7 +184,8 @@ unattended-once:
 		$(if $(MODEL),--model "$(MODEL)",) \
 		$(if $(EFFORT),--effort "$(EFFORT)",) \
 		$(if $(CARD),--card "$(CARD)",) \
-		$(if $(BASE),--base "$(BASE)",)
+		$(if $(BASE),--base "$(BASE)",) \
+		$(if $(filter 0 false off,$(STRICT_SKILLS)),--no-strict-skills,)
 
 unattended-run:
 	@node scripts/unattended.mjs run \
@@ -193,7 +194,8 @@ unattended-run:
 		$(if $(EFFORT),--effort "$(EFFORT)",) \
 		$(if $(MAX_TASKS),--max-tasks "$(MAX_TASKS)",) \
 		$(if $(MAX_MIN),--max-total-min "$(MAX_MIN)",) \
-		$(if $(BASE),--base "$(BASE)",)
+		$(if $(BASE),--base "$(BASE)",) \
+		$(if $(filter 0 false off,$(STRICT_SKILLS)),--no-strict-skills,)
 
 task-list:
 	@node scripts/unattended.mjs task list $(if $(BUCKET),--bucket "$(BUCKET)",)
@@ -211,6 +213,7 @@ task-create:
 		$(if $(PRIORITY),--priority "$(PRIORITY)",) \
 		$(if $(DEPENDS),--depends-on "$(DEPENDS)",) \
 		$(if $(CONTRACTS),--contracts "$(CONTRACTS)",) \
+		$(if $(SKILLS),--skills "$(SKILLS)",) \
 		$(if $(AC),--ac "$(AC)",) \
 		$(if $(MAX_MIN),--max-min "$(MAX_MIN)",) \
 		$(if $(MAX_FILES),--max-files "$(MAX_FILES)",)
@@ -224,6 +227,7 @@ task-update:
 		$(if $(DEPENDS),--depends-on "$(DEPENDS)",) \
 		$(if $(PATHS),--paths "$(PATHS)",) \
 		$(if $(CONTRACTS),--contracts "$(CONTRACTS)",) \
+		$(if $(SKILLS),--skills "$(SKILLS)",) \
 		$(if $(AC),--ac "$(AC)",) \
 		$(if $(CMD),--cmd "$(CMD)",) \
 		$(if $(MAX_MIN),--max-min "$(MAX_MIN)",) \

@@ -21,7 +21,7 @@ F3 能力与任务不匹配；F8 协作冲突；F9 卡住或空转；F10 低效�
 | `orchestration.agent-definitions` | Claude Code 子代理定义（`.claude/agents/`），用工具权限实现角色隔离 | missing |
 | `orchestration.stop-escalation` | `scripts/harness/circuit-breaker.mjs` + `scripts/harness/unattended-runner.mjs`：外置熔断与无人值守状态机调度器 | active |
 | `orchestration.unattended-queue` | `scripts/harness/unattended-queue.mjs`：多任务无人值守目录队列调度器（`pending`/`done`/`review`/`blocked` 流转、`depends_on` 防空跑与环检测、全局预算熔断与晨间汇总报告） | active |
-| `orchestration.unattended-cli` | `scripts/unattended.mjs` + `scripts/lib/unattended-progress.mjs` + `Makefile`（`unattended-*` / `task-*`）：多代理无头入口、终端实时进度、上游 handoff 同步与任务卡 CRUD 命令封装 | active |
+| `orchestration.unattended-cli` | `scripts/unattended.mjs` + `scripts/lib/unattended-progress.mjs` + `scripts/lib/unattended-skills.mjs` + `Makefile`（`unattended-*` / `task-*`）：多代理无头入口、终端实时进度、上游 handoff 同步、按需 skills 解析与任务卡 CRUD 命令封装 | active |
 | `orchestration.templates` | `.agents/harness/templates/`（含 `task-handoff.template.json`）：Harness 工程模板目录与面向下游 Agent 的任务交接模板 | active |
 
 注：`/swarm`、`Workspace: "share"`、`flash_lite` 等术语来自 Antigravity 运行时，Claude Code 中的对应方式见 `B-ORC-02`。

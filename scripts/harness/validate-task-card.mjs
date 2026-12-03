@@ -10,6 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { resolveCardSkills } from '../lib/unattended-skills.mjs';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const TASK_ID_RE = /^[a-z0-9][a-z0-9-_]{2,63}$/;
 const VALID_TYPES = new Set(['maintenance', 'locked_feature']);
@@ -112,7 +114,15 @@ function validateBudgets(budgets, errors) {
   }
 }
 
-export function validateTaskCard(card, { repoDir = ROOT } = {}) {
+function validateSkills(skills, { repoDir, skillSearchRoots }, errors) {
+  if (skills === undefined) return;
+  const verdict = resolveCardSkills(skills, { repoRoot: repoDir, searchRoots: skillSearchRoots });
+  if (!verdict.ok) {
+    for (const err of verdict.errors) errors.push(err);
+  }
+}
+
+export function validateTaskCard(card, { repoDir = ROOT, skillSearchRoots } = {}) {
   const errors = [];
   if (!card || typeof card !== 'object' || Array.isArray(card)) {
     return { ok: false, errors: ['TASK_CARD_INVALID: root payload must be a JSON object'] };
@@ -174,6 +184,7 @@ export function validateTaskCard(card, { repoDir = ROOT } = {}) {
   }
 
   validateDependsOn(card.depends_on, card.task_id, errors);
+  validateSkills(card.skills, { repoDir, skillSearchRoots }, errors);
   validatePriority(card.priority, errors);
   validateBudgets(card.budgets, errors);
   return { ok: errors.length === 0, errors };

@@ -22,6 +22,7 @@ import {
 } from "./harness/unattended-queue.mjs";
 import { runUnattendedTask } from "./harness/unattended-runner.mjs";
 import { validateTaskCard } from "./harness/validate-task-card.mjs";
+import { mergeCardSkills } from "./lib/unattended-skills.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PROGRESS_HELPER_PATH = path.join(ROOT, "scripts/lib/unattended-progress.mjs");
@@ -40,11 +41,12 @@ export function buildUnattendedPrompt() {
   return [
     "严格遵循 .agents/specs/UNATTENDED_PROTOCOL.md 与 .agents/specs/DEFINITION_OF_DONE.md 执行本次无人值守任务。",
     "1. 读取环境变量 PCR_TASK_CARD 指向的任务卡及其 locked_contracts 列表中的全部规格与 ADR；",
-    "2. 若任务卡包含 upstream_handoffs 且对应相对路径文件存在于当前工作副本，先读取这些上游 handoff.json 了解既有实现方式、过渡假设与避坑提示（若与当前工作区真实代码或 locked_contracts 冲突，一律以真实代码与锁定契约为准）；",
-    "3. 若 PCR_LAST_FAILURE_PATH 指向的文件存在，先阅读上次失败日志定位根因；",
-    "4. 新 worktree 初始不含 node_modules，需要运行 pnpm/vitest/tsc 前请先执行 pnpm install；",
-    "5. 仅在 allowed_write_paths 内实施变更并补齐覆盖全部 acceptance_criteria 的自动化测试；",
-    "6. 完成后严格参照 .agents/harness/templates/task-handoff.template.json 将面向下游 Agent 的交接 JSON（task_id、landed_commit、implementation_choices、public_interfaces、deferred_items、pitfalls，同时附 status、summary、assumptions 供外部调度器读取）写入 PCR_AGENT_REPORT_PATH；遇规格冲突或需求空白立即写 status=NEEDS_HUMAN 与 blocker 并停止。",
+    "2. 若环境变量 PCR_RESOLVED_SKILLS_PATH 指向的文件存在，先读取该清单中全部 skill_md_path 对应的 SKILL.md 并遵循其非交互工程步骤（忽略向用户提问澄清或要求人工看图确认的交互步骤；遇规格空白按协议写 status=NEEDS_HUMAN 并停止）；",
+    "3. 若任务卡包含 upstream_handoffs 且对应相对路径文件存在于当前工作副本，先读取这些上游 handoff.json 了解既有实现方式、过渡假设与避坑提示（若与当前工作区真实代码或 locked_contracts 冲突，一律以真实代码与锁定契约为准）；",
+    "4. 若 PCR_LAST_FAILURE_PATH 指向的文件存在，先阅读上次失败日志定位根因；",
+    "5. 新 worktree 初始不含 node_modules，需要运行 pnpm/vitest/tsc 前请先执行 pnpm install；",
+    "6. 仅在 allowed_write_paths 内实施变更并补齐覆盖全部 acceptance_criteria 的自动化测试；",
+    "7. 完成后严格参照 .agents/harness/templates/task-handoff.template.json 将面向下游 Agent 的交接 JSON（task_id、landed_commit、implementation_choices、public_interfaces、deferred_items、pitfalls，同时附 status、summary、assumptions 供外部调度器读取）写入 PCR_AGENT_REPORT_PATH；遇规格冲突或需求空白立即写 status=NEEDS_HUMAN 与 blocker 并停止。",
   ].join(" ");
 }
 
@@ -71,9 +73,12 @@ function wrapCommandWithHelper(agent, rawCommand, { repoDir = ROOT, silent = fal
   return parts.join(" ");
 }
 
-function buildRawAgentCommand(normalized, { model, effort, quotedPrompt, progress }) {
+function buildRawAgentCommand(normalized, { model, effort, quotedPrompt, progress, strictSkills }) {
   if (normalized === "agy") {
     const parts = ["agy", "--dangerously-skip-permissions"];
+    if (strictSkills) {
+      parts.push("--disable-slash-commands");
+    }
     appendOptionalFlag(parts, "--model", model || DEFAULT_AGY_MODEL);
     appendOptionalFlag(parts, "--effort", effort || DEFAULT_AGY_EFFORT);
     if (progress) {
@@ -107,6 +112,7 @@ export function buildExecutorCommand({
   prompt = buildUnattendedPrompt(),
   progress = false,
   stageHandoffs = false,
+  strictSkills = true,
   repoDir = ROOT,
 } = {}) {
   const normalized = String(agent || DEFAULT_AGENT)
@@ -122,6 +128,7 @@ export function buildExecutorCommand({
     effort,
     quotedPrompt: shellQuoteSingle(prompt),
     progress,
+    strictSkills,
   });
   if (progress || stageHandoffs) {
     return wrapCommandWithHelper(normalized, rawCommand, { repoDir, silent: !progress });
@@ -225,16 +232,19 @@ export function buildUpstreamHandoffPaths(dependsOn) {
 
 function buildNewCardObject(taskId, opts) {
   const dependsOn = normalizeStringList(opts.dependsOn);
+  const allowedWritePaths = normalizeStringList(opts.paths);
+  const explicitSkills = normalizeStringList(opts.skills);
   return {
     version: 1,
     task_id: taskId,
     type: String(opts.type || "maintenance").trim(),
     priority: parseOptionalInt(opts.priority, "priority") ?? 100,
     goal: String(opts.goal ?? "").trim(),
-    allowed_write_paths: normalizeStringList(opts.paths),
+    allowed_write_paths: allowedWritePaths,
     locked_contracts: normalizeStringList(opts.contracts),
     depends_on: dependsOn,
     upstream_handoffs: buildUpstreamHandoffPaths(dependsOn),
+    skills: mergeCardSkills({ allowedWritePaths, explicitSkills }),
     acceptance_criteria: Array.isArray(opts.ac) ? opts.ac : parseAcceptanceCriteriaInput(opts.ac),
     acceptance_commands: buildAcceptanceCommandList(opts.cmd),
     budgets: {
@@ -244,6 +254,13 @@ function buildNewCardObject(taskId, opts) {
       max_non_test_files: parseOptionalInt(opts.maxNonTestFiles, "max_non_test_files") ?? 10,
     },
   };
+}
+
+function assertValidCardWithSkills(card, { repoDir, skillSearchRoots } = {}) {
+  const verdict = validateTaskCard(card, { repoDir, skillSearchRoots });
+  if (!verdict.ok) {
+    throw new Error(`TASK_CARD_INVALID: ${verdict.errors.join("; ")}`);
+  }
 }
 
 export function createTaskCardFile(options) {
@@ -261,10 +278,7 @@ export function createTaskCardFile(options) {
     );
   }
   const card = buildNewCardObject(taskId, options);
-  const verdict = validateTaskCard(card, { repoDir });
-  if (!verdict.ok) {
-    throw new Error(`TASK_CARD_INVALID: ${verdict.errors.join("; ")}`);
-  }
+  assertValidCardWithSkills(card, { repoDir, skillSearchRoots: options.skillSearchRoots });
   const filePath = path.join(dirs.pending, `${taskId}.json`);
   fs.writeFileSync(filePath, `${JSON.stringify(card, null, 2)}\n`, "utf8");
   return { ok: true, task_id: taskId, bucket: "pending", path: filePath, card };
@@ -295,6 +309,18 @@ function applyCardPatch(card, patch) {
     next.depends_on = splitCsv(patch.dependsOn);
     next.upstream_handoffs = buildUpstreamHandoffPaths(next.depends_on);
   }
+  if (patch.skills !== undefined) {
+    next.skills = mergeCardSkills({
+      allowedWritePaths: next.allowed_write_paths,
+      explicitSkills: normalizeStringList(patch.skills),
+      replace: true,
+    });
+  } else if (patch.paths !== undefined) {
+    next.skills = mergeCardSkills({
+      allowedWritePaths: next.allowed_write_paths,
+      existingSkills: Array.isArray(card.skills) ? card.skills : [],
+    });
+  }
   if (patch.ac !== undefined) next.acceptance_criteria = parseAcceptanceCriteriaInput(patch.ac);
   if (patch.cmd !== undefined && String(patch.cmd).trim() !== "") {
     next.acceptance_commands = buildAcceptanceCommandList(patch.cmd);
@@ -309,6 +335,7 @@ export function updateTaskCardFile({
   id,
   bucket = null,
   patch = {},
+  skillSearchRoots,
 }) {
   const absQueueDir = path.resolve(queueDir);
   const matches = findCardAcrossBuckets(absQueueDir, String(id ?? "").trim(), bucket);
@@ -325,10 +352,7 @@ export function updateTaskCardFile({
     throw new Error(`TASK_JSON_CORRUPT: "${target.filePath}" cannot be parsed as JSON`);
   }
   const updated = applyCardPatch(target.card, patch);
-  const verdict = validateTaskCard(updated, { repoDir });
-  if (!verdict.ok) {
-    throw new Error(`TASK_CARD_INVALID: ${verdict.errors.join("; ")}`);
-  }
+  assertValidCardWithSkills(updated, { repoDir, skillSearchRoots });
   fs.writeFileSync(target.filePath, `${JSON.stringify(updated, null, 2)}\n`, "utf8");
   return {
     ok: true,
@@ -406,11 +430,12 @@ export function validateQueueCards({
   repoDir = ROOT,
   queueDir = path.join(ROOT, DEFAULT_QUEUE_REL),
   id = null,
+  skillSearchRoots,
 }) {
   const absQueueDir = path.resolve(queueDir);
   if (id) {
     const shown = showTaskCard({ repoDir, queueDir: absQueueDir, id });
-    const verdict = validateTaskCard(shown.card, { repoDir });
+    const verdict = validateTaskCard(shown.card, { repoDir, skillSearchRoots });
     return {
       ok: verdict.ok,
       results: [{ task_id: shown.task_id, bucket: shown.bucket, ...verdict }],
@@ -489,11 +514,22 @@ function startProgressSession(enabled) {
   };
 }
 
+function resolveStrictSkillsFlag(argv) {
+  if (argv.includes("--no-strict-skills")) return false;
+  if (argv.includes("--strict-skills")) return true;
+  const envRaw = String(process.env.STRICT_SKILLS ?? "")
+    .trim()
+    .toLowerCase();
+  if (envRaw === "0" || envRaw === "false" || envRaw === "off") return false;
+  return true;
+}
+
 function resolveRunOptions(argv, repoDir = ROOT) {
   const agent = readFlag(argv, "--agent") ?? process.env.AGENT ?? DEFAULT_AGENT;
   const model = readFlag(argv, "--model") ?? process.env.MODEL ?? "";
   const effort = readFlag(argv, "--effort") ?? process.env.EFFORT ?? "";
   const dryRun = argv.includes("--dry-run");
+  const strictSkills = resolveStrictSkillsFlag(argv);
   const showProgress =
     !dryRun &&
     !argv.includes("--no-progress") &&
@@ -507,6 +543,7 @@ function resolveRunOptions(argv, repoDir = ROOT) {
         effort,
         progress: showProgress,
         stageHandoffs: true,
+        strictSkills,
         repoDir,
       });
   if (!dryRun) runPreflightCheck(agent);
@@ -576,6 +613,7 @@ function handleTaskSubcommand(argv, repoDir, queueDir) {
         cmd: readFlag(rest, "--cmd") ?? "",
         contracts: readFlag(rest, "--contracts") ?? "",
         dependsOn: readFlag(rest, "--depends-on") ?? "",
+        skills: readFlag(rest, "--skills") ?? "",
         priority: readFlag(rest, "--priority"),
         ac: readFlag(rest, "--ac") ?? "",
         maxDurationMin: readFlag(rest, "--max-min"),
@@ -594,6 +632,7 @@ function handleTaskSubcommand(argv, repoDir, queueDir) {
           paths: readFlag(rest, "--paths") ?? undefined,
           contracts: readFlag(rest, "--contracts") ?? undefined,
           dependsOn: readFlag(rest, "--depends-on") ?? undefined,
+          skills: readFlag(rest, "--skills") ?? undefined,
           ac: readFlag(rest, "--ac") ?? undefined,
           cmd: readFlag(rest, "--cmd") ?? undefined,
           maxDurationMin: readFlag(rest, "--max-min") ?? undefined,
@@ -623,12 +662,12 @@ function printUsage() {
     [
       "Usage: node scripts/unattended.mjs <command> [options]",
       "  status                                    Inspect queue status and dependency readiness",
-      "  once   [--agent agy|claude|codex|gemini] [--model <m>] [--effort <e>] [--card <id|path>] [--no-progress]",
-      "  run    [--agent agy|claude|codex|gemini] [--model <m>] [--effort <e>] [--max-tasks N] [--max-total-min M] [--dry-run] [--no-progress]",
+      "  once   [--agent agy|claude|codex|gemini] [--model <m>] [--effort <e>] [--card <id|path>] [--no-progress] [--no-strict-skills]",
+      "  run    [--agent agy|claude|codex|gemini] [--model <m>] [--effort <e>] [--max-tasks N] [--max-total-min M] [--dry-run] [--no-progress] [--no-strict-skills]",
       "  task list     [--bucket pending|review|blocked|done]",
       "  task show     <id>",
-      '  task create   --id <id> --goal "<g>" --paths "p1,p2" --cmd "<c>" [--type maintenance|locked_feature] [--priority N] [--depends-on "a,b"] [--contracts "f1,f2"] [--ac "AC-1:desc;AC-2:desc"]',
-      "  task update   <id> [--goal ...] [--priority N] [--depends-on ...] [--paths ...] [--contracts ...] [--ac ...] [--cmd ...]",
+      '  task create   --id <id> --goal "<g>" --paths "p1,p2" --cmd "<c>" [--type maintenance|locked_feature] [--priority N] [--depends-on "a,b"] [--contracts "f1,f2"] [--skills "s1,s2"] [--ac "AC-1:desc;AC-2:desc"]',
+      "  task update   <id> [--goal ...] [--priority N] [--depends-on ...] [--paths ...] [--contracts ...] [--skills ...] [--ac ...] [--cmd ...]",
       "  task delete   <id> [--bucket ...]",
       "  task merged   <id>",
       "  task requeue  <id>",

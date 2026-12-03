@@ -14,6 +14,14 @@ import {
   stageUpstreamHandoffs,
 } from "./lib/unattended-progress.mjs";
 import {
+  DEFAULT_BASELINE_SKILLS,
+  deriveBaselineSkills,
+  mergeCardSkills,
+  resolveCardSkills,
+  resolveSkillRef,
+  writeResolvedSkillsManifest,
+} from "./lib/unattended-skills.mjs";
+import {
   buildExecutorCommand,
   buildUpstreamHandoffPaths,
   createTaskCardFile,
@@ -39,12 +47,18 @@ test("buildExecutorCommand builds headless commands for agy, claude, codex, and 
   });
   assert.equal(
     agyCmd,
-    "agy --dangerously-skip-permissions --model 'gemini-pro' --effort 'medium' -p 'Run task'\\''s checks'",
+    "agy --dangerously-skip-permissions --disable-slash-commands --model 'gemini-pro' --effort 'medium' -p 'Run task'\\''s checks'",
   );
 
   const agyDefault = buildExecutorCommand({ prompt: "hello" });
   assert.equal(
     agyDefault,
+    "agy --dangerously-skip-permissions --disable-slash-commands --model 'gemini-4-neon-high' --effort 'high' -p 'hello'",
+  );
+
+  const agyRelaxed = buildExecutorCommand({ prompt: "hello", strictSkills: false });
+  assert.equal(
+    agyRelaxed,
     "agy --dangerously-skip-permissions --model 'gemini-4-neon-high' --effort 'high' -p 'hello'",
   );
 
@@ -373,6 +387,217 @@ test("unattended-progress --wrap and --watch stream live events, heartbeat, live
   }
 });
 
+test("unattended-skills resolves priority tiers, disambiguates plugins, derives baselines, and fails fast on missing skills", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pcr_skills_resolver_"));
+  const roots = {
+    workspaceDir: path.join(tmpDir, "ws"),
+    userAgentsDir: path.join(tmpDir, "user-agents"),
+    geminiSkillsDir: path.join(tmpDir, "gemini-skills"),
+    geminiPluginsDir: path.join(tmpDir, "gemini-plugins"),
+  };
+  const touchSkill = (dir, content = "# skill\n") => {
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "SKILL.md");
+    fs.writeFileSync(file, content, "utf8");
+    return path.resolve(file);
+  };
+
+  try {
+    const wsTdd = touchSkill(path.join(roots.workspaceDir, "worker-tdd-loop"));
+    touchSkill(path.join(roots.userAgentsDir, "worker-tdd-loop"));
+    const userDebug = touchSkill(path.join(roots.userAgentsDir, "systematic-debugging"));
+    const globalReact = touchSkill(path.join(roots.geminiSkillsDir, "vercel-react-best-practices"));
+    const superTdd = touchSkill(
+      path.join(roots.geminiPluginsDir, "superpowers/skills/test-driven-development"),
+    );
+    const refDir = path.join(
+      roots.geminiPluginsDir,
+      "superpowers/skills/test-driven-development/references",
+    );
+    fs.mkdirSync(refDir, { recursive: true });
+    fs.writeFileSync(path.join(refDir, "guide.md"), "ref content\n", "utf8");
+    const genCred = touchSkill(path.join(roots.geminiPluginsDir, "genomics/skills/credentials"));
+    touchSkill(path.join(roots.geminiPluginsDir, "lit/skills/credentials"));
+
+    // Priority: workspace beats user-agents
+    const hitWs = resolveSkillRef("worker-tdd-loop", { searchRoots: roots });
+    assert.equal(hitWs.ok, true);
+    assert.equal(hitWs.entry.source, "workspace");
+    assert.equal(hitWs.entry.skill_md_path, wsTdd);
+
+    // User-agents & gemini-global tiers
+    assert.equal(
+      resolveSkillRef("systematic-debugging", { searchRoots: roots }).entry.skill_md_path,
+      userDebug,
+    );
+    assert.equal(
+      resolveSkillRef("vercel-react-best-practices", { searchRoots: roots }).entry.skill_md_path,
+      globalReact,
+    );
+
+    // Qualified plugin reference works and keeps original directory for references/
+    const hitPlugin = resolveSkillRef("superpowers/test-driven-development", {
+      searchRoots: roots,
+    });
+    assert.equal(hitPlugin.ok, true);
+    assert.equal(hitPlugin.entry.skill_md_path, superTdd);
+    assert.equal(
+      fs.existsSync(path.join(path.dirname(hitPlugin.entry.skill_md_path), "references/guide.md")),
+      true,
+    );
+
+    // Ambiguous short name across multiple plugins fails until disambiguated
+    const ambig = resolveSkillRef("credentials", { searchRoots: roots });
+    assert.equal(ambig.ok, false);
+    assert.match(ambig.error, /SKILL_AMBIGUOUS/);
+    assert.match(ambig.error, /genomics\/credentials/);
+    const disambig = resolveSkillRef("genomics/credentials", { searchRoots: roots });
+    assert.equal(disambig.ok, true);
+    assert.equal(disambig.entry.skill_md_path, genCred);
+
+    // Missing and invalid names rejected
+    assert.match(
+      resolveSkillRef("non-existent-skill", { searchRoots: roots }).error,
+      /SKILL_NOT_FOUND/,
+    );
+    assert.match(resolveSkillRef("../escape", { searchRoots: roots }).error, /SKILL_NAME_INVALID/);
+
+    // Baseline routing
+    assert.deepEqual(deriveBaselineSkills(["apps/admin-web/src/"]), DEFAULT_BASELINE_SKILLS);
+    assert.deepEqual(deriveBaselineSkills(["ios/App/Features/"]), [
+      "superpowers/test-driven-development",
+      "worker-tdd-loop",
+      "write-swift",
+    ]);
+    assert.deepEqual(
+      mergeCardSkills({
+        allowedWritePaths: ["ios/App/"],
+        explicitSkills: ["systematic-debugging", "write-swift"],
+      }),
+      [
+        "superpowers/test-driven-development",
+        "worker-tdd-loop",
+        "write-swift",
+        "systematic-debugging",
+      ],
+    );
+
+    // Duplicate detection in resolveCardSkills
+    const dupVerdict = resolveCardSkills(["worker-tdd-loop", "worker-tdd-loop"], {
+      searchRoots: roots,
+    });
+    assert.equal(dupVerdict.ok, false);
+    assert.match(dupVerdict.errors[0], /TASK_SKILLS_DUPLICATE/);
+
+    // writeResolvedSkillsManifest generates manifest JSON & fails fast on missing skill
+    const runDir = path.join(tmpDir, "run");
+    const goodCardPath = path.join(tmpDir, "good-card.json");
+    fs.writeFileSync(
+      goodCardPath,
+      JSON.stringify({
+        task_id: "skill-demo",
+        skills: ["superpowers/test-driven-development", "worker-tdd-loop"],
+      }),
+      "utf8",
+    );
+    const written = writeResolvedSkillsManifest({
+      cardPath: goodCardPath,
+      runDir,
+      searchRoots: roots,
+    });
+    assert.equal(written.ok, true);
+    assert.ok(written.manifestPath && fs.existsSync(written.manifestPath));
+    const manifest = JSON.parse(fs.readFileSync(written.manifestPath, "utf8"));
+    assert.equal(manifest.skills.length, 2);
+    assert.equal(manifest.skills[0].skill_md_path, superTdd);
+
+    const badCardPath = path.join(tmpDir, "bad-card.json");
+    fs.writeFileSync(
+      badCardPath,
+      JSON.stringify({ task_id: "bad-skill", skills: ["does-not-exist"] }),
+      "utf8",
+    );
+    const failed = writeResolvedSkillsManifest({
+      cardPath: badCardPath,
+      runDir,
+      searchRoots: roots,
+    });
+    assert.equal(failed.ok, false);
+    assert.match(failed.errors[0], /SKILL_NOT_FOUND/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("unattended-progress --wrap resolves skills manifest into PCR_RESOLVED_SKILLS_PATH and fails fast on missing skill", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pcr_wrap_skills_"));
+  const runDir = path.join(tmpDir, "run");
+  const goodCard = path.join(tmpDir, "good.json");
+  const badCard = path.join(tmpDir, "bad.json");
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+  try {
+    fs.writeFileSync(
+      goodCard,
+      JSON.stringify({ task_id: "wrap-good", skills: ["worker-tdd-loop"] }),
+      "utf8",
+    );
+    const okRes = spawnSync(
+      process.execPath,
+      [
+        PROGRESS_HELPER,
+        "--wrap",
+        "codex",
+        "--repo-root",
+        repoRoot,
+        "--silent",
+        "--",
+        process.execPath,
+        "-e",
+        'const fs=require("node:fs"); const m=JSON.parse(fs.readFileSync(process.env.PCR_RESOLVED_SKILLS_PATH,"utf8")); console.log(m.skills[0].name);',
+      ],
+      {
+        cwd: tmpDir,
+        encoding: "utf8",
+        env: { ...process.env, PCR_TASK_CARD: goodCard, PCR_RUN_DIR: runDir },
+      },
+    );
+    assert.equal(okRes.status, 0);
+    assert.equal(okRes.stdout.trim(), "worker-tdd-loop");
+
+    fs.writeFileSync(
+      badCard,
+      JSON.stringify({ task_id: "wrap-bad", skills: ["definitely-missing-skill-xyz"] }),
+      "utf8",
+    );
+    const badRes = spawnSync(
+      process.execPath,
+      [
+        PROGRESS_HELPER,
+        "--wrap",
+        "codex",
+        "--repo-root",
+        repoRoot,
+        "--silent",
+        "--",
+        process.execPath,
+        "-e",
+        'console.log("SHOULD_NOT_RUN");',
+      ],
+      {
+        cwd: tmpDir,
+        encoding: "utf8",
+        env: { ...process.env, PCR_TASK_CARD: badCard, PCR_RUN_DIR: runDir },
+      },
+    );
+    assert.equal(badRes.status, 2);
+    assert.ok(!badRes.stdout.includes("SHOULD_NOT_RUN"));
+    assert.match(badRes.stderr, /SKILL_NOT_FOUND/);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test("parseAcceptanceCriteriaInput handles explicit IDs and auto-numbering", () => {
   assert.deepEqual(parseAcceptanceCriteriaInput("AC-1:按钮可点;AC-2:无英文字符"), [
     { id: "AC-1", description: "按钮可点" },
@@ -413,6 +638,20 @@ test("task CRUD lifecycle creates, reads, updates, validates, and deletes cards 
     });
     assert.equal(baseCreated.bucket, "pending");
     assert.equal(baseCreated.card.acceptance_criteria.length, 2);
+    assert.deepEqual(baseCreated.card.skills, DEFAULT_BASELINE_SKILLS);
+
+    assert.throws(
+      () =>
+        createTaskCardFile({
+          queueDir,
+          id: "illegal-skill",
+          goal: "Attempt to bind nonexistent skill",
+          paths: "apps/admin-web/src/views/",
+          cmd: "echo ok",
+          skills: "definitely-missing-skill-xyz",
+        }),
+      /SKILL_NOT_FOUND/,
+    );
 
     createTaskCardFile({
       queueDir,

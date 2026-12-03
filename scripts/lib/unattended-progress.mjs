@@ -11,6 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { writeResolvedSkillsManifest } from "./unattended-skills.mjs";
+
 const DEFAULT_HEARTBEAT_MS = 15_000;
 const WATCH_POLL_MS = 250;
 const MAX_DETAIL_LENGTH = 80;
@@ -354,6 +356,37 @@ function parseWrapArgs(argv) {
   return { agent, repoRoot, silent, commandParts };
 }
 
+function prepareWrapContext(repoRoot, emit) {
+  const cardPath = process.env.PCR_TASK_CARD ?? "";
+  const stagedHandoffs = stageUpstreamHandoffs({
+    cardPath,
+    repoRoot,
+    worktreeDir: process.env.PCR_WORKTREE_DIR || process.cwd(),
+  });
+  if (stagedHandoffs.length > 0) {
+    emit(`[handoff] 已同步 ${stagedHandoffs.length} 份上游 handoff.json 至工作副本`);
+  }
+
+  const skillsVerdict = writeResolvedSkillsManifest({
+    cardPath,
+    repoRoot,
+    runDir: process.env.PCR_RUN_DIR ?? "",
+  });
+  if (!skillsVerdict.ok) {
+    const errMsg = `TASK_SKILLS_INVALID: ${skillsVerdict.errors.join("; ")}`;
+    emit(`[error] ${errMsg}`);
+    console.error(errMsg);
+    process.exit(2);
+  }
+  const childEnv = { ...process.env };
+  if (skillsVerdict.manifestPath) {
+    childEnv.PCR_RESOLVED_SKILLS_PATH = skillsVerdict.manifestPath;
+    const names = skillsVerdict.resolved.map((item) => item.name).join(", ");
+    emit(`[skills] 已解析 ${skillsVerdict.resolved.length} 项任务技能: ${names}`);
+  }
+  return childEnv;
+}
+
 function runWrapMode({ agent, repoRoot, silent, commandParts }) {
   if (commandParts.length === 0) {
     console.error(
@@ -367,21 +400,13 @@ function runWrapMode({ agent, repoRoot, silent, commandParts }) {
   const emit = createLineEmitter(progressFile, liveLogFile);
   const startedMs = Date.now();
   const isAgyStream = agent === "agy" && !silent;
-
-  const stagedHandoffs = stageUpstreamHandoffs({
-    cardPath: process.env.PCR_TASK_CARD ?? "",
-    repoRoot,
-    worktreeDir: process.env.PCR_WORKTREE_DIR || process.cwd(),
-  });
-  if (stagedHandoffs.length > 0) {
-    emit(`[handoff] 已同步 ${stagedHandoffs.length} 份上游 handoff.json 至工作副本`);
-  }
+  const childEnv = prepareWrapContext(repoRoot, emit);
 
   emit(`[start] 启动 ${agent} 执行器`);
 
   const child = spawn(commandParts[0], commandParts.slice(1), {
     stdio: ["inherit", "pipe", "pipe"],
-    env: process.env,
+    env: childEnv,
   });
 
   const agyState = { finalResponse: null, plainLines: [] };
