@@ -314,7 +314,7 @@ export function SuitesPage() {
       <DetailDrawer
         open={selectedDetail !== null}
         title={t("drawer.title")}
-        subtitle={selectedDetail?.suite_run.suite_run_id}
+        {...(selectedDetail ? { subtitle: selectedDetail.suite_run.suite_run_id } : {})}
         onClose={() => setSelectedDetail(null)}
         footer={
           selectedDetail && isAbortableStatus(selectedDetail.suite_run.status) ? (

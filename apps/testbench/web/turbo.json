@@ -1,0 +1,10 @@
+{
+  "$schema": "../../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tags": ["layer:web", "env:testbench"],
+  "tasks": {
+    "build": {
+      "dependsOn": ["$TURBO_EXTENDS$", "typecheck"]
+    }
+  }
+}

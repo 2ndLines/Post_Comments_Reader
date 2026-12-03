@@ -224,7 +224,7 @@ export function FixturesPage({ regionCode = "CN-Region" }: FixturesPageProps) {
       <DetailDrawer
         open={selectedDetail !== null}
         title={selectedDetail ? selectedDetail.summary.fixture_id : t("page.drawer_title")}
-        subtitle={selectedDetail ? selectedDetail.license_note : undefined}
+        {...(selectedDetail ? { subtitle: selectedDetail.license_note } : {})}
         onClose={() => setSelectedDetail(null)}
       >
         {selectedDetail ? (

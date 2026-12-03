@@ -253,7 +253,7 @@ export function FailuresPage() {
       <DetailDrawer
         open={selected !== null}
         title={t("drawer.title")}
-        subtitle={selected?.failure_id}
+        {...(selected ? { subtitle: selected.failure_id } : {})}
         onClose={() => setSelected(null)}
       >
         {selected ? (

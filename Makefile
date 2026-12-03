@@ -1,7 +1,8 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines docs-lint lint test-packages test-server test-admin test-testbench test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify unattended-status unattended-dry-run unattended-once unattended-run task-list task-show task-create task-update task-delete task-merged task-requeue task-validate clean
+.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines docs-lint lint test-packages test-server test-admin test-testbench test-int test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify unattended-status unattended-dry-run unattended-once unattended-run task-list task-show task-create task-update task-delete task-merged task-requeue task-validate clean clean-cache
 
-IOS_SIM_NAME ?= iPhone 18 Pro
+IOS_SIM_NAME ?= $(shell node scripts/harness/run-gate.mjs --print-ios-sim)
+PCR_SPM_CACHE_DIR ?= $(HOME)/Library/Caches/pcr-spm
 
 help:
 	@echo "Available targets:"
@@ -90,17 +91,16 @@ testbench-gates:
 	@APP_ENV=local pnpm testbench gates --region intl --suite smoke
 
 lint-packages:
-	@pnpm --filter "./packages/*" run lint && pnpm --filter "./packages/*" run typecheck
+	@pnpm exec turbo run lint typecheck --filter="./packages/*"
 
 lint-server:
-	@pnpm --filter @pcr/server lint && pnpm --filter @pcr/server typecheck
+	@pnpm exec turbo run lint typecheck --filter=@pcr/server
 
 lint-admin:
-	@pnpm --filter @pcr/admin-web lint && pnpm --filter @pcr/admin-web typecheck
+	@pnpm exec turbo run lint typecheck --filter=@pcr/admin-web
 
 lint-testbench:
-	@pnpm --filter @pcr/testbench-runner lint && pnpm --filter @pcr/testbench-runner typecheck && pnpm --filter @pcr/testbench-runner test
-	@pnpm --filter @pcr/testbench-web lint && pnpm --filter @pcr/testbench-web typecheck && pnpm --filter @pcr/testbench-web test && pnpm --filter @pcr/testbench-web build
+	@pnpm exec turbo run lint typecheck --filter=@pcr/testbench-runner --filter=@pcr/testbench-web
 
 verify-anti-false-green:
 	@node scripts/harness/verify-anti-false-green.mjs
@@ -115,25 +115,30 @@ guardrails:
 	@node scripts/verify-test-guardrails.mjs
 
 generate-ios:
-	@cd ios && xcodegen generate --quiet
+	@cd ios && xcodegen generate --use-cache --quiet
 
 lint-ios:
 	@cd ios && swiftlint lint --strict --quiet
 	@xcrun swift-format lint --strict --recursive ios/SharedKit ios/IngestKit ios/ShareExtension ios/App ios/Tests
 
-lint: check-contracts verify-api-routes lint-redlines docs-lint guardrails lint-packages lint-server lint-admin lint-testbench lint-ios
+lint: check-contracts verify-api-routes lint-redlines docs-lint guardrails lint-ios
+	@pnpm run boundaries
+	@pnpm exec turbo run //#contracts:check lint typecheck
 
 test-packages:
-	@pnpm --filter "./packages/*" run test
+	@pnpm exec turbo run test --filter="./packages/*"
 
 test-server:
-	@pnpm --filter @pcr/server test
+	@pnpm exec turbo run test --filter=@pcr/server
 
 test-admin:
-	@pnpm --filter @pcr/admin-web test && pnpm --filter @pcr/admin-web build
+	@pnpm exec turbo run test build --filter=@pcr/admin-web
 
 test-testbench:
-	@pnpm --filter @pcr/testbench-runner test && pnpm --filter @pcr/testbench-web test
+	@pnpm exec turbo run test build --filter=@pcr/testbench-runner --filter=@pcr/testbench-web
+
+test-int:
+	@pnpm run test:int
 
 test-ios: generate-ios
 	@node scripts/harness/run-gate.mjs --suite ios
@@ -144,6 +149,7 @@ test-ios-ui: generate-ios
 		-scheme PostCommentsReaderUITests \
 		-destination "platform=iOS Simulator,name=$(IOS_SIM_NAME)" \
 		-derivedDataPath DerivedData \
+		-clonedSourcePackagesDirPath "$(PCR_SPM_CACHE_DIR)" \
 		-skipPackagePluginValidation \
 		CODE_SIGNING_ALLOWED=NO \
 		-quiet
@@ -158,6 +164,7 @@ coverage-ios: generate-ios
 		-scheme PostCommentsReaderCN \
 		-destination "platform=iOS Simulator,name=$(IOS_SIM_NAME)" \
 		-derivedDataPath DerivedData \
+		-clonedSourcePackagesDirPath "$(PCR_SPM_CACHE_DIR)" \
 		-skipPackagePluginValidation \
 		-enableCodeCoverage YES \
 		-resultBundlePath build/coverage/cn.xcresult \
@@ -165,7 +172,8 @@ coverage-ios: generate-ios
 		-quiet
 	@xcrun xccov view --report --only-targets ios/build/coverage/cn.xcresult | tee ios/build/coverage/summary.txt
 
-test: test-packages test-server test-admin test-testbench test-ios
+test: test-ios
+	@pnpm exec turbo run test build
 
 harness-verify:
 	@node scripts/harness/run-gate.mjs --suite all
@@ -246,4 +254,7 @@ task-validate:
 	@node scripts/unattended.mjs task validate $(if $(ID),"$(ID)",)
 
 clean:
-	@rm -rf .turbo ios/DerivedData ios/build apps/admin-web/dist apps/testbench/web/dist
+	@rm -rf ios/DerivedData ios/build apps/admin-web/dist apps/testbench/web/dist
+
+clean-cache:
+	@rm -rf .turbo

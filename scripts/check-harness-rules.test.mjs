@@ -406,6 +406,27 @@ test('run-worktree-fast-gate, precheck-compile, and .githooks/pre-commit route s
   assert.equal(serverFastGate.status, 0, serverFastGate.stderr);
   assert.match(serverFastGate.stdout, /checks=\[redlines, server\]/);
 
+  const vectorsFastGate = spawnSync(
+    process.execPath,
+    [
+      'scripts/run-worktree-fast-gate.mjs',
+      '--files',
+      'packages/canonical-spec/vectors/golden-vectors.json',
+      '--dry-run'
+    ],
+    { cwd: ROOT, encoding: 'utf8' }
+  );
+  assert.equal(vectorsFastGate.status, 0, vectorsFastGate.stderr);
+  assert.match(vectorsFastGate.stdout, /checks=\[redlines, packages, server, ios-compile-only\]/);
+
+  const configSchemaFastGate = spawnSync(
+    process.execPath,
+    ['scripts/run-worktree-fast-gate.mjs', '--files', 'packages/config-schema/src/schemas.ts', '--dry-run'],
+    { cwd: ROOT, encoding: 'utf8' }
+  );
+  assert.equal(configSchemaFastGate.status, 0, configSchemaFastGate.stderr);
+  assert.match(configSchemaFastGate.stdout, /checks=\[redlines, packages, server, testbench\]/);
+
   const precheckDry = spawnSync(
     process.execPath,
     [

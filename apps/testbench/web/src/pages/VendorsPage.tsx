@@ -505,7 +505,7 @@ function UnitVendorTableCard({
                         onChange={(e) =>
                           onUpdate(idx, {
                             ...item,
-                            protocol: e.target.value as UnitVendorItemDto["protocol"],
+                            protocol: e.target.value as NonNullable<UnitVendorItemDto["protocol"]>,
                           })
                         }
                         className="rounded border border-rule bg-paper px-2 py-1 text-xs"
@@ -802,7 +802,7 @@ export function VendorsPage({ appEnv, regionCode }: VendorsPageProps) {
         model_id: item.model_id,
         protocol: item.protocol ?? defaultProtocolForCapability(capability),
         endpoint: item.endpoint ?? "",
-        api_key_env_var: item.api_key_env_var || undefined,
+        ...(item.api_key_env_var ? { api_key_env_var: item.api_key_env_var } : {}),
         mode: probeMode,
       });
       setProbeResults((prev) => ({ ...prev, [pKey]: result }));

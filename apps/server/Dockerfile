@@ -1,26 +1,33 @@
-FROM node:22-slim AS builder
+FROM node:22-slim AS base
 
-ENV NODE_ENV=production
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
 
-RUN npm install -g pnpm@12.18.0
+RUN npm install -g pnpm@12.18.0 turbo@2.11.13
+
+FROM base AS pruner
+
+ARG TURBO_SCOPE=@pcr/server
 
 WORKDIR /app
 
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
-COPY packages/tooling/package.json ./packages/tooling/
-COPY packages/canonical-spec/package.json ./packages/canonical-spec/
-COPY packages/config-schema/package.json ./packages/config-schema/
-COPY packages/contracts/package.json ./packages/contracts/
-COPY apps/server/package.json ./apps/server/
+COPY . .
 
-RUN pnpm install --filter @pcr/server... --frozen-lockfile --prod --ignore-scripts
+RUN turbo prune "${TURBO_SCOPE}" --docker
 
+FROM base AS installer
+
+ENV NODE_ENV=production
+
+WORKDIR /app
+
+COPY --from=pruner /app/out/json/ .
+
+RUN pnpm install --frozen-lockfile --prod --ignore-scripts
+
+COPY --from=pruner /app/out/full/ .
 COPY contracts ./contracts
-COPY packages/canonical-spec ./packages/canonical-spec
-COPY packages/config-schema ./packages/config-schema
-COPY packages/contracts ./packages/contracts
-COPY apps/server/tsconfig.json ./apps/server/
-COPY apps/server/src ./apps/server/src
+COPY config ./config
 
 FROM node:22-slim AS runtime
 
@@ -33,13 +40,12 @@ ENV NODE_ENV=production \
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g pnpm@12.18.0 \
     && mkdir -p /app \
     && chown -R node:node /app
 
 WORKDIR /app
 
-COPY --from=builder --chown=node:node /app /app
+COPY --from=installer --chown=node:node /app /app
 
 WORKDIR /app/apps/server
 

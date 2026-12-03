@@ -256,7 +256,9 @@ export function RunHistoryPage({ regionCode, onOpenRun }: RunHistoryPageProps) {
             columns={columns}
             searchPlaceholder={t("page.search_placeholder")}
             emptyMessage={t("page.empty")}
-            onRowClick={onOpenRun ? (row) => onOpenRun(row.run_id) : undefined}
+            {...(onOpenRun
+              ? { onRowClick: (row: TestbenchRunRecord) => onOpenRun(row.run_id) }
+              : {})}
           />
         </CardContent>
       </Card>

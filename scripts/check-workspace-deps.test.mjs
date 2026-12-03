@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const REQUIRED_ROOT_AND_TOOLING_FILES = [
+  ".node-version",
+  ".npmrc",
   "package.json",
   "pnpm-workspace.yaml",
   "pnpm-lock.yaml",
@@ -20,16 +22,11 @@ const REQUIRED_ROOT_AND_TOOLING_FILES = [
 const NESTED_SCAN_ROOTS = ["packages", "apps"];
 const NESTED_FORBIDDEN_FILENAMES = new Set(["pnpm-lock.yaml", "pnpm-workspace.yaml"]);
 const SKIP_DIRS = new Set(["node_modules", "dist", ".wrangler", ".turbo", ".venv", ".git"]);
-
-const ALIGNED_DEPS = [
-  "typescript",
-  "zod",
-  "@biomejs/biome",
-  "vitest",
-  "vite",
-  "react",
-  "react-dom",
-];
+const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies"];
+const WORKSPACE_YAML_SECTION_RE = /^([A-Za-z][\w-]*):\s*(.*)$/;
+const WORKSPACE_YAML_KV_RE =
+  /^ {2}(?:'([^']+)'|"([^"]+)"|([^\s:#]+)):\s*(?:'([^']+)'|"([^"]+)"|([^\s#]+))\s*$/;
+const WORKSPACE_YAML_LIST_RE = /^ {2}-\s*(?:'([^']+)'|"([^"]+)"|([^\s#]+))\s*$/;
 
 function findFilesByName(relDir, targetNames, results = []) {
   const absDir = path.join(ROOT, relDir);
@@ -63,10 +60,156 @@ function collectWorkspacePackageJsonPaths() {
   return found.sort();
 }
 
+function collectWorkspaceTsconfigPaths() {
+  const found = [];
+  for (const relDir of NESTED_SCAN_ROOTS) {
+    collectMatchingTsconfigs(relDir, found);
+  }
+  return found.sort();
+}
+
+function collectMatchingTsconfigs(relDir, results) {
+  const absDir = path.join(ROOT, relDir);
+  if (!fs.existsSync(absDir)) {
+    return;
+  }
+  for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+    if (SKIP_DIRS.has(entry.name)) {
+      continue;
+    }
+    const childRel = path.join(relDir, entry.name);
+    if (entry.isDirectory()) {
+      collectMatchingTsconfigs(childRel, results);
+    } else if (/^tsconfig(?:\.[a-z]+)?\.json$/.test(entry.name)) {
+      results.push(childRel);
+    }
+  }
+}
+
 function readJsonFile(relPath) {
   const fullPath = path.join(ROOT, relPath);
   assert.ok(fs.existsSync(fullPath), `Expected JSON file to exist: ${relPath}`);
   return JSON.parse(fs.readFileSync(fullPath, "utf8"));
+}
+
+function unquoteYamlScalar(raw) {
+  return raw.replace(/^['"]|['"]$/g, "");
+}
+
+function parseCatalogEntry(rawLine, catalog) {
+  const kvMatch = rawLine.match(/^ {2}([^:#]+):\s*([^\s#]+)\s*$/);
+  if (!kvMatch) return;
+  const key = unquoteYamlScalar((kvMatch[1] ?? "").trim());
+  const val = unquoteYamlScalar((kvMatch[2] ?? "").trim());
+  if (key && val) catalog[key] = val;
+}
+
+function parsePackageGlobEntry(rawLine, packages) {
+  const listMatch = rawLine.match(/^ {2}-\s*([^\s#]+)\s*$/);
+  if (!listMatch) return;
+  const pkgGlob = unquoteYamlScalar(listMatch[1] ?? "");
+  if (pkgGlob) packages.push(pkgGlob);
+}
+
+function parseWorkspaceYamlLine(rawLine, state) {
+  const trimmed = rawLine.trim();
+  if (!trimmed || trimmed.startsWith("#")) return;
+  const sectionMatch = rawLine.match(WORKSPACE_YAML_SECTION_RE);
+  if (sectionMatch) {
+    state.section = sectionMatch[1] ?? "";
+    if (state.section === "catalogPrune") {
+      state.catalogPrune = (sectionMatch[2] ?? "").trim();
+    }
+    return;
+  }
+  if (state.section === "packages") {
+    parsePackageGlobEntry(rawLine, state.packages);
+  } else if (state.section === "catalog") {
+    parseCatalogEntry(rawLine, state.catalog);
+  }
+}
+
+function parsePnpmWorkspaceConfig(rawYaml) {
+  const state = { section: "", packages: [], catalog: {}, catalogPrune: "" };
+  for (const rawLine of rawYaml.split(/\r?\n/)) {
+    parseWorkspaceYamlLine(rawLine, state);
+  }
+  return {
+    packages: state.packages,
+    catalog: state.catalog,
+    catalogPrune: state.catalogPrune,
+  };
+}
+
+function readWorkspaceCatalog() {
+  const rawYaml = fs.readFileSync(path.join(ROOT, "pnpm-workspace.yaml"), "utf8");
+  return parsePnpmWorkspaceConfig(rawYaml);
+}
+
+function resolveCatalogSpec(spec, catalog, depName) {
+  if (spec !== "catalog:") {
+    return spec;
+  }
+  return catalog[depName] ?? spec;
+}
+
+function collectManifestExternalDeps(pkg) {
+  const entries = [];
+  for (const field of DEP_FIELDS) {
+    const record = pkg[field] ?? {};
+    for (const [depName, spec] of Object.entries(record)) {
+      if (typeof spec === "string" && !spec.startsWith("workspace:")) {
+        entries.push({ field, depName, spec });
+      }
+    }
+  }
+  return entries;
+}
+
+function checkSinglePackageCatalogUsage(pkgPath, pkg, catalog, usedCatalogKeys, packageCounts) {
+  const seenInPackage = new Set();
+  const violations = [];
+  for (const { field, depName, spec } of collectManifestExternalDeps(pkg)) {
+    seenInPackage.add(depName);
+    const inCatalog = Object.prototype.hasOwnProperty.call(catalog, depName);
+    if (inCatalog) {
+      usedCatalogKeys.add(depName);
+      if (spec !== "catalog:") {
+        violations.push(`${pkgPath} (${field}): "${depName}" must use "catalog:" (got "${spec}")`);
+      }
+    } else if (spec === "catalog:") {
+      violations.push(
+        `${pkgPath} (${field}): "${depName}" uses "catalog:" but is missing from pnpm-workspace.yaml`,
+      );
+    }
+  }
+  for (const depName of seenInPackage) {
+    packageCounts.set(depName, (packageCounts.get(depName) ?? 0) + 1);
+  }
+  return violations;
+}
+
+function findCatalogViolations(manifests, catalog) {
+  const usedCatalogKeys = new Set();
+  const packageCounts = new Map();
+  const usageViolations = Object.entries(manifests).flatMap(([pkgPath, pkg]) =>
+    checkSinglePackageCatalogUsage(pkgPath, pkg, catalog, usedCatalogKeys, packageCounts),
+  );
+  const uncatalogedShared = [...packageCounts.entries()]
+    .filter(
+      ([depName, count]) => count >= 2 && !Object.prototype.hasOwnProperty.call(catalog, depName),
+    )
+    .map(
+      ([depName, count]) =>
+        `"${depName}" is shared across ${count} packages and must be in pnpm-workspace.yaml catalog`,
+    );
+  const unusedCatalog = Object.keys(catalog)
+    .filter((depName) => !usedCatalogKeys.has(depName))
+    .map(
+      (depName) =>
+        `pnpm-workspace.yaml catalog entry "${depName}" is unused across workspace manifests`,
+    );
+  return [...usageViolations, ...uncatalogedShared, ...unusedCatalog];
 }
 
 test("monorepo root configs and shared tooling files exist", () => {
@@ -88,57 +231,73 @@ test("zero nested pnpm-lock.yaml or pnpm-workspace.yaml exist inside subdirector
   );
 });
 
-test("all workspace packages use identical versions for shared toolchain dependencies", () => {
-  const pkgPaths = collectWorkspacePackageJsonPaths();
-  assert.ok(pkgPaths.length > 0, "Expected at least one workspace package.json");
+test("pnpm-workspace.yaml defines catalog, excludes prototype, and avoids catalogPrune lockfile regression", () => {
+  const wsConfig = readWorkspaceCatalog();
+  assert.ok(
+    wsConfig.packages.includes("!prototype/**"),
+    'pnpm-workspace.yaml packages must exclude "!prototype/**"',
+  );
+  assert.notEqual(
+    wsConfig.catalogPrune,
+    "true",
+    "pnpm-workspace.yaml must not enable catalogPrune: true (breaks turbo prune --frozen-lockfile)",
+  );
+  assert.ok(
+    Object.keys(wsConfig.catalog).length >= 20,
+    "pnpm-workspace.yaml catalog must centralize shared workspace dependencies",
+  );
 
-  for (const depName of ALIGNED_DEPS) {
-    const usages = [];
-    for (const relPath of pkgPaths) {
-      const pkg = readJsonFile(relPath);
-      const depSpec = pkg.dependencies?.[depName];
-      const devSpec = pkg.devDependencies?.[depName];
-      if (typeof depSpec === "string") {
-        usages.push(`${relPath} (dependencies): ${depSpec}`);
-      }
-      if (typeof devSpec === "string") {
-        usages.push(`${relPath} (devDependencies): ${devSpec}`);
-      }
-    }
-
-    assert.ok(usages.length > 0, `Expected at least one workspace package to declare "${depName}"`);
-
-    const distinctVersions = new Set(
-      usages.map((entry) => entry.slice(entry.lastIndexOf(": ") + 2)),
-    );
-    assert.equal(
-      distinctVersions.size,
-      1,
-      `Version mismatch for "${depName}" across workspace packages:\n  ${usages.join("\n  ")}`,
-    );
+  const manifests = {};
+  for (const relPath of collectWorkspacePackageJsonPaths()) {
+    manifests[relPath] = readJsonFile(relPath);
   }
+  const violations = findCatalogViolations(manifests, wsConfig.catalog);
+  assert.deepEqual(
+    violations,
+    [],
+    `pnpm catalog governance violations:\n  ${violations.join("\n  ")}`,
+  );
 });
 
-test("root package.json pins packageManager and defines verify script covering lint, typecheck, and test", () => {
+test("pnpm catalog check rejects hardcoded overrides, uncataloged shared deps, and orphan entries (negative cases)", () => {
+  const sampleCatalog = {
+    typescript: "^5.8.3",
+    zod: "^4.6.7",
+    unusedPkg: "^1.0.0",
+  };
+  const violations = findCatalogViolations(
+    {
+      "packages/a/package.json": {
+        dependencies: { zod: "^4.6.7", hono: "^4.7.10", missingCat: "catalog:" },
+        devDependencies: { typescript: "catalog:" },
+      },
+      "packages/b/package.json": {
+        dependencies: { zod: "catalog:", hono: "^4.7.10" },
+      },
+    },
+    sampleCatalog,
+  );
+  assert.equal(violations.length, 4, violations.join("\n"));
+});
+
+test("root package.json pins packageManager and defines verify script covering lint, typecheck, test, and build", () => {
   const rootPkg = readJsonFile("package.json");
   assert.equal(rootPkg.private, true, "Root package.json must set private: true");
   assert.match(
     String(rootPkg.packageManager ?? ""),
-    /^pnpm@\d+\.\d+\.\d+/,
+    /^pnpm@\d+\.\d+\.\d+$/,
     `Root package.json must pin packageManager to pnpm@x.y.z (got: ${String(rootPkg.packageManager)})`,
   );
 
   const scripts = rootPkg.scripts ?? {};
-  assert.equal(typeof scripts.lint, "string", "Root package.json must define scripts.lint");
-  assert.equal(
-    typeof scripts.typecheck,
-    "string",
-    "Root package.json must define scripts.typecheck",
-  );
-  assert.equal(typeof scripts.test, "string", "Root package.json must define scripts.test");
-  assert.equal(typeof scripts.verify, "string", "Root package.json must define scripts.verify");
-
-  for (const stage of ["lint", "typecheck", "test"]) {
+  for (const scriptName of ["lint", "typecheck", "test", "build", "verify"]) {
+    assert.equal(
+      typeof scripts[scriptName],
+      "string",
+      `Root package.json must define scripts.${scriptName}`,
+    );
+  }
+  for (const stage of ["lint", "typecheck", "test", "build"]) {
     assert.ok(
       scripts.verify.includes(stage),
       `Root scripts.verify must execute "${stage}" (got: ${scripts.verify})`,
@@ -147,59 +306,183 @@ test("root package.json pins packageManager and defines verify script covering l
 
   const turboConfig = readJsonFile("turbo.json");
   const tasks = turboConfig.tasks ?? {};
-  for (const requiredTask of ["lint", "typecheck", "test", "build"]) {
+  for (const requiredTask of [
+    "transit",
+    "//#contracts:check",
+    "lint",
+    "typecheck",
+    "test",
+    "test:int",
+    "build",
+    "dev",
+  ]) {
     assert.ok(
       Object.prototype.hasOwnProperty.call(tasks, requiredTask),
       `turbo.json tasks must define "${requiredTask}"`,
     );
   }
+  assert.deepEqual(
+    tasks.lint?.dependsOn ?? [],
+    [],
+    "turbo.json tasks.lint.dependsOn must be [] so single-package lint cache is not invalidated by upstream changes",
+  );
+  assert.equal(
+    tasks["test:int"]?.cache,
+    false,
+    "turbo.json tasks['test:int'] must disable caching for external container/DB tests",
+  );
+  assert.ok(
+    Array.isArray(tasks.dev?.passThroughEnv) && tasks.dev.passThroughEnv.includes("PCR_*"),
+    "turbo.json tasks.dev.passThroughEnv must forward local PCR_* variables in strict mode",
+  );
 });
 
-test("packages/tooling provides @pcr/tooling metadata and strict tsconfig.base.json", () => {
+test("packages/tooling provides strict tsconfig.base.json and all workspace tsconfigs extend it", () => {
   const toolingPkg = readJsonFile("packages/tooling/package.json");
   assert.equal(toolingPkg.name, "@pcr/tooling");
   assert.equal(toolingPkg.private, true);
 
   const baseTsConfig = readJsonFile("packages/tooling/tsconfig.base.json");
-  assert.equal(baseTsConfig.compilerOptions?.strict, true);
-  assert.equal(baseTsConfig.compilerOptions?.noUncheckedIndexedAccess, true);
-  assert.equal(baseTsConfig.compilerOptions?.exactOptionalPropertyTypes, true);
+  const opts = baseTsConfig.compilerOptions ?? {};
+  assert.equal(opts.strict, true);
+  assert.equal(opts.noUncheckedIndexedAccess, true);
+  assert.equal(opts.exactOptionalPropertyTypes, true);
+  assert.equal(opts.verbatimModuleSyntax, true);
+  assert.equal(opts.erasableSyntaxOnly, true);
+  assert.equal(opts.moduleDetection, "force");
+
+  const unalignedTsconfigs = collectWorkspaceTsconfigPaths().filter((relPath) => {
+    if (relPath === "packages/tooling/tsconfig.base.json") return false;
+    const cfg = readJsonFile(relPath);
+    if (Array.isArray(cfg.references) && Array.isArray(cfg.files) && cfg.files.length === 0) {
+      return false;
+    }
+    const expectedExtends =
+      relPath === "packages/tooling/tsconfig.json"
+        ? "./tsconfig.base.json"
+        : "@pcr/tooling/tsconfig.base.json";
+    return cfg.extends !== expectedExtends;
+  });
+  assert.deepEqual(
+    unalignedTsconfigs,
+    [],
+    `Workspace tsconfig files must extend @pcr/tooling/tsconfig.base.json: ${unalignedTsconfigs.join(", ")}`,
+  );
 });
 
-test("CI workflow, Dockerfiles, and turbo.json align with root packageManager and shared tooling", () => {
+test(".npmrc, .node-version, workflows, Dockerfile, and turbo.json stay strictly aligned", () => {
   const rootPkg = readJsonFile("package.json");
+  const { catalog } = readWorkspaceCatalog();
   const expectedPnpm = String(rootPkg.packageManager ?? "");
   assert.match(expectedPnpm, /^pnpm@\d+\.\d+\.\d+$/);
+  const expectedTurboVersion = String(catalog.turbo ?? "").replace(/^[\^~]/, "");
+  assert.match(expectedTurboVersion, /^\d+\.\d+\.\d+$/);
 
-  const ciRaw = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
-  const duplicatePnpmVersionPattern =
-    /uses:\s*pnpm\/action-setup@[^\n]+\n\s+with:\s*\n\s+version:/m;
-  assert.equal(
-    duplicatePnpmVersionPattern.test(ciRaw),
-    false,
-    "CI workflow must not specify version under pnpm/action-setup when root packageManager is set",
+  const npmrcRaw = fs.readFileSync(path.join(ROOT, ".npmrc"), "utf8");
+  assert.match(npmrcRaw, /^engine-strict=true$/m, ".npmrc must enforce engine-strict=true");
+  assert.match(
+    npmrcRaw,
+    /^strict-peer-dependencies=true$/m,
+    ".npmrc must enforce strict-peer-dependencies=true",
   );
+
+  const nodeMajor = fs.readFileSync(path.join(ROOT, ".node-version"), "utf8").trim();
+  assert.match(nodeMajor, /^\d+$/, `.node-version must specify major version (got "${nodeMajor}")`);
   assert.ok(
-    ciRaw.includes("@pcr/tooling") || ciRaw.includes("pnpm verify"),
-    "CI workflow must run @pcr/tooling lint/typecheck/test (directly or via pnpm verify)",
+    String(rootPkg.engines?.node ?? "").startsWith(`>=${nodeMajor}.`),
+    `package.json engines.node must start with >=${nodeMajor}. matching .node-version`,
+  );
+  const typesNodeSpec = String(catalog["@types/node"] ?? "");
+  assert.match(
+    typesNodeSpec,
+    new RegExp(`^[\\^~]?${nodeMajor}\\.`),
+    `pnpm-workspace.yaml catalog["@types/node"] (${typesNodeSpec}) must match .node-version (${nodeMajor})`,
   );
 
-  for (const dockerfileRel of ["apps/server/Dockerfile"]) {
-    const dockerRaw = fs.readFileSync(path.join(ROOT, dockerfileRel), "utf8");
-    assert.ok(
-      dockerRaw.includes(`npm install -g ${expectedPnpm}`),
-      `${dockerfileRel} must pin "npm install -g ${expectedPnpm}" matching root packageManager`,
+  for (const wfRel of [".github/workflows/ci.yml", ".github/workflows/release.yml"]) {
+    const wfRaw = fs.readFileSync(path.join(ROOT, wfRel), "utf8");
+    const duplicatePnpmVersionPattern =
+      /uses:\s*pnpm\/action-setup@[^\n]+\n\s+with:\s*\n\s+version:/m;
+    assert.equal(
+      duplicatePnpmVersionPattern.test(wfRaw),
+      false,
+      `${wfRel} must not specify version under pnpm/action-setup when root packageManager is set`,
+    );
+    assert.equal(
+      /\bnode-version:\s*/.test(wfRaw),
+      false,
+      `${wfRel} must use node-version-file: '.node-version' instead of hardcoded node-version`,
+    );
+    assert.match(
+      wfRaw,
+      /node-version-file:\s*['"]?\.node-version['"]?/,
+      `${wfRel} must reference .node-version via node-version-file`,
     );
   }
+  const ciRaw = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
+  assert.ok(ciRaw.includes("pnpm verify"), "CI workflow must run pnpm verify");
+
+  const dockerRaw = fs.readFileSync(path.join(ROOT, "apps/server/Dockerfile"), "utf8");
+  assert.ok(
+    dockerRaw.includes(`FROM node:${nodeMajor}-slim`),
+    `apps/server/Dockerfile must use node:${nodeMajor}-slim matching .node-version`,
+  );
+  assert.ok(
+    dockerRaw.includes(`npm install -g ${expectedPnpm} turbo@${expectedTurboVersion}`),
+    `apps/server/Dockerfile must pin "${expectedPnpm} turbo@${expectedTurboVersion}" in build stage`,
+  );
+  assert.ok(
+    dockerRaw.includes("turbo prune") && dockerRaw.includes("--docker"),
+    "apps/server/Dockerfile must use turbo prune --docker",
+  );
+  const runtimeStage = dockerRaw.slice(dockerRaw.lastIndexOf("\nFROM "));
+  assert.equal(
+    /\bpnpm\b|\bnpm install\b/.test(runtimeStage),
+    false,
+    "apps/server/Dockerfile runtime stage must not install or retain pnpm/npm",
+  );
 
   const turboConfig = readJsonFile("turbo.json");
+  assert.ok(Boolean(turboConfig.cacheMaxAge), "turbo.json must configure cacheMaxAge");
+  assert.ok(Boolean(turboConfig.cacheMaxSize), "turbo.json must configure cacheMaxSize");
+  assert.ok(
+    Object.keys(turboConfig.boundaries?.tags ?? {}).length >= 4,
+    "turbo.json must define architectural boundaries.tags rules",
+  );
   const globalDeps = Array.isArray(turboConfig.globalDependencies)
     ? turboConfig.globalDependencies
     : [];
-  assert.ok(
-    globalDeps.includes("biome.json") && globalDeps.includes("packages/tooling/tsconfig.base.json"),
-    'turbo.json globalDependencies must include "biome.json" and "packages/tooling/tsconfig.base.json"',
+  for (const requiredGlobal of ["biome.json", "packages/tooling/tsconfig.base.json"]) {
+    assert.ok(
+      globalDeps.includes(requiredGlobal),
+      `turbo.json globalDependencies must include "${requiredGlobal}"`,
+    );
+  }
+  assert.equal(
+    globalDeps.includes("pnpm-workspace.yaml"),
+    false,
+    "turbo.json globalDependencies must not include pnpm-workspace.yaml (avoids global cache busting)",
   );
+  const buildInputs = turboConfig.tasks?.build?.inputs ?? [];
+  assert.equal(
+    buildInputs.includes(".env*"),
+    false,
+    "turbo.json tasks.build.inputs must not include wildcard .env* (declare explicit env keys instead)",
+  );
+
+  for (const pkgJsonRel of collectWorkspacePackageJsonPaths()) {
+    if (pkgJsonRel === "package.json") continue;
+    const pkgTurboRel = path.join(path.dirname(pkgJsonRel), "turbo.json");
+    const pkgTurbo = readJsonFile(pkgTurboRel);
+    assert.ok(
+      Array.isArray(pkgTurbo.extends) && pkgTurbo.extends[0] === "//",
+      `${pkgTurboRel} must extend ["//"]`,
+    );
+    assert.ok(
+      Array.isArray(pkgTurbo.tags) && pkgTurbo.tags.length > 0,
+      `${pkgTurboRel} must declare non-empty boundaries tags`,
+    );
+  }
 });
 
 // Architecture decisions (docs/adr) expressed as dependency bans. Each rule names the ADR
@@ -246,6 +529,7 @@ function matchesForbidden(depName, pattern) {
 /**
  * @param {Record<string, {dependencies?: Record<string,string>, devDependencies?: Record<string,string>, peerDependencies?: Record<string,string>}>} manifests
  *   keyed by repo-relative package.json path
+ * @param {Record<string, string>} [catalog]
  * @returns {string[]} human-readable violations
  */
 function forbiddenDepsIn(pkgPath, pkg, rule) {
@@ -259,10 +543,12 @@ function forbiddenDepsIn(pkgPath, pkg, rule) {
     .map((depName) => `${pkgPath}: "${depName}" is forbidden by ${rule.adr}`);
 }
 
-function zodMajorViolationsIn(pkgPath, pkg) {
+function zodMajorViolationsIn(pkgPath, pkg, catalog = {}) {
   return [pkg.dependencies?.zod, pkg.devDependencies?.zod]
-    .filter((spec) => typeof spec === "string" && !/^[\^~]?4(\.|$)/.test(spec))
-    .map((spec) => `${pkgPath}: zod "${spec}" must be major 4 (${ZOD_MAJOR_ADR})`);
+    .filter((spec) => typeof spec === "string")
+    .map((spec) => resolveCatalogSpec(spec, catalog, "zod"))
+    .filter((resolved) => !/^[\^~]?4(\.|$)/.test(resolved))
+    .map((resolved) => `${pkgPath}: zod "${resolved}" must be major 4 (${ZOD_MAJOR_ADR})`);
 }
 
 function antdPeerOnlyViolationsIn(pkgPath, pkg) {
@@ -277,29 +563,33 @@ function antdPeerOnlyViolationsIn(pkgPath, pkg) {
     );
 }
 
-function antdMajorViolationsIn(pkgPath, pkg) {
+function antdMajorViolationsIn(pkgPath, pkg, catalog = {}) {
   if (!ANTD_MAJOR_PACKAGES.has(pkgPath)) {
     return [];
   }
   const majorViolations = ["antd", "@ant-design/icons"].flatMap((depName) =>
     [pkg.dependencies?.[depName], pkg.devDependencies?.[depName], pkg.peerDependencies?.[depName]]
-      .filter((spec) => typeof spec === "string" && !/^[\^~]?6(\.|$)/.test(spec))
-      .map((spec) => `${pkgPath}: ${depName} "${spec}" must be major 6 (${ANTD_MAJOR_ADR})`),
+      .filter((spec) => typeof spec === "string")
+      .map((spec) => resolveCatalogSpec(spec, catalog, depName))
+      .filter((resolved) => !/^[\^~]?6(\.|$)/.test(resolved))
+      .map(
+        (resolved) => `${pkgPath}: ${depName} "${resolved}" must be major 6 (${ANTD_MAJOR_ADR})`,
+      ),
   );
   return [...majorViolations, ...antdPeerOnlyViolationsIn(pkgPath, pkg)];
 }
 
-function findArchitectureDependencyViolations(manifests) {
+function findArchitectureDependencyViolations(manifests, catalog = {}) {
   const ruleViolations = ARCHITECTURE_DEPENDENCY_RULES.flatMap((rule) =>
     rule.packages
       .filter((pkgPath) => manifests[pkgPath] !== undefined)
       .flatMap((pkgPath) => forbiddenDepsIn(pkgPath, manifests[pkgPath], rule)),
   );
   const zodViolations = Object.entries(manifests).flatMap(([pkgPath, pkg]) =>
-    zodMajorViolationsIn(pkgPath, pkg),
+    zodMajorViolationsIn(pkgPath, pkg, catalog),
   );
   const antdViolations = Object.entries(manifests).flatMap(([pkgPath, pkg]) =>
-    antdMajorViolationsIn(pkgPath, pkg),
+    antdMajorViolationsIn(pkgPath, pkg, catalog),
   );
   return [...ruleViolations, ...zodViolations, ...antdViolations];
 }
@@ -325,50 +615,66 @@ test("architecture dependency rules point at existing ADRs and existing packages
   assert.deepEqual(missing, [], `Stale architecture dependency rules:\n  ${missing.join("\n  ")}`);
 });
 
-test("architecture dependency check rejects forbidden packages, zod 3, and antd 5 (negative cases)", () => {
-  const violations = findArchitectureDependencyViolations({
-    "apps/server/package.json": {
-      dependencies: { fastify: "^5.0.0", ws: "^8.0.0", bull: "^4.0.0", zod: "^3.25.0" },
-    },
-    "apps/admin-web/package.json": {
-      dependencies: {
-        "@refinedev/core": "^4.0.0",
-        "react-hook-form": "^7.54.0",
-        "@ant-design/v5-patch-for-react-19": "^1.0.3",
-      },
-    },
-    "packages/ui/package.json": {
-      dependencies: { antd: "^6.0.0" },
-      devDependencies: { "@ant-design/icons": "^5.6.0" },
-    },
-  });
-  assert.equal(violations.length, 9, violations.join("\n"));
-  assert.deepEqual(
-    findArchitectureDependencyViolations({
+test("architecture dependency check rejects forbidden packages, zod 3, and antd 5 including via catalog: (negative cases)", () => {
+  const violations = findArchitectureDependencyViolations(
+    {
       "apps/server/package.json": {
-        dependencies: { hono: "^4.13.0", bullmq: "^6.0.0", zod: "^4.6.7" },
-      },
-      "packages/ui/package.json": {
-        peerDependencies: { antd: "^6.0.0", "@ant-design/icons": "^6.0.0" },
+        dependencies: { fastify: "^5.0.0", ws: "^8.0.0", bull: "^4.0.0", zod: "catalog:" },
       },
       "apps/admin-web/package.json": {
         dependencies: {
-          antd: "^6.0.0",
-          "@ant-design/icons": "^6.0.0",
-          "@tanstack/react-query": "^5.0.0",
+          "@refinedev/core": "^4.0.0",
+          "react-hook-form": "^7.54.0",
+          "@ant-design/v5-patch-for-react-19": "^1.0.3",
         },
       },
-    }),
+      "packages/ui/package.json": {
+        dependencies: { antd: "catalog:" },
+        devDependencies: { "@ant-design/icons": "catalog:" },
+      },
+    },
+    {
+      zod: "^3.25.0",
+      antd: "^6.7.2",
+      "@ant-design/icons": "^5.6.0",
+    },
+  );
+  assert.equal(violations.length, 9, violations.join("\n"));
+  assert.deepEqual(
+    findArchitectureDependencyViolations(
+      {
+        "apps/server/package.json": {
+          dependencies: { hono: "catalog:", bullmq: "^6.0.0", zod: "catalog:" },
+        },
+        "packages/ui/package.json": {
+          peerDependencies: { antd: "catalog:", "@ant-design/icons": "catalog:" },
+        },
+        "apps/admin-web/package.json": {
+          dependencies: {
+            antd: "catalog:",
+            "@ant-design/icons": "catalog:",
+            "@tanstack/react-query": "^5.0.0",
+          },
+        },
+      },
+      {
+        hono: "^4.7.10",
+        zod: "^4.6.7",
+        antd: "^6.7.2",
+        "@ant-design/icons": "^6.3.4",
+      },
+    ),
     [],
   );
 });
 
 test("workspace dependencies follow architecture decisions (docs/adr)", () => {
+  const { catalog } = readWorkspaceCatalog();
   const manifests = {};
   for (const relPath of collectWorkspacePackageJsonPaths()) {
     manifests[relPath] = readJsonFile(relPath);
   }
-  const violations = findArchitectureDependencyViolations(manifests);
+  const violations = findArchitectureDependencyViolations(manifests, catalog);
   assert.deepEqual(
     violations,
     [],

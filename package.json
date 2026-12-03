@@ -4,22 +4,25 @@
   "private": true,
   "packageManager": "pnpm@12.18.0",
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.22.0"
   },
   "scripts": {
     "prepare": "git config core.hooksPath .githooks || true",
+    "dev": "turbo run dev",
+    "boundaries": "turbo boundaries",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "test:int": "turbo run test:int",
     "build": "turbo run build",
     "contracts:gen": "pnpm --filter @pcr/contracts run generate",
     "contracts:check": "pnpm --filter @pcr/contracts run check",
     "testbench": "pnpm --filter @pcr/testbench-runner",
-    "verify": "turbo run lint typecheck test"
+    "verify": "turbo boundaries && turbo run //#contracts:check lint typecheck test build"
   },
   "devDependencies": {
-    "@biomejs/biome": "1.9.4",
-    "turbo": "^2.11.13",
-    "typescript": "^5.8.3"
+    "@biomejs/biome": "catalog:",
+    "turbo": "catalog:",
+    "typescript": "catalog:"
   }
 }

@@ -352,7 +352,7 @@ export function WaiversPage() {
       <DetailDrawer
         open={selected !== null}
         title={t("drawer.title")}
-        subtitle={selected?.waiver_id}
+        {...(selected ? { subtitle: selected.waiver_id } : {})}
         onClose={() => setSelected(null)}
       >
         {selected ? (

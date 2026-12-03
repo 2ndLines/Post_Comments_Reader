@@ -8,6 +8,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,21 +50,32 @@ function getStagedFiles() {
 
 const PACKAGE_ROOT_FILES = new Set(['package.json', 'pnpm-workspace.yaml', 'turbo.json', 'biome.json']);
 
+const WORKTREE_PREFIX_RULES = [
+  { prefixes: ['packages/', 'contracts/'], check: 'packages' },
+  {
+    prefixes: ['apps/server/', 'config/', 'packages/contracts/', 'packages/config-schema/', 'packages/canonical-spec/'],
+    check: 'server'
+  },
+  { prefixes: ['apps/admin-web/', 'packages/ui/', 'packages/contracts/'], check: 'admin-web' },
+  {
+    prefixes: ['apps/testbench/', 'evals/', 'config/', 'packages/contracts/', 'packages/config-schema/', 'packages/ui/'],
+    check: 'testbench'
+  },
+  { prefixes: ['ios/', 'apps/ios/', 'packages/canonical-spec/vectors/'], check: 'ios-compile-only' }
+];
+
 function addChecksForFile(file, checks) {
-  if (PACKAGE_ROOT_FILES.has(file) || file.startsWith('packages/') || file.startsWith('contracts/')) {
+  if (PACKAGE_ROOT_FILES.has(file)) {
     checks.add('packages');
-  }
-  if (file.startsWith('apps/server/') || file.startsWith('config/') || file.startsWith('packages/contracts/')) {
     checks.add('server');
-  }
-  if (file.startsWith('apps/admin-web/') || file.startsWith('packages/ui/')) {
     checks.add('admin-web');
-  }
-  if (file.startsWith('apps/testbench/') || file.startsWith('evals/')) {
     checks.add('testbench');
+    return;
   }
-  if (file.startsWith('ios/') || file.startsWith('apps/ios/')) {
-    checks.add('ios-compile-only');
+  for (const rule of WORKTREE_PREFIX_RULES) {
+    if (rule.prefixes.some((prefix) => file.startsWith(prefix))) {
+      checks.add(rule.check);
+    }
   }
 }
 
@@ -124,33 +136,29 @@ const redlineArgs = needsFullRedlines
 ok = runStep('Incremental Redlines & Contracts', process.execPath, redlineArgs) && ok;
 ok = runStep('Test & Architecture Guardrails', process.execPath, ['scripts/verify-test-guardrails.mjs']) && ok;
 
-if (checks.has('packages') && fs.existsSync(path.join(ROOT, 'packages/contracts/package.json'))) {
-  ok = runStep('Packages Lint', 'pnpm', ['--filter', './packages/*', 'run', 'lint']) && ok;
-  ok = runStep('Packages Typecheck', 'pnpm', ['--filter', './packages/*', 'run', 'typecheck']) && ok;
-  ok = runStep('Packages Unit Tests', 'pnpm', ['--filter', './packages/*', 'run', 'test']) && ok;
+const WORKTREE_TS_SPECS = [
+  { check: 'packages', probe: 'packages/contracts/package.json', filter: './packages/*' },
+  { check: 'server', probe: 'apps/server/package.json', filter: '...@pcr/server' },
+  { check: 'admin-web', probe: 'apps/admin-web/package.json', filter: '@pcr/admin-web' },
+  { check: 'testbench', probe: 'apps/testbench/runner/package.json', filter: '@pcr/testbench-runner' }
+];
+
+function buildWorktreeTurboArgs(activeChecks, staged) {
+  const filters = WORKTREE_TS_SPECS.filter(
+    (spec) => activeChecks.has(spec.check) && fs.existsSync(path.join(ROOT, spec.probe))
+  ).map((spec) => spec.filter);
+  const needsTbWeb =
+    activeChecks.has('testbench') &&
+    fs.existsSync(path.join(ROOT, 'apps/testbench/web/package.json')) &&
+    staged.some((f) => f.startsWith('apps/testbench/web/') || f.startsWith('packages/ui/') || PACKAGE_ROOT_FILES.has(f));
+  if (needsTbWeb) filters.push('@pcr/testbench-web');
+  if (filters.length === 0) return null;
+  return ['exec', 'turbo', 'run', 'lint', 'typecheck', 'test', ...filters.flatMap((f) => ['--filter', f])];
 }
 
-if (checks.has('server') && fs.existsSync(path.join(ROOT, 'apps/server/package.json'))) {
-  ok = runStep('Server Lint', 'pnpm', ['--filter', '@pcr/server', 'run', 'lint']) && ok;
-  ok = runStep('Server Typecheck', 'pnpm', ['--filter', '@pcr/server', 'run', 'typecheck']) && ok;
-  ok = runStep('Server Unit Tests', 'pnpm', ['--filter', '@pcr/server', 'run', 'test']) && ok;
-}
-
-if (checks.has('admin-web') && fs.existsSync(path.join(ROOT, 'apps/admin-web/package.json'))) {
-  ok = runStep('Admin Web Lint', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'lint']) && ok;
-  ok = runStep('Admin Web Typecheck', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'typecheck']) && ok;
-  ok = runStep('Admin Web Unit Tests', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'test']) && ok;
-}
-
-if (checks.has('testbench') && fs.existsSync(path.join(ROOT, 'apps/testbench/runner/package.json'))) {
-  ok = runStep('Testbench Runner Lint', 'pnpm', ['--filter', '@pcr/testbench-runner', 'run', 'lint']) && ok;
-  ok = runStep('Testbench Runner Typecheck', 'pnpm', ['--filter', '@pcr/testbench-runner', 'run', 'typecheck']) && ok;
-  ok = runStep('Testbench Runner Tests', 'pnpm', ['--filter', '@pcr/testbench-runner', 'run', 'test']) && ok;
-  if (stagedFiles.some((f) => f.startsWith('apps/testbench/web/'))) {
-    ok = runStep('Testbench Web Lint', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'lint']) && ok;
-    ok = runStep('Testbench Web Typecheck', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'typecheck']) && ok;
-    ok = runStep('Testbench Web Tests', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'test']) && ok;
-  }
+const worktreeTurboArgs = buildWorktreeTurboArgs(checks, stagedFiles);
+if (worktreeTurboArgs) {
+  ok = runStep('Turborepo Incremental Lint, Typecheck & Tests', 'pnpm', worktreeTurboArgs) && ok;
 }
 
 if (
@@ -179,6 +187,7 @@ function resolveIosUnitSchemes(projectYmlPath) {
 if (checks.has('ios-compile-only') && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
   const iosDir = path.join(ROOT, 'ios');
   const projectYmlPath = path.join(iosDir, 'project.yml');
+  const spmCacheDir = process.env.PCR_SPM_CACHE_DIR?.trim() || path.join(os.homedir(), 'Library/Caches/pcr-spm');
   ok = runStep('iOS SwiftLint Strict', 'swiftlint', ['lint', '--strict', '--quiet'], iosDir) && ok;
   ok =
     runStep(
@@ -197,7 +206,7 @@ if (checks.has('ios-compile-only') && fs.existsSync(path.join(ROOT, 'ios/project
       ],
       ROOT
     ) && ok;
-  ok = runStep('iOS XcodeGen Sync', 'xcodegen', ['generate', '--quiet'], iosDir) && ok;
+  ok = runStep('iOS XcodeGen Sync', 'xcodegen', ['generate', '--use-cache', '--quiet'], iosDir) && ok;
   for (const scheme of resolveIosUnitSchemes(projectYmlPath)) {
     ok =
       runStep(
@@ -214,6 +223,8 @@ if (checks.has('ios-compile-only') && fs.existsSync(path.join(ROOT, 'ios/project
           'generic/platform=iOS Simulator',
           '-derivedDataPath',
           'DerivedData',
+          '-clonedSourcePackagesDirPath',
+          spmCacheDir,
           'CODE_SIGNING_ALLOWED=NO',
           '-quiet'
         ],

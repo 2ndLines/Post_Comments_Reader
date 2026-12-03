@@ -3,8 +3,8 @@
 > 适用架构决策：D-C（见 `.agents/rules/architecture-decisions.md`）；详设见 [docs/lld/testbench.md](../../docs/lld/testbench.md)；`antd@6` 细则见 `.agents/rules/typescript-antd6.md`。
 
 ## 1. 常用验证命令
-- 增量全检：`make lint-testbench`（覆盖 `runner` 与 `web` 的 lint、typecheck、test 与 build）
-- 冒烟门禁与模块套件：`make testbench-gates`、`node scripts/harness/run-gate.mjs --suite testbench`
+- 增量快检与测试构建：`make lint-testbench`（`lint` + `typecheck`）、`make test-testbench`（`test` + `build`）
+- 冒烟门禁与模块全检：`make testbench-gates`、`node scripts/harness/run-gate.mjs --suite testbench`
 
 ## 2. 双环境硬隔离、预算熔断与 `JWS` 证明
 - **进程隔离与标签注入**：`apps/testbench/runner` 库级导入 `@pcr/server/pipeline` 并强制注入 `workbench_*` 来源标签，流量绝不污染生产网关或生产熔断器；`APP_ENV=production` 启动即拒绝退出。

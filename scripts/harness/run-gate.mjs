@@ -7,6 +7,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractReasonCodes, recordGateEvent } from './gate-telemetry.mjs';
@@ -331,6 +332,11 @@ function resolveAvailableSimulatorName(role) {
   return 'iPhone 18 Pro';
 }
 
+if (process.argv.includes('--print-ios-sim')) {
+  process.stdout.write(`${resolveAvailableSimulatorName(activeRole)}\n`);
+  process.exit(0);
+}
+
 function resolveIosUnitSchemes(projectYmlPath) {
   const raw = fs.readFileSync(projectYmlPath, 'utf8');
   const hasCn = /^\s{2}PostCommentsReaderCN\s*:/m.test(raw);
@@ -400,51 +406,41 @@ if (suites.has('monorepo-deps') && fs.existsSync(path.join(ROOT, 'scripts/check-
       ]) && allPassed;
   }
   if (fs.existsSync(path.join(ROOT, 'packages/contracts/package.json'))) {
-    allPassed = runStep('Contracts Codegen Drift Check', 'pnpm', ['contracts:check'], ROOT) && allPassed;
-  }
-}
-
-if (suites.has('packages') && fs.existsSync(path.join(ROOT, 'packages/contracts/package.json'))) {
-  allPassed = runStep('Shared Packages Lint', 'pnpm', ['--filter', './packages/*', 'run', 'lint'], ROOT) && allPassed;
-  allPassed =
-    runStep('Shared Packages Typecheck', 'pnpm', ['--filter', './packages/*', 'run', 'typecheck'], ROOT) && allPassed;
-  allPassed = runStep('Shared Packages Unit Tests', 'pnpm', ['--filter', './packages/*', 'run', 'test'], ROOT) && allPassed;
-}
-
-if (suites.has('server') && fs.existsSync(path.join(ROOT, 'apps/server/package.json'))) {
-  allPassed = runStep('Converged Server Biome Lint', 'pnpm', ['--filter', '@pcr/server', 'run', 'lint'], ROOT) && allPassed;
-  allPassed =
-    runStep('Converged Server TypeScript Check', 'pnpm', ['--filter', '@pcr/server', 'run', 'typecheck'], ROOT) &&
-    allPassed;
-  allPassed = runStep('Converged Server Vitest Suite', 'pnpm', ['--filter', '@pcr/server', 'run', 'test'], ROOT) && allPassed;
-}
-
-if (suites.has('admin-web-v2') && fs.existsSync(path.join(ROOT, 'apps/admin-web/package.json'))) {
-  allPassed =
-    runStep('Converged Admin Web Biome Lint', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'lint'], ROOT) && allPassed;
-  allPassed =
-    runStep('Converged Admin Web TypeScript Check', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'typecheck'], ROOT) &&
-    allPassed;
-  allPassed =
-    runStep('Converged Admin Web Vitest Suite', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'test'], ROOT) && allPassed;
-  allPassed =
-    runStep('Converged Admin Web Build', 'pnpm', ['--filter', '@pcr/admin-web', 'run', 'build'], ROOT) && allPassed;
-}
-
-if (suites.has('testbench') && fs.existsSync(path.join(ROOT, 'apps/testbench/runner/package.json'))) {
-  allPassed =
-    runStep('Testbench Runner Lint & Typecheck', 'pnpm', ['--filter', '@pcr/testbench-runner', 'run', 'lint'], ROOT) &&
-    runStep('Testbench Runner TypeScript Check', 'pnpm', ['--filter', '@pcr/testbench-runner', 'run', 'typecheck'], ROOT) &&
-    runStep('Testbench Runner Vitest Suite', 'pnpm', ['--filter', '@pcr/testbench-runner', 'run', 'test'], ROOT) &&
-    allPassed;
-  if (fs.existsSync(path.join(ROOT, 'apps/testbench/web/package.json'))) {
+    allPassed = runStep('Workspace Package Boundaries', 'pnpm', ['run', 'boundaries'], ROOT) && allPassed;
     allPassed =
-      runStep('Testbench Web Lint', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'lint'], ROOT) &&
-      runStep('Testbench Web TypeScript Check', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'typecheck'], ROOT) &&
-      runStep('Testbench Web Vitest Suite', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'test'], ROOT) &&
-      runStep('Testbench Web Build', 'pnpm', ['--filter', '@pcr/testbench-web', 'run', 'build'], ROOT) &&
+      runStep('Contracts Codegen Drift Check', 'pnpm', ['exec', 'turbo', 'run', '//#contracts:check'], ROOT) &&
       allPassed;
   }
+}
+
+const SUITE_FILTER_SPECS = [
+  { suite: 'packages', probe: 'packages/contracts/package.json', filter: () => './packages/*' },
+  {
+    suite: 'server',
+    probe: 'apps/server/package.json',
+    filter: (mode) => (mode === 'staged-incremental' ? '...@pcr/server' : '@pcr/server')
+  },
+  { suite: 'admin-web-v2', probe: 'apps/admin-web/package.json', filter: () => '@pcr/admin-web' },
+  { suite: 'testbench', probe: 'apps/testbench/runner/package.json', filter: () => '@pcr/testbench-runner' },
+  { suite: 'testbench', probe: 'apps/testbench/web/package.json', filter: () => '@pcr/testbench-web' }
+];
+
+function buildTsTurboArgs(activeSuites, mode) {
+  const filters = SUITE_FILTER_SPECS.filter(
+    (spec) => activeSuites.has(spec.suite) && fs.existsSync(path.join(ROOT, spec.probe))
+  ).map((spec) => spec.filter(mode));
+  if (filters.length === 0) return null;
+  const needsBuild = activeSuites.has('admin-web-v2') || activeSuites.has('testbench');
+  const tasks = needsBuild ? ['lint', 'typecheck', 'test', 'build'] : ['lint', 'typecheck', 'test'];
+  return ['exec', 'turbo', 'run', ...tasks, ...filters.flatMap((f) => ['--filter', f])];
+}
+
+const tsTurboArgs = buildTsTurboArgs(suites, plan.mode);
+if (tsTurboArgs) {
+  const tsLabel = `Turborepo Workspace Gate (${[...suites]
+    .filter((s) => ['packages', 'server', 'admin-web-v2', 'testbench'].includes(s))
+    .join(', ')})`;
+  allPassed = runStep(tsLabel, 'pnpm', tsTurboArgs, ROOT) && allPassed;
 }
 
 const iosProjectYml = fs.existsSync(path.join(ROOT, 'apps/ios/project.yml'))
@@ -454,6 +450,7 @@ const iosProjectYml = fs.existsSync(path.join(ROOT, 'apps/ios/project.yml'))
 if (suites.has('ios') && fs.existsSync(iosProjectYml)) {
   const iosDir = path.dirname(iosProjectYml);
   const iosRelPrefix = path.relative(ROOT, iosDir).replace(/\\/g, '/');
+  const spmCacheDir = process.env.PCR_SPM_CACHE_DIR?.trim() || path.join(os.homedir(), 'Library/Caches/pcr-spm');
   allPassed = runStep('iOS SwiftLint Strict', 'swiftlint', ['lint', '--strict', '--quiet'], iosDir) && allPassed;
   allPassed =
     runStep(
@@ -472,7 +469,7 @@ if (suites.has('ios') && fs.existsSync(iosProjectYml)) {
       ],
       ROOT
     ) && allPassed;
-  allPassed = runStep('iOS XcodeGen Project Sync', 'xcodegen', ['generate', '--quiet'], iosDir) && allPassed;
+  allPassed = runStep('iOS XcodeGen Project Sync', 'xcodegen', ['generate', '--use-cache', '--quiet'], iosDir) && allPassed;
 
   const simName = resolveAvailableSimulatorName(activeRole);
   const schemesToRun = resolveIosUnitSchemes(iosProjectYml);
@@ -491,6 +488,8 @@ if (suites.has('ios') && fs.existsSync(iosProjectYml)) {
           `platform=iOS Simulator,name=${simName}`,
           '-derivedDataPath',
           'DerivedData',
+          '-clonedSourcePackagesDirPath',
+          spmCacheDir,
           // Build-tool plugin (swift-openapi-generator, D-I); owner-approved.
           '-skipPackagePluginValidation',
           'CODE_SIGNING_ALLOWED=NO',

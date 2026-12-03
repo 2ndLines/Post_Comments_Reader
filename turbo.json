@@ -1,32 +1,95 @@
 {
-  "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": [
-    "biome.json",
-    "packages/tooling/tsconfig.base.json",
-    "packages/canonical-spec/vectors/**",
-    "contracts/**"
-  ],
+  "$schema": "./node_modules/turbo/schema.json",
+  "noUpdateNotifier": true,
+  "cacheMaxAge": "14d",
+  "cacheMaxSize": "8GB",
+  "globalDependencies": ["biome.json", "packages/tooling/tsconfig.base.json"],
+  "boundaries": {
+    "tags": {
+      "layer:tooling": {
+        "dependencies": {
+          "allow": []
+        }
+      },
+      "layer:foundation": {
+        "dependencies": {
+          "allow": ["layer:foundation", "layer:tooling"]
+        }
+      },
+      "layer:ui": {
+        "dependencies": {
+          "allow": ["layer:foundation", "layer:tooling"]
+        }
+      },
+      "layer:web": {
+        "dependencies": {
+          "allow": ["layer:ui", "layer:foundation", "layer:tooling"]
+        }
+      },
+      "env:prod": {
+        "dependencies": {
+          "deny": ["env:testbench"]
+        }
+      },
+      "env:testbench": {
+        "dependents": {
+          "deny": ["env:prod", "layer:foundation", "layer:ui", "layer:tooling"]
+        }
+      }
+    }
+  },
   "tasks": {
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
+    "//#contracts:check": {
+      "inputs": [
+        "packages/contracts/src/**",
+        "packages/contracts/package.json",
+        "packages/contracts/generated/**",
+        "contracts/**",
+        "ios/SharedKit/Protocols/Generated*.swift",
+        "ios/ConvergedAPI/**"
+      ],
+      "outputs": []
+    },
     "build": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "env": ["NODE_ENV", "APP_ENV", "PCR_DEPLOY_REGION"],
       "outputs": ["dist/**"]
     },
     "lint": {
-      "dependsOn": ["^build"],
+      "dependsOn": [],
       "outputs": []
     },
     "typecheck": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["transit"],
       "outputs": []
     },
     "test": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["transit"],
+      "env": ["NODE_ENV", "APP_ENV", "PCR_DEPLOY_REGION"],
+      "outputs": []
+    },
+    "test:int": {
+      "dependsOn": ["transit"],
+      "cache": false,
+      "passThroughEnv": [
+        "NODE_ENV",
+        "APP_ENV",
+        "PCR_DEPLOY_REGION",
+        "PCR_REQUIRE_REAL_DB",
+        "PCR_TESTBENCH_DATABASE_URL",
+        "TESTCONTAINERS_*",
+        "DOCKER_*"
+      ],
       "outputs": []
     },
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "passThroughEnv": ["APP_ENV", "NODE_ENV", "PCR_*", "ADMIN_*"]
     }
   }
 }

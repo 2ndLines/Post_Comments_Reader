@@ -27,7 +27,7 @@ interface JobTimelineProps {
   readonly vendorSpans?: readonly TimelineVendorSpanDto[];
   readonly ttfaMs?: number;
   readonly running?: boolean;
-  readonly onRunInspect?: () => void;
+  readonly onRunInspect?: (() => void) | undefined;
 }
 
 const STAGE_KEY_MAP: Readonly<Record<PipelineStage, keyof typeof COMMON_ZH_CN>> = {

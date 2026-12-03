@@ -196,7 +196,7 @@ export function AuditPage() {
       <DetailDrawer
         open={selected !== null}
         title={t("drawer.title")}
-        subtitle={selected?.audit_id}
+        {...(selected ? { subtitle: selected.audit_id } : {})}
         onClose={() => setSelected(null)}
       >
         {selected ? <JsonViewer data={selected} /> : null}

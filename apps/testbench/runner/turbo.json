@@ -1,0 +1,15 @@
+{
+  "$schema": "../../../node_modules/turbo/schema.json",
+  "extends": ["//"],
+  "tags": ["layer:testbench-runner", "env:testbench"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/config/**",
+        "$TURBO_ROOT$/contracts/**",
+        "$TURBO_ROOT$/evals/**"
+      ]
+    }
+  }
+}

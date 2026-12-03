@@ -476,7 +476,7 @@ describe("Web <-> Runner POST /api/runs & GET /api/runs/:id contract roundtrip",
         runParamId: fixtureDetail?.run_id ?? null,
         regionCode: "Global-Region",
         activeRole: "tb-dev",
-        inspectReport: fixtureDetail?.inspect_report,
+        ...(fixtureDetail ? { inspectReport: fixtureDetail.inspect_report } : {}),
       }),
     );
     expect(detailHtml).toContain(fixtureCreate.runId);

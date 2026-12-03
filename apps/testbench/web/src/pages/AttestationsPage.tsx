@@ -81,7 +81,7 @@ function AttestationDetailDrawer({
     <DetailDrawer
       open={selected !== null}
       title={t("drawer.title")}
-      subtitle={selected?.attestation_id}
+      {...(selected ? { subtitle: selected.attestation_id } : {})}
       onClose={onClose}
     >
       {selected ? (

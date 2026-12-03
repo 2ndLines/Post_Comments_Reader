@@ -162,30 +162,128 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+catalogs:
+  default:
+    '@ant-design/cssinjs':
+      specifier: ~2.1.2
+      version: 2.1.2
+    '@ant-design/icons':
+      specifier: ^6.3.4
+      version: 6.3.4
+    '@biomejs/biome':
+      specifier: 1.9.4
+      version: 1.9.4
+    '@fontsource-variable/geist':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@hono/node-server':
+      specifier: ^1.14.1
+      version: 1.19.19
+    '@tailwindcss/vite':
+      specifier: ^4
+      version: 4.3.5
+    '@tanstack/react-table':
+      specifier: ^8.21.3
+      version: 8.21.3
+    '@testing-library/react':
+      specifier: ^16.3.3
+      version: 16.3.3
+    '@types/js-yaml':
+      specifier: ^4.0.9
+      version: 4.0.9
+    '@types/node':
+      specifier: ^22.15.0
+      version: 22.20.7
+    '@types/pg':
+      specifier: ^8.23.1
+      version: 8.23.1
+    '@types/react':
+      specifier: ^19.3.0
+      version: 19.3.3
+    '@types/react-dom':
+      specifier: ^19.3.0
+      version: 19.3.0
+    '@vitejs/plugin-react':
+      specifier: ^4.4.1
+      version: 4.7.0
+    '@vitest/coverage-v8':
+      specifier: 3.2.7
+      version: 3.2.7
+    antd:
+      specifier: ^6.7.2
+      version: 6.7.2
+    dayjs:
+      specifier: ^1.11.23
+      version: 1.11.23
+    drizzle-kit:
+      specifier: ^0.31.11
+      version: 0.31.11
+    drizzle-orm:
+      specifier: ^0.45.4
+      version: 0.45.4
+    hono:
+      specifier: ^4.7.10
+      version: 4.13.22
+    js-yaml:
+      specifier: ^5.5.0
+      version: 5.5.0
+    jsdom:
+      specifier: ^26.1.0
+      version: 26.1.0
+    lucide-react:
+      specifier: ^1.77.0
+      version: 1.80.0
+    pg:
+      specifier: ^8.23.1
+      version: 8.23.1
+    react:
+      specifier: ^19.3.1
+      version: 19.3.1
+    react-dom:
+      specifier: ^19.3.1
+      version: 19.3.1
+    tailwindcss:
+      specifier: ^4
+      version: 4.3.5
+    turbo:
+      specifier: ^2.11.13
+      version: 2.11.13
+    typescript:
+      specifier: ^5.8.3
+      version: 5.9.3
+    vite:
+      specifier: ^6.3.5
+      version: 6.4.6
+    vitest:
+      specifier: ^3.1.3
+      version: 3.2.7
+    zod:
+      specifier: ^4.6.7
+      version: 4.6.7
 importers:
 
   .:
     devDependencies:
       '@biomejs/biome':
-        specifier: 1.9.4
+        specifier: 'catalog:'
         version: 1.9.4
       turbo:
-        specifier: ^2.11.13
+        specifier: 'catalog:'
         version: 2.11.13
       typescript:
-        specifier: ^5.8.3
+        specifier: 'catalog:'
         version: 5.9.3
 
   apps/admin-web:
     dependencies:
       '@ant-design/cssinjs':
-        specifier: ~2.1.2
+        specifier: 'catalog:'
         version: 2.1.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@ant-design/icons':
-        specifier: ^6.3.4
+        specifier: 'catalog:'
         version: 6.3.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@fontsource-variable/geist':
-        specifier: ^5.3.0
+        specifier: 'catalog:'
         version: 5.3.0
       '@pcr/contracts':
         specifier: workspace:*
@@ -194,62 +292,62 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
       '@tailwindcss/vite':
-        specifier: ^4
+        specifier: 'catalog:'
         version: 4.3.5(vite@6.4.6(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
       '@tanstack/react-table':
-        specifier: ^8.21.3
+        specifier: 'catalog:'
         version: 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       antd:
-        specifier: ^6.7.2
+        specifier: 'catalog:'
         version: 6.7.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dayjs:
-        specifier: ^1.11.23
+        specifier: 'catalog:'
         version: 1.11.23
       lucide-react:
-        specifier: ^1.77.0
+        specifier: 'catalog:'
         version: 1.80.0(@types/react@19.3.3)(react@19.3.1)
       react:
-        specifier: ^19.3.1
+        specifier: 'catalog:'
         version: 19.3.1
       react-dom:
-        specifier: ^19.3.1
+        specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
       tailwindcss:
-        specifier: ^4
+        specifier: 'catalog:'
         version: 4.3.5
     devDependencies:
       '@biomejs/biome':
-        specifier: 1.9.4
+        specifier: 'catalog:'
         version: 1.9.4
       '@pcr/tooling':
         specifier: workspace:*
         version: link:../../packages/tooling
       '@testing-library/react':
-        specifier: ^16.3.3
+        specifier: 'catalog:'
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/node':
-        specifier: ^22.15.0
+        specifier: 'catalog:'
         version: 22.20.7
       '@types/react':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.3
       '@types/react-dom':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.3)
       '@vitejs/plugin-react':
-        specifier: ^4.4.1
+        specifier: 'catalog:'
         version: 4.7.0(supports-color@7.2.0)(vite@6.4.6(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
       jsdom:
-        specifier: ^26.1.0
+        specifier: 'catalog:'
         version: 26.1.0(supports-color@7.2.0)
       typescript:
-        specifier: ^5.8.3
+        specifier: 'catalog:'
         version: 5.9.3
       vite:
-        specifier: ^6.3.5
+        specifier: 'catalog:'
         version: 6.4.6(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1)
       vitest:
-        specifier: ^3.1.3
+        specifier: 'catalog:'
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.1)
 
   apps/server:
@@ -261,7 +359,7 @@ importers:
         specifier: ^3.1178.0
         version: 3.1178.0
       '@hono/node-server':
-        specifier: ^1.14.1
+        specifier: 'catalog:'
         version: 1.19.19(hono@4.13.22)
       '@noble/hashes':
         specifier: ^1.8.0
@@ -276,26 +374,26 @@ importers:
         specifier: workspace:*
         version: link:../../packages/contracts
       drizzle-orm:
-        specifier: ^0.45.4
+        specifier: 'catalog:'
         version: 0.45.4(@cloudflare/workers-types@4.20260702.1)(@types/pg@8.23.1)(pg@8.23.1)
       hono:
-        specifier: ^4.7.10
+        specifier: 'catalog:'
         version: 4.13.22
       ioredis:
         specifier: ^6.1.0
         version: 6.1.0(supports-color@7.2.0)
       js-yaml:
-        specifier: ^5.5.0
+        specifier: 'catalog:'
         version: 5.5.0
       pg:
-        specifier: ^8.23.1
+        specifier: 'catalog:'
         version: 8.23.1
       zod:
-        specifier: ^4.6.7
+        specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@biomejs/biome':
-        specifier: 1.9.4
+        specifier: 'catalog:'
         version: 1.9.4
       '@pcr/tooling':
         specifier: workspace:*
@@ -304,34 +402,34 @@ importers:
         specifier: ^12.2.2
         version: 12.2.2(bare-buffer@3.7.3)(supports-color@7.2.0)
       '@types/js-yaml':
-        specifier: ^4.0.9
+        specifier: 'catalog:'
         version: 4.0.9
       '@types/node':
-        specifier: ^22.15.0
+        specifier: 'catalog:'
         version: 22.20.7
       '@types/pg':
-        specifier: ^8.23.1
+        specifier: 'catalog:'
         version: 8.23.1
       '@vitest/coverage-v8':
-        specifier: 3.2.7
+        specifier: 'catalog:'
         version: 3.2.7(supports-color@7.2.0)(vitest@3.2.7(@types/node@22.20.7)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.1))
       drizzle-kit:
-        specifier: ^0.31.11
+        specifier: 'catalog:'
         version: 0.31.11
       testcontainers:
         specifier: ^12.2.2
         version: 12.2.2(bare-buffer@3.7.3)(supports-color@7.2.0)
       typescript:
-        specifier: ^5.8.3
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: ^3.1.3
+        specifier: 'catalog:'
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.1)
 
   apps/testbench/runner:
     dependencies:
       '@hono/node-server':
-        specifier: ^1.14.1
+        specifier: 'catalog:'
         version: 1.19.19(hono@4.13.22)
       '@pcr/canonical-spec':
         specifier: workspace:*
@@ -346,132 +444,132 @@ importers:
         specifier: workspace:*
         version: link:../../server
       drizzle-orm:
-        specifier: ^0.45.4
+        specifier: 'catalog:'
         version: 0.45.4(@cloudflare/workers-types@4.20260702.1)(@types/pg@8.23.1)(pg@8.23.1)
       hono:
-        specifier: ^4.7.10
+        specifier: 'catalog:'
         version: 4.13.22
       js-yaml:
-        specifier: ^5.5.0
+        specifier: 'catalog:'
         version: 5.5.0
       pg:
-        specifier: ^8.23.1
+        specifier: 'catalog:'
         version: 8.23.1
       zod:
-        specifier: ^4.6.7
+        specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@biomejs/biome':
-        specifier: 1.9.4
+        specifier: 'catalog:'
         version: 1.9.4
       '@pcr/tooling':
         specifier: workspace:*
         version: link:../../../packages/tooling
       '@types/js-yaml':
-        specifier: ^4.0.9
+        specifier: 'catalog:'
         version: 4.0.9
       '@types/node':
-        specifier: ^22.15.0
+        specifier: 'catalog:'
         version: 22.20.7
       '@types/pg':
-        specifier: ^8.23.1
+        specifier: 'catalog:'
         version: 8.23.1
       drizzle-kit:
-        specifier: ^0.31.11
+        specifier: 'catalog:'
         version: 0.31.11
       typescript:
-        specifier: ^5.8.3
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: ^3.1.3
+        specifier: 'catalog:'
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.1)
 
   apps/testbench/web:
     dependencies:
       '@ant-design/cssinjs':
-        specifier: ~2.1.2
+        specifier: 'catalog:'
         version: 2.1.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@ant-design/icons':
-        specifier: ^6.3.4
+        specifier: 'catalog:'
         version: 6.3.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@fontsource-variable/geist':
-        specifier: ^5.3.0
+        specifier: 'catalog:'
         version: 5.3.0
       '@pcr/ui':
         specifier: workspace:*
         version: link:../../../packages/ui
       '@tailwindcss/vite':
-        specifier: ^4
+        specifier: 'catalog:'
         version: 4.3.5(vite@6.4.6(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
       antd:
-        specifier: ^6.7.2
+        specifier: 'catalog:'
         version: 6.7.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dayjs:
-        specifier: ^1.11.23
+        specifier: 'catalog:'
         version: 1.11.23
       lucide-react:
-        specifier: ^1.77.0
+        specifier: 'catalog:'
         version: 1.80.0(@types/react@19.3.3)(react@19.3.1)
       react:
-        specifier: ^19.3.1
+        specifier: 'catalog:'
         version: 19.3.1
       react-dom:
-        specifier: ^19.3.1
+        specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
       tailwindcss:
-        specifier: ^4
+        specifier: 'catalog:'
         version: 4.3.5
     devDependencies:
       '@biomejs/biome':
-        specifier: 1.9.4
+        specifier: 'catalog:'
         version: 1.9.4
       '@pcr/tooling':
         specifier: workspace:*
         version: link:../../../packages/tooling
       '@testing-library/react':
-        specifier: ^16.3.3
+        specifier: 'catalog:'
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/node':
-        specifier: ^22.15.0
+        specifier: 'catalog:'
         version: 22.20.7
       '@types/react':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.3
       '@types/react-dom':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.3)
       '@vitejs/plugin-react':
-        specifier: ^4.4.1
+        specifier: 'catalog:'
         version: 4.7.0(supports-color@7.2.0)(vite@6.4.6(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
       jsdom:
-        specifier: ^26.1.0
+        specifier: 'catalog:'
         version: 26.1.0(supports-color@7.2.0)
       typescript:
-        specifier: ^5.8.3
+        specifier: 'catalog:'
         version: 5.9.3
       vite:
-        specifier: ^6.3.5
+        specifier: 'catalog:'
         version: 6.4.6(@types/node@22.20.7)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1)
       vitest:
-        specifier: ^3.1.3
+        specifier: 'catalog:'
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.1)
 
   packages/canonical-spec:
     devDependencies:
       '@biomejs/biome':
-        specifier: 1.9.4
+        specifier: 'catalog:'
         version: 1.9.4
       '@pcr/tooling':
         specifier: workspace:*
         version: link:../tooling
       '@types/node':
-        specifier: ^22.15.0
+        specifier: 'catalog:'
         version: 22.20.7
       typescript:
-        specifier: ^5.8.3
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: ^3.1.3
+        specifier: 'catalog:'
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.1)
 
   packages/config-schema:
@@ -480,23 +578,23 @@ importers:
         specifier: workspace:*
         version: link:../contracts
       zod:
-        specifier: ^4.6.7
+        specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@biomejs/biome':
-        specifier: 1.9.4
+        specifier: 'catalog:'
         version: 1.9.4
       '@pcr/tooling':
         specifier: workspace:*
         version: link:../tooling
       '@types/node':
-        specifier: ^22.15.0
+        specifier: 'catalog:'
         version: 22.20.7
       typescript:
-        specifier: ^5.8.3
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: ^3.1.3
+        specifier: 'catalog:'
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.1)
 
   packages/contracts:
@@ -505,11 +603,11 @@ importers:
         specifier: ~9.1.0
         version: 9.1.0(zod@4.6.7)
       zod:
-        specifier: ^4.6.7
+        specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@biomejs/biome':
-        specifier: 1.9.4
+        specifier: 'catalog:'
         version: 1.9.4
       '@pcr/tooling':
         specifier: workspace:*
@@ -518,28 +616,28 @@ importers:
         specifier: ^11.0.0
         version: 11.0.0(@scalar/openapi-types@0.9.10)
       '@types/node':
-        specifier: ^22.15.0
+        specifier: 'catalog:'
         version: 22.20.7
       typescript:
-        specifier: ^5.8.3
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: ^3.1.3
+        specifier: 'catalog:'
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.1)
 
   packages/tooling:
     devDependencies:
       '@biomejs/biome':
-        specifier: 1.9.4
+        specifier: 'catalog:'
         version: 1.9.4
       '@types/node':
-        specifier: ^22.15.0
+        specifier: 'catalog:'
         version: 22.20.7
       typescript:
-        specifier: ^5.8.3
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: ^3.1.3
+        specifier: 'catalog:'
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.1)
 
   packages/ui:
@@ -548,62 +646,62 @@ importers:
         specifier: workspace:*
         version: link:../contracts
       '@tanstack/react-table':
-        specifier: ^8.21.3
+        specifier: 'catalog:'
         version: 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       lucide-react:
-        specifier: ^1.77.0
+        specifier: 'catalog:'
         version: 1.80.0(@types/react@19.3.3)(react@19.3.1)
       tailwindcss:
-        specifier: ^4
+        specifier: 'catalog:'
         version: 4.3.5
       zod:
-        specifier: ^4.6.7
+        specifier: 'catalog:'
         version: 4.6.7
     devDependencies:
       '@ant-design/cssinjs':
-        specifier: ~2.1.2
+        specifier: 'catalog:'
         version: 2.1.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@ant-design/icons':
-        specifier: ^6.3.4
+        specifier: 'catalog:'
         version: 6.3.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@biomejs/biome':
-        specifier: 1.9.4
+        specifier: 'catalog:'
         version: 1.9.4
       '@pcr/tooling':
         specifier: workspace:*
         version: link:../tooling
       '@testing-library/react':
-        specifier: ^16.3.3
+        specifier: 'catalog:'
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@types/node':
-        specifier: ^22.15.0
+        specifier: 'catalog:'
         version: 22.20.7
       '@types/react':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.3
       '@types/react-dom':
-        specifier: ^19.3.0
+        specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.3)
       antd:
-        specifier: ^6.7.2
+        specifier: 'catalog:'
         version: 6.7.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       dayjs:
-        specifier: ^1.11.23
+        specifier: 'catalog:'
         version: 1.11.23
       jsdom:
-        specifier: ^26.1.0
+        specifier: 'catalog:'
         version: 26.1.0(supports-color@7.2.0)
       react:
-        specifier: ^19.3.1
+        specifier: 'catalog:'
         version: 19.3.1
       react-dom:
-        specifier: ^19.3.1
+        specifier: 'catalog:'
         version: 19.3.1(react@19.3.1)
       typescript:
-        specifier: ^5.8.3
+        specifier: 'catalog:'
         version: 5.9.3
       vitest:
-        specifier: ^3.1.3
+        specifier: 'catalog:'
         version: 3.2.7(@types/node@22.20.7)(jiti@2.7.0)(jsdom@26.1.0(supports-color@7.2.0))(lightningcss@1.33.0)(supports-color@7.2.0)(tsx@4.23.15)(yaml@2.9.1)
 
 packages:

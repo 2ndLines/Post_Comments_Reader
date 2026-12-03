@@ -6,6 +6,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -118,8 +119,7 @@ if (existingDirty.length > 0) {
 }
 
 if (hasTsWorkspace) {
-  ok = runStep('Workspace Biome Lint', 'pnpm', ['run', 'lint']) && ok;
-  ok = runStep('Workspace TypeScript Check', 'pnpm', ['run', 'typecheck']) && ok;
+  ok = runStep('Workspace Lint & TypeScript Check', 'pnpm', ['exec', 'turbo', 'run', 'lint', 'typecheck']) && ok;
 }
 
 if (hasRouteSurface) {
@@ -131,6 +131,7 @@ if (hasRouteSurface) {
 
 if (hasIos && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
   const iosDir = path.join(ROOT, 'ios');
+  const spmCacheDir = process.env.PCR_SPM_CACHE_DIR?.trim() || path.join(os.homedir(), 'Library/Caches/pcr-spm');
   ok = runStep('iOS SwiftLint Strict', 'swiftlint', ['lint', '--strict', '--quiet'], iosDir) && ok;
   ok =
     runStep(
@@ -149,7 +150,7 @@ if (hasIos && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
       ],
       ROOT
     ) && ok;
-  ok = runStep('iOS XcodeGen Sync', 'xcodegen', ['generate', '--quiet'], iosDir) && ok;
+  ok = runStep('iOS XcodeGen Sync', 'xcodegen', ['generate', '--use-cache', '--quiet'], iosDir) && ok;
   for (const scheme of ['PostCommentsReaderCN', 'PostCommentsReaderIntl']) {
     ok =
       runStep(
@@ -166,6 +167,8 @@ if (hasIos && fs.existsSync(path.join(ROOT, 'ios/project.yml'))) {
           'generic/platform=iOS Simulator',
           '-derivedDataPath',
           'DerivedData',
+          '-clonedSourcePackagesDirPath',
+          spmCacheDir,
           'CODE_SIGNING_ALLOWED=NO',
           '-quiet'
         ],
