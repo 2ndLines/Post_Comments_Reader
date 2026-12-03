@@ -96,7 +96,30 @@ export function buildToneWavBuffer(text: string): {
   return { buffer: new Uint8Array(buf), durationMs };
 }
 
-async function runSayProcess(params: {
+function composeSaySignal(
+  timeoutMs: number,
+  callerSignal?: AbortSignal,
+): { readonly timeoutSignal: AbortSignal; readonly combinedSignal: AbortSignal } {
+  const boundedTimeoutMs = Number.isFinite(timeoutMs) ? Math.max(1, Math.trunc(timeoutMs)) : 1;
+  const timeoutSignal = AbortSignal.timeout(boundedTimeoutMs);
+  const combinedSignal = callerSignal
+    ? AbortSignal.any([callerSignal, timeoutSignal])
+    : timeoutSignal;
+  return { timeoutSignal, combinedSignal };
+}
+
+function isCallerSayAbort(
+  callerSignal: AbortSignal | undefined,
+  timeoutSignal: AbortSignal,
+  combinedSignal: AbortSignal,
+): boolean {
+  return Boolean(
+    callerSignal?.aborted &&
+      (!timeoutSignal.aborted || combinedSignal.reason === callerSignal.reason),
+  );
+}
+
+function runSayProcess(params: {
   readonly binaryPath: string;
   readonly outPath: string;
   readonly text: string;
@@ -106,6 +129,7 @@ async function runSayProcess(params: {
   if (params.signal?.aborted) {
     throw new Error("LOCAL_TTS_ABORTED");
   }
+  const { timeoutSignal, combinedSignal } = composeSaySignal(params.timeoutMs, params.signal);
   return new Promise<boolean>((resolve, reject) => {
     let settled = false;
     const child = spawn(
@@ -119,8 +143,7 @@ async function runSayProcess(params: {
         return;
       }
       settled = true;
-      clearTimeout(timer);
-      params.signal?.removeEventListener("abort", onAbort);
+      combinedSignal.removeEventListener("abort", onAbort);
       resolve(ok);
     };
 
@@ -129,22 +152,20 @@ async function runSayProcess(params: {
         return;
       }
       settled = true;
-      clearTimeout(timer);
-      params.signal?.removeEventListener("abort", onAbort);
+      combinedSignal.removeEventListener("abort", onAbort);
       reject(err);
     };
 
     const onAbort = (): void => {
       child.kill("SIGKILL");
-      finishErr(new Error("LOCAL_TTS_ABORTED"));
+      if (isCallerSayAbort(params.signal, timeoutSignal, combinedSignal)) {
+        finishErr(new Error("LOCAL_TTS_ABORTED"));
+        return;
+      }
+      finishOk(false);
     };
 
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      finishOk(false);
-    }, params.timeoutMs);
-
-    params.signal?.addEventListener("abort", onAbort, { once: true });
+    combinedSignal.addEventListener("abort", onAbort, { once: true });
     child.once("error", () => finishOk(false));
     child.once("exit", (code) => {
       if (params.signal?.aborted) {

@@ -77,6 +77,38 @@ async function readInputToBytes(input: Uint8Array | Readable): Promise<Uint8Arra
   return new Uint8Array(Buffer.concat(chunks));
 }
 
+function composeProcessSignal(
+  timeoutMs: number,
+  callerSignal?: AbortSignal,
+): {
+  readonly boundedTimeoutMs: number;
+  readonly timeoutSignal: AbortSignal;
+  readonly combinedSignal: AbortSignal;
+} {
+  const boundedTimeoutMs = Number.isFinite(timeoutMs) ? Math.max(1, Math.trunc(timeoutMs)) : 1;
+  const timeoutSignal = AbortSignal.timeout(boundedTimeoutMs);
+  const combinedSignal = callerSignal
+    ? AbortSignal.any([callerSignal, timeoutSignal])
+    : timeoutSignal;
+  return { boundedTimeoutMs, timeoutSignal, combinedSignal };
+}
+
+function buildProcessAbortError(
+  binary: string,
+  boundedTimeoutMs: number,
+  callerSignal: AbortSignal | undefined,
+  timeoutSignal: AbortSignal,
+  combinedSignal: AbortSignal,
+): Error {
+  const isCallerAbort =
+    callerSignal?.aborted &&
+    (!timeoutSignal.aborted || combinedSignal.reason === callerSignal.reason);
+  if (isCallerAbort) {
+    return new Error("AUDIO_POSTPROC_ABORTED");
+  }
+  return new Error(`${binary.toUpperCase()}_TIMEOUT_${boundedTimeoutMs}MS`);
+}
+
 function spawnBinary(
   binary: string,
   args: readonly string[],
@@ -87,37 +119,34 @@ function spawnBinary(
     return Promise.reject(new Error("AUDIO_POSTPROC_ABORTED"));
   }
 
+  const { boundedTimeoutMs, timeoutSignal, combinedSignal } = composeProcessSignal(
+    timeoutMs,
+    signal,
+  );
+
   return new Promise<ProcessExecResult>((resolve, reject) => {
     const child = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe"] });
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let settled = false;
 
-    const cleanup = (): void => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-    };
-
     const failWith = (error: Error): void => {
       if (settled) {
         return;
       }
       settled = true;
-      cleanup();
+      combinedSignal.removeEventListener("abort", onAbort);
       reject(error);
     };
 
     const onAbort = (): void => {
       child.kill("SIGKILL");
-      failWith(new Error("AUDIO_POSTPROC_ABORTED"));
+      failWith(
+        buildProcessAbortError(binary, boundedTimeoutMs, signal, timeoutSignal, combinedSignal),
+      );
     };
 
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      failWith(new Error(`${binary.toUpperCase()}_TIMEOUT_${timeoutMs}MS`));
-    }, timeoutMs);
-
-    signal?.addEventListener("abort", onAbort, { once: true });
+    combinedSignal.addEventListener("abort", onAbort, { once: true });
     child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
     child.on("error", (err) => failWith(err));
@@ -126,7 +155,7 @@ function spawnBinary(
         return;
       }
       settled = true;
-      cleanup();
+      combinedSignal.removeEventListener("abort", onAbort);
       const stdout = Buffer.concat(stdoutChunks).toString("utf8");
       const stderr = Buffer.concat(stderrChunks).toString("utf8");
       if (code !== 0) {

@@ -196,14 +196,37 @@ export async function parseJsonResponseRecord(
   return record;
 }
 
+function normalizeTimeoutMs(timeoutMs: number): number {
+  return Number.isFinite(timeoutMs) ? Math.max(1, Math.trunc(timeoutMs)) : 1;
+}
+
+function composeFetchSignal(
+  externalSignal: AbortSignal | undefined,
+  initSignal: AbortSignal | null | undefined,
+  timeoutSignal: AbortSignal,
+): AbortSignal {
+  const signals: AbortSignal[] = [timeoutSignal];
+  if (externalSignal !== undefined) {
+    signals.unshift(externalSignal);
+  }
+  if (initSignal !== undefined && initSignal !== null) {
+    signals.push(initSignal);
+  }
+  return signals.length === 1 ? timeoutSignal : AbortSignal.any(signals);
+}
+
 function classifyFetchErrorCode(
   externalSignal: AbortSignal | undefined,
-  timedOut: boolean,
+  timeoutSignal: AbortSignal,
+  composedSignal: AbortSignal,
 ): LlmSubstrateErrorCode {
-  if (externalSignal?.aborted && !timedOut) {
+  if (
+    externalSignal?.aborted &&
+    (!timeoutSignal.aborted || composedSignal.reason === externalSignal.reason)
+  ) {
     return "LLM_ABORTED";
   }
-  return timedOut ? "LLM_TIMEOUT" : "LLM_HTTP_ERROR";
+  return timeoutSignal.aborted ? "LLM_TIMEOUT" : "LLM_HTTP_ERROR";
 }
 
 export async function fetchWithTimeout(
@@ -217,27 +240,14 @@ export async function fetchWithTimeout(
   if (externalSignal?.aborted) {
     throw createSanitizedError("LLM_ABORTED", "Upstream request aborted by caller", knownSecrets);
   }
-  const controller = new AbortController();
-  let timedOut = false;
-  const onExternalAbort = (): void => controller.abort();
-  externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
-
-  const timer = setTimeout(
-    () => {
-      timedOut = true;
-      controller.abort();
-    },
-    Math.max(1, timeoutMs),
-  );
+  const timeoutSignal = AbortSignal.timeout(normalizeTimeoutMs(timeoutMs));
+  const composedSignal = composeFetchSignal(externalSignal, init.signal, timeoutSignal);
 
   try {
-    return await fetchImpl(url, { ...init, signal: controller.signal });
+    return await fetchImpl(url, { ...init, signal: composedSignal });
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
-    const code = classifyFetchErrorCode(externalSignal, timedOut);
+    const code = classifyFetchErrorCode(externalSignal, timeoutSignal, composedSignal);
     throw createSanitizedError(code, `Upstream request failed: ${rawMsg}`, knownSecrets);
-  } finally {
-    clearTimeout(timer);
-    externalSignal?.removeEventListener("abort", onExternalAbort);
   }
 }

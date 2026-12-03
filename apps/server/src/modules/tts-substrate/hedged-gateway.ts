@@ -156,30 +156,6 @@ export function buildAudioSliceCacheKey(input: AudioSliceCacheKeyInput): string 
   return crypto.createHash("sha256").update(canonical).digest("hex");
 }
 
-interface LinkedController {
-  readonly controller: AbortController;
-  readonly dispose: () => void;
-}
-
-function createLinkedAbortController(parent?: AbortSignal): LinkedController {
-  const controller = new AbortController();
-  if (!parent) {
-    return { controller, dispose: () => undefined };
-  }
-  if (parent.aborted) {
-    controller.abort(parent.reason);
-    return { controller, dispose: () => undefined };
-  }
-  const onAbort = (): void => {
-    controller.abort(parent.reason);
-  };
-  parent.addEventListener("abort", onAbort, { once: true });
-  return {
-    controller,
-    dispose: () => parent.removeEventListener("abort", onAbort),
-  };
-}
-
 interface CandidateAttemptSuccess {
   readonly candidate: TtsProviderCandidate;
   readonly response: TtsProviderRawResponse;
@@ -225,8 +201,10 @@ interface HedgedPairContext {
 
 class HedgedPairRunner {
   readonly #ctx: HedgedPairContext;
-  readonly #primaryLinked: LinkedController;
-  readonly #backupLinked: LinkedController;
+  readonly #primaryAbort = new AbortController();
+  readonly #backupAbort = new AbortController();
+  readonly #primarySignal: AbortSignal;
+  readonly #backupSignal: AbortSignal;
   readonly #failedProviders: TtsProviderCandidate[] = [];
   #settled = false;
   #hedgeFired = false;
@@ -240,8 +218,8 @@ class HedgedPairRunner {
 
   constructor(ctx: HedgedPairContext) {
     this.#ctx = ctx;
-    this.#primaryLinked = createLinkedAbortController(ctx.sessionSignal);
-    this.#backupLinked = createLinkedAbortController(ctx.sessionSignal);
+    this.#primarySignal = AbortSignal.any([ctx.sessionSignal, this.#primaryAbort.signal]);
+    this.#backupSignal = AbortSignal.any([ctx.sessionSignal, this.#backupAbort.signal]);
     this.#backupDone = ctx.backup === null;
   }
 
@@ -257,7 +235,7 @@ class HedgedPairRunner {
       if (this.#ctx.backup !== null) {
         this.#hedgeTimer = setTimeout(() => this.#launchBackup(true), this.#ctx.hedgeMs);
       }
-      invokeCandidate(this.#ctx.primary, this.#ctx.req, this.#primaryLinked.controller.signal).then(
+      invokeCandidate(this.#ctx.primary, this.#ctx.req, this.#primarySignal).then(
         (success) => this.#finish(success),
         () => this.#onPrimaryFailed(),
       );
@@ -291,10 +269,8 @@ class HedgedPairRunner {
       this.#ctx.sessionSignal.removeEventListener("abort", this.#onSessionAbort);
       this.#onSessionAbort = null;
     }
-    this.#primaryLinked.controller.abort();
-    this.#backupLinked.controller.abort();
-    this.#primaryLinked.dispose();
-    this.#backupLinked.dispose();
+    this.#primaryAbort.abort();
+    this.#backupAbort.abort();
     this.#resolveRace?.({
       winner,
       hedgedExtraChars: this.#hedgedExtraChars,
@@ -319,7 +295,7 @@ class HedgedPairRunner {
       this.#hedgeFired = true;
       this.#hedgedExtraChars = this.#ctx.req.billedChars;
     }
-    invokeCandidate(backup, this.#ctx.req, this.#backupLinked.controller.signal).then(
+    invokeCandidate(backup, this.#ctx.req, this.#backupSignal).then(
       (success) => this.#finish(success),
       () => this.#onBackupFailed(backup),
     );
@@ -388,55 +364,48 @@ export class HedgedTtsGateway {
     }
 
     const startedMs = Date.now();
-    const sessionLinked = createLinkedAbortController(req.signal);
-    const timeoutHandle = setTimeout(() => {
-      sessionLinked.controller.abort(new Error("TTS_TIMEOUT"));
-    }, this.#ttsTimeoutMs);
+    const timeoutSignal = AbortSignal.timeout(this.#ttsTimeoutMs);
+    const sessionSignal = req.signal ? AbortSignal.any([req.signal, timeoutSignal]) : timeoutSignal;
 
-    try {
-      const outcome = await new HedgedPairRunner({
+    const outcome = await new HedgedPairRunner({
+      primary,
+      backup: eligible[1] ?? null,
+      req,
+      hedgeMs: this.#hedgeMs,
+      sessionSignal,
+      onFailure: (providerId) =>
+        this.#recordNonAbortFailure(req.callerSource, providerId, req.signal),
+    }).run();
+
+    if (outcome.winner !== null) {
+      return this.#buildSuccessResult(
+        req,
         primary,
-        backup: eligible[1] ?? null,
-        req,
-        hedgeMs: this.#hedgeMs,
-        sessionSignal: sessionLinked.controller.signal,
-        onFailure: (providerId) =>
-          this.#recordNonAbortFailure(req.callerSource, providerId, req.signal),
-      }).run();
-
-      if (outcome.winner !== null) {
-        return this.#buildSuccessResult(
-          req,
-          primary,
-          outcome.winner,
-          outcome.hedgedExtraChars,
-          startedMs,
-        );
-      }
-
-      const fallbackWinner = await this.#tryRemainingSequentially(
-        eligible.slice(2),
-        req,
-        sessionLinked.controller.signal,
+        outcome.winner,
+        outcome.hedgedExtraChars,
+        startedMs,
       );
-      if (fallbackWinner !== null) {
-        return this.#buildSuccessResult(
-          req,
-          primary,
-          fallbackWinner,
-          outcome.hedgedExtraChars,
-          startedMs,
-        );
-      }
-
-      if (req.signal?.aborted) {
-        throw new TtsAbortedError();
-      }
-      throw new TtsUnavailableFallbackError();
-    } finally {
-      clearTimeout(timeoutHandle);
-      sessionLinked.dispose();
     }
+
+    const fallbackWinner = await this.#tryRemainingSequentially(
+      eligible.slice(2),
+      req,
+      sessionSignal,
+    );
+    if (fallbackWinner !== null) {
+      return this.#buildSuccessResult(
+        req,
+        primary,
+        fallbackWinner,
+        outcome.hedgedExtraChars,
+        startedMs,
+      );
+    }
+
+    if (req.signal?.aborted) {
+      throw new TtsAbortedError();
+    }
+    throw new TtsUnavailableFallbackError();
   }
 
   #buildSuccessResult(

@@ -523,4 +523,69 @@ describe("LlmSubstrate sequential failover, regional compliance, secret scrubbin
       expect(subErr.stack ?? "").not.toContain(leakedKey);
     }
   });
+
+  it("classifies AbortSignal.timeout expiry as LLM_TIMEOUT and fails over even when external AbortSignal is attached", async () => {
+    const mockFetch: FetchLike = (input, init) => {
+      const url = String(input);
+      if (url.includes("slow-primary.example")) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => {
+              reject(init.signal?.reason ?? new DOMException("Timed out", "TimeoutError"));
+            },
+            { once: true },
+          );
+        });
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            choices: [
+              { message: { content: JSON.stringify({ ok: true, label: "timeout-recovered" }) } },
+            ],
+          }),
+          { status: 200 },
+        ),
+      );
+    };
+
+    const substrate = new LlmSubstrate({
+      providers: [
+        makeProvider({
+          providerId: "slow-primary",
+          vendorFamily: "custom",
+          baseUrl: "https://slow-primary.example/v1",
+          priority: 1,
+          timeoutMs: 25,
+        }),
+        makeProvider({
+          providerId: "fast-backup",
+          vendorFamily: "custom",
+          baseUrl: "https://fast-backup.example/v1",
+          priority: 2,
+          timeoutMs: 2000,
+        }),
+      ],
+      fetchImpl: mockFetch,
+    });
+
+    const callerAbort = new AbortController();
+    const result = await substrate.generateStructured({
+      ephemeralTaskId: "tsk_composed_timeout",
+      callerSource: "client_stream_plan",
+      regionCode: "Global-Region",
+      roleSlot: "selector",
+      messages: [{ role: "user", content: "ping" }],
+      schema: SimplePayloadSchema,
+      signal: callerAbort.signal,
+    });
+
+    expect(result.providerId).toBe("fast-backup");
+    expect(result.failoverFrom).toBe("slow-primary");
+    expect(result.attempts[0]?.errorCode).toBe("LLM_TIMEOUT");
+    expect(
+      substrate.circuitBreaker.getState("client_stream_plan", "slow-primary").failureCount,
+    ).toBe(1);
+  });
 });
