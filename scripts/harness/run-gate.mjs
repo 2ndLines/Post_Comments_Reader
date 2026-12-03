@@ -5,11 +5,20 @@
  * and legacy transition directories, plus full phase-end `--suite all` acceptance.
  * Automatically adapts to single-scheme (`PostCommentsReader`) or dual-bundle (`PostCommentsReaderCN` + `PostCommentsReaderIntl`) iOS configurations.
  */
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  buildXcodebuildArgs,
+  collectStagedFiles,
+  denoiseXcodeLog,
+  resolveAvailableSimulatorName,
+  resolveIosLayout,
+  resolveIosUnitSchemes,
+  resolveSpmCacheDir,
+  runIosStaticChecks,
+  runStep as runToolchainStep
+} from '../lib/toolchain-exec.mjs';
 import { extractReasonCodes, recordGateEvent } from './gate-telemetry.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -54,23 +63,7 @@ function resolveActiveRole() {
 const activeRole = resolveActiveRole();
 
 function getStagedFiles() {
-  if (explicitFilesArg !== null) {
-    return explicitFilesArg
-      .split(',')
-      .map((s) => s.trim().replace(/\\/g, '/'))
-      .filter(Boolean);
-  }
-  const res = spawnSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACMRD'], {
-    cwd: ROOT,
-    encoding: 'utf8'
-  });
-  if (res.status !== 0) {
-    return [];
-  }
-  return (res.stdout || '')
-    .split('\n')
-    .map((line) => line.trim().replace(/\\/g, '/'))
-    .filter(Boolean);
+  return collectStagedFiles(ROOT, { explicitFilesArg });
 }
 
 function resolveAntiFalseGreenConfig(suites, { canariesOnly }) {
@@ -245,106 +238,30 @@ function resolvePlan(suiteArg, role) {
   };
 }
 
-function runStep(label, cmd, args, cwd = ROOT, customFilter = null) {
-  const start = Date.now();
-  const res = spawnSync(cmd, args, {
-    cwd,
-    encoding: 'utf8',
-    env: { ...process.env, FORCE_COLOR: '0' },
-    maxBuffer: 32 * 1024 * 1024
-  });
-  const elapsedMs = Date.now() - start;
-  const combined = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
+function recordTelemetry({ label, elapsedMs, status, combined }) {
   recordGateEvent({
     source: 'run-gate',
     gate: label,
     suite: requestedSuite,
-    status: res.status === 0 ? 'pass' : 'fail',
+    status: status === 0 ? 'pass' : 'fail',
     duration_ms: elapsedMs,
-    exit: res.status,
-    reason_codes: res.status === 0 ? [] : extractReasonCodes(combined)
+    exit: status,
+    reason_codes: status === 0 ? [] : extractReasonCodes(combined)
   });
-
-  if (res.status === 0) {
-    console.log(`[PASS] ${label} (${elapsedMs}ms)`);
-    return true;
-  }
-
-  console.error(`[FAIL] ${label} (${elapsedMs}ms, exit=${res.status})`);
-  if (customFilter) {
-    console.error(customFilter(combined));
-  } else {
-    const compact = combined
-      .split('\n')
-      .map((l) => l.trimEnd())
-      .filter(Boolean)
-      .slice(-45)
-      .join('\n');
-    console.error(compact);
-  }
-  return false;
 }
 
-function denoiseXcodeLog(raw) {
-  const keyLines = raw
-    .split('\n')
-    .filter((line) =>
-      /(\berror:|\bfatal error:|Test Case .* failed|✘ Test .* failed|XCTAssert|Executed \d+ tests|BUILD FAILED|TEST FAILED)/i.test(
-        line
-      )
-    );
-  if (keyLines.length > 0) {
-    return keyLines.slice(0, 40).join('\n');
-  }
-  return raw.split('\n').slice(-35).join('\n');
-}
-
-function resolveAvailableSimulatorName(role) {
-  if (process.env.IOS_SIM_NAME) return process.env.IOS_SIM_NAME;
-  const preferredOrderByRole = {
-    'ios-ingest': ['iPhone 18 Pro', 'iPhone 17 Pro', 'iPhone 17'],
-    'ios-audio': ['iPhone 17', 'iPhone 17e', 'iPhone Air', 'iPhone 18 Pro']
-  };
-  const fallbackOrder = ['iPhone 18 Pro Max', 'iPhone 18 Pro', 'iPhone 17', 'iPhone Air'];
-  const preferredList = preferredOrderByRole[role] ?? fallbackOrder;
-
-  const simRes = spawnSync('xcrun', ['simctl', 'list', 'devices', 'available', '-j'], { encoding: 'utf8' });
-  if (simRes.status === 0) {
-    try {
-      const parsed = JSON.parse(simRes.stdout);
-      const availableNames = [];
-      for (const runtime of Object.keys(parsed.devices || {})) {
-        if (!runtime.includes('iOS')) continue;
-        for (const device of parsed.devices[runtime] || []) {
-          if (device.isAvailable && device.name.startsWith('iPhone')) {
-            availableNames.push(device.name);
-          }
-        }
-      }
-      for (const candidate of preferredList) {
-        if (availableNames.includes(candidate)) return candidate;
-      }
-      if (availableNames.length > 0) return availableNames[0];
-    } catch {
-      // fallback below
-    }
-  }
-  return 'iPhone 18 Pro';
+function runStep(label, cmd, args, cwd = ROOT, customFilter = null) {
+  return runToolchainStep(label, cmd, args, {
+    cwd,
+    tailLines: 45,
+    formatFailure: customFilter,
+    onComplete: recordTelemetry
+  });
 }
 
 if (process.argv.includes('--print-ios-sim')) {
   process.stdout.write(`${resolveAvailableSimulatorName(activeRole)}\n`);
   process.exit(0);
-}
-
-function resolveIosUnitSchemes(projectYmlPath) {
-  const raw = fs.readFileSync(projectYmlPath, 'utf8');
-  const hasCn = /^\s{2}PostCommentsReaderCN\s*:/m.test(raw);
-  const hasIntl = /^\s{2}PostCommentsReaderIntl\s*:/m.test(raw);
-  if (hasCn && hasIntl) {
-    return ['PostCommentsReaderCN', 'PostCommentsReaderIntl'];
-  }
-  return ['PostCommentsReader'];
 }
 
 const plan = resolvePlan(requestedSuite, activeRole);
@@ -398,12 +315,13 @@ if (suites.has('monorepo-deps') && fs.existsSync(path.join(ROOT, 'scripts/check-
       allPassed;
   }
   if (fs.existsSync(path.join(ROOT, 'scripts/verify-harness-inventory.test.mjs'))) {
+    const invTests = ['scripts/verify-harness-inventory.test.mjs', 'scripts/gate-telemetry.test.mjs'];
+    if (fs.existsSync(path.join(ROOT, 'scripts/toolchain-exec.test.mjs'))) {
+      invTests.push('scripts/toolchain-exec.test.mjs');
+    }
     allPassed =
-      runStep('Harness Inventory & Gate Telemetry Self-Tests', process.execPath, [
-        '--test',
-        'scripts/verify-harness-inventory.test.mjs',
-        'scripts/gate-telemetry.test.mjs'
-      ]) && allPassed;
+      runStep('Harness Inventory & Gate Telemetry Self-Tests', process.execPath, ['--test', ...invTests]) &&
+      allPassed;
   }
   if (fs.existsSync(path.join(ROOT, 'packages/contracts/package.json'))) {
     allPassed = runStep('Workspace Package Boundaries', 'pnpm', ['run', 'boundaries'], ROOT) && allPassed;
@@ -443,61 +361,32 @@ if (tsTurboArgs) {
   allPassed = runStep(tsLabel, 'pnpm', tsTurboArgs, ROOT) && allPassed;
 }
 
-const iosProjectYml = fs.existsSync(path.join(ROOT, 'apps/ios/project.yml'))
-  ? path.join(ROOT, 'apps/ios/project.yml')
-  : path.join(ROOT, 'ios/project.yml');
+const iosLayout = resolveIosLayout(ROOT);
 
-if (suites.has('ios') && fs.existsSync(iosProjectYml)) {
-  const iosDir = path.dirname(iosProjectYml);
-  const iosRelPrefix = path.relative(ROOT, iosDir).replace(/\\/g, '/');
-  const spmCacheDir = process.env.PCR_SPM_CACHE_DIR?.trim() || path.join(os.homedir(), 'Library/Caches/pcr-spm');
-  allPassed = runStep('iOS SwiftLint Strict', 'swiftlint', ['lint', '--strict', '--quiet'], iosDir) && allPassed;
+if (suites.has('ios') && iosLayout.exists) {
+  const { iosDir, iosRelPrefix, projectYmlPath: iosProjectYml } = iosLayout;
+  const spmCacheDir = resolveSpmCacheDir();
   allPassed =
-    runStep(
-      'iOS Swift-Format Strict',
-      'xcrun',
-      [
-        'swift-format',
-        'lint',
-        '--strict',
-        '--recursive',
-        `${iosRelPrefix}/SharedKit`,
-        `${iosRelPrefix}/IngestKit`,
-        `${iosRelPrefix}/ShareExtension`,
-        `${iosRelPrefix}/App`,
-        `${iosRelPrefix}/Tests`
-      ],
-      ROOT
-    ) && allPassed;
-  allPassed = runStep('iOS XcodeGen Project Sync', 'xcodegen', ['generate', '--use-cache', '--quiet'], iosDir) && allPassed;
+    runIosStaticChecks({
+      repoRoot: ROOT,
+      iosDir,
+      iosRelPrefix,
+      xcodegenLabel: 'iOS XcodeGen Project Sync',
+      onComplete: recordTelemetry
+    }) && allPassed;
 
   const simName = resolveAvailableSimulatorName(activeRole);
   const schemesToRun = resolveIosUnitSchemes(iosProjectYml);
   for (const scheme of schemesToRun) {
+    const testArgs = buildXcodebuildArgs({
+      action: 'test',
+      scheme,
+      destination: `platform=iOS Simulator,name=${simName}`,
+      spmCacheDir
+    });
     allPassed =
-      runStep(
-        `iOS Simulator Build & Test [${scheme}] (${simName})`,
-        'xcodebuild',
-        [
-          'test',
-          '-project',
-          'PostCommentsReader.xcodeproj',
-          '-scheme',
-          scheme,
-          '-destination',
-          `platform=iOS Simulator,name=${simName}`,
-          '-derivedDataPath',
-          'DerivedData',
-          '-clonedSourcePackagesDirPath',
-          spmCacheDir,
-          // Build-tool plugin (swift-openapi-generator, D-I); owner-approved.
-          '-skipPackagePluginValidation',
-          'CODE_SIGNING_ALLOWED=NO',
-          '-quiet'
-        ],
-        iosDir,
-        denoiseXcodeLog
-      ) && allPassed;
+      runStep(`iOS Simulator Build & Test [${scheme}] (${simName})`, 'xcodebuild', testArgs, iosDir, denoiseXcodeLog) &&
+      allPassed;
   }
 
   if (fs.existsSync(path.join(ROOT, 'scripts/verify-ios-cn-binary.sh')) && schemesToRun.includes('PostCommentsReaderCN')) {

@@ -61,7 +61,7 @@ needs_build_for_app() {
 
 ensure_xcodeproj() {
   if [[ ! -d "${XCODEPROJ}" || "${PROJECT_YML}" -nt "${XCODEPROJ}/project.pbxproj" ]]; then
-    (cd "${IOS_DIR}" && xcodegen generate --quiet)
+    node "${ROOT_DIR}/scripts/lib/toolchain-exec.mjs" xcodegen --ios-dir "${IOS_DIR}"
   fi
 }
 
@@ -71,31 +71,13 @@ INTL_APP="${PRODUCTS_DIR}/PostCommentsReaderIntl.app"
 if needs_build_for_app "${CN_APP}"; then
   echo "[INFO] Building PostCommentsReaderCN (Simulator Debug)..."
   ensure_xcodeproj
-  (
-    cd "${IOS_DIR}" && xcodebuild build \
-      -project PostCommentsReader.xcodeproj \
-      -scheme PostCommentsReaderCN \
-      -destination "generic/platform=iOS Simulator" \
-      -derivedDataPath DerivedData \
-      -skipPackagePluginValidation \
-      CODE_SIGNING_ALLOWED=NO \
-      -quiet
-  )
+  node "${ROOT_DIR}/scripts/lib/toolchain-exec.mjs" ios-build --ios-dir "${IOS_DIR}" --scheme PostCommentsReaderCN
 fi
 
 if needs_build_for_app "${INTL_APP}"; then
   echo "[INFO] Building PostCommentsReaderIntl (Simulator Debug)..."
   ensure_xcodeproj
-  (
-    cd "${IOS_DIR}" && xcodebuild build \
-      -project PostCommentsReader.xcodeproj \
-      -scheme PostCommentsReaderIntl \
-      -destination "generic/platform=iOS Simulator" \
-      -derivedDataPath DerivedData \
-      -skipPackagePluginValidation \
-      CODE_SIGNING_ALLOWED=NO \
-      -quiet
-  )
+  node "${ROOT_DIR}/scripts/lib/toolchain-exec.mjs" ios-build --ios-dir "${IOS_DIR}" --scheme PostCommentsReaderIntl
 fi
 
 extract_plist_key() {

@@ -34,6 +34,7 @@ F5 做错而不自知；F6 声称做对。
 | `verification.test-guardrails` | `scripts/verify-test-guardrails.mjs` G1–G11：测试诚实性、必败用例、禁 skip/focus；基线**只减不增**，`--write-baseline` 仅限人 | active |
 | `verification.anti-false-green` | `scripts/harness/verify-anti-false-green.mjs`：服务端覆盖率下限 + 变异与故障注入金丝雀 | active |
 | `verification.gate-runner` | `scripts/harness/run-gate.mjs`：`--suite <模块>` 增量、`--suite all` 全量 | active |
+| `verification.toolchain-exec` | `scripts/lib/toolchain-exec.mjs`：门禁步骤计时、Git 变更采集与 iOS 构建参数公共底座 | active |
 | `verification.precheck` | `scripts/precheck-compile.mjs`（`make precheck`）：静态红线与编译快检 | active |
 | `verification.worktree-fast-gate` | `scripts/run-worktree-fast-gate.mjs`：worktree 免模拟器快检 | active |
 | `verification.ios-tests` | `ios/Tests/` 单元与组件测试（Swift Testing，CN/Intl 双宿主） | active |
