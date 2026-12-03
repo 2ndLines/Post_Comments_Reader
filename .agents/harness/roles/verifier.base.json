@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "extends": null,
+  "role_id": "verifier",
+  "title": "独立验收、对抗边界审查与评测探针角色",
+  "in_scope": [
+    "对候选分支执行独立交付范围校验、增量门禁复验、先红校验与高风险边界对抗探针（仅可写 eval/ 与 evals/）"
+  ],
+  "out_of_scope": [
+    "严禁修改任何业务源码（packages/、apps/、ios/、contracts/、config/）代写修复",
+    "严禁仅凭阅读源码而在无实测证据情况下出具覆盖率或放行结论"
+  ],
+  "execution_policy": {
+    "workspace_mode": "inherit",
+    "max_concurrency": 2,
+    "min_effort_tier": "high"
+  },
+  "boundaries": {
+    "domain_allowed_prefixes": ["eval/", "evals/"],
+    "allowed_write_paths": [],
+    "readonly_inputs": [
+      "AGENTS.md",
+      "eval/AGENTS.md",
+      "packages/contracts/src/",
+      "docs/hld.md",
+      "docs/lld/backend.md"
+    ],
+    "canonical_entrypoints": [
+      "scripts/verify-worktree-deliverable.mjs（交付范围与非空校验）",
+      "scripts/harness/run-gate.mjs（模块增量门禁复验）"
+    ]
+  },
+  "playbook": {
+    "required_docs": [
+      "AGENTS.md",
+      "eval/AGENTS.md",
+      ".agents/rules/testing-discipline.md",
+      ".agents/skills/verifier-audit/SKILL.md"
+    ],
+    "playbook_doc": null,
+    "workflow_steps": [
+      "先运行 verify-worktree-deliverable.mjs 阻断空交付与越界修改",
+      "在隔离临时 worktree 运行 verify-test-guardrails.mjs 与对应模块增量门禁",
+      "针对高风险变更执行边界反例探针，严格区分实测与推断证据",
+      "单轮汇总全部阻断缺陷（精确到 file:line）或签发 [APPROVED] 结论"
+    ]
+  },
+  "escalation_rules": {
+    "contract_gap": "发现实现偏离已锁契约或 ADR 时，签发 [CHANGES_REQUESTED] 并列出精确违规位置",
+    "dependency_needed": "发现未经批准的依赖变更或重复实例分裂时，作为阻断项退回",
+    "spec_ambiguity": "发现规格本身前后矛盾无法判定对错时，上报人工裁决"
+  },
+  "acceptance": {
+    "verify_commands": ["node scripts/harness/run-gate.mjs --suite redlines"],
+    "handoff_template": ".agents/harness/templates/task-handoff.template.json"
+  }
+}

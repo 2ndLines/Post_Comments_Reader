@@ -66,6 +66,7 @@
 | `.agents/specs/DEFINITION_OF_DONE.md` | 全仓通用完成定义（全局硬底线、领域底线与任务 AC 证据闭环） | 规则文档 |
 | `.agents/specs/task_card.template.json` | 结构化任务卡标准模板 | `scripts/harness-batch2.test.mjs` |
 | `.agents/harness/templates/task-handoff.template.json` | Harness 工程模板目录与面向下游 Agent 的任务交接模板（由执行 Agent 编写） | `scripts/unattended-cli.test.mjs` |
+| `.agents/harness/roles/*.base.json` + `scripts/lib/role-resolver.mjs` | 领域角色最小基座（`architect`/`ios`/`web`/`server`/`verifier`）、受控 `extends` 任务级合成与路径自动路由（联动 `guard-pre-tool.mjs` 单任务实时写拦截） | `scripts/role-resolver.test.mjs` |
 | `scripts/unattended.mjs` | 面向日常运维的极简无头入口（支持 `agy`/`claude`/`codex`/`gemini`）与 Task CRUD CLI | `scripts/unattended-cli.test.mjs` |
 | `scripts/harness/validate-task-card.mjs` | 任务卡准入预检（校验验收命令、白名单、禁受保护路径与已锁契约） | `scripts/harness-batch2.test.mjs` |
 | `.agents/harness/risk-map.json` | 模块风险分级单一事实源与自动合入策略（默认写锁保护） | `scripts/harness-batch2.test.mjs` |

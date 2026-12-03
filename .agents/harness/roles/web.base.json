@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "extends": null,
+  "role_id": "web",
+  "title": "Web 前端与共享组件库研发角色",
+  "in_scope": [
+    "管理后台（apps/admin-web）、测试台前端（apps/testbench/web）及共享组件库（packages/ui）实现与 jsdom 交互单测"
+  ],
+  "out_of_scope": [
+    "不得绕过 @pcr/ui 直接挂载 ConfigProvider/StyleProvider，不得使用 antd@6 废弃 API 或静态反馈方法",
+    "不得新增 shadcn/radix-ui 原语或引入 react-hook-form/Refine，不得在界面暴露英文字符或虚荣指标",
+    "不得手写后端路径字面量，不得修改 packages/contracts、后端或 iOS 代码"
+  ],
+  "execution_policy": {
+    "workspace_mode": "share",
+    "max_concurrency": 2,
+    "min_effort_tier": "medium"
+  },
+  "boundaries": {
+    "domain_allowed_prefixes": ["packages/ui/", "apps/admin-web/", "apps/testbench/web/"],
+    "allowed_write_paths": [],
+    "readonly_inputs": [
+      "packages/contracts/src/",
+      "docs/adr/0014-web-ui-antd.md",
+      "docs/lld/admin-console.md"
+    ],
+    "canonical_entrypoints": [
+      "packages/ui/src/index.ts（PcrUiProvider、ErrorBoundary、createZodAntdRule 及共享业务组件唯一入口，禁止在应用内重复封装）"
+    ]
+  },
+  "playbook": {
+    "required_docs": [
+      "AGENTS.md",
+      ".agents/rules/typescript-antd6.md",
+      ".agents/mistakes/MISTAKE_LEDGER.md",
+      ".agents/skills/worker-tdd-loop/SKILL.md"
+    ],
+    "playbook_doc": null,
+    "workflow_steps": [
+      "读取任务卡、locked_contracts、upstream_handoffs 及命中的前端子包 AGENTS.md",
+      "先检查 packages/ui/src/index.ts 复用既有组件、脱敏器、重验守卫与中文字典机制",
+      "基于 jsdom + @testing-library/react 与 PcrUiProvider 编写交互测试（拦截 [antd: 弃用警告）",
+      "运行本角色 verify_commands 确保构建、全简体中文门禁与静态依赖边界通过",
+      "按 handoff_template 输出交接 JSON"
+    ]
+  },
+  "escalation_rules": {
+    "contract_gap": "ADMIN_API_ROUTES 或 testbench 契约缺少所需字段或路由时，禁止手写 fetch 路径，写 status=NEEDS_HUMAN（kind=CONTRACT_GAP）停止",
+    "dependency_needed": "需修改 package.json 或 pnpm-lock.yaml 且不在本卡 allowed_write_paths 内时，上报由 architect 前置处理",
+    "spec_ambiguity": "角色权限矩阵、脱敏规则或交互要求存在歧义时，立即写 status=NEEDS_HUMAN"
+  },
+  "acceptance": {
+    "verify_commands": [
+      "node --test scripts/check-workspace-deps.test.mjs",
+      "node scripts/harness/run-gate.mjs --suite redlines"
+    ],
+    "handoff_template": ".agents/harness/templates/task-handoff.template.json"
+  }
+}

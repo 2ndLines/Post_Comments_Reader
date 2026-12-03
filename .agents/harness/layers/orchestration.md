@@ -12,7 +12,7 @@ F3 能力与任务不匹配；F8 协作冲突；F9 卡住或空转；F10 低效�
 
 | id | 说明 | 状态 |
 |---|---|---|
-| `orchestration.task-manifest` | `.agents/specs/task_manifest.json`：角色、目录白名单、各角色验收命令 | active |
+| `orchestration.task-manifest` | `.agents/harness/roles/*.base.json` + `scripts/lib/role-resolver.mjs` + `.agents/specs/task_manifest.json`：领域角色最小基座、受控 `extends` 任务级合成、路径自动路由与单任务实时写拦截 | active |
 | `orchestration.master-todo` | 原 `.agents/todos/MASTER_TODO.md`，2026-12-01 删除 | retired |
 | `orchestration.worker-todos` | 原 `.agents/todos/worker_*_TODO.md`，2026-12-01 删除 | retired |
 | `orchestration.rules` | `.agents/rules/orchestration.md`（`.claude/rules/` 符号链接）：批量工具调用、worktree 并行、模型分层、风险分级审查 | active |
@@ -22,7 +22,7 @@ F3 能力与任务不匹配；F8 协作冲突；F9 卡住或空转；F10 低效�
 | `orchestration.stop-escalation` | `scripts/harness/circuit-breaker.mjs` + `scripts/harness/unattended-runner.mjs`：外置熔断与无人值守状态机调度器 | active |
 | `orchestration.unattended-queue` | `scripts/harness/unattended-queue.mjs`：多任务无人值守目录队列调度器（`pending`/`done`/`review`/`blocked` 流转、`depends_on` 防空跑与环检测、全局预算熔断与晨间汇总报告） | active |
 | `orchestration.unattended-cli` | `scripts/unattended.mjs` + `scripts/lib/unattended-progress.mjs` + `scripts/lib/unattended-skills.mjs` + `Makefile`（`unattended-*` / `task-*`）：多代理无头入口、终端实时进度、上游 handoff 同步、按需 skills 解析与任务卡 CRUD 命令封装 | active |
-| `orchestration.templates` | `.agents/harness/templates/`（含 `task-handoff.template.json`）：Harness 工程模板目录与面向下游 Agent 的任务交接模板 | active |
+| `orchestration.templates` | `.agents/harness/templates/`（含 `role.template.json`、`task-handoff.template.json`）：Harness 工程模板目录、角色模板与任务交接模板 | active |
 
 注：`/swarm`、`Workspace: "share"`、`flash_lite` 等术语来自 Antigravity 运行时，Claude Code 中的对应方式见 `B-ORC-02`。
 

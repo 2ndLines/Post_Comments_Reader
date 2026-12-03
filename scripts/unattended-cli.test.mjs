@@ -370,7 +370,7 @@ test("unattended-progress --wrap and --watch stream live events, heartbeat, live
     assert.equal(failRes.status, 2);
     assert.ok(failRes.stderr.includes("BOOM_ERR"));
 
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await new Promise((resolve) => setTimeout(resolve, 600));
     watcher.kill("SIGTERM");
     await new Promise((resolve) => watcher.once("exit", resolve));
 

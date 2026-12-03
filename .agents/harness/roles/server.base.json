@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "extends": null,
+  "role_id": "server",
+  "title": "区域后端网关、管理接口与测试台运行器研发角色",
+  "in_scope": [
+    "apps/server（BFF、Admin API、流式编排、存储与计费账本）、apps/testbench/runner 及 config/ 实现与测试"
+  ],
+  "out_of_scope": [
+    "不得在 editorial/llm-substrate/tts-substrate 模块引用真实 userId/user_id，不得在生产 BFF 暴露 /v2/ops 路由",
+    "不得改写原帖与评论正文（同语种直连），不得在日志记录正文、外链、明文密钥或 Cookie",
+    "不得引入 Hono 之外的 Web 框架或 WebSocket，不得越权修改 packages/contracts、Web 或 iOS 目录"
+  ],
+  "execution_policy": {
+    "workspace_mode": "share",
+    "max_concurrency": 2,
+    "min_effort_tier": "medium"
+  },
+  "boundaries": {
+    "domain_allowed_prefixes": [
+      "apps/server/",
+      "apps/testbench/runner/",
+      "apps/testbench/package.json",
+      "config/"
+    ],
+    "allowed_write_paths": [],
+    "readonly_inputs": [
+      "packages/contracts/src/",
+      "packages/canonical-spec/SPEC.md",
+      "packages/config-schema/src/",
+      "docs/lld/backend.md"
+    ],
+    "canonical_entrypoints": [
+      "apps/server/src/pipeline.ts（核心处理流水线编排入口）",
+      "packages/contracts/src/routes.ts（契约路由唯一来源，服务端经 @hono/zod-openapi 对齐）"
+    ]
+  },
+  "playbook": {
+    "required_docs": [
+      "AGENTS.md",
+      "apps/server/AGENTS.md",
+      ".agents/mistakes/MISTAKE_LEDGER.md",
+      ".agents/skills/worker-tdd-loop/SKILL.md"
+    ],
+    "playbook_doc": null,
+    "workflow_steps": [
+      "读取任务卡、locked_contracts、upstream_handoffs 与 apps/server/AGENTS.md",
+      "测试一律使用 app.request() 或 127.0.0.1:0 随机端口，严禁占用常驻开发端口",
+      "凡新增数据库事务接口须补双后端契约用例，HMAC 路由须补 401 必败反例",
+      "运行 verify_commands 与路由对齐校验，确保覆盖率与反假绿门禁不退化",
+      "按 handoff_template 输出交接 JSON"
+    ]
+  },
+  "escalation_rules": {
+    "contract_gap": "发现契约 Schema 或路由定义缺失时，禁止在服务端私自拼造未登记路径，写 status=NEEDS_HUMAN（kind=CONTRACT_GAP）停止",
+    "dependency_needed": "需引入新数据库扩展、队列组件或 npm 包时，上报由 architect 评估 ADR 合规性后前置处理",
+    "spec_ambiguity": "涉及计费扣减、KMS 擦除、跨区隔离或鉴权策略未决项时，严禁猜测，立即写 status=NEEDS_HUMAN"
+  },
+  "acceptance": {
+    "verify_commands": [
+      "node scripts/harness/run-gate.mjs --suite redlines",
+      "node scripts/harness/run-gate.mjs --suite server"
+    ],
+    "handoff_template": ".agents/harness/templates/task-handoff.template.json"
+  }
+}

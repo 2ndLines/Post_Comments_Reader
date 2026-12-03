@@ -11,6 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { synthesizeTaskRole } from "./role-resolver.mjs";
+
 import { writeResolvedSkillsManifest } from "./unattended-skills.mjs";
 
 const DEFAULT_HEARTBEAT_MS = 15_000;
@@ -346,23 +348,86 @@ export function stageUpstreamHandoffs({ cardPath, repoRoot, worktreeDir }) {
   return refs.filter((relPath) => stageSingleHandoff(absRepo, absWt, relPath));
 }
 
+function canSynthesizeRoleForRepo(absRepo, card) {
+  if (!fs.existsSync(path.join(absRepo, ".agents/harness/roles"))) return false;
+  const hasExplicitRole = typeof card.role === "string" && card.role.trim().length > 0;
+  const hasWritePaths =
+    Array.isArray(card.allowed_write_paths) && card.allowed_write_paths.length > 0;
+  return hasExplicitRole || hasWritePaths;
+}
+
+export function stageTaskRoleConfig({ cardPath, repoRoot, worktreeDir, requestedEffort = "" }) {
+  if (!cardPath || !repoRoot || !worktreeDir) return null;
+  const card = readJsonSilent(cardPath);
+  if (!card || typeof card.task_id !== "string" || !card.task_id.trim()) return null;
+
+  const absRepo = path.resolve(repoRoot);
+  if (!canSynthesizeRoleForRepo(absRepo, card)) return null;
+  const absWt = path.resolve(worktreeDir);
+  const taskId = card.task_id.trim();
+  const effectiveRole = synthesizeTaskRole({ card, repoDir: absRepo, requestedEffort });
+  const relPath = `${RUNS_REL_PREFIX}${taskId}/role.json`;
+  const serialized = `${JSON.stringify(effectiveRole, null, 2)}\n`;
+
+  const repoDest = path.resolve(absRepo, relPath);
+  if (repoDest.startsWith(`${absRepo}${path.sep}`)) {
+    fs.mkdirSync(path.dirname(repoDest), { recursive: true });
+    fs.writeFileSync(repoDest, serialized, "utf8");
+  }
+
+  let wtDest = repoDest;
+  if (absWt !== absRepo) {
+    wtDest = path.resolve(absWt, relPath);
+    if (wtDest.startsWith(`${absWt}${path.sep}`)) {
+      fs.mkdirSync(path.dirname(wtDest), { recursive: true });
+      fs.writeFileSync(wtDest, serialized, "utf8");
+    }
+  }
+
+  return { roleId: effectiveRole.role_id, relPath, absRolePath: wtDest, effectiveRole };
+}
+
 function parseWrapArgs(argv) {
   const agent = (argv[1] ?? "agy").trim().toLowerCase();
   const sepIdx = argv.indexOf("--");
   const flagSlice = sepIdx >= 0 ? argv.slice(2, sepIdx) : argv.slice(2);
   const commandParts = sepIdx >= 0 ? argv.slice(sepIdx + 1) : [];
   const repoRoot = readFlag(flagSlice, "--repo-root") ?? "";
+  const effort = readFlag(flagSlice, "--effort") ?? "";
   const silent = flagSlice.includes("--silent");
-  return { agent, repoRoot, silent, commandParts };
+  return { agent, repoRoot, effort, silent, commandParts };
 }
 
-function prepareWrapContext(repoRoot, emit) {
+function attachTaskRoleEnv({ cardPath, repoRoot, worktreeDir, effort, childEnv, emit }) {
+  if (!cardPath || !repoRoot) return;
+  try {
+    const stagedRole = stageTaskRoleConfig({
+      cardPath,
+      repoRoot,
+      worktreeDir,
+      requestedEffort: effort,
+    });
+    if (stagedRole) {
+      childEnv.PCR_AGENT_ROLE = stagedRole.roleId;
+      childEnv.PCR_ROLE_CONFIG_PATH = stagedRole.absRolePath;
+      emit(`[role] 已装载角色 ${stagedRole.roleId} (${stagedRole.relPath})`);
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    emit(`[error] 角色装配校验失败: ${sanitizeProgressDetail(msg)}`);
+    console.error(msg);
+    process.exit(2);
+  }
+}
+
+function prepareWrapContext({ repoRoot, effort, emit }) {
   const cardPath = process.env.PCR_TASK_CARD ?? "";
-  const stagedHandoffs = stageUpstreamHandoffs({
-    cardPath,
-    repoRoot,
-    worktreeDir: process.env.PCR_WORKTREE_DIR || process.cwd(),
-  });
+  const worktreeDir = process.env.PCR_WORKTREE_DIR || process.cwd();
+  const childEnv = { ...process.env };
+
+  attachTaskRoleEnv({ cardPath, repoRoot, worktreeDir, effort, childEnv, emit });
+
+  const stagedHandoffs = stageUpstreamHandoffs({ cardPath, repoRoot, worktreeDir });
   if (stagedHandoffs.length > 0) {
     emit(`[handoff] 已同步 ${stagedHandoffs.length} 份上游 handoff.json 至工作副本`);
   }
@@ -378,7 +443,6 @@ function prepareWrapContext(repoRoot, emit) {
     console.error(errMsg);
     process.exit(2);
   }
-  const childEnv = { ...process.env };
   if (skillsVerdict.manifestPath) {
     childEnv.PCR_RESOLVED_SKILLS_PATH = skillsVerdict.manifestPath;
     const names = skillsVerdict.resolved.map((item) => item.name).join(", ");
@@ -387,10 +451,10 @@ function prepareWrapContext(repoRoot, emit) {
   return childEnv;
 }
 
-function runWrapMode({ agent, repoRoot, silent, commandParts }) {
+function runWrapMode({ agent, repoRoot, effort, silent, commandParts }) {
   if (commandParts.length === 0) {
     console.error(
-      "Usage: unattended-progress.mjs --wrap <agent> [--repo-root <dir>] [--silent] -- <cmd> [args...]",
+      "Usage: unattended-progress.mjs --wrap <agent> [--repo-root <dir>] [--effort <tier>] [--silent] -- <cmd> [args...]",
     );
     process.exit(2);
   }
@@ -400,7 +464,7 @@ function runWrapMode({ agent, repoRoot, silent, commandParts }) {
   const emit = createLineEmitter(progressFile, liveLogFile);
   const startedMs = Date.now();
   const isAgyStream = agent === "agy" && !silent;
-  const childEnv = prepareWrapContext(repoRoot, emit);
+  const childEnv = prepareWrapContext({ repoRoot, effort, emit });
 
   emit(`[start] 启动 ${agent} 执行器`);
 

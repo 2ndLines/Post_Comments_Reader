@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "extends": null,
+  "role_id": "ios",
+  "title": "iOS 客户端与扩展研发角色",
+  "in_scope": [
+    "ios/ 下主程序、ShareExtension、AudioEngine、IngestKit、SharedKit 业务实现与单元/UI 测试"
+  ],
+  "out_of_scope": [
+    "不得手写接口路径字面量、不得新增手写 *Wire 类型或自行实现 ClientTransport（ADR 0011）",
+    "不得在 ShareExtension 引入 WebKit/Vision/SQLite3/SQLCipher，不得引入任何截图或本地 OCR 逻辑",
+    "不得修改 packages/contracts、后端服务、Web 前端或根目录配置"
+  ],
+  "execution_policy": {
+    "workspace_mode": "share",
+    "max_concurrency": 1,
+    "min_effort_tier": "medium"
+  },
+  "boundaries": {
+    "domain_allowed_prefixes": ["ios/", "scripts/verify-ios-cn-binary.sh"],
+    "allowed_write_paths": [],
+    "readonly_inputs": [
+      "packages/contracts/src/",
+      "packages/canonical-spec/SPEC.md",
+      "docs/lld/ios.md"
+    ],
+    "canonical_entrypoints": ["ios/SharedKit/Protocols/（跨模块协议与生成客户端适配唯一入口）"]
+  },
+  "playbook": {
+    "required_docs": [
+      "AGENTS.md",
+      "ios/AGENTS.md",
+      ".agents/mistakes/MISTAKE_LEDGER.md",
+      ".agents/skills/worker-tdd-loop/SKILL.md"
+    ],
+    "playbook_doc": null,
+    "workflow_steps": [
+      "读取任务卡、locked_contracts、upstream_handoffs 及命中的子目录 AGENTS.md",
+      "变更工程文件结构时运行 xcodegen generate，服务测试统一使用 APIProtocol 替身",
+      "确保零强制解包、零编译警告，并通过 SwiftLint、swift-format 与双区单元测试",
+      "按 handoff_template 输出交接 JSON"
+    ]
+  },
+  "escalation_rules": {
+    "contract_gap": "生成的 OpenAPI 客户端缺少所需接口或字段时，禁止手写 *Wire 或路径，写 status=NEEDS_HUMAN（kind=CONTRACT_GAP）停止",
+    "dependency_needed": "需新增 Swift Package 依赖或调整签名/Entitlements 时，若不在白名单内则写 status=NEEDS_HUMAN",
+    "spec_ambiguity": "交互细节与 PRD 或平台沙箱内存上限冲突时，立即写 status=NEEDS_HUMAN"
+  },
+  "acceptance": {
+    "verify_commands": [
+      "node scripts/harness/run-gate.mjs --suite redlines",
+      "node scripts/harness/run-gate.mjs --suite ios"
+    ],
+    "handoff_template": ".agents/harness/templates/task-handoff.template.json"
+  }
+}

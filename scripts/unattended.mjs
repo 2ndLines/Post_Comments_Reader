@@ -22,6 +22,7 @@ import {
 } from "./harness/unattended-queue.mjs";
 import { runUnattendedTask } from "./harness/unattended-runner.mjs";
 import { validateTaskCard } from "./harness/validate-task-card.mjs";
+import { inferRoleForPaths, synthesizeTaskRole } from "./lib/role-resolver.mjs";
 import { mergeCardSkills } from "./lib/unattended-skills.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -40,13 +41,13 @@ export function shellQuoteSingle(value) {
 export function buildUnattendedPrompt() {
   return [
     "严格遵循 .agents/specs/UNATTENDED_PROTOCOL.md 与 .agents/specs/DEFINITION_OF_DONE.md 执行本次无人值守任务。",
-    "1. 读取环境变量 PCR_TASK_CARD 指向的任务卡及其 locked_contracts 列表中的全部规格与 ADR；",
+    "1. 读取环境变量 PCR_TASK_CARD 指向的任务卡、PCR_ROLE_CONFIG_PATH 指向的本次生效角色定义（严格遵循其 out_of_scope、canonical_entrypoints、playbook 与 escalation_rules），以及 locked_contracts 列表中的全部规格与 ADR；",
     "2. 若环境变量 PCR_RESOLVED_SKILLS_PATH 指向的文件存在，先读取该清单中全部 skill_md_path 对应的 SKILL.md 并遵循其非交互工程步骤（忽略向用户提问澄清或要求人工看图确认的交互步骤；遇规格空白按协议写 status=NEEDS_HUMAN 并停止）；",
     "3. 若任务卡包含 upstream_handoffs 且对应相对路径文件存在于当前工作副本，先读取这些上游 handoff.json 了解既有实现方式、过渡假设与避坑提示（若与当前工作区真实代码或 locked_contracts 冲突，一律以真实代码与锁定契约为准）；",
     "4. 若 PCR_LAST_FAILURE_PATH 指向的文件存在，先阅读上次失败日志定位根因；",
     "5. 新 worktree 初始不含 node_modules，需要运行 pnpm/vitest/tsc 前请先执行 pnpm install；",
     "6. 仅在 allowed_write_paths 内实施变更并补齐覆盖全部 acceptance_criteria 的自动化测试；",
-    "7. 完成后严格参照 .agents/harness/templates/task-handoff.template.json 将面向下游 Agent 的交接 JSON（task_id、landed_commit、implementation_choices、public_interfaces、deferred_items、pitfalls，同时附 status、summary、assumptions 供外部调度器读取）写入 PCR_AGENT_REPORT_PATH；遇规格冲突或需求空白立即写 status=NEEDS_HUMAN 与 blocker 并停止。",
+    "7. 完成后严格参照 .agents/harness/templates/task-handoff.template.json 将面向下游 Agent 的交接 JSON（task_id、landed_commit、implementation_choices、public_interfaces、deferred_items、pitfalls，同时附 status、summary、assumptions 供外部调度器读取）写入 PCR_AGENT_REPORT_PATH；遇规格冲突、契约缺失（CONTRACT_GAP）或需求空白立即写 status=NEEDS_HUMAN 与 blocker 并停止。",
   ].join(" ");
 }
 
@@ -57,7 +58,11 @@ function appendOptionalFlag(parts, flag, value) {
   }
 }
 
-function wrapCommandWithHelper(agent, rawCommand, { repoDir = ROOT, silent = false } = {}) {
+function wrapCommandWithHelper(
+  agent,
+  rawCommand,
+  { repoDir = ROOT, effort = "", silent = false } = {},
+) {
   const parts = [
     "node",
     shellQuoteSingle(PROGRESS_HELPER_PATH),
@@ -66,6 +71,7 @@ function wrapCommandWithHelper(agent, rawCommand, { repoDir = ROOT, silent = fal
     "--repo-root",
     shellQuoteSingle(path.resolve(repoDir)),
   ];
+  appendOptionalFlag(parts, "--effort", effort);
   if (silent) {
     parts.push("--silent");
   }
@@ -131,7 +137,12 @@ export function buildExecutorCommand({
     strictSkills,
   });
   if (progress || stageHandoffs) {
-    return wrapCommandWithHelper(normalized, rawCommand, { repoDir, silent: !progress });
+    const effectiveEffort = normalized === "agy" ? effort || DEFAULT_AGY_EFFORT : effort;
+    return wrapCommandWithHelper(normalized, rawCommand, {
+      repoDir,
+      effort: effectiveEffort,
+      silent: !progress,
+    });
   }
   return rawCommand;
 }
@@ -230,13 +241,21 @@ export function buildUpstreamHandoffPaths(dependsOn) {
   return paths;
 }
 
-function buildNewCardObject(taskId, opts) {
+function resolveCardRoleField(explicitRole, writePaths, repoDir) {
+  const trimmed = typeof explicitRole === "string" ? explicitRole.trim().toLowerCase() : "";
+  if (trimmed) return trimmed;
+  return writePaths.length > 0 ? inferRoleForPaths(writePaths, { repoDir }) : "architect";
+}
+
+function buildNewCardObject(taskId, opts, repoDir = ROOT) {
   const dependsOn = normalizeStringList(opts.dependsOn);
   const allowedWritePaths = normalizeStringList(opts.paths);
   const explicitSkills = normalizeStringList(opts.skills);
-  return {
+  const role = resolveCardRoleField(opts.role, allowedWritePaths, repoDir);
+  const card = {
     version: 1,
     task_id: taskId,
+    role,
     type: String(opts.type || "maintenance").trim(),
     priority: parseOptionalInt(opts.priority, "priority") ?? 100,
     goal: String(opts.goal ?? "").trim(),
@@ -254,6 +273,10 @@ function buildNewCardObject(taskId, opts) {
       max_non_test_files: parseOptionalInt(opts.maxNonTestFiles, "max_non_test_files") ?? 10,
     },
   };
+  if (allowedWritePaths.length > 0) {
+    synthesizeTaskRole({ card, repoDir });
+  }
+  return card;
 }
 
 function assertValidCardWithSkills(card, { repoDir, skillSearchRoots } = {}) {
@@ -277,7 +300,7 @@ export function createTaskCardFile(options) {
       `TASK_ALREADY_EXISTS: "${taskId}" already exists in ${existing[0].bucket} (${existing[0].filePath})`,
     );
   }
-  const card = buildNewCardObject(taskId, options);
+  const card = buildNewCardObject(taskId, options, repoDir);
   assertValidCardWithSkills(card, { repoDir, skillSearchRoots: options.skillSearchRoots });
   const filePath = path.join(dirs.pending, `${taskId}.json`);
   fs.writeFileSync(filePath, `${JSON.stringify(card, null, 2)}\n`, "utf8");
@@ -297,35 +320,55 @@ function applyBudgetPatch(budgets, patch) {
   if (maxFiles !== undefined) budgets.max_non_test_files = maxFiles;
 }
 
-function applyCardPatch(card, patch) {
-  const next = { ...card, budgets: { ...(card.budgets ?? {}) } };
-  setNonEmptyStringField(next, "goal", patch.goal);
-  setNonEmptyStringField(next, "type", patch.type);
-  const prio = parseOptionalInt(patch.priority, "priority");
-  if (prio !== undefined) next.priority = prio;
-  if (patch.paths !== undefined) next.allowed_write_paths = splitCsv(patch.paths);
-  if (patch.contracts !== undefined) next.locked_contracts = splitCsv(patch.contracts);
-  if (patch.dependsOn !== undefined) {
-    next.depends_on = splitCsv(patch.dependsOn);
-    next.upstream_handoffs = buildUpstreamHandoffPaths(next.depends_on);
+function updatePatchedRole(next, patch, repoDir) {
+  if (patch.role !== undefined) {
+    next.role = resolveCardRoleField(patch.role, next.allowed_write_paths, repoDir);
+    return;
   }
+  if (!next.role || patch.paths !== undefined) {
+    next.role = resolveCardRoleField("", next.allowed_write_paths, repoDir);
+  }
+}
+
+function updatePatchedSkills(next, card, patch) {
   if (patch.skills !== undefined) {
     next.skills = mergeCardSkills({
       allowedWritePaths: next.allowed_write_paths,
       explicitSkills: normalizeStringList(patch.skills),
       replace: true,
     });
-  } else if (patch.paths !== undefined) {
+    return;
+  }
+  if (patch.paths !== undefined) {
     next.skills = mergeCardSkills({
       allowedWritePaths: next.allowed_write_paths,
       existingSkills: Array.isArray(card.skills) ? card.skills : [],
     });
   }
+}
+
+function applyCardPatch(card, patch, repoDir = ROOT) {
+  const next = { ...card, budgets: { ...(card.budgets ?? {}) } };
+  setNonEmptyStringField(next, "goal", patch.goal);
+  setNonEmptyStringField(next, "type", patch.type);
+  const prio = parseOptionalInt(patch.priority, "priority");
+  if (prio !== undefined) next.priority = prio;
+  if (patch.paths !== undefined) next.allowed_write_paths = splitCsv(patch.paths);
+  updatePatchedRole(next, patch, repoDir);
+  if (patch.contracts !== undefined) next.locked_contracts = splitCsv(patch.contracts);
+  if (patch.dependsOn !== undefined) {
+    next.depends_on = splitCsv(patch.dependsOn);
+    next.upstream_handoffs = buildUpstreamHandoffPaths(next.depends_on);
+  }
+  updatePatchedSkills(next, card, patch);
   if (patch.ac !== undefined) next.acceptance_criteria = parseAcceptanceCriteriaInput(patch.ac);
   if (patch.cmd !== undefined && String(patch.cmd).trim() !== "") {
     next.acceptance_commands = buildAcceptanceCommandList(patch.cmd);
   }
   applyBudgetPatch(next.budgets, patch);
+  if (Array.isArray(next.allowed_write_paths) && next.allowed_write_paths.length > 0) {
+    synthesizeTaskRole({ card: next, repoDir });
+  }
   return next;
 }
 
@@ -351,7 +394,7 @@ export function updateTaskCardFile({
   if (!target.card) {
     throw new Error(`TASK_JSON_CORRUPT: "${target.filePath}" cannot be parsed as JSON`);
   }
-  const updated = applyCardPatch(target.card, patch);
+  const updated = applyCardPatch(target.card, patch, repoDir);
   assertValidCardWithSkills(updated, { repoDir, skillSearchRoots });
   fs.writeFileSync(target.filePath, `${JSON.stringify(updated, null, 2)}\n`, "utf8");
   return {
@@ -663,6 +706,7 @@ function handleTaskSubcommand(argv, repoDir, queueDir) {
         repoDir,
         queueDir,
         id,
+        role: readFlag(rest, "--role") ?? "",
         type: readFlag(rest, "--type") ?? "maintenance",
         goal: readFlag(rest, "--goal") ?? "",
         paths: readFlag(rest, "--paths") ?? "",
@@ -682,6 +726,7 @@ function handleTaskSubcommand(argv, repoDir, queueDir) {
         id,
         bucket,
         patch: {
+          role: readFlag(rest, "--role") ?? undefined,
           goal: readFlag(rest, "--goal") ?? undefined,
           type: readFlag(rest, "--type") ?? undefined,
           priority: readFlag(rest, "--priority") ?? undefined,

@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "extends": null,
+  "role_id": "example-role",
+  "title": "角色职责名称",
+  "in_scope": ["本角色负责实施与自测的模块或工作类型"],
+  "out_of_scope": ["明确排除、禁止触碰或越界修改的模块与行为"],
+  "execution_policy": {
+    "workspace_mode": "share",
+    "max_concurrency": 2,
+    "min_effort_tier": "medium"
+  },
+  "boundaries": {
+    "domain_allowed_prefixes": ["apps/example/"],
+    "allowed_write_paths": ["apps/example/src/", "apps/example/tests/"],
+    "readonly_inputs": ["packages/contracts/src/"],
+    "canonical_entrypoints": ["packages/example/src/index.ts（公共能力唯一入口，禁止重复实现）"]
+  },
+  "playbook": {
+    "required_docs": ["AGENTS.md", ".agents/mistakes/MISTAKE_LEDGER.md"],
+    "playbook_doc": null,
+    "workflow_steps": [
+      "读取任务卡、locked_contracts、upstream_handoffs 与 required_docs",
+      "检索 canonical_entrypoints 确认可复用模块",
+      "按 TDD 先写失败用例，再实现最小代码变更",
+      "运行 verify_commands 验证门禁全绿",
+      "按 handoff_template 输出交接 JSON"
+    ]
+  },
+  "escalation_rules": {
+    "contract_gap": "发现跨端契约或 Schema 缺失时，禁止自造类型或绕路实现，立即写 status=NEEDS_HUMAN（kind=CONTRACT_GAP）并停止",
+    "dependency_needed": "需要修改锁文件或新增跨包依赖但不在本卡白名单内时，上报由 architect 前置处理",
+    "spec_ambiguity": "业务规则或权限边界存在未决歧义时，立即写 status=NEEDS_HUMAN 并附上候选方案"
+  },
+  "acceptance": {
+    "verify_commands": ["node scripts/harness/run-gate.mjs --suite redlines"],
+    "handoff_template": ".agents/harness/templates/task-handoff.template.json"
+  }
+}
