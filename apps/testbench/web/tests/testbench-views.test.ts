@@ -1,11 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { LocaleProvider, scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { App } from "../src/App.tsx";
+import { scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
+import { render } from "@testing-library/react";
+import { type ReactElement, createElement } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { App, TestbenchRootProvider } from "../src/App.tsx";
 import { AsrDiffView } from "../src/components/AsrDiffView.tsx";
 import { EvidenceBadge } from "../src/components/EvidenceBadge.tsx";
 import { GatesReportView } from "../src/components/GatesReportView.tsx";
@@ -57,6 +57,18 @@ function collectTsxFiles(dir: string): { readonly filePath: string; readonly con
   return results;
 }
 
+function renderWrappedHtml(element: ReactElement): string {
+  const { container, unmount } = render(createElement(TestbenchRootProvider, null, element));
+  const html = container.innerHTML;
+  unmount();
+  return html;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 describe("Testbench Web helper geometry, formatting, and badge semantics", () => {
   it("maps all 4 evidence levels (MOCK, REPLAY, LIVE, DEVICE) with monotonic trust ranks and Chinese labels", () => {
     const levels: readonly EvidenceLevel[] = ["MOCK", "REPLAY", "LIVE", "DEVICE"];
@@ -66,7 +78,7 @@ describe("Testbench Web helper geometry, formatting, and badge semantics", () =>
     expect(metas.map((m) => m.label)).toEqual(["模拟", "回放", "真实厂商", "真机"]);
 
     for (const meta of metas) {
-      const html = renderToStaticMarkup(createElement(EvidenceBadge, { level: meta.level }));
+      const html = renderWrappedHtml(createElement(EvidenceBadge, { level: meta.level }));
       expect(html).toContain(meta.label);
       expect(html).toContain(`data-evidence-level="${meta.level}"`);
     }
@@ -146,86 +158,71 @@ describe("Testbench Web helper geometry, formatting, and badge semantics", () =>
 
 describe("Testbench Web converged views rendering, 21-page hash routing & localization redlines", () => {
   it("renders JobTimeline, AsrDiffView, VoiceCalibrationView, GatesReportView, and App cleanly", () => {
-    const timelineHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(JobTimeline, { report: SAMPLE_INSPECT_REPORT }),
-      ),
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => undefined)),
+    );
+
+    const timelineHtml = renderWrappedHtml(
+      createElement(JobTimeline, { report: SAMPLE_INSPECT_REPORT }),
     );
     expect(timelineHtml).toContain("清洗与摘要");
     expect(timelineHtml).toContain("音频后处理");
     expect(timelineHtml).toContain("毫秒");
 
-    const asrHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(AsrDiffView, {
-          result: SAMPLE_ASR_REPORT,
-          expectedText: SAMPLE_ASR_REPORT.normalized_expected,
-          actualText: SAMPLE_ASR_REPORT.normalized_actual,
-          maxCer: SAMPLE_ASR_REPORT.max_cer,
-          running: false,
-          onExpectedChange: () => undefined,
-          onActualChange: () => undefined,
-          onRunBackcheck: () => undefined,
-        }),
-      ),
+    const asrHtml = renderWrappedHtml(
+      createElement(AsrDiffView, {
+        result: SAMPLE_ASR_REPORT,
+        expectedText: SAMPLE_ASR_REPORT.normalized_expected,
+        actualText: SAMPLE_ASR_REPORT.normalized_actual,
+        maxCer: SAMPLE_ASR_REPORT.max_cer,
+        running: false,
+        onExpectedChange: () => undefined,
+        onActualChange: () => undefined,
+        onRunBackcheck: () => undefined,
+      }),
     );
     expect(asrHtml).toContain("字错率");
     expect(asrHtml).toContain('data-diff-op="substitute"');
     expect(asrHtml).toContain('data-diff-op="insert"');
 
-    const calLocalHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(VoiceCalibrationView, {
-          appEnv: "local",
-          report: { ...SAMPLE_CALIBRATION_REPORT, can_export_local: true },
-          running: false,
-          exporting: false,
-          exportStatus: null,
-          onRunCalibration: () => undefined,
-          onExportLocalYaml: () => undefined,
-        }),
-      ),
+    const calLocalHtml = renderWrappedHtml(
+      createElement(VoiceCalibrationView, {
+        appEnv: "local",
+        report: { ...SAMPLE_CALIBRATION_REPORT, can_export_local: true },
+        running: false,
+        exporting: false,
+        exportStatus: null,
+        onRunCalibration: () => undefined,
+        onExportLocalYaml: () => undefined,
+      }),
     );
     expect(calLocalHtml).toContain("longxiaochun_v2");
     expect(calLocalHtml).toContain("voices/cn.yaml");
     expect(calLocalHtml).not.toContain('data-export-disabled="true"');
 
-    const calStagingHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(VoiceCalibrationView, {
-          appEnv: "staging",
-          report: SAMPLE_CALIBRATION_REPORT,
-          running: false,
-          exporting: false,
-          exportStatus: null,
-          onRunCalibration: () => undefined,
-          onExportLocalYaml: () => undefined,
-        }),
-      ),
+    const calStagingHtml = renderWrappedHtml(
+      createElement(VoiceCalibrationView, {
+        appEnv: "staging",
+        report: SAMPLE_CALIBRATION_REPORT,
+        running: false,
+        exporting: false,
+        exportStatus: null,
+        onRunCalibration: () => undefined,
+        onExportLocalYaml: () => undefined,
+      }),
     );
     expect(calStagingHtml).toContain("预发门禁");
     expect(calStagingHtml).toContain('data-export-disabled="true"');
 
-    const gatesHtml = renderToStaticMarkup(
-      createElement(
-        LocaleProvider,
-        null,
-        createElement(GatesReportView, {
-          report: SAMPLE_GATES_REPORT,
-          running: false,
-          selectedSuite: "smoke",
-          onSelectSuite: () => undefined,
-          onRunGates: () => undefined,
-        }),
-      ),
+    const gatesHtml = renderWrappedHtml(
+      createElement(GatesReportView, {
+        report: SAMPLE_GATES_REPORT,
+        running: false,
+        selectedSuite: "smoke",
+        onSelectSuite: () => undefined,
+        onRunGates: () => undefined,
+      }),
     );
     expect(gatesHtml).toContain("4 / 4");
     expect(gatesHtml).toContain("100%");
@@ -233,7 +230,9 @@ describe("Testbench Web converged views rendering, 21-page hash routing & locali
     expect(gatesHtml).toContain("美元");
 
     // Fail-Closed initial state before /healthz resolves must be staging
-    const appHtml = renderToStaticMarkup(createElement(App));
+    const { container: appContainer, unmount: unmountApp } = render(createElement(App));
+    const appHtml = appContainer.innerHTML;
+    unmountApp();
     expect(appHtml).toContain('data-app-env="staging"');
     expect(appHtml).toContain("简体中文");
     expect(appHtml).toContain("中国大陆区");
@@ -248,6 +247,11 @@ describe("Testbench Web converged views rendering, 21-page hash routing & locali
   });
 
   it("supports hash routing and renders all v1.3 pages including vendors cleanly", () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>(() => undefined)),
+    );
+
     expect(TESTBENCH_ROUTE_TABLE).toHaveLength(22);
     expect(parseHashRoute("#/runs/run_abc123")).toEqual({
       pageId: "run-detail",
@@ -257,10 +261,13 @@ describe("Testbench Web converged views rendering, 21-page hash routing & locali
 
     for (const entry of TESTBENCH_ROUTE_TABLE) {
       expect(parseHashRoute(`#${entry.hashPath}`).pageId).toBe(entry.pageId);
-      const html = renderToStaticMarkup(createElement(App, { initialPageId: entry.pageId }));
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      const { container, unmount } = render(createElement(App, { initialPageId: entry.pageId }));
+      const html = container.innerHTML;
       expect(html).toContain(`data-stub-page="${entry.pageId}"`);
       expect(html).toContain('data-slot="language-switcher"');
       expect(html).toContain('data-slot="testbench-role-switcher"');
+      unmount();
     }
   });
 

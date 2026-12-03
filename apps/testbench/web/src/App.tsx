@@ -28,8 +28,32 @@ import type {
   VoiceCalibrationReportDto,
 } from "@/lib/testbench-types.ts";
 import { PAGE_RENDERERS } from "@/pages/registry.tsx";
-import { LocaleProvider } from "@pcr/ui";
-import { useEffect, useState } from "react";
+import { ErrorBoundary, LocaleProvider, type PcrThemeMode, PcrUiProvider } from "@pcr/ui";
+import { type ErrorInfo, type ReactNode, useEffect, useState } from "react";
+
+export interface TestbenchRootProviderProps {
+  readonly children: ReactNode;
+  readonly themeMode?: PcrThemeMode;
+  readonly onError?: (error: Error, errorInfo: ErrorInfo) => void;
+  readonly onReset?: () => void;
+}
+
+export function TestbenchRootProvider({
+  children,
+  themeMode = "light",
+  onError,
+  onReset,
+}: TestbenchRootProviderProps) {
+  return (
+    <PcrUiProvider themeMode={themeMode}>
+      <LocaleProvider>
+        <ErrorBoundary {...(onError ? { onError } : {})} {...(onReset ? { onReset } : {})}>
+          {children}
+        </ErrorBoundary>
+      </LocaleProvider>
+    </PcrUiProvider>
+  );
+}
 
 export interface AppProps {
   readonly initialPageId?: TestbenchPageId;
@@ -241,7 +265,7 @@ export function App({ initialPageId = "gates" }: AppProps) {
   const renderPage = PAGE_RENDERERS[route.pageId];
 
   return (
-    <LocaleProvider>
+    <TestbenchRootProvider>
       <AppShell
         activePageId={route.pageId}
         appEnv={appEnv}
@@ -254,38 +278,40 @@ export function App({ initialPageId = "gates" }: AppProps) {
         onSelectEvidenceMode={setEvidenceMode}
         onSelectRole={setActiveRole}
       >
-        {renderPage({
-          appEnv,
-          regionCode,
-          evidenceMode,
-          activeRole,
-          runParamId: route.paramId,
-          onNavigate: navigate,
-          onInspectReportReady: setInspectReport,
-          inspectReport,
-          inspectRunning,
-          onRunInspect: () => void handleRunInspect(),
-          asrReport,
-          expectedText,
-          actualText,
-          asrRunning,
-          onExpectedChange: setExpectedText,
-          onActualChange: setActualText,
-          onRunAsr: () => void handleRunAsr(),
-          calReport,
-          calRunning,
-          exporting,
-          exportStatus,
-          onRunCalibration: () => void handleRunCalibration(),
-          onExportLocalYaml: () => void handleExportLocal(),
-          gatesReport,
-          gatesRunning,
-          selectedSuite,
-          onSelectSuite: setSelectedSuite,
-          onRunGates: () => void handleRunGates(),
-        })}
+        <ErrorBoundary key={route.pageId}>
+          {renderPage({
+            appEnv,
+            regionCode,
+            evidenceMode,
+            activeRole,
+            runParamId: route.paramId,
+            onNavigate: navigate,
+            onInspectReportReady: setInspectReport,
+            inspectReport,
+            inspectRunning,
+            onRunInspect: () => void handleRunInspect(),
+            asrReport,
+            expectedText,
+            actualText,
+            asrRunning,
+            onExpectedChange: setExpectedText,
+            onActualChange: setActualText,
+            onRunAsr: () => void handleRunAsr(),
+            calReport,
+            calRunning,
+            exporting,
+            exportStatus,
+            onRunCalibration: () => void handleRunCalibration(),
+            onExportLocalYaml: () => void handleExportLocal(),
+            gatesReport,
+            gatesRunning,
+            selectedSuite,
+            onSelectSuite: setSelectedSuite,
+            onRunGates: () => void handleRunGates(),
+          })}
+        </ErrorBoundary>
       </AppShell>
-    </LocaleProvider>
+    </TestbenchRootProvider>
   );
 }
 
