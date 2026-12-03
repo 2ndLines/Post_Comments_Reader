@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, TestbenchRootProvider } from "../src/App.tsx";
@@ -246,7 +246,7 @@ describe("Testbench Web converged views rendering, 21-page hash routing & locali
     }
   });
 
-  it("supports hash routing and renders all v1.3 pages including vendors cleanly", () => {
+  it("supports hash routing and renders all v1.3 pages including vendors cleanly", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => new Promise<Response>(() => undefined)),
@@ -263,8 +263,10 @@ describe("Testbench Web converged views rendering, 21-page hash routing & locali
       expect(parseHashRoute(`#${entry.hashPath}`).pageId).toBe(entry.pageId);
       window.history.replaceState(null, "", window.location.pathname + window.location.search);
       const { container, unmount } = render(createElement(App, { initialPageId: entry.pageId }));
+      await waitFor(() => {
+        expect(container.querySelector(`[data-stub-page="${entry.pageId}"]`)).not.toBeNull();
+      });
       const html = container.innerHTML;
-      expect(html).toContain(`data-stub-page="${entry.pageId}"`);
       expect(html).toContain('data-slot="language-switcher"');
       expect(html).toContain('data-slot="testbench-role-switcher"');
       unmount();

@@ -59,7 +59,21 @@ describe("Testbench Web antd@6 root provider, ErrorBoundary, and jsdom interacti
     const appSource = fs.readFileSync(path.join(TESTBENCH_WEB_ROOT, "src/App.tsx"), "utf8");
     expect(appSource).toContain("PcrUiProvider");
     expect(appSource).toContain("ErrorBoundary");
+    expect(appSource).toContain("<Suspense");
     expect(appSource).not.toMatch(/from\s+["'](?:antd|@ant-design\/cssinjs)["']/);
+
+    const registrySource = fs.readFileSync(
+      path.join(TESTBENCH_WEB_ROOT, "src/pages/registry.tsx"),
+      "utf8",
+    );
+    expect(registrySource).toContain("lazy(");
+
+    const viteConfigSource = fs.readFileSync(
+      path.join(TESTBENCH_WEB_ROOT, "vite.config.ts"),
+      "utf8",
+    );
+    expect(viteConfigSource).toContain("resolveWebVendorChunk");
+    expect(viteConfigSource).toContain("manualChunks");
   });
 
   it("isolates render errors via TestbenchRootProvider ErrorBoundary with pure Chinese fallback and reset recovery", () => {
@@ -128,7 +142,9 @@ describe("Testbench Web antd@6 root provider, ErrorBoundary, and jsdom interacti
     if (fixturesLink) {
       fireEvent.click(fixturesLink);
     }
-    expect(container.querySelector('[data-stub-page="fixtures"]')).not.toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector('[data-stub-page="fixtures"]')).not.toBeNull();
+    });
     expect(window.location.hash).toBe("#/fixtures");
 
     const firstVisibleFixture = SAMPLE_FIXTURES.find((f) => f.category !== "cn_violation");

@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import type {
   AsrBackcheckReportDto,
   EvidenceLevel,
@@ -10,28 +11,63 @@ import type {
   TestbenchRole,
   VoiceCalibrationReportDto,
 } from "@/lib/testbench-types.ts";
-import { AttestationsPage } from "./AttestationsPage.tsx";
-import { AuditPage } from "./AuditPage.tsx";
-import { BaselinesPage } from "./BaselinesPage.tsx";
-import { CalibrationPage } from "./CalibrationPage.tsx";
-import { ClientResultsPage } from "./ClientResultsPage.tsx";
-import { ComparePage } from "./ComparePage.tsx";
-import { CostPage } from "./CostPage.tsx";
-import { FailuresPage } from "./FailuresPage.tsx";
-import { FixturesPage } from "./FixturesPage.tsx";
-import { GatesPage } from "./GatesPage.tsx";
-import { QualPage } from "./QualPage.tsx";
-import { ReconciliationPage } from "./ReconciliationPage.tsx";
-import { RecordingsPage } from "./RecordingsPage.tsx";
-import { ReviewsPage } from "./ReviewsPage.tsx";
-import { RunDetailPage } from "./RunDetailPage.tsx";
-import { RunHistoryPage } from "./RunHistoryPage.tsx";
-import { SamplePacksPage } from "./SamplePacksPage.tsx";
-import { SingleRunPage } from "./SingleRunPage.tsx";
-import { SuitesPage } from "./SuitesPage.tsx";
-import { ThresholdsPage } from "./ThresholdsPage.tsx";
-import { VendorsPage } from "./VendorsPage.tsx";
-import { WaiversPage } from "./WaiversPage.tsx";
+
+const AttestationsPage = lazy(() =>
+  import("./AttestationsPage.tsx").then((m) => ({ default: m.AttestationsPage })),
+);
+const AuditPage = lazy(() => import("./AuditPage.tsx").then((m) => ({ default: m.AuditPage })));
+const BaselinesPage = lazy(() =>
+  import("./BaselinesPage.tsx").then((m) => ({ default: m.BaselinesPage })),
+);
+const CalibrationPage = lazy(() =>
+  import("./CalibrationPage.tsx").then((m) => ({ default: m.CalibrationPage })),
+);
+const ClientResultsPage = lazy(() =>
+  import("./ClientResultsPage.tsx").then((m) => ({ default: m.ClientResultsPage })),
+);
+const ComparePage = lazy(() =>
+  import("./ComparePage.tsx").then((m) => ({ default: m.ComparePage })),
+);
+const CostPage = lazy(() => import("./CostPage.tsx").then((m) => ({ default: m.CostPage })));
+const FailuresPage = lazy(() =>
+  import("./FailuresPage.tsx").then((m) => ({ default: m.FailuresPage })),
+);
+const FixturesPage = lazy(() =>
+  import("./FixturesPage.tsx").then((m) => ({ default: m.FixturesPage })),
+);
+const GatesPage = lazy(() => import("./GatesPage.tsx").then((m) => ({ default: m.GatesPage })));
+const QualPage = lazy(() => import("./QualPage.tsx").then((m) => ({ default: m.QualPage })));
+const ReconciliationPage = lazy(() =>
+  import("./ReconciliationPage.tsx").then((m) => ({ default: m.ReconciliationPage })),
+);
+const RecordingsPage = lazy(() =>
+  import("./RecordingsPage.tsx").then((m) => ({ default: m.RecordingsPage })),
+);
+const ReviewsPage = lazy(() =>
+  import("./ReviewsPage.tsx").then((m) => ({ default: m.ReviewsPage })),
+);
+const RunDetailPage = lazy(() =>
+  import("./RunDetailPage.tsx").then((m) => ({ default: m.RunDetailPage })),
+);
+const RunHistoryPage = lazy(() =>
+  import("./RunHistoryPage.tsx").then((m) => ({ default: m.RunHistoryPage })),
+);
+const SamplePacksPage = lazy(() =>
+  import("./SamplePacksPage.tsx").then((m) => ({ default: m.SamplePacksPage })),
+);
+const SingleRunPage = lazy(() =>
+  import("./SingleRunPage.tsx").then((m) => ({ default: m.SingleRunPage })),
+);
+const SuitesPage = lazy(() => import("./SuitesPage.tsx").then((m) => ({ default: m.SuitesPage })));
+const ThresholdsPage = lazy(() =>
+  import("./ThresholdsPage.tsx").then((m) => ({ default: m.ThresholdsPage })),
+);
+const VendorsPage = lazy(() =>
+  import("./VendorsPage.tsx").then((m) => ({ default: m.VendorsPage })),
+);
+const WaiversPage = lazy(() =>
+  import("./WaiversPage.tsx").then((m) => ({ default: m.WaiversPage })),
+);
 
 export interface PageRenderContext {
   readonly appEnv: TestbenchAppEnv;

@@ -33,7 +33,7 @@ import {
   Sun,
   Users,
 } from "lucide-react";
-import { type ErrorInfo, type ReactNode, useEffect, useState } from "react";
+import { type ErrorInfo, lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 import {
   type AdminTranslator,
   getAdminRoleLabel,
@@ -58,23 +58,54 @@ import {
   SAMPLE_RECOMMENDED_FEED,
   SAMPLE_RUNTIME_FLAGS,
 } from "@/lib/sample-admin-state.ts";
-import { AccountsView } from "@/views/accounts/AccountsView.tsx";
-import { AlertsView } from "@/views/alerts/AlertsView.tsx";
-import { AuditLogsView } from "@/views/audit/AuditLogsView.tsx";
-import { CacheDenylistView } from "@/views/cache-denylist/CacheDenylistView.tsx";
-import { ComplianceView } from "@/views/compliance/ComplianceView.tsx";
-import { ConfigReleasesView } from "@/views/config-releases/ConfigReleasesView.tsx";
-import { DashboardView } from "@/views/dashboard/DashboardView.tsx";
 import {
   canAccessFeedbackView,
-  FeedbackView,
   getFeedbackStatusLabel,
   SAMPLE_FEEDBACK_ITEMS,
-} from "@/views/feedback/FeedbackView.tsx";
-import { RuntimeFlagsView } from "@/views/flags/RuntimeFlagsView.tsx";
-import { IncidentsView } from "@/views/incidents/IncidentsView.tsx";
-import { QuotaView } from "@/views/quota/QuotaView.tsx";
-import { RecommendedFeedView } from "@/views/recommended-feed/RecommendedFeedView.tsx";
+} from "@/views/feedback/feedback-shared.ts";
+
+const AccountsView = lazy(() =>
+  import("@/views/accounts/AccountsView.tsx").then((m) => ({ default: m.AccountsView })),
+);
+const AlertsView = lazy(() =>
+  import("@/views/alerts/AlertsView.tsx").then((m) => ({ default: m.AlertsView })),
+);
+const AuditLogsView = lazy(() =>
+  import("@/views/audit/AuditLogsView.tsx").then((m) => ({ default: m.AuditLogsView })),
+);
+const CacheDenylistView = lazy(() =>
+  import("@/views/cache-denylist/CacheDenylistView.tsx").then((m) => ({
+    default: m.CacheDenylistView,
+  })),
+);
+const ComplianceView = lazy(() =>
+  import("@/views/compliance/ComplianceView.tsx").then((m) => ({ default: m.ComplianceView })),
+);
+const ConfigReleasesView = lazy(() =>
+  import("@/views/config-releases/ConfigReleasesView.tsx").then((m) => ({
+    default: m.ConfigReleasesView,
+  })),
+);
+const DashboardView = lazy(() =>
+  import("@/views/dashboard/DashboardView.tsx").then((m) => ({ default: m.DashboardView })),
+);
+const FeedbackView = lazy(() =>
+  import("@/views/feedback/FeedbackView.tsx").then((m) => ({ default: m.FeedbackView })),
+);
+const RuntimeFlagsView = lazy(() =>
+  import("@/views/flags/RuntimeFlagsView.tsx").then((m) => ({ default: m.RuntimeFlagsView })),
+);
+const IncidentsView = lazy(() =>
+  import("@/views/incidents/IncidentsView.tsx").then((m) => ({ default: m.IncidentsView })),
+);
+const QuotaView = lazy(() =>
+  import("@/views/quota/QuotaView.tsx").then((m) => ({ default: m.QuotaView })),
+);
+const RecommendedFeedView = lazy(() =>
+  import("@/views/recommended-feed/RecommendedFeedView.tsx").then((m) => ({
+    default: m.RecommendedFeedView,
+  })),
+);
 
 export type AdminNavDomain =
   | "dashboard"
@@ -378,6 +409,18 @@ function ActiveDomainPanel({
   }
 }
 
+function ViewLoadingFallback({ label }: { readonly label: string }) {
+  return (
+    <output
+      data-slot="view-loading"
+      aria-live="polite"
+      className="block rounded-[var(--radius-card)] border border-rule bg-surface px-4 py-6 text-xs text-ink-2"
+    >
+      {label}
+    </output>
+  );
+}
+
 interface StatusBannerState {
   readonly tone: "ok" | "error";
   readonly message: string;
@@ -569,20 +612,22 @@ function AdminAppShell({ darkMode, onToggleDarkMode }: AdminAppShellProps) {
           ) : null}
 
           <ErrorBoundary key={activeDomain}>
-            <ActiveDomainPanel
-              t={t}
-              activeDomain={activeDomain}
-              activeRole={activeRole}
-              regionCode={regionCode}
-              reauthValidUntilEpochMs={reauthValidUntilEpochMs}
-              nowMs={nowMs}
-              auditLogs={SAMPLE_AUDIT_LOGS}
-              feedbackItems={feedbackItems}
-              onUpdateFeedback={handleUpdateFeedback}
-              onNavigateDomain={setActiveDomain}
-              onRequestReauth={handleTriggerReauth}
-              onRecordStatus={(message) => setStatusBanner({ tone: "ok", message })}
-            />
+            <Suspense fallback={<ViewLoadingFallback label={t("app.view_loading")} />}>
+              <ActiveDomainPanel
+                t={t}
+                activeDomain={activeDomain}
+                activeRole={activeRole}
+                regionCode={regionCode}
+                reauthValidUntilEpochMs={reauthValidUntilEpochMs}
+                nowMs={nowMs}
+                auditLogs={SAMPLE_AUDIT_LOGS}
+                feedbackItems={feedbackItems}
+                onUpdateFeedback={handleUpdateFeedback}
+                onNavigateDomain={setActiveDomain}
+                onRequestReauth={handleTriggerReauth}
+                onRecordStatus={(message) => setStatusBanner({ tone: "ok", message })}
+              />
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>

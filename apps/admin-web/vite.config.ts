@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { resolveWebVendorChunk } from "@pcr/ui/vite-chunks";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
@@ -37,5 +38,12 @@ export default defineConfig({
     host: adminWebHost,
     port: adminWebPort,
     strictPort: true,
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: resolveWebVendorChunk,
+      },
+    },
   },
 });

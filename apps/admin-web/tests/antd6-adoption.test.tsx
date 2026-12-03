@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App as AntdApp, Empty } from "antd";
 import dayjs from "dayjs";
 import { useState } from "react";
@@ -52,7 +52,13 @@ describe("Admin Web antd@6 root provider, ErrorBoundary, and jsdom interaction a
     const appSource = fs.readFileSync(path.join(ADMIN_WEB_ROOT, "src/App.tsx"), "utf8");
     expect(appSource).toContain("PcrUiProvider");
     expect(appSource).toContain("ErrorBoundary");
+    expect(appSource).toContain("lazy(");
+    expect(appSource).toContain("<Suspense");
     expect(appSource).not.toMatch(/from\s+["'](?:antd|@ant-design\/cssinjs)["']/);
+
+    const viteConfigSource = fs.readFileSync(path.join(ADMIN_WEB_ROOT, "vite.config.ts"), "utf8");
+    expect(viteConfigSource).toContain("resolveWebVendorChunk");
+    expect(viteConfigSource).toContain("manualChunks");
   });
 
   it("isolates render errors via AdminRootProvider ErrorBoundary with pure Chinese fallback and reset recovery", () => {
@@ -91,8 +97,12 @@ describe("Admin Web antd@6 root provider, ErrorBoundary, and jsdom interaction a
     }
   });
 
-  it("supports dark/light theme sync, Passkey reauth role elevation, domain navigation, and feedback drawer lifecycle", () => {
+  it("supports dark/light theme sync, Passkey reauth role elevation, domain navigation, and feedback drawer lifecycle", async () => {
     const { container } = render(<App />);
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-view="dashboard"]')).not.toBeNull();
+    });
 
     const shellRoot = container.querySelector("[data-mode]");
     expect(shellRoot?.getAttribute("data-mode")).toBe("light");
@@ -119,17 +129,23 @@ describe("Admin Web antd@6 root provider, ErrorBoundary, and jsdom interaction a
     if (feedbackNav) {
       fireEvent.click(feedbackNav);
     }
-    expect(container.querySelector('[data-view="feedback"]')).not.toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector('[data-view="feedback"]')).not.toBeNull();
+    });
 
-    fireEvent.click(screen.getByText("fbk_cn_20261128_01"));
-    const dialog = screen.getByRole("dialog");
+    fireEvent.click(await screen.findByText("fbk_cn_20261128_01"));
+    const dialog = await screen.findByRole("dialog");
     expect(dialog).toBeTruthy();
     expect(screen.getByText("意见详情 · fbk_cn_20261128_01")).toBeTruthy();
     fireEvent.keyDown(dialog, { key: "Escape", code: "Escape", keyCode: 27 });
-    expect(screen.queryByText("意见详情 · fbk_cn_20261128_01")).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByText("意见详情 · fbk_cn_20261128_01")).toBeNull();
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "只读" }));
-    expect(container.querySelector('[data-view="dashboard"]')).not.toBeNull();
+    await waitFor(() => {
+      expect(container.querySelector('[data-view="dashboard"]')).not.toBeNull();
+    });
     expect(container.querySelector('[data-nav-domain="feedback"]')).toBeNull();
   });
 });

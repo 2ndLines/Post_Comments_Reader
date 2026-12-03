@@ -7,6 +7,7 @@ export const ADMIN_COMMON_ZH_CN = {
   "app.theme_light": "切换至浅色模式",
   "app.theme_dark": "切换至深色模式",
   "app.nav_label": "管理后台业务域导航",
+  "app.view_loading": "正在加载视图……",
   "app.status_reauth_refreshed": "通行密钥重验已刷新，有效期 {秒数} 秒。",
   "app.status_role_switched": "已切换活跃角色至 {角色}（操作留痕已记录）。",
   "app.status_lookup": "已提交精确查账工单 {工单号}",

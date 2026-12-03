@@ -5,6 +5,7 @@ export const COMMON_ZH_CN = {
   "shell.evidence_select_label": "切换证据模式",
   "shell.role_switcher_label": "台架角色切换",
   "shell.nav_label": "测试台架页面导航",
+  "shell.page_loading": "正在加载页面……",
   "shell.group.debug": "调试与对比",
   "shell.group.gates": "门禁与发布",
   "shell.group.ops": "治理与标定",
