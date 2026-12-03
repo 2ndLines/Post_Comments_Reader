@@ -2,10 +2,10 @@
 
 | 项 | 内容 |
 | --- | --- |
-| 文档版本 | v1.0（2026-12-01） |
+| 文档版本 | v1.1（2026-12-02） |
 | 文档类型 | 架构治理台账（规范偏离登记、风险定级与整改收口跟踪） |
 | 读者 | 负责人；参与服务端、Web 前端、iOS 与工程基建研发的工程师及 AI 编码代理 |
-| 事实依据 | 仓库全栈源码与配置文件静态实测（截至 2026-12-01）；各第三方库与平台框架官方文档（经 Context7 与 Apple 开发者文档核对）；[07 技术选型与总体架构](../hld.md) 及 [ADR 0003–0014](../adr/) |
+| 事实依据 | 仓库全栈源码与配置文件静态实测（截至 2026-12-02）；各第三方库与平台框架官方文档（经 Context7 与 Apple 开发者文档核对）；[07 技术选型与总体架构](../hld.md) 及 [ADR 0003–0014](../adr/) |
 | 主管收录范围（In-Scope） | 1. 仓库已引入的第三方库、平台框架、系统组件与工程工具链中，未按官方规范或最佳工程实践实施的偏离项；<br>2. 已在 ADR 或总体架构中采纳但尚未落地、当前由手写代码替代的组件缺口；<br>3. 上述条目的风险定级、代码证据索引、目标修正方向与治理状态跟踪 |
 | 绝对排他范围（Out-of-Scope） | 1. 产品业务需求、合规条款与配额数值定义（归口 [主 PRD](../prd/prd.md)）；<br>2. 技术选型决策过程与新增/变更选型审批（归口 [07 技术选型与总体架构](../hld.md) 与 [docs/adr/](../adr/)）；<br>3. 依赖版本号全量清单（归口 [05 工具链与资源](toolchain-and-resources.md)）；<br>4. 单个整改任务的逐行实现方案、提交记录与未标定性能调优参数 |
 | 当前状态 | 生效中。作为全栈规范治理的统一跟踪登记表，随整改合入持续更新状态 |
@@ -68,11 +68,11 @@
 
 | 编号 | 库 / 组件 | 优先级 | 状态 | 项目现状（代码证据） | 偏离官方规范与实际风险 | 修正方向 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **W-01** | `shadcn/ui` + `radix-ui` + `tw-animate-css` + `cn`（待迁至 `antd@6`） | `P1` | `待治理` | 全仓缺失 `components.json`；[cn.ts](../../packages/ui/src/lib/cn.ts#L1-L7) 仅做数组 `join(" ")`；[apps/testbench/web/package.json](../../apps/testbench/web/package.json) 将开发期 CLI `shadcn` 与无关包 `cn` 误装进生产 `dependencies`；`radix-ui` 与 `tw-animate-css` 已装但全仓零引用；[DetailDrawer.tsx](../../packages/ui/src/components/DetailDrawer.tsx#L29-L36) 用 `<dialog open aria-modal="true">` 非真模态；[packages/ui/package.json](../../packages/ui/package.json) 将 `react`/`react-dom` 写在 `dependencies` 而非 `peerDependencies` | 未调 `showModal()` 的 `<dialog open>` 不是真模态层，缺少焦点陷阱、`Esc` 关闭与背景键盘隔离；CLI 与无关包污染生产依赖；UI 组件库不用 `peerDependencies` 存在多 React 实例冲突风险；半成品自建原语维护成本高 | 按 [ADR 0014](../adr/0014-web-ui-antd.md) 迁至 `antd@6`（`@pcr/ui` 统一封装 `StyleProvider layer`、`ConfigProvider zhCN`、`Drawer`/`Modal`/`Form`/`Button`/`Tag`）；移除冗余依赖 `shadcn`/`cn`/`radix-ui`/`tw-animate-css`/`class-variance-authority`；将 `packages/ui` 的 `react`/`react-dom`/`antd` 移入 `peerDependencies` |
-| **W-02** | `tailwindcss` v4 + `@tailwindcss/vite` | `P2` | `待治理` | [apps/admin-web/src/index.css](../../apps/admin-web/src/index.css#L10-L47) 与 [apps/testbench/web/src/index.css](../../apps/testbench/web/src/index.css#L1-L75) 的 `@theme inline` 存在大量同名自引用（如 `--color-paper: var(--color-paper)`），且两套前端对 `shadcn/tailwind.css` 与 `@layer base` 的引入配置已发生漂移 | 同名 CSS 变量自引用强依赖 `@theme inline` 特殊编译展开，脱离该语境即成无效循环引用；两套前端重复维护样式入口导致表现不一致，且未按 `antd` 规范声明 `@layer` 顺序 | 按 [ADR 0014](../adr/0014-web-ui-antd.md) 将共享样式入口收口至 `@pcr/ui`，在全局 CSS 顶部显式声明 `@layer theme, base, antd, components, utilities;`，移除 `shadcn/tailwind.css` 与变量自引用 |
-| **W-03** | `react`（19）渲染纯度与前端组件测试 | `P1` | `待治理` | [ConfirmAction.tsx](../../packages/ui/src/components/ConfirmAction.tsx#L185) 在渲染函数体内直接调用 `Date.now()`；[apps/admin-web/vitest.config.ts](../../apps/admin-web/vitest.config.ts#L10-L14) 与 [apps/testbench/web/vitest.config.ts](../../apps/testbench/web/vitest.config.ts#L10-L14) 均采用 `environment: "node"`，组件测试全部退化为 `renderToStaticMarkup` 静态 HTML 字符串断言 | 渲染期直接调用非纯函数 `Date.now()` 违反 React 19 纯渲染规范（且倒计时状态静止）；静态字符串测试无法验证点击交互、表单提交、键盘焦点与 Hook 状态流转，且无法支撑 `antd@6` 浏览器交互测试 | 消除渲染体直接读取系统时间（改为受控时钟或定时器状态）；前端测试引入 `jsdom` + `@testing-library/react` 及浏览器 API 桩覆盖真实 DOM 交互 |
-| **W-04** | `@tanstack/react-table`（待随 `antd@6` `Table` 替代） | `P3` | `待治理` | [ResourceTable.tsx](../../packages/ui/src/components/ResourceTable.tsx#L81-L99) 仅将 `pageSize` 塞入 `initialState` 不响应外部更新，且未预留服务端分页/排序扩展口 | 父组件动态修改 `pageSize` 不生效；后续大数据量接口接入服务端分页需改动组件接口 | 随 [ADR 0014](../adr/0014-web-ui-antd.md) 迁移为 `antd@6` `Table` 封装并同步支持受控分页与服务端排序筛选，完成后卸载 `@tanstack/react-table` |
-| **W-05** | `React` 应用级容错（`ErrorBoundary`）与接口接线 | `P1` | `待治理` | [apps/admin-web/src/App.tsx](../../apps/admin-web/src/App.tsx#L1-L140) 与 [apps/testbench/web/src/App.tsx](../../apps/testbench/web/src/App.tsx#L103-L120) 全仓缺失 `ErrorBoundary`；[admin-api-client.ts](../../apps/admin-web/src/lib/admin-api-client.ts#L560) 的 `createAdminApiClient` 在前端视图中零调用，管理后台完全运行在静态假数据上 | 任一子视图渲染异常将导致整页白屏；管理后台未与真实 `admin-api` 联调打通，前后端契约差异在上线前无法暴露 | 在 `@pcr/ui` 提供标准 `ErrorBoundary` 并按视图层级包裹；按 [ADR 0014](../adr/0014-web-ui-antd.md) 以 `callRoute` + TanStack Query 替换假数据接入真实接口 |
+| **W-01** | `shadcn/ui` + `radix-ui` + `tw-animate-css` + `cn`（迁至 `antd@6`） | `P1` | `已收口` | 2026-12-02 已完成底座与双端接入（合入 `8891dbf`、`ae1a3bd`、`4736328`）：[packages/ui/package.json](../../packages/ui/package.json) 已将 `react`/`react-dom`/`antd`/`@ant-design/*`/`dayjs` 移入 `peerDependencies`；冗余依赖 `shadcn`/`cn`/`radix-ui`/`tw-animate-css`/`class-variance-authority` 已清理；[packages/ui/src/index.ts](../../packages/ui/src/index.ts) 导出 `PcrUiProvider`、`ErrorBoundary` 与 `createZodAntdRule`，[DetailDrawer.tsx](../../packages/ui/src/components/DetailDrawer.tsx) 等基础与复合组件已迁至 `antd@6`（真模态 `Drawer` + `destroyOnHidden`）并通过 `check-workspace-deps.test.mjs` 与 `jsdom` 测试 | 原风险（非真模态抽屉、CLI 污染生产依赖、多 React 实例冲突）已消除 | 已按 [ADR 0014](../adr/0014-web-ui-antd.md) 完成收口 |
+| **W-02** | `tailwindcss` v4 + `@tailwindcss/vite` | `P2` | `已收口` | 2026-12-02 已完成双端样式入口对齐（合入 `8891dbf`）：[apps/admin-web/src/index.css](../../apps/admin-web/src/index.css) 与 [apps/testbench/web/src/index.css](../../apps/testbench/web/src/index.css) 顶部均统一声明 `@layer theme, base, antd, components, utilities;`，已移除 `shadcn/tailwind.css` 与 `@theme inline` 同名自引用变量，底层语义令牌收口至 [tokens.css](../../packages/ui/src/styles/tokens.css) | 原风险（循环变量引用、样式漂移与 `antd` 层级覆盖冲突）已消除 | 已按 [ADR 0014](../adr/0014-web-ui-antd.md) 完成收口 |
+| **W-03** | `react`（19）渲染纯度与前端组件测试 | `P1` | `已收口` | 2026-12-02 已完成整改（合入 `8891dbf`、`ae1a3bd`、`4736328`）：[ConfirmAction.tsx](../../packages/ui/src/components/ConfirmAction.tsx) 已消除渲染函数体直接调用 `Date.now()`（改为受控时钟/状态定时器与提交回调实时读取）；`packages/ui`、[apps/admin-web/vitest.config.ts](../../apps/admin-web/vitest.config.ts) 与 [apps/testbench/web/vitest.config.ts](../../apps/testbench/web/vitest.config.ts) 均已切换至 `jsdom` + `@testing-library/react` 并拦截拒绝 `[antd:` 弃用告警（注：`packages/ui` 保留少量 `renderToStaticMarkup` 纯静态文案断言，交互测均走 `jsdom`） | 原风险（渲染期非纯调用、静态字符串测试盲区）已消除 | 已完成渲染纯度修复与三端 `jsdom` 交互测试基建落地 |
+| **W-04** | `@tanstack/react-table`（随 `antd@6` `Table` 替代） | `P3` | `部分完成` | 2026-12-02 [ResourceTable.tsx](../../packages/ui/src/components/ResourceTable.tsx) 内部渲染已迁至 `antd@6` `Table` 并支持响应外部 `pageSize` 变更（合入 `8891dbf`）；为保持未迁移 `admin-web` 视图的 `ColumnDef` 类型兼容，[packages/ui/package.json](../../packages/ui/package.json) 与 [apps/admin-web/package.json](../../apps/admin-web/package.json) 暂留 `@tanstack/react-table` | 动态 `pageSize` 失效已修复；残留 `ColumnDef` 适配层与额外依赖待清理 | 待 `admin-web` 业务视图迁完 `antd` 列定义与服务端分页后卸载 `@tanstack/react-table` |
+| **W-05** | `React` 应用级容错（`ErrorBoundary`）与接口接线 | `P1` | `部分完成` | 2026-12-02 已收口 `ErrorBoundary`（合入 `8891dbf`、`ae1a3bd`、`4736328`）：[ErrorBoundary.tsx](../../packages/ui/src/components/ErrorBoundary.tsx) 已落地并接入 [apps/admin-web/src/App.tsx](../../apps/admin-web/src/App.tsx) 与 [apps/testbench/web/src/App.tsx](../../apps/testbench/web/src/App.tsx) 顶层及视图层；但 [admin-api-client.ts](../../apps/admin-web/src/lib/admin-api-client.ts#L560) 的 `createAdminApiClient` 在前端视图中仍零调用，管理后台仍运行在静态样例数据上 | 整页白屏容错已补齐；管理后台未与真实 `admin-api` 联调打通，前后端契约差异在上线前仍无法暴露 | 剩余项：按 [ADR 0014](../adr/0014-web-ui-antd.md) 以 `callRoute` + TanStack Query 替换假数据接入真实 `admin-api` |
 
 ---
 
@@ -114,7 +114,7 @@
 | 编号 | 规划库 / 组件 | 归口规范 | 状态 | 当前手写替代位置 | 风险与差距 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **G-01** | `@hono/zod-openapi` | ADR 0010 (D-H) | `待治理` | [bff.ts](../../apps/server/src/entry/bff.ts)、[admin-api.ts](../../apps/server/src/entry/admin-api.ts)、[routes.ts](../../apps/server/src/modules/client-gateway/routes.ts) | 路由注册与契约校验脱节，各 handler 重复手写 `safeParse` 与错误映射 |
-| **G-02** | `antd@6`、`@tanstack/react-query`、`@tanstack/react-router` + `callRoute` | ADR 0014 (D-C) | `待治理` | [packages/ui](../../packages/ui)、[admin-api-client.ts](../../apps/admin-web/src/lib/admin-api-client.ts)、[router.ts](../../apps/testbench/web/src/lib/router.ts)、各视图手写 `useEffect`/`useState` | 缺少统一企业级中后台组件、请求取消、缓存失效与 URL 参数校验；`testbench-web` 尚未依赖 `@pcr/contracts` |
+| **G-02** | `antd@6`、`@tanstack/react-query`、`@tanstack/react-router` + `callRoute` | ADR 0014 (D-C) | `部分完成` | `antd@6` 底座与双端根包装已落地（合入 `8891dbf`、`ae1a3bd`、`4736328`）；剩余 [admin-api-client.ts](../../apps/admin-web/src/lib/admin-api-client.ts)、[router.ts](../../apps/testbench/web/src/lib/router.ts) 及各视图手写 `useEffect`/`useState` 待迁移 | 仍缺少统一的请求取消、缓存失效、URL 参数校验与真实接口接线；`testbench-web` 尚未依赖 `@pcr/contracts` |
 | **G-03** | `BullMQ` | ADR 0006 (D-D) | `待治理` | 暂无调度器（擦除、保留期清理、对账、账期滚动尚未异步化） | 异步与定时工作缺少可靠投递、重试上限与死信处理机制 |
 | **G-04** | WebAuthn / Passkey 标准库（如 `@simplewebauthn/server`） | 管理端安全实践 | `待治理` | [passkey-auth.ts](../../apps/server/src/modules/admin/passkey-auth.ts)（自研协议实现） | 自研 WebAuthn 验证维护成本高，易遗漏认证器扩展格式与安全边缘情况 |
 | **G-05** | `OpenTelemetry` | [07 §7](../hld.md#7-质量目标与支撑机制) | `待治理` | 未接入 | 线上 TTFA、TTS 切换耗时与错误率缺乏标准化指标与链路追踪 |
@@ -132,10 +132,10 @@
    - 发布流水线可用性：`T-05`。
 2. **第二批次（高风险兼容性与质量基座 `P1` 清零）**：
    - 存储、迁移、安全与子进程：`S-04`、`S-05`、`S-10`、`S-11`、`C-01`；
-   - 前端与 UI 组件基建：`W-01`、`W-03`、`W-05`；
+   - 前端真实接口接线：`W-05`（剩余 `admin-web` 真实接口联调；`W-01`、`W-03` 及 `W-05` `ErrorBoundary` 已于 2026-12-02 收口）；
    - iOS 规范与工程配置：`I-01`、`I-08`、`I-09`、`T-02`、`T-06`。
 3. **第三批次（中低风险 `P2`/`P3` 与规划组件 `G-*` 收口）**：
-   - 逐步落地 `G-01` 至 `G-06` 及 `S-06`、`S-07`、`S-12`、`C-02`、`W-02`、`W-04`、`I-03`、`I-04`、`I-10`、`T-03`、`T-04`、`T-07`。
+   - 逐步落地 `G-01` 至 `G-06`（其中 `G-02` 已完成 `antd@6` 底座）及 `S-06`、`S-07`、`S-12`、`C-02`、`W-04`（剩余卸载 `@tanstack/react-table`）、`I-03`、`I-04`、`I-10`、`T-03`、`T-04`、`T-07`（`W-02` 已于 2026-12-02 收口）。
 
 ### 4.2 准出与台账更新规则
 

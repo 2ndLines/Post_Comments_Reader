@@ -27,7 +27,7 @@
 | **跨端接口与算法契约** | `packages/contracts/`、[packages/canonical-spec/SPEC.md](../packages/canonical-spec/SPEC.md) | 全栈 API 路由、Schema、OpenAPI 派生与文本清洗/指纹黄金向量唯一来源（严禁在 Markdown 中手抄副本） |
 | **运行期参数与配置** | `config/`、`contracts/` | 阈值、配额、费率、音色增益、站点规则与门禁配置（设计文档仅引用符号） |
 | **专项冻结与验收运维** | [ios_ui_freeze.md](ios_ui_freeze.md)、[testing/manual-checklist.md](testing/manual-checklist.md)、[unattended_mode_README.md](unattended_mode_README.md) | 原型界面冻结对照、发版前手工/真机验收清单与无人值守操作指南 |
-| **进行中任务级 SPEC** | [specs/web-antd6-ui-foundation.md](specs/web-antd6-ui-foundation.md) | 单次迭代增量规格（任务闭环后归档至历史区） |
+| **进行中任务级 SPEC** | `docs/specs/`（当前无进行中 SPEC） | 单次迭代增量规格（任务闭环后归档至历史区） |
 | **AI 研发规则与宪章** | [AGENTS.md](../AGENTS.md)、`.agents/rules/`、`.agents/specs/`、`.specify/memory/constitution.md` | 代理行为红线、测试守卫、无人值守协议与 `spec-kit` 运行时约束摘要 |
 
 ---

@@ -250,10 +250,10 @@ packages/contracts（单一版本 zod 4 + CLIENT / ADMIN / TESTBENCH 路由注�
 | V5 | 单进程 `bff` 水平扩容满足 $100 \to 2000\text{ QPS}$ | 执行含 SSE 长连接与行锁争用的压测 | 提前触发 §8.1 进程拆分 |
 | V6 | 双人复核数据库层约束与海外区生成安全审计落点 | 合规评审拍板后沉淀至 [lld/backend.md](lld/backend.md) 与 [lld/admin-console.md](lld/admin-console.md) | 现阶段保持应用层矩阵与脱敏审计 |
 
-### 8.3 目标设计与当前实现的主要差距（截至 2026-12-01）
+### 8.3 目标设计与当前实现的主要差距（截至 2026-12-02）
 
 详细逐项整改台账与批次归口 [governance/library-governance-registry.md](governance/library-governance-registry.md)：
 - 基础版本基线：Node 26、PostgreSQL 18、SeaweedFS 尚未切换（现为 Node 22、PostgreSQL 16、MinIO）；
 - 服务端：`@hono/zod-openapi` 逐域迁移进行中；BullMQ 定时与异步任务、OpenTelemetry 指标、`R_daily` 接入编排路由与文本阶段 `settleCall` 核销待补齐；
-- Web 后台：`antd@6` 底座迁移、`callRoute` 与 TanStack Query/Router 切换按任务级 SPEC 推进；
+- Web 后台：`@pcr/ui` 与双前端 `antd@6` 底座、根包装、`ErrorBoundary` 及 `jsdom` 测试已落地；`admin-web` 真实接口联调、`callRoute`、TanStack Query/Router 接入与 `@tanstack/react-table` 退场待推进；
 - iOS：SSE 流式解析迁入生成客户端与真机每晚真实后端冒烟待推进。
