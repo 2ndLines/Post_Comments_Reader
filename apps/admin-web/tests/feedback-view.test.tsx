@@ -7,8 +7,8 @@ import { FEEDBACK_ZH_CN } from "../src/i18n/zh-CN/feedback.ts";
 import { createAdminApiClient } from "../src/lib/admin-api-client.ts";
 import {
   FeedbackView,
-  SAMPLE_FEEDBACK_ITEMS,
   filterFeedbackItems,
+  SAMPLE_FEEDBACK_ITEMS,
   validateFeedbackUpdateInput,
 } from "../src/views/feedback/FeedbackView.tsx";
 

@@ -45,12 +45,12 @@ import {
   type AdminRoutePermissionRule,
   type AdminSessionRecord,
   type AlertChannelPort,
-  InMemoryAlertChannel,
-  PasskeyAuthService,
-  RecoveryCodeService,
   assertAllAdminRoutesRegistered,
   evaluateRouteAccess,
   formatAdminRouteKey,
+  InMemoryAlertChannel,
+  PasskeyAuthService,
+  RecoveryCodeService,
 } from "../modules/admin/index.ts";
 import { ConfigReleaseService, type TrustedEd25519Key } from "../modules/config-release/index.ts";
 import { scrubSecrets } from "../modules/llm-substrate/index.ts";
@@ -70,9 +70,9 @@ import {
   type DualDomainCacheRepository,
   InMemoryRedisAdapter,
   InMemoryServerDatabase,
+  loadRegionConfigSet,
   type RedisClientPort,
   type ServerDatabasePort,
-  loadRegionConfigSet,
 } from "../platform/index.ts";
 import {
   type AdminOpsRouteDeps,

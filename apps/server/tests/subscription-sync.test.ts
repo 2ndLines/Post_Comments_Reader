@@ -9,10 +9,10 @@ import {
   SessionAuthService,
 } from "../src/modules/client-gateway/session-auth.ts";
 import {
-  type StoreKitTransactionVerifierPort,
-  SubscriptionSyncService,
   createLocalHmacStoreKitVerifier,
   mapProductIdToTier,
+  type StoreKitTransactionVerifierPort,
+  SubscriptionSyncService,
   signLocalDevStoreKitJws,
 } from "../src/modules/client-gateway/subscription-sync-service.ts";
 import {
@@ -23,9 +23,9 @@ import { getUtcCalendarMonthKey } from "../src/modules/quota/period-scheduler.ts
 import { loadRegionConfigSet } from "../src/platform/config/config-loader.ts";
 import { InMemoryServerDatabase } from "../src/platform/db/in-memory-db.ts";
 import {
+  computeAccountScopeHash,
   EnvelopeEncryptionService,
   LocalAesMasterKeyWrapper,
-  computeAccountScopeHash,
 } from "../src/platform/kms/envelope-kms.ts";
 
 const TEST_JWS_SECRET = "test-storekit-jws-hmac-secret-2026";

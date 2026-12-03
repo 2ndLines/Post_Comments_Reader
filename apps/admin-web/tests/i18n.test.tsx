@@ -3,8 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   FINANCIAL_MASK_TEXT_LOCALIZED,
-  type TsxSourceFileInput,
   scanTsxFilesForAsciiViolations,
+  type TsxSourceFileInput,
   validateLocaleDictionary,
 } from "@pcr/ui";
 import { render } from "@testing-library/react";

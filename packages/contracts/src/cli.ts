@@ -4,13 +4,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { generateAllContractArtifacts } from "./codegen.ts";
 
-interface ArtifactTarget {
+export interface ArtifactTarget {
   readonly label: string;
   readonly absPath: string;
   readonly expectedContent: string;
 }
 
-function resolveTargets(repoRoot: string): readonly ArtifactTarget[] {
+export interface WriteTargetsSummary {
+  readonly writtenLabels: readonly string[];
+  readonly unchangedCount: number;
+}
+
+export function resolveTargets(repoRoot: string): readonly ArtifactTarget[] {
   const artifacts = generateAllContractArtifacts();
   return [
     {
@@ -46,15 +51,33 @@ function resolveTargets(repoRoot: string): readonly ArtifactTarget[] {
   ];
 }
 
-function writeTargets(targets: readonly ArtifactTarget[]): void {
+export function writeTargets(targets: readonly ArtifactTarget[]): WriteTargetsSummary {
+  const writtenLabels: string[] = [];
+  let unchangedCount = 0;
   for (const target of targets) {
+    const currentContent = fs.existsSync(target.absPath)
+      ? fs.readFileSync(target.absPath, "utf8")
+      : null;
+    if (currentContent === target.expectedContent) {
+      unchangedCount += 1;
+      continue;
+    }
     fs.mkdirSync(path.dirname(target.absPath), { recursive: true });
     fs.writeFileSync(target.absPath, target.expectedContent, "utf8");
+    writtenLabels.push(target.label);
     console.log(`[contracts:gen] wrote ${target.label}`);
   }
+  if (writtenLabels.length === 0) {
+    console.log(`[contracts:gen] up to date (${unchangedCount} target(s) unchanged)`);
+  } else {
+    console.log(
+      `[contracts:gen] updated ${writtenLabels.length} target(s), ${unchangedCount} unchanged`,
+    );
+  }
+  return { writtenLabels, unchangedCount };
 }
 
-function checkTargets(targets: readonly ArtifactTarget[]): boolean {
+export function checkTargets(targets: readonly ArtifactTarget[]): boolean {
   let allInSync = true;
   for (const target of targets) {
     if (!fs.existsSync(target.absPath)) {
@@ -94,4 +117,6 @@ function main(): void {
   }
 }
 
-main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

@@ -1,9 +1,9 @@
+import { useT } from "@pcr/ui";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { RUN_DETAIL_ZH_CN } from "@/i18n/zh-CN/run-detail.ts";
 import type { VoiceSequenceSlotDto } from "@/lib/api/run.ts";
 import { detectVoiceSlotAdjacencyCollisions } from "@/lib/testbench-helpers.ts";
-import { useT } from "@pcr/ui";
 
 export interface VoiceAdjacencyStripProps {
   readonly sequence: readonly VoiceSequenceSlotDto[];

@@ -1,3 +1,5 @@
+import { REGION_LABELS, useT } from "@pcr/ui";
+import { useEffect, useState } from "react";
 import { AsrDiffView } from "@/components/AsrDiffView.tsx";
 import { AudioSegmentStrip } from "@/components/AudioSegmentStrip.tsx";
 import { CostMeter } from "@/components/CostMeter.tsx";
@@ -6,7 +8,6 @@ import { ScriptTable } from "@/components/ScriptTable.tsx";
 import { StepInspector } from "@/components/StepInspector.tsx";
 import { TransitionProvenance } from "@/components/TransitionProvenance.tsx";
 import { TranslationCheckCard } from "@/components/TranslationCheckCard.tsx";
-import { VoiceAdjacencyStrip } from "@/components/VoiceAdjacencyStrip.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
@@ -16,9 +17,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card.tsx";
+import { VoiceAdjacencyStrip } from "@/components/VoiceAdjacencyStrip.tsx";
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { RUN_DETAIL_ZH_CN } from "@/i18n/zh-CN/run-detail.ts";
-import { type RunDetailDto, getRunDetail, rerunSingleRun } from "@/lib/api/run.ts";
+import { getRunDetail, type RunDetailDto, rerunSingleRun } from "@/lib/api/run.ts";
 import { SAMPLE_ASR_REPORT, SAMPLE_RUN_DETAIL } from "@/lib/sample-data.ts";
 import type {
   AsrBackcheckReportDto,
@@ -26,8 +28,6 @@ import type {
   RegionCode,
   TestbenchRole,
 } from "@/lib/testbench-types.ts";
-import { REGION_LABELS, useT } from "@pcr/ui";
-import { useEffect, useState } from "react";
 
 export interface RunDetailPageProps {
   readonly runParamId: string | null;

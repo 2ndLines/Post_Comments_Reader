@@ -20,9 +20,9 @@ import { createAdminApiApp } from "../../src/entry/admin-api.ts";
 import { type AdminAccountRecord, InMemoryAlertChannel } from "../../src/modules/admin/index.ts";
 import {
   ConfigReleaseService,
-  type TrustedEd25519Key,
   isUserInCanaryBucket,
   signConfigReleaseManifest,
+  type TrustedEd25519Key,
 } from "../../src/modules/config-release/index.ts";
 import {
   CnComplianceComplaintsService,
@@ -38,6 +38,8 @@ import {
   RuntimeFlagService,
 } from "../../src/modules/runtime-flags/index.ts";
 import {
+  assembleRegionConfigBundle,
+  computeAccountScopeHash,
   DualDomainCacheRepository,
   EnvelopeEncryptionService,
   InMemoryObjectStorage,
@@ -46,8 +48,6 @@ import {
   LocalAesMasterKeyWrapper,
   PublicCacheDenylistedError,
   SingleFlightCoordinator,
-  assembleRegionConfigBundle,
-  computeAccountScopeHash,
 } from "../../src/platform/index.ts";
 
 const TEST_RP_ID = "admin.pcr.local";

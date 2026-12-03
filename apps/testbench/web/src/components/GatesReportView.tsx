@@ -1,3 +1,4 @@
+import { GATE_FULL_NAMES, REGION_LABELS, SUITE_LABELS, useT } from "@pcr/ui";
 import { EvidenceBadge } from "@/components/EvidenceBadge.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -17,7 +18,6 @@ import type {
   GatesReportDto,
   MustFailCanaryDto,
 } from "@/lib/testbench-types.ts";
-import { GATE_FULL_NAMES, REGION_LABELS, SUITE_LABELS, useT } from "@pcr/ui";
 
 interface GatesReportViewProps {
   readonly report: GatesReportDto;

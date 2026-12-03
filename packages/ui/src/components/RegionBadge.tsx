@@ -28,7 +28,7 @@ export function RegionBadge({
   const ariaLabel = localizedOnly ? `当前运营区域：${localizedName}` : `当前运营区域 ${regionCode}`;
 
   return (
-    <span
+    <output
       data-slot="region-badge"
       data-region-code={regionCode}
       data-non-hideable="true"
@@ -47,6 +47,6 @@ export function RegionBadge({
         <Globe className="size-3.5 shrink-0" aria-hidden="true" />
       )}
       <span>{label}</span>
-    </span>
+    </output>
   );
 }

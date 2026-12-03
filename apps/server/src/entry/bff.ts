@@ -18,16 +18,16 @@ import {
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import {
-  type AuthVerifier,
   type AuthenticatedClient,
+  type AuthVerifier,
+  authenticateSameRegion,
   type ClientGatewayRouteDeps,
+  createLocalDevGatewayAssembly,
   DEFAULT_DEV_ACCOUNT_SCOPE_PEPPER,
   DEFAULT_DEV_EMAIL_HASH_PEPPER,
-  type LocalDevAssemblyOverrides,
-  authenticateSameRegion,
-  createLocalDevGatewayAssembly,
   isProductionEnv,
   jsonGatewayError,
+  type LocalDevAssemblyOverrides,
   registerClientGatewayRoutes,
 } from "../modules/client-gateway/index.ts";
 import { fromContractCanonicalUnit } from "../modules/editorial/index.ts";
@@ -38,9 +38,9 @@ import {
   type SlidingWindowStreamSession,
 } from "../modules/stream-coordinator/index.ts";
 import {
+  createProductionOrchestrationPort,
   type ProductionOrchestrationPort,
   type ProductionStreamPlan,
-  createProductionOrchestrationPort,
 } from "../ops-ports.ts";
 import {
   type DualDomainCacheRepository,
@@ -50,7 +50,7 @@ import {
   ReplayNonceStore,
 } from "../platform/index.ts";
 
-export type { AuthVerifier, AuthenticatedClient };
+export type { AuthenticatedClient, AuthVerifier };
 
 const DEFAULT_HMAC_CLOCK_SKEW_SEC = 300;
 const MIN_REPLAY_NONCE_TTL_PADDING_SEC = 60;

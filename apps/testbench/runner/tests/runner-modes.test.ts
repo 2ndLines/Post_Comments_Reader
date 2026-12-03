@@ -8,6 +8,9 @@ import type { RegionCode } from "@pcr/contracts";
 import {
   AccountErasureService,
   type AuthenticatedClient,
+  computeAccountScopeHash,
+  createConvergedBffApp,
+  createHmacAppleIapWebhookHandler,
   DualDomainCacheRepository,
   EnvelopeEncryptionService,
   HedgedTtsGateway,
@@ -17,15 +20,12 @@ import {
   LlmCircuitBreaker,
   LlmSubstrate,
   LocalAesMasterKeyWrapper,
+  loadRegionConfigSet,
   QuotaService,
   SingleFlightCoordinator,
   SlidingWindowStreamSession,
-  type UtteranceSynthesizerPort,
-  computeAccountScopeHash,
-  createConvergedBffApp,
-  createHmacAppleIapWebhookHandler,
-  loadRegionConfigSet,
   startConvergedBffServer,
+  type UtteranceSynthesizerPort,
   verifyActiveSession,
 } from "@pcr/server";
 import {

@@ -1,3 +1,5 @@
+import { useT } from "@pcr/ui";
+import { useEffect, useState } from "react";
 import { RunCompareTable } from "@/components/RunCompareTable.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -11,15 +13,13 @@ import {
 import { COMPARE_ZH_CN } from "@/i18n/zh-CN/compare.ts";
 import {
   type BaselineRecord,
-  type TestbenchCompareResult,
   compareRunsOrSuites,
   listActiveBaselines,
+  type TestbenchCompareResult,
 } from "@/lib/api/run.ts";
 import { SAMPLE_BASELINES, SAMPLE_COMPARE_RESULT, SAMPLE_RUN_HISTORY } from "@/lib/sample-data.ts";
 import { buildMarkdownCompareReport, triggerBlobTextDownload } from "@/lib/testbench-helpers.ts";
 import type { RegionCode } from "@/lib/testbench-types.ts";
-import { useT } from "@pcr/ui";
-import { useEffect, useState } from "react";
 
 export interface ComparePageProps {
   readonly regionCode?: RegionCode;

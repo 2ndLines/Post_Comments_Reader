@@ -1,3 +1,4 @@
+import { useT } from "@pcr/ui";
 import { Badge } from "@/components/ui/badge.tsx";
 import {
   Card,
@@ -8,7 +9,6 @@ import {
 } from "@/components/ui/card.tsx";
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import type { TestbenchPageId } from "@/lib/testbench-types.ts";
-import { useT } from "@pcr/ui";
 
 export interface StubPageLayoutProps {
   readonly pageId: TestbenchPageId;

@@ -1,3 +1,5 @@
+import { ErrorBoundary, LocaleProvider, type PcrThemeMode, PcrUiProvider } from "@pcr/ui";
+import { type ErrorInfo, type ReactNode, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell.tsx";
 import { setActiveTestbenchRole } from "@/lib/api/run.ts";
 import { useHashRoute } from "@/lib/router.ts";
@@ -28,8 +30,6 @@ import type {
   VoiceCalibrationReportDto,
 } from "@/lib/testbench-types.ts";
 import { PAGE_RENDERERS } from "@/pages/registry.tsx";
-import { ErrorBoundary, LocaleProvider, type PcrThemeMode, PcrUiProvider } from "@pcr/ui";
-import { type ErrorInfo, type ReactNode, useEffect, useState } from "react";
 
 export interface TestbenchRootProviderProps {
   readonly children: ReactNode;

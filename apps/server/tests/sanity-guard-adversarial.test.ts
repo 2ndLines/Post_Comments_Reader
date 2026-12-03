@@ -1,20 +1,20 @@
 import { computeUnitHashV2 } from "@pcr/canonical-spec";
 import { describe, expect, it } from "vitest";
 import {
+  buildIsolatedPromptEnvelope,
   type ClusterSelectorPort,
   DeterministicRegionalModerator,
   DeterministicSemanticEquivalenceVerifier,
   type DraftUtterance,
   type EditorialContext,
   type EditorialUnit,
+  generateBoundaryNonce,
   HOST_SAFE_TEMPLATES,
   HostLineAuditor,
   OnlineStreamingSanityGuard,
-  type SameLangSelectionItem,
-  buildIsolatedPromptEnvelope,
-  generateBoundaryNonce,
   resolveSafeLineage,
   runEditorialPipeline,
+  type SameLangSelectionItem,
   sanitizeForTts,
 } from "../src/modules/editorial/index.ts";
 

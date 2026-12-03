@@ -1,4 +1,4 @@
-import { VoiceCalibrationView } from "@/components/VoiceCalibrationView.tsx";
+import { useT } from "@pcr/ui";
 import { Badge } from "@/components/ui/badge.tsx";
 import {
   Card,
@@ -7,10 +7,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card.tsx";
+import { VoiceCalibrationView } from "@/components/VoiceCalibrationView.tsx";
 import { CALIBRATION_ZH_CN } from "@/i18n/zh-CN/calibration.ts";
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import type { TestbenchAppEnv, VoiceCalibrationReportDto } from "@/lib/testbench-types.ts";
-import { useT } from "@pcr/ui";
 
 export interface CalibrationPageProps {
   readonly appEnv: TestbenchAppEnv;

@@ -1,8 +1,3 @@
-import { type AdminTranslator, getRegionLabel } from "@/i18n/labels.ts";
-import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
-import { CONFIG_RELEASES_ZH_CN } from "@/i18n/zh-CN/config-releases.ts";
-import { validateConfigCanaryInput } from "@/lib/admin-validators.ts";
-import type { ConfigReleaseBundleView } from "@/lib/sample-admin-state.ts";
 import type { AdminRole, RegionCode } from "@pcr/contracts";
 import {
   Badge,
@@ -16,6 +11,11 @@ import {
   useT,
 } from "@pcr/ui";
 import { useState } from "react";
+import { type AdminTranslator, getRegionLabel } from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { CONFIG_RELEASES_ZH_CN } from "@/i18n/zh-CN/config-releases.ts";
+import { validateConfigCanaryInput } from "@/lib/admin-validators.ts";
+import type { ConfigReleaseBundleView } from "@/lib/sample-admin-state.ts";
 
 export { validateConfigCanaryInput };
 

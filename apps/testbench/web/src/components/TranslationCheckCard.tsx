@@ -1,8 +1,8 @@
+import { useT } from "@pcr/ui";
 import { Badge, type BadgeVariant } from "@/components/ui/badge.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { RUN_DETAIL_ZH_CN } from "@/i18n/zh-CN/run-detail.ts";
 import type { TranslationCheckItemDto } from "@/lib/api/run.ts";
-import { useT } from "@pcr/ui";
 
 export interface TranslationCheckCardProps {
   readonly checks: readonly TranslationCheckItemDto[];

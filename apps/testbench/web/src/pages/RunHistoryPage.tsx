@@ -1,3 +1,5 @@
+import { REGION_LABELS, ResourceTable, type ResourceTableProps, useT } from "@pcr/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { EvidenceBadge } from "@/components/EvidenceBadge.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -10,12 +12,10 @@ import {
 } from "@/components/ui/card.tsx";
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { RUN_HISTORY_ZH_CN } from "@/i18n/zh-CN/run-history.ts";
-import { type TestbenchRunRecord, listRuns } from "@/lib/api/run.ts";
+import { listRuns, type TestbenchRunRecord } from "@/lib/api/run.ts";
 import { SAMPLE_RUN_HISTORY } from "@/lib/sample-data.ts";
 import { formatMicrosAsUsdZh } from "@/lib/testbench-helpers.ts";
 import type { RegionCode } from "@/lib/testbench-types.ts";
-import { REGION_LABELS, ResourceTable, type ResourceTableProps, useT } from "@pcr/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 
 export interface RunHistoryPageProps {
   readonly regionCode?: RegionCode;

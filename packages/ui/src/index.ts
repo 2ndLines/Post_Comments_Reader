@@ -1,63 +1,28 @@
-export { cn, type ClassValue } from "./lib/cn.ts";
-export {
-  createZodAntdRule,
-  type CreateZodAntdRuleOptions,
-  type ZodAntdRuleObject,
-} from "./lib/zod-antd.ts";
-export {
-  PcrUiProvider,
-  buildPcrAntdTheme,
-  type PcrThemeMode,
-  type PcrUiProviderProps,
-} from "./providers/PcrUiProvider.tsx";
-export {
-  Badge,
-  badgeVariants,
-  type BadgeProps,
-  type BadgeVariant,
-  type BadgeVariantsOptions,
-} from "./primitives/badge.tsx";
-export {
-  Button,
-  buttonVariants,
-  type ButtonProps,
-  type ButtonSize,
-  type ButtonVariant,
-  type ButtonVariantsOptions,
-} from "./primitives/button.tsx";
-export {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "./primitives/card.tsx";
 export {
   ConfigDiffViewer,
-  classifyDiffLine,
   type ConfigDiffViewerProps,
+  classifyDiffLine,
   type DiffLineKind,
 } from "./components/ConfigDiffViewer.tsx";
 export {
   ConfirmAction,
-  DEFAULT_MIN_REASON_LENGTH,
-  canSubmitConfirmAction,
-  evaluateConfirmAction,
-  guardConfirmActionSubmit,
   type ConfirmActionBlockingCode,
   type ConfirmActionProps,
   type ConfirmActionValidationInput,
   type ConfirmActionValidationResult,
+  canSubmitConfirmAction,
+  DEFAULT_MIN_REASON_LENGTH,
+  evaluateConfirmAction,
+  guardConfirmActionSubmit,
 } from "./components/ConfirmAction.tsx";
 export {
   CreditText,
+  type CreditTextProps,
   FINANCIAL_MASK_TEXT,
   FINANCIAL_MASK_TEXT_LOCALIZED,
-  INVALID_NUMERIC_TEXT,
   formatMicroCurrency,
   formatMillicredits,
-  type CreditTextProps,
+  INVALID_NUMERIC_TEXT,
 } from "./components/CreditText.tsx";
 export { DetailDrawer, type DetailDrawerProps } from "./components/DetailDrawer.tsx";
 export {
@@ -67,12 +32,12 @@ export {
 } from "./components/ErrorBoundary.tsx";
 export {
   CIRCULAR_VALUE,
-  JsonViewer,
-  REDACTED_VALUE,
   isSensitiveJsonKey,
+  JsonViewer,
+  type JsonViewerProps,
+  REDACTED_VALUE,
   redactSensitiveJson,
   scrubSecretStrings,
-  type JsonViewerProps,
 } from "./components/JsonViewer.tsx";
 export { RegionBadge, type RegionBadgeProps } from "./components/RegionBadge.tsx";
 export {
@@ -86,33 +51,68 @@ export {
   ADMIN_ROLE_LABELS,
   EVIDENCE_MODE_LABELS,
   GATE_FULL_NAMES,
+  type GlossaryKey,
   LOCALE_LABELS,
   REGION_LABELS,
   SUITE_LABELS,
   SUPPORTED_LOCALES,
+  type SupportedLocale,
   TESTBENCH_ENV_LABELS,
   TESTBENCH_ROLE_LABELS,
   ZH_CN_GLOSSARY,
-  type GlossaryKey,
-  type SupportedLocale,
 } from "./i18n/glossary.zh-CN.ts";
 export {
-  LanguageSwitcher,
-  LocaleProvider,
-  formatTranslationTemplate,
-  useLocale,
-  useT,
-  type LanguageSwitcherProps,
-  type LocaleContextValue,
-  type LocaleProviderProps,
-  type TranslationParams,
-} from "./i18n/locale-context.tsx";
-export {
+  type DictionaryViolation,
   scanTsxFilesForAsciiViolations,
   scanTsxSourceForAsciiViolations,
-  validateLocaleDictionary,
-  type DictionaryViolation,
   type TsxLocalizationViolation,
   type TsxSourceFileInput,
   type ValidateDictionaryOptions,
+  validateLocaleDictionary,
 } from "./i18n/lint-helpers.ts";
+export {
+  formatTranslationTemplate,
+  LanguageSwitcher,
+  type LanguageSwitcherProps,
+  type LocaleContextValue,
+  LocaleProvider,
+  type LocaleProviderProps,
+  type TranslationParams,
+  useLocale,
+  useT,
+} from "./i18n/locale-context.tsx";
+export { type ClassValue, cn } from "./lib/cn.ts";
+export {
+  type CreateZodAntdRuleOptions,
+  createZodAntdRule,
+  type ZodAntdRuleObject,
+} from "./lib/zod-antd.ts";
+export {
+  Badge,
+  type BadgeProps,
+  type BadgeVariant,
+  type BadgeVariantsOptions,
+  badgeVariants,
+} from "./primitives/badge.tsx";
+export {
+  Button,
+  type ButtonProps,
+  type ButtonSize,
+  type ButtonVariant,
+  type ButtonVariantsOptions,
+  buttonVariants,
+} from "./primitives/button.tsx";
+export {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "./primitives/card.tsx";
+export {
+  buildPcrAntdTheme,
+  type PcrThemeMode,
+  PcrUiProvider,
+  type PcrUiProviderProps,
+} from "./providers/PcrUiProvider.tsx";

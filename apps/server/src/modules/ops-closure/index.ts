@@ -1,11 +1,11 @@
 export {
   type AddPublicCacheDenylistInput,
   type AddPublicCacheDenylistOutcome,
+  cacheDenylistChannelForRegion,
   PublicCacheDenylistService,
   type PublicCacheDenylistServiceOptions,
   PublicCacheDenylistSubscriber,
   type PublicCacheDenylistSubscriberOptions,
-  cacheDenylistChannelForRegion,
 } from "./cache-denylist.ts";
 export {
   type CnComplianceComplaintRecord,

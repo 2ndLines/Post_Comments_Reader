@@ -1,5 +1,5 @@
-import { translateAdminMessage } from "@/i18n/labels.ts";
 import type { RegionCode, SupportCodeLookupRequest } from "@pcr/contracts";
+import { translateAdminMessage } from "@/i18n/labels.ts";
 
 const WILDCARD_CREDENTIAL_PATTERN = /[*%?]/;
 

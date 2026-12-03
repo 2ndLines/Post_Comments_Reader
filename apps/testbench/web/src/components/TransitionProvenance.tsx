@@ -1,9 +1,9 @@
+import { useT } from "@pcr/ui";
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { RUN_DETAIL_ZH_CN } from "@/i18n/zh-CN/run-detail.ts";
 import type { SourceUnitPreviewDto, TransitionProvenanceItemDto } from "@/lib/api/run.ts";
-import { useT } from "@pcr/ui";
-import { useState } from "react";
 
 export interface TransitionProvenanceProps {
   readonly transitions: readonly TransitionProvenanceItemDto[];

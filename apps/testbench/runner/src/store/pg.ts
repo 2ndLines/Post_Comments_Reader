@@ -23,7 +23,7 @@ import type {
   WaiverRecord,
 } from "@pcr/contracts";
 import { and, asc, desc, eq, gt, inArray, lte, or } from "drizzle-orm";
-import { type NodePgDatabase, drizzle } from "drizzle-orm/node-postgres";
+import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolConfig } from "pg";
 import type { RetentionCleanupReport, TestbenchStorePorts } from "./ports.ts";
 import {

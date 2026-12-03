@@ -10,6 +10,7 @@ import {
   DetailDrawer,
   FINANCIAL_MASK_TEXT,
   FINANCIAL_MASK_TEXT_LOCALIZED,
+  formatMillicredits,
   LanguageSwitcher,
   LocaleProvider,
   PcrUiProvider,
@@ -17,13 +18,12 @@ import {
   ResourceTable,
   RoleSwitcher,
   SUPPORTED_LOCALES,
-  UsageBreakdown,
-  ZH_CN_GLOSSARY,
-  formatMillicredits,
   scanTsxFilesForAsciiViolations,
   scanTsxSourceForAsciiViolations,
+  UsageBreakdown,
   useT,
   validateLocaleDictionary,
+  ZH_CN_GLOSSARY,
 } from "../src/index.ts";
 
 function assertZeroAsciiRenderedText(html: string): void {

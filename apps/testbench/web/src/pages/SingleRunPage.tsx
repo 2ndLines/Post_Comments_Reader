@@ -1,3 +1,5 @@
+import { useT } from "@pcr/ui";
+import { useEffect, useMemo, useState } from "react";
 import { CostMeter } from "@/components/CostMeter.tsx";
 import { OverridePicker } from "@/components/OverridePicker.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
@@ -12,17 +14,17 @@ import {
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { SINGLE_RUN_ZH_CN } from "@/i18n/zh-CN/single-run.ts";
 import {
-  type PromptCompareResultDto,
-  type RunOverrideConfig,
-  type TestbenchFixtureSummary,
   createSingleRun,
   listFixtures,
+  type PromptCompareResultDto,
   postLocalPromptCompare,
+  type RunOverrideConfig,
+  type TestbenchFixtureSummary,
 } from "@/lib/api/run.ts";
 import { SAMPLE_FIXTURES } from "@/lib/sample-data.ts";
 import {
-  DEFAULT_RUN_BUDGET_CAP_MICROS,
   computeUnitHashV2Browser,
+  DEFAULT_RUN_BUDGET_CAP_MICROS,
   filterVisibleFixturesByRegion,
   requiresBudgetConfirmation,
 } from "@/lib/testbench-helpers.ts";
@@ -34,8 +36,6 @@ import type {
   TestbenchAppEnv,
   TestbenchRole,
 } from "@/lib/testbench-types.ts";
-import { useT } from "@pcr/ui";
-import { useEffect, useMemo, useState } from "react";
 
 export interface SingleRunPageProps {
   readonly appEnv: TestbenchAppEnv;

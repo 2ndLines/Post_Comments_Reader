@@ -4,12 +4,12 @@ import {
   type ConfigBundlePayload,
   ConfigBundlePayloadSchema,
   ConfigBundleVerificationError,
+  canonicalizeJson,
   OpsConfigSchema,
   QuotasConfigSchema,
   RuntimeConfigSchema,
-  VoicesConfigSchema,
-  canonicalizeJson,
   signConfigBundle,
+  VoicesConfigSchema,
   verifyConfigBundle,
 } from "../src/index.ts";
 

@@ -17,6 +17,7 @@ import {
   PublicCacheDenylistService,
 } from "../src/modules/ops-closure/index.ts";
 import {
+  computeAccountScopeHash,
   DualDomainCacheRepository,
   EnvelopeEncryptionService,
   InMemoryObjectStorage,
@@ -24,7 +25,6 @@ import {
   InMemoryServerDatabase,
   LocalAesMasterKeyWrapper,
   SingleFlightCoordinator,
-  computeAccountScopeHash,
 } from "../src/platform/index.ts";
 
 const TEST_RP_ID = "admin.pcr.local";

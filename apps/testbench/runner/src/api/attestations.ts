@@ -12,21 +12,21 @@ import {
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import {
+  buildAttestationV1InputFromReport,
   GateAttestationDeniedError,
   GateAttestationVerificationError,
-  buildAttestationV1InputFromReport,
   issueGateAttestationV1,
   verifyGateAttestationV1,
 } from "../attestation-signer.ts";
 import { evaluateReleaseGates } from "../gates/engine.ts";
 import { resolveEnabledRegions } from "../gates/region-state.ts";
 import {
-  type TestbenchRouteDeps,
   assertNoClientSigningKeys,
   collectGateKnownSecrets,
   mapRunnerError,
   parseJsonBody,
   sendErrorJson,
+  type TestbenchRouteDeps,
 } from "./shared.ts";
 
 const IssueAttestationBodySchema = z

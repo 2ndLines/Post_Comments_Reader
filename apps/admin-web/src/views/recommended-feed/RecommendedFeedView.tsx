@@ -1,11 +1,3 @@
-import {
-  type AdminTranslator,
-  getAdminRoleLabel,
-  getRegionLabel,
-  getTargetLangLabel,
-} from "@/i18n/labels.ts";
-import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
-import { RECOMMENDED_FEED_ZH_CN } from "@/i18n/zh-CN/recommended-feed.ts";
 import type {
   AdminRole,
   RecommendedFeedItem,
@@ -25,6 +17,14 @@ import {
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
+import {
+  type AdminTranslator,
+  getAdminRoleLabel,
+  getRegionLabel,
+  getTargetLangLabel,
+} from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { RECOMMENDED_FEED_ZH_CN } from "@/i18n/zh-CN/recommended-feed.ts";
 
 const FEED_DICT = { ...ADMIN_COMMON_ZH_CN, ...RECOMMENDED_FEED_ZH_CN } as const;
 

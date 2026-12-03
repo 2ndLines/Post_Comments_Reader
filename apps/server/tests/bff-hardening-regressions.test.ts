@@ -19,18 +19,18 @@ import {
   type UtteranceSynthesizerPort,
 } from "../src/modules/stream-coordinator/index.ts";
 import {
-  type ProductionOrchestrationPort,
-  type WorkbenchCallerSource,
   createProductionOrchestrationPort,
   createTestbenchPipelinePort,
+  type ProductionOrchestrationPort,
+  type WorkbenchCallerSource,
 } from "../src/ops-ports.ts";
 import { ConvergedPipelineEngine } from "../src/pipeline.ts";
 import { loadRegionConfigSet } from "../src/platform/config/config-loader.ts";
 import { InMemoryServerDatabase } from "../src/platform/db/in-memory-db.ts";
 import {
+  computeAccountScopeHash,
   EnvelopeEncryptionService,
   LocalAesMasterKeyWrapper,
-  computeAccountScopeHash,
 } from "../src/platform/kms/envelope-kms.ts";
 import { InMemoryRedisAdapter } from "../src/platform/redis/client.ts";
 import { SingleFlightCoordinator } from "../src/platform/redis/single-flight.ts";

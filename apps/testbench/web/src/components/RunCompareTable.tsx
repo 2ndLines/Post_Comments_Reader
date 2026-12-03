@@ -1,10 +1,10 @@
+import { GATE_FULL_NAMES, useT } from "@pcr/ui";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { COMPARE_ZH_CN } from "@/i18n/zh-CN/compare.ts";
 import type { TestbenchCompareResult } from "@/lib/api/run.ts";
 import { formatMicrosAsUsdZh } from "@/lib/testbench-helpers.ts";
-import { GATE_FULL_NAMES, useT } from "@pcr/ui";
 
 export interface RunCompareTableProps {
   readonly result: TestbenchCompareResult;

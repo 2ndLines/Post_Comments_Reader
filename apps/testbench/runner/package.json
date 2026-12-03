@@ -23,7 +23,7 @@
     "./modes/e2e-client": "./src/modes/e2e-client.ts"
   },
   "scripts": {
-    "lint": "biome check --config-path ../../../biome.json src tests vitest.config.ts drizzle.config.ts",
+    "lint": "biome check src tests vitest.config.ts drizzle.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:int": "vitest run tests/pg-store-contract.test.ts",

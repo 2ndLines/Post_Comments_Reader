@@ -18,13 +18,13 @@ import {
   type EditorialRuntimeParams,
   type EditorialUnit,
   type LocalPromptOverride,
+  loadEditorialRuntimeParams,
   type RegionalModerationPort,
+  rerankCommentUnits,
   type SemanticEquivalenceVerifierPort,
   type VerbatimTranslatorPort,
   type VerifiedScriptPlan,
   type VerifiedScriptUnit,
-  loadEditorialRuntimeParams,
-  rerankCommentUnits,
 } from "./modules/editorial/index.ts";
 import {
   LlmCircuitBreaker,
@@ -35,19 +35,19 @@ import {
 import type { PlannedStreamUtterance } from "./modules/stream-coordinator/index.ts";
 import {
   type AudioPostProcessOptions,
+  buildAudioSliceCacheKey,
+  buildRegionWatermarkProfile,
+  buildWatermarkSpec,
   HedgedTtsGateway,
   type HedgedTtsResult,
   type PreparedTtsSynthesisInput,
   type ProcessedAudioSegment,
-  type ResolvedVoiceBinding,
-  type TtsProviderAdapter,
-  type TtsProviderCandidate,
-  buildAudioSliceCacheKey,
-  buildRegionWatermarkProfile,
-  buildWatermarkSpec,
   parseWavDurationMs,
   prepareTtsSynthesisInput,
+  type ResolvedVoiceBinding,
   resolveVoiceSlotCandidates,
+  type TtsProviderAdapter,
+  type TtsProviderCandidate,
 } from "./modules/tts-substrate/index.ts";
 import { loadRegionConfigSet } from "./platform/config/config-loader.ts";
 import type { DualDomainCacheRepository } from "./platform/storage/dual-domain-object-store.ts";

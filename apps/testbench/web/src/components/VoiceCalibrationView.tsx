@@ -1,9 +1,3 @@
-import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
-import type {
-  TestbenchAppEnv,
-  VoiceCalibrationReportDto,
-  VoiceRecommendationDto,
-} from "@/lib/testbench-types.ts";
 import {
   Badge,
   Button,
@@ -15,6 +9,12 @@ import {
   ConfigDiffViewer,
   useT,
 } from "@pcr/ui";
+import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import type {
+  TestbenchAppEnv,
+  VoiceCalibrationReportDto,
+  VoiceRecommendationDto,
+} from "@/lib/testbench-types.ts";
 
 interface VoiceCalibrationViewProps {
   readonly appEnv: TestbenchAppEnv;

@@ -1,3 +1,4 @@
+import { useT } from "@pcr/ui";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
@@ -11,7 +12,6 @@ import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import type { AudioSegmentItemDto } from "@/lib/api/run.ts";
 import { formatCerPercent, summarizeAsrDiffHunks } from "@/lib/testbench-helpers.ts";
 import type { AsrBackcheckReportDto, AsrDiffHunkDto } from "@/lib/testbench-types.ts";
-import { useT } from "@pcr/ui";
 
 interface AsrDiffViewProps {
   readonly result: AsrBackcheckReportDto;

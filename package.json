@@ -11,11 +11,13 @@
     "dev": "turbo run dev",
     "boundaries": "turbo boundaries",
     "lint": "turbo run lint",
+    "lint:staged": "biome check --staged --md-formatter-enabled=false --yaml-formatter-enabled=false --no-errors-on-unmatched",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:int": "turbo run test:int",
     "build": "turbo run build",
     "contracts:gen": "pnpm --filter @pcr/contracts run generate",
+    "contracts:watch": "pnpm --filter @pcr/contracts run watch",
     "contracts:check": "pnpm --filter @pcr/contracts run check",
     "testbench": "pnpm --filter @pcr/testbench-runner",
     "verify": "turbo boundaries && turbo run //#contracts:check lint typecheck test build"

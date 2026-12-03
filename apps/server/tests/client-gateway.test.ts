@@ -9,8 +9,8 @@ import {
   validateProductionStartupConfig,
 } from "../src/entry/bff.ts";
 import {
-  LocalDevTtsSynthesizer,
   createLocalDevGatewayAssembly,
+  LocalDevTtsSynthesizer,
 } from "../src/modules/client-gateway/index.ts";
 
 function parseSseEventsForTest(rawSse: string): StreamEvent[] {

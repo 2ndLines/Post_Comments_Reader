@@ -1,7 +1,3 @@
-import { type AdminTranslator, getAdminRoleLabel, getRegionLabel } from "@/i18n/labels.ts";
-import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
-import { DASHBOARD_ZH_CN } from "@/i18n/zh-CN/dashboard.ts";
-import { isFinancialVisible } from "@/lib/sample-admin-state.ts";
 import type { AdminComputeCostReport, AdminRole, RegionCode } from "@pcr/contracts";
 import {
   Badge,
@@ -13,6 +9,10 @@ import {
   UsageBreakdown,
   useT,
 } from "@pcr/ui";
+import { type AdminTranslator, getAdminRoleLabel, getRegionLabel } from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { DASHBOARD_ZH_CN } from "@/i18n/zh-CN/dashboard.ts";
+import { isFinancialVisible } from "@/lib/sample-admin-state.ts";
 
 export interface DashboardViewProps {
   readonly activeRole: AdminRole;

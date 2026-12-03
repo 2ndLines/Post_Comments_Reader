@@ -1,3 +1,4 @@
+import { useT } from "@pcr/ui";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import type {
@@ -9,7 +10,6 @@ import type {
   TierCode,
 } from "@/lib/api/run.ts";
 import type { EvidenceLevel, RegionCode } from "@/lib/testbench-types.ts";
-import { useT } from "@pcr/ui";
 
 export interface OverridePickerProps {
   readonly value: RunOverrideConfig;

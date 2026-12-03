@@ -15,7 +15,7 @@ import {
 } from "@pcr/contracts";
 import { fromContractCanonicalUnit } from "@pcr/server/editorial";
 import { scrubSecrets } from "@pcr/server/llm-substrate";
-import { type TestbenchPipelinePort, createTestbenchPipelinePort } from "@pcr/server/ops-ports";
+import { createTestbenchPipelinePort, type TestbenchPipelinePort } from "@pcr/server/ops-ports";
 import {
   type ConvergedPipelineResult,
   type LocalPromptOverride,
@@ -28,22 +28,22 @@ import { load as parseYaml } from "js-yaml";
 import { z } from "zod";
 import type { AsrTranscriberPort } from "../analyzers/asr-backcheck.ts";
 import { resolveDefaultEvalsDir } from "../analyzers/promptfoo-bridge.ts";
-import { type TestbenchEnvPolicy, assertStagingPolicyAllows } from "../env-policy.ts";
+import { assertStagingPolicyAllows, type TestbenchEnvPolicy } from "../env-policy.ts";
 import type { LocalArtifactStore } from "../store/artifacts.ts";
 import type { TestbenchStorePorts } from "../store/ports.ts";
 import {
-  type InspectAudioSummary,
-  type InspectTimelineSummary,
-  type ScriptTableRow,
-  type TransitionProvenanceRow,
-  type TranslationCheckRow,
-  type VoiceAdjacencyRow,
   analyzeInspectAudio,
   buildInspectTimeline,
   buildScriptTable,
   buildTransitionProvenance,
   buildTranslationChecks,
   buildVoiceAdjacencyReport,
+  type InspectAudioSummary,
+  type InspectTimelineSummary,
+  type ScriptTableRow,
+  type TransitionProvenanceRow,
+  type TranslationCheckRow,
+  type VoiceAdjacencyRow,
 } from "./inspect-analysis.ts";
 
 export const DEFAULT_B_RUN_MICROS = 1_000_000;
@@ -439,10 +439,7 @@ function findFixtureFileById(fixturesDir: string, fixtureId: string): string | n
   return null;
 }
 
-function resolveFixtureUnits(params: {
-  readonly fixtureId: string;
-  readonly evalsDir: string;
-}): {
+function resolveFixtureUnits(params: { readonly fixtureId: string; readonly evalsDir: string }): {
   readonly postId: string;
   readonly category: string;
   readonly units: z.infer<typeof CanonicalUnitSchema>[];

@@ -1,16 +1,16 @@
 import crypto from "node:crypto";
 import { CLIENT_ROUTE_BY_ID, type RegionCode, RegionCodeSchema } from "@pcr/contracts";
 import {
-  type ProductionOrchestrationPort,
   createProductionOrchestrationPort,
+  type ProductionOrchestrationPort,
 } from "../../ops-ports.ts";
 import { ConvergedPipelineEngine } from "../../pipeline.ts";
 import { loadRegionConfigSet } from "../../platform/config/config-loader.ts";
 import { InMemoryServerDatabase } from "../../platform/db/in-memory-db.ts";
 import {
+  computeAccountScopeHash,
   EnvelopeEncryptionService,
   LocalAesMasterKeyWrapper,
-  computeAccountScopeHash,
 } from "../../platform/kms/envelope-kms.ts";
 import { InMemoryRedisAdapter } from "../../platform/redis/client.ts";
 import { SingleFlightCoordinator } from "../../platform/redis/single-flight.ts";
@@ -40,10 +40,10 @@ import type { ClientGatewayRouteDeps } from "./routes.ts";
 import {
   type AppleIdentityVerifierPort,
   DEFAULT_SESSION_TTL_HOURS,
-  SessionAuthService,
   resolveAccountScopePepper,
   resolveEmailHashPepper,
   resolvePositiveIntEnv,
+  SessionAuthService,
 } from "./session-auth.ts";
 import { SubscriptionSyncService } from "./subscription-sync-service.ts";
 import { isProductionEnv } from "./types.ts";

@@ -1,2 +1,2 @@
 export { cleanCanonicalText } from "./clean.ts";
-export { type UnitHashV2Input, computeUnitHashV2 } from "./hash.ts";
+export { computeUnitHashV2, type UnitHashV2Input } from "./hash.ts";

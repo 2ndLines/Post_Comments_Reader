@@ -21,7 +21,6 @@ import {
 } from "../gates/report-format.ts";
 import type { V13GateSuiteReport } from "../gates/types.ts";
 import {
-  type TestbenchRouteDeps,
   assertNoClientCallerSource,
   assertNoClientSigningKeys,
   collectGateKnownSecrets,
@@ -29,6 +28,7 @@ import {
   mapRunnerError,
   parseJsonBody,
   sendErrorJson,
+  type TestbenchRouteDeps,
 } from "./shared.ts";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;

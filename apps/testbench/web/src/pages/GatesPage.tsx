@@ -1,3 +1,5 @@
+import { useT } from "@pcr/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { GatesReportView } from "@/components/GatesReportView.tsx";
 import { GatesTrendPanel } from "@/components/ops/GatesTrendPanel.tsx";
 import { OpsNoticeBanner } from "@/components/ops/OpsNoticeBanner.tsx";
@@ -5,16 +7,14 @@ import { OpsPageHeader } from "@/components/ops/OpsPageHeader.tsx";
 import { mapOpsErrorToZh } from "@/components/ops/ops-formatters.ts";
 import { GATES_ZH_CN } from "@/i18n/zh-CN/gates.ts";
 import {
-  type GatesDashboardResponse,
   fetchGatesDashboard,
+  type GatesDashboardResponse,
   queryGateStatus,
   runGatesSuite,
 } from "@/lib/api/ops.ts";
 import { SAMPLE_GATES_REPORT } from "@/lib/sample-data.ts";
 import type { GateSuiteName, GatesReportDto } from "@/lib/testbench-types.ts";
 import { useOpsSession } from "@/lib/use-ops-session.ts";
-import { useT } from "@pcr/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 
 export interface GatesPageProps {
   readonly report?: GatesReportDto;

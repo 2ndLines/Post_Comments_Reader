@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import type { ClientAuthOutcome, RegionCode, TierCode } from "@pcr/contracts";
-import { type SessionAuthService, normalizeAndValidateEmail } from "./session-auth.ts";
+import { normalizeAndValidateEmail, type SessionAuthService } from "./session-auth.ts";
 import { ClientGatewayError, isProductionEnv } from "./types.ts";
 
 export interface DebugPasswordAccountRecord {

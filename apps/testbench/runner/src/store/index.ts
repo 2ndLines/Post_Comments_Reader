@@ -7,21 +7,21 @@ import type { TestbenchStorePorts } from "./ports.ts";
 export {
   ArtifactStorageError,
   type ArtifactStorageErrorCode,
+  createLocalArtifactStore,
   type LocalArtifactStore,
   type LocalArtifactStoreOptions,
   type PutArtifactObjectResult,
+  resolveArtifactContentType,
   type SignedArtifactDownloadToken,
   type SignedArtifactDownloadUrl,
   type VerifyArtifactTokenResult,
-  createLocalArtifactStore,
-  resolveArtifactContentType,
 } from "./artifacts.ts";
-export { type InMemoryStoreOptions, createInMemoryTestbenchStore } from "./memory.ts";
+export { createInMemoryTestbenchStore, type InMemoryStoreOptions } from "./memory.ts";
 export {
+  createPgTestbenchStore,
   type PgTestbenchStore,
   type PgTestbenchStoreOptions,
   type TestbenchPgDb,
-  createPgTestbenchStore,
 } from "./pg.ts";
 export type {
   AttestationRepository,
@@ -51,19 +51,19 @@ export type {
 export {
   GATE_AUDIT_RETENTION_DAYS,
   GATE_AUDIT_RETENTION_MS,
+  purgeExpiredReproFixtures,
   RECORDING_MAX_RETENTION_DAYS,
   RECORDING_MAX_RETENTION_MS,
   REPRO_MAX_RETENTION_DAYS,
   REPRO_MAX_RETENTION_MS,
-  RUN_RETENTION_DAYS,
-  RUN_RETENTION_MS,
   type RetentionCleanupOptions,
   type RetentionSchedulerHandle,
   type RetentionSchedulerOptions,
-  type TestbenchRetentionJobReport,
-  purgeExpiredReproFixtures,
+  RUN_RETENTION_DAYS,
+  RUN_RETENTION_MS,
   runRetentionCleanup,
   startRetentionCleanupScheduler,
+  type TestbenchRetentionJobReport,
 } from "./retention.ts";
 export { testbenchPgSchema, testbenchSchema } from "./schema.ts";
 

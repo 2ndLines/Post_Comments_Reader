@@ -11,10 +11,10 @@ import { registerOpsRoutes } from "./ops.ts";
 import { registerRunsRoutes } from "./runs.ts";
 import { registerSamplesRoutes } from "./samples.ts";
 import {
-  type TestbenchRouteDeps,
   mapRunnerError,
   registerDomainRoutes,
   sendErrorJson,
+  type TestbenchRouteDeps,
 } from "./shared.ts";
 import { registerSuitesRoutes } from "./suites.ts";
 import { registerVendorsRoutes } from "./vendors.ts";

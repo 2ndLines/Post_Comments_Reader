@@ -1,4 +1,3 @@
-import { ADMIN_ZH_CN_MESSAGES, type AdminMessageKey } from "@/i18n/zh-CN/index.ts";
 import type {
   AdminRole,
   CallerSource,
@@ -11,7 +10,8 @@ import type {
   TargetLanguageCode,
   TierCode,
 } from "@pcr/contracts";
-import { ADMIN_ROLE_LABELS, REGION_LABELS, formatTranslationTemplate } from "@pcr/ui";
+import { ADMIN_ROLE_LABELS, formatTranslationTemplate, REGION_LABELS } from "@pcr/ui";
+import { ADMIN_ZH_CN_MESSAGES, type AdminMessageKey } from "@/i18n/zh-CN/index.ts";
 
 export type AdminTranslator = (
   key: AdminMessageKey,

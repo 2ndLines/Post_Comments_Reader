@@ -12,23 +12,23 @@ import {
   TargetLanguageCodeSchema,
 } from "@pcr/contracts";
 import {
+  buildIsolatedPromptEnvelope,
   DeterministicRegionalModerator,
   DeterministicSemanticEquivalenceVerifier,
   type EditorialUnit,
-  OnlineStreamingSanityGuard,
-  buildIsolatedPromptEnvelope,
   fromContractCanonicalUnit,
+  OnlineStreamingSanityGuard,
 } from "@pcr/server/editorial";
-import { type TestbenchPipelinePort, createTestbenchPipelinePort } from "@pcr/server/ops-ports";
+import { createTestbenchPipelinePort, type TestbenchPipelinePort } from "@pcr/server/ops-ports";
 import { load as parseYaml } from "js-yaml";
 import { z } from "zod";
 import {
   type EvidenceLevel,
   EvidenceLevelSchema,
   type GateCheckResult,
+  issueGateAttestation,
   type MustFailCanaryResult,
   type SuiteRunResult,
-  issueGateAttestation,
 } from "../attestation-signer.ts";
 import {
   type BudgetBreachKind,

@@ -1,5 +1,7 @@
-import type { AdminRole, EvidenceMode, RegionCode } from "@pcr/contracts";
 import type {
+  AdminRole,
+  EvidenceMode,
+  RegionCode,
   TestbenchEnvMode,
   TestbenchGateId,
   TestbenchRole,

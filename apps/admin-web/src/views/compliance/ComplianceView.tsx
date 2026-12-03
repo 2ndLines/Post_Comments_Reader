@@ -1,13 +1,3 @@
-import {
-  type AdminTranslator,
-  getAdminRoleLabel,
-  getComplianceCategoryLabel,
-  getComplianceDecisionLabel,
-  getRegionLabel,
-} from "@/i18n/labels.ts";
-import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
-import { COMPLIANCE_ZH_CN } from "@/i18n/zh-CN/compliance.ts";
-import type { ComplianceModerationRecord } from "@/lib/sample-admin-state.ts";
 import type { AdminRole, RegionCode } from "@pcr/contracts";
 import {
   Badge,
@@ -23,6 +13,16 @@ import {
 import type { ColumnDef } from "@tanstack/react-table";
 import { ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
+import {
+  type AdminTranslator,
+  getAdminRoleLabel,
+  getComplianceCategoryLabel,
+  getComplianceDecisionLabel,
+  getRegionLabel,
+} from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { COMPLIANCE_ZH_CN } from "@/i18n/zh-CN/compliance.ts";
+import type { ComplianceModerationRecord } from "@/lib/sample-admin-state.ts";
 
 export interface ComplianceViewProps {
   readonly activeRole: AdminRole;

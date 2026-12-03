@@ -29,15 +29,16 @@ import {
   AdminDbPrivilegeError,
   AdminLimitedDbGuard,
   type AlertChannelPort,
+  assertAllAdminRoutesRegistered,
+  computeAuditSubjectRef,
   DuplicateAdminPermissionRuleError,
   InMemoryAlertChannel,
   RecoveryCodeService,
   UnregisteredAdminRouteError,
-  assertAllAdminRoutesRegistered,
-  computeAuditSubjectRef,
 } from "../../src/modules/admin/index.ts";
 import { AccountErasureService } from "../../src/modules/erasure/index.ts";
 import {
+  computeAccountScopeHash,
   DualDomainCacheRepository,
   EnvelopeEncryptionService,
   InMemoryObjectStorage,
@@ -45,7 +46,6 @@ import {
   InMemoryServerDatabase,
   LocalAesMasterKeyWrapper,
   SingleFlightCoordinator,
-  computeAccountScopeHash,
 } from "../../src/platform/index.ts";
 
 const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");

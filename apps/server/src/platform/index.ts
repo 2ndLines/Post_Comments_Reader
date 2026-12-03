@@ -1,8 +1,8 @@
 export {
   type AllVersionedConfigs,
   type AssembleRegionBundleInput,
-  type LoadedRegionConfigSet,
   assembleRegionConfigBundle,
+  type LoadedRegionConfigSet,
   loadAllVersionedConfigs,
   loadRegionConfigSet,
   loadYamlConfigFile,
@@ -10,6 +10,7 @@ export {
 } from "./config/config-loader.ts";
 export * from "./db/client.ts";
 export {
+  computeAccountScopeHash,
   DekNotFoundError,
   EnvelopeEncryptionService,
   type EnvelopeEncryptionServiceOptions,
@@ -18,7 +19,6 @@ export {
   LocalAesMasterKeyWrapper,
   type LocalAesMasterKeyWrapperOptions,
   type WrappedDekEnvelope,
-  computeAccountScopeHash,
 } from "./kms/envelope-kms.ts";
 export {
   InMemoryRedisAdapter,

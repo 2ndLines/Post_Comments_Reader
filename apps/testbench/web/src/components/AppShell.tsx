@@ -1,3 +1,11 @@
+import {
+  Badge,
+  LanguageSwitcher,
+  RegionBadge,
+  TESTBENCH_ENV_LABELS,
+  TESTBENCH_ROLE_LABELS,
+  useT,
+} from "@pcr/ui";
 import { EvidenceBadge } from "@/components/EvidenceBadge.tsx";
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { buildHashHref } from "@/lib/router.ts";
@@ -8,14 +16,6 @@ import type {
   TestbenchPageId,
   TestbenchRole,
 } from "@/lib/testbench-types.ts";
-import {
-  Badge,
-  LanguageSwitcher,
-  RegionBadge,
-  TESTBENCH_ENV_LABELS,
-  TESTBENCH_ROLE_LABELS,
-  useT,
-} from "@pcr/ui";
 
 export interface NavGroupItem {
   readonly id: TestbenchPageId;

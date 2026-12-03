@@ -1,5 +1,5 @@
-import { type CurrencyCode, OpsApiError } from "@/lib/api/ops.ts";
 import { formatMicroCurrency, scrubSecretStrings } from "@pcr/ui";
+import { type CurrencyCode, OpsApiError } from "@/lib/api/ops.ts";
 
 const CURRENCY_ZH_LABELS: Readonly<Record<CurrencyCode, string>> = {
   CNY: "人民币",

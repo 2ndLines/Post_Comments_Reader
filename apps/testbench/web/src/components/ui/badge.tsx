@@ -1,1 +1,1 @@
-export { Badge, badgeVariants, type BadgeProps, type BadgeVariant } from "@pcr/ui";
+export { Badge, type BadgeProps, type BadgeVariant, badgeVariants } from "@pcr/ui";

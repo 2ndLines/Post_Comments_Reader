@@ -25,10 +25,11 @@ import {
   type GuardAuditMetrics,
   type LanguageRoutingDecision,
   type LocalPromptOverride,
+  loadEditorialRuntimeParams,
   type ModerationVerdict,
   type PostAbortedEvent,
-  type RegionCode,
   type RegionalModerationPort,
+  type RegionCode,
   type SameLangSelectionItem,
   SameLangSelectionResponseSchema,
   type SemanticEquivalenceVerifierPort,
@@ -36,7 +37,6 @@ import {
   type VerbatimTranslatorPort,
   type VerifiedScriptPlan,
   type VerifiedScriptUnit,
-  loadEditorialRuntimeParams,
 } from "./types.ts";
 
 const OFFLINE_LITERAL_PHRASES: readonly (readonly [string, string])[] = [

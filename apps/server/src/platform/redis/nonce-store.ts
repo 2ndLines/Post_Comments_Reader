@@ -1,4 +1,4 @@
-import { type RedisClientPort, normalizePositiveIntMs } from "./client.ts";
+import { normalizePositiveIntMs, type RedisClientPort } from "./client.ts";
 
 export class ReplayNonceRejectedError extends Error {
   readonly statusCode = 401;

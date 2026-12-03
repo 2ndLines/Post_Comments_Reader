@@ -1,3 +1,4 @@
+import { type ResourceTableProps, scrubSecretStrings } from "@pcr/ui";
 import type {
   EvidenceLevel,
   GateSuiteName,
@@ -5,7 +6,6 @@ import type {
   RegionCode,
   TestbenchRole,
 } from "@/lib/testbench-types.ts";
-import { type ResourceTableProps, scrubSecretStrings } from "@pcr/ui";
 
 export type OpsTableColumns<TData> = ResourceTableProps<TData>["columns"];
 

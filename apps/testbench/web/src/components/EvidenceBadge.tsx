@@ -1,7 +1,7 @@
+import { FlaskConical, History, Radio, Smartphone } from "lucide-react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { getEvidenceBadgeMeta } from "@/lib/testbench-helpers.ts";
 import type { EvidenceLevel } from "@/lib/testbench-types.ts";
-import { FlaskConical, History, Radio, Smartphone } from "lucide-react";
 
 interface EvidenceBadgeProps {
   readonly level: EvidenceLevel;

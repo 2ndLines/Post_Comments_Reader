@@ -67,9 +67,9 @@ import { generateIosDeclaredErrorsSwift } from "./ios-declared-errors.ts";
 import { generateIosOpenApiDocument } from "./ios-openapi.ts";
 import { generateContractJsonSchemas } from "./json-schema.ts";
 import {
-  ALL_CONTRACT_ROUTES,
   AccountErasureResponseSchema,
   AccountMeResponseSchema,
+  ALL_CONTRACT_ROUTES,
   type ApiRouteSpec,
   AppleIapWebhookRequestSchema,
   AppleIapWebhookResponseSchema,

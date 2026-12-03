@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  createSharedVitestConfig,
   DEFAULT_HOOK_TIMEOUT_MS,
   DEFAULT_TEST_TIMEOUT_MS,
-  createSharedVitestConfig,
   sharedVitestConfig,
 } from "../vitest.shared";
 

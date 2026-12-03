@@ -6,10 +6,10 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import type { RegionCode } from "@pcr/contracts";
 import {
-  type TtsSynthesisUnitInput,
   isWavBytes,
   normalizeStreamingWavHeader,
   prepareTtsSynthesisInput,
+  type TtsSynthesisUnitInput,
 } from "./sanitizer.ts";
 import { buildPostLimiterFilterGraph, buildWatermarkSpec } from "./watermark.ts";
 

@@ -1,7 +1,7 @@
 import {
+  normalizePositiveIntMs,
   type RedisClientPort,
   type TokenBucketEvalResult,
-  normalizePositiveIntMs,
 } from "./client.ts";
 
 const MS_PER_DAY = 86_400_000;

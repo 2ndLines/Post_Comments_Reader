@@ -9,7 +9,7 @@
     "./styles/base.css": "./src/styles/base.css"
   },
   "scripts": {
-    "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts",
+    "lint": "biome check src tests vitest.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

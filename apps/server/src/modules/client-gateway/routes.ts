@@ -27,8 +27,8 @@ import type { SessionAuthService } from "./session-auth.ts";
 import { assertStorefrontMatchesRegion } from "./storefront-region-guard.ts";
 import type { SubscriptionSyncService } from "./subscription-sync-service.ts";
 import {
-  type AuthVerifier,
   type AuthenticatedClient,
+  type AuthVerifier,
   ClientGatewayError,
   type ClientGatewayHttpStatus,
   isProductionEnv,

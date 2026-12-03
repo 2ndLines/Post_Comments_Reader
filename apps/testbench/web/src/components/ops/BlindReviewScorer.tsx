@@ -1,6 +1,6 @@
-import type { ReviewScoreRecord, ReviewTaskRecord } from "@/lib/api/ops.ts";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@pcr/ui";
 import { useState } from "react";
+import type { ReviewScoreRecord, ReviewTaskRecord } from "@/lib/api/ops.ts";
 
 export interface BlindReviewScorerProps {
   readonly task: ReviewTaskRecord;

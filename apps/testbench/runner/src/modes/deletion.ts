@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { type RegionCode, RegionCodeSchema } from "@pcr/contracts";
 import {
   AccountErasureService,
+  computeAccountScopeHash,
   DualDomainCacheRepository,
   EnvelopeEncryptionService,
   InMemoryObjectStorage,
@@ -10,7 +11,6 @@ import {
   LocalAesMasterKeyWrapper,
   SessionAuthError,
   SingleFlightCoordinator,
-  computeAccountScopeHash,
   verifyActiveSession,
 } from "@pcr/server";
 import { z } from "zod";

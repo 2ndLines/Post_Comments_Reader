@@ -10,9 +10,9 @@ import type {
 import {
   type BillingChannel,
   type CallBillingCalculation,
-  type RawUsageMetrics,
   calculateCallBilling,
   estimateTtsBilledTokens,
+  type RawUsageMetrics,
 } from "./rate-calculator.ts";
 
 export class QuotaBalanceNotFoundError extends Error {

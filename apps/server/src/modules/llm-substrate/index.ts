@@ -14,10 +14,10 @@ export {
   type CircuitState,
   DEFAULT_CB_COOL_MS,
   DEFAULT_CB_FAIL_THRESHOLD,
-  LlmCircuitBreaker,
-  type PipelineCallerSource,
   isProductionCallerSource,
   isWorkbenchCallerSource,
+  LlmCircuitBreaker,
+  type PipelineCallerSource,
 } from "./circuit-breaker.ts";
 export { LlmSubstrate, type LlmSubstrateOptions } from "./gateway.ts";
 export {

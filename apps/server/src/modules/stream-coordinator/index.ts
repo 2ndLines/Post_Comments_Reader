@@ -1,4 +1,5 @@
 export {
+  fromRuntimeConfigWindowOptions,
   type PlannedStreamUtterance,
   QuotaExhaustedPrecheckError,
   RevisionConflictError,
@@ -11,5 +12,4 @@ export {
   type UtteranceSynthesizeInput,
   type UtteranceSynthesizeOutput,
   type UtteranceSynthesizerPort,
-  fromRuntimeConfigWindowOptions,
 } from "./window-session.ts";

@@ -1,24 +1,3 @@
-import { OpsNoticeBanner } from "@/components/ops/OpsNoticeBanner.tsx";
-import { OpsPageHeader } from "@/components/ops/OpsPageHeader.tsx";
-import {
-  CLIENT_REQUIRED_GATES,
-  parseClientResultsInput,
-} from "@/components/ops/client-results-parser.ts";
-import {
-  formatCountdownZh,
-  formatEpochMsZh,
-  mapOpsErrorToZh,
-} from "@/components/ops/ops-formatters.ts";
-import { CLIENT_RESULTS_ZH_CN } from "@/i18n/zh-CN/client-results.ts";
-import {
-  type ClientResultSource,
-  type ClientResultsRecord,
-  type OpsTableColumns,
-  type TestbenchGateId,
-  importClientResults,
-  listClientResults,
-} from "@/lib/api/ops.ts";
-import { useOpsSession } from "@/lib/use-ops-session.ts";
 import {
   Badge,
   Button,
@@ -32,6 +11,27 @@ import {
   useT,
 } from "@pcr/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  CLIENT_REQUIRED_GATES,
+  parseClientResultsInput,
+} from "@/components/ops/client-results-parser.ts";
+import { OpsNoticeBanner } from "@/components/ops/OpsNoticeBanner.tsx";
+import { OpsPageHeader } from "@/components/ops/OpsPageHeader.tsx";
+import {
+  formatCountdownZh,
+  formatEpochMsZh,
+  mapOpsErrorToZh,
+} from "@/components/ops/ops-formatters.ts";
+import { CLIENT_RESULTS_ZH_CN } from "@/i18n/zh-CN/client-results.ts";
+import {
+  type ClientResultSource,
+  type ClientResultsRecord,
+  importClientResults,
+  listClientResults,
+  type OpsTableColumns,
+  type TestbenchGateId,
+} from "@/lib/api/ops.ts";
+import { useOpsSession } from "@/lib/use-ops-session.ts";
 
 const SAMPLE_JSON_PAYLOAD = JSON.stringify(
   CLIENT_REQUIRED_GATES.map((gateId) => ({

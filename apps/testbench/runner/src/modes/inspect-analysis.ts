@@ -11,10 +11,10 @@ import {
   runPerSegmentAsrBackcheck,
 } from "../analyzers/asr-backcheck.ts";
 import {
+  analyzeWavLoudness,
   BS1770_DEFAULT_TARGET_LUFS,
   BS1770_DEFAULT_TOLERANCE_LUFS,
   BS1770_MAX_TRUE_PEAK_DBTP,
-  analyzeWavLoudness,
 } from "../analyzers/bs1770.ts";
 import { detectAdjacentVoiceSlotCollisions } from "../analyzers/promptfoo-bridge.ts";
 import {

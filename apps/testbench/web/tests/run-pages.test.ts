@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
 import { render } from "@testing-library/react";
-import { type ReactElement, createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, TestbenchRootProvider } from "../src/App.tsx";
 import { AudioSegmentStrip } from "../src/components/AudioSegmentStrip.tsx";
@@ -19,12 +19,12 @@ import { VoiceAdjacencyStrip } from "../src/components/VoiceAdjacencyStrip.tsx";
 import { VoiceCalibrationView } from "../src/components/VoiceCalibrationView.tsx";
 import { ALL_TESTBENCH_ZH_CN_DICTIONARIES } from "../src/i18n/zh-CN/index.ts";
 import {
-  type CreateSingleRunInput,
-  type RunOverrideConfig,
   buildSingleRunRequestBody,
+  type CreateSingleRunInput,
   createSingleRun,
   getRunDetail,
   normalizeRunDetailResponse,
+  type RunOverrideConfig,
 } from "../src/lib/api/run.ts";
 import {
   SAMPLE_CALIBRATION_REPORT,
@@ -44,7 +44,7 @@ import { ComparePage } from "../src/pages/ComparePage.tsx";
 import { FixturesPage } from "../src/pages/FixturesPage.tsx";
 import { RunDetailPage } from "../src/pages/RunDetailPage.tsx";
 import { RunHistoryPage } from "../src/pages/RunHistoryPage.tsx";
-import { SingleRunPage, resolveSyncedFixtureId } from "../src/pages/SingleRunPage.tsx";
+import { resolveSyncedFixtureId, SingleRunPage } from "../src/pages/SingleRunPage.tsx";
 
 describe("Testbench Run Web helpers & boundary guards", () => {
   it("computes deterministic length-prefixed SHA-256 hashes matching canonical-spec", async () => {

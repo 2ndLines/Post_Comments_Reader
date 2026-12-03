@@ -1,3 +1,4 @@
+import { REGION_LABELS, useT } from "@pcr/ui";
 import { Badge, type BadgeVariant } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
@@ -10,17 +11,16 @@ import {
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import type { TimelineVendorSpanDto } from "@/lib/api/run.ts";
 import {
-  TTFA_TARGET_MARKERS_MS,
-  type TimelineBarItem,
   computeTimelineBars,
   formatMicrosAsUsdZh,
+  type TimelineBarItem,
+  TTFA_TARGET_MARKERS_MS,
 } from "@/lib/testbench-helpers.ts";
 import type {
   InspectRunReportDto,
   PipelineStage,
   StageTraceStatus,
 } from "@/lib/testbench-types.ts";
-import { REGION_LABELS, useT } from "@pcr/ui";
 
 interface JobTimelineProps {
   readonly report: InspectRunReportDto;

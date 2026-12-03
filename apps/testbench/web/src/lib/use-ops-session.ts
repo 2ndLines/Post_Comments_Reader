@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type {
   EvidenceLevel,
   RegionCode,
@@ -5,7 +6,6 @@ import type {
   TestbenchAppEnv,
   TestbenchRole,
 } from "@/lib/testbench-types.ts";
-import { useEffect, useState } from "react";
 
 export interface OpsSessionState {
   readonly regionCode: RegionCode;

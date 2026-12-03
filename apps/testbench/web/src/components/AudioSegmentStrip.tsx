@@ -1,3 +1,5 @@
+import { useT } from "@pcr/ui";
+import { useEffect, useRef, useState } from "react";
 import { LoudnessBadge } from "@/components/LoudnessBadge.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -16,8 +18,6 @@ import {
   fetchAudioBlobUrl,
 } from "@/lib/api/run.ts";
 import { computeWaveformBarsFromBytes, formatCerPercent } from "@/lib/testbench-helpers.ts";
-import { useT } from "@pcr/ui";
-import { useEffect, useRef, useState } from "react";
 
 export interface AudioSegmentStripProps {
   readonly segments: readonly AudioSegmentItemDto[];

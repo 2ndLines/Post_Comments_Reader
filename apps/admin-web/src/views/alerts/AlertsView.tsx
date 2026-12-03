@@ -1,7 +1,3 @@
-import { type AdminTranslator, getChannelStatusLabel, getSeverityLabel } from "@/i18n/labels.ts";
-import { ALERTS_ZH_CN } from "@/i18n/zh-CN/alerts.ts";
-import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
-import type { AdminAlertRecord } from "@/lib/sample-admin-state.ts";
 import type { RegionCode } from "@pcr/contracts";
 import {
   Badge,
@@ -15,6 +11,10 @@ import {
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo } from "react";
+import { type AdminTranslator, getChannelStatusLabel, getSeverityLabel } from "@/i18n/labels.ts";
+import { ALERTS_ZH_CN } from "@/i18n/zh-CN/alerts.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import type { AdminAlertRecord } from "@/lib/sample-admin-state.ts";
 
 export interface AlertsViewProps {
   readonly regionCode: RegionCode;

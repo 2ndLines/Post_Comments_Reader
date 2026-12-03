@@ -1,7 +1,7 @@
+import { useT } from "@pcr/ui";
 import { Badge } from "@/components/ui/badge.tsx";
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { evaluateLoudnessThresholds } from "@/lib/testbench-helpers.ts";
-import { useT } from "@pcr/ui";
 
 export interface LoudnessBadgeProps {
   readonly lufs: number;

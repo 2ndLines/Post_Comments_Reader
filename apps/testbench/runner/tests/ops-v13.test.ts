@@ -4,11 +4,11 @@ import { fileURLToPath } from "node:url";
 import { WAIVABLE_GATE_IDS } from "@pcr/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  TESTBENCH_AUDIT_RETENTION_DAYS,
   createHmacStagingAuthenticator,
   createSignedStagingToken,
   registerStoreAuthenticator,
   scrubAuditRecord,
+  TESTBENCH_AUDIT_RETENTION_DAYS,
 } from "../src/auth/index.ts";
 import { BudgetExceededError, BudgetGuard } from "../src/budget-guard.ts";
 import { createTestbenchRunnerApp } from "../src/main.ts";

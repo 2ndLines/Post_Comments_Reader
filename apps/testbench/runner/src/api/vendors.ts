@@ -10,14 +10,14 @@ import type { Context, Hono } from "hono";
 import { load as parseYaml } from "js-yaml";
 import { z } from "zod";
 import { assertStagingPolicyAllows } from "../env-policy.ts";
-import { VendorProbePolicyError, probeVendorConnectivity } from "../local/vendor-probe.ts";
+import { probeVendorConnectivity, VendorProbePolicyError } from "../local/vendor-probe.ts";
 import {
   resolveDefaultSecretsPath,
   resolveVendorSecretValue,
   summarizeLocalVendorSecrets,
   upsertLocalVendorSecrets,
 } from "../local/vendor-secrets.ts";
-import { type TestbenchRouteDeps, mapRunnerError, parseJsonBody, sendErrorJson } from "./shared.ts";
+import { mapRunnerError, parseJsonBody, sendErrorJson, type TestbenchRouteDeps } from "./shared.ts";
 
 const UpdateVendorSecretsBodySchema = z
   .object({

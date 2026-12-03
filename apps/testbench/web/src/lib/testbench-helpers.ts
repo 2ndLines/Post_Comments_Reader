@@ -1,5 +1,5 @@
-import type { BadgeVariant } from "@/components/ui/badge.tsx";
 import { EVIDENCE_MODE_LABELS } from "@pcr/ui";
+import type { BadgeVariant } from "@/components/ui/badge.tsx";
 import type { TestbenchFixtureSummary } from "./api/run.ts";
 import type {
   AsrDiffHunkDto,

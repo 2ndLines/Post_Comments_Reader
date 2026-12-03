@@ -16,7 +16,7 @@ import {
   runSuiteExecution,
   startSuiteExecutionAsync,
 } from "../modes/suite.ts";
-import { type TestbenchRouteDeps, mapRunnerError, parseJsonBody, sendErrorJson } from "./shared.ts";
+import { mapRunnerError, parseJsonBody, sendErrorJson, type TestbenchRouteDeps } from "./shared.ts";
 
 const SuiteRunBodySchema = z
   .object({

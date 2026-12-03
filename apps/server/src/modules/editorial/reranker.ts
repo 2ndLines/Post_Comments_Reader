@@ -5,8 +5,8 @@ import {
   type DensityTier,
   type EditorialDirectorPrefs,
   type EditorialUnit,
-  type RerankOutcome,
   type RerankerParams,
+  type RerankOutcome,
   type ScoredUnit,
   type SelectionParams,
 } from "./types.ts";

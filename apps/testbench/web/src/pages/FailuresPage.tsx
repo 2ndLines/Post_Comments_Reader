@@ -1,17 +1,3 @@
-import { OpsNoticeBanner } from "@/components/ops/OpsNoticeBanner.tsx";
-import { OpsPageHeader } from "@/components/ops/OpsPageHeader.tsx";
-import { formatCountdownZh, mapOpsErrorToZh } from "@/components/ops/ops-formatters.ts";
-import { FAILURES_ZH_CN } from "@/i18n/zh-CN/failures.ts";
-import {
-  type FailureCategory,
-  type FailureRecord,
-  type OpsTableColumns,
-  claimFailure,
-  closeFailure,
-  listFailures,
-  triageFailure,
-} from "@/lib/api/ops.ts";
-import { useOpsSession } from "@/lib/use-ops-session.ts";
 import {
   Badge,
   Button,
@@ -24,6 +10,20 @@ import {
   useT,
 } from "@pcr/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { OpsNoticeBanner } from "@/components/ops/OpsNoticeBanner.tsx";
+import { OpsPageHeader } from "@/components/ops/OpsPageHeader.tsx";
+import { formatCountdownZh, mapOpsErrorToZh } from "@/components/ops/ops-formatters.ts";
+import { FAILURES_ZH_CN } from "@/i18n/zh-CN/failures.ts";
+import {
+  claimFailure,
+  closeFailure,
+  type FailureCategory,
+  type FailureRecord,
+  listFailures,
+  type OpsTableColumns,
+  triageFailure,
+} from "@/lib/api/ops.ts";
+import { useOpsSession } from "@/lib/use-ops-session.ts";
 
 const FAILURE_CATEGORIES: readonly FailureCategory[] = [
   "product_defect",

@@ -8,7 +8,7 @@
     "./vitest.shared": "./vitest.shared.ts"
   },
   "scripts": {
-    "lint": "biome check --config-path ../../biome.json vitest.shared.ts vitest.config.ts tests",
+    "lint": "biome check vitest.shared.ts vitest.config.ts tests",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

@@ -15,9 +15,9 @@ import { evaluateReleaseGates } from "../src/gates/engine.ts";
 import { loadAllFixturesForRegion, resolveEvalsDir } from "../src/gates/fixture-loader.ts";
 import { parseJunitClientResultsXml } from "../src/gates/freshness.ts";
 import {
-  WaiverForbiddenGateError,
   assertGateWaivable,
   isGateWaivable,
+  WaiverForbiddenGateError,
 } from "../src/gates/waivable.ts";
 import { createTestbenchRunnerApp } from "../src/main.ts";
 import { createInMemoryTestbenchStore } from "../src/store/memory.ts";

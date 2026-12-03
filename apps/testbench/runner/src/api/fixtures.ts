@@ -2,7 +2,7 @@ import { type RegionCode, RegionCodeSchema } from "@pcr/contracts";
 import type { Context, Hono } from "hono";
 import { loadEvalAssets, resolveDefaultEvalsDir } from "../analyzers/promptfoo-bridge.ts";
 import { loadAllFixturesForRegion } from "../gates/fixture-loader.ts";
-import { type TestbenchRouteDeps, sendErrorJson } from "./shared.ts";
+import { sendErrorJson, type TestbenchRouteDeps } from "./shared.ts";
 
 function resolveQueryRegion(c: Context, fallback: RegionCode): RegionCode | null {
   const raw = c.req.query("region_code") ?? c.req.query("region");

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanTsxFilesForAsciiViolations, validateLocaleDictionary } from "@pcr/ui";
 import { render } from "@testing-library/react";
-import { type ReactElement, createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App, TestbenchRootProvider } from "../src/App.tsx";
 import { AsrDiffView } from "../src/components/AsrDiffView.tsx";
@@ -12,7 +12,7 @@ import { GatesReportView } from "../src/components/GatesReportView.tsx";
 import { JobTimeline } from "../src/components/JobTimeline.tsx";
 import { VoiceCalibrationView } from "../src/components/VoiceCalibrationView.tsx";
 import { ALL_TESTBENCH_ZH_CN_DICTIONARIES } from "../src/i18n/zh-CN/index.ts";
-import { TESTBENCH_ROUTE_TABLE, buildHashHref, parseHashRoute } from "../src/lib/router.ts";
+import { buildHashHref, parseHashRoute, TESTBENCH_ROUTE_TABLE } from "../src/lib/router.ts";
 import {
   SAMPLE_ASR_REPORT,
   SAMPLE_CALIBRATION_REPORT,

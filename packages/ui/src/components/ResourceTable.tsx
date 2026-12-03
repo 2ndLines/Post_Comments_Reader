@@ -1,12 +1,12 @@
 import {
   type ColumnDef,
-  type Header,
-  type Row,
-  type SortingState,
   flexRender,
   getCoreRowModel,
   getFilteredRowModel,
   getSortedRowModel,
+  type Header,
+  type Row,
+  type SortingState,
   useReactTable,
 } from "@tanstack/react-table";
 import {

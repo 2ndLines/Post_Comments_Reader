@@ -1,4 +1,3 @@
-import type { OpsSessionState } from "@/lib/use-ops-session.ts";
 import {
   Badge,
   Button,
@@ -11,6 +10,7 @@ import {
   TESTBENCH_ENV_LABELS,
   TESTBENCH_ROLE_LABELS,
 } from "@pcr/ui";
+import type { OpsSessionState } from "@/lib/use-ops-session.ts";
 
 export interface OpsPageHeaderProps {
   readonly title: string;

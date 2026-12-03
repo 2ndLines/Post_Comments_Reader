@@ -1,10 +1,3 @@
-import { formatDurationZh } from "@/components/ops/ops-formatters.ts";
-import type {
-  GatesDashboardTrendPoint,
-  RegionCode,
-  TestbenchGateResultRecord,
-  TestbenchSuiteRunRecord,
-} from "@/lib/api/ops.ts";
 import {
   Badge,
   Card,
@@ -16,6 +9,13 @@ import {
   REGION_LABELS,
   SUITE_LABELS,
 } from "@pcr/ui";
+import { formatDurationZh } from "@/components/ops/ops-formatters.ts";
+import type {
+  GatesDashboardTrendPoint,
+  RegionCode,
+  TestbenchGateResultRecord,
+  TestbenchSuiteRunRecord,
+} from "@/lib/api/ops.ts";
 
 export interface GatesTrendPanelProps {
   readonly enabledRegions: readonly RegionCode[];

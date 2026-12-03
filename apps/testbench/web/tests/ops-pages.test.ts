@@ -39,7 +39,7 @@ import {
   WAIVERS_ZH_CN,
 } from "../src/i18n/zh-CN/index.ts";
 import type { ReviewTaskRecord, TestbenchGateId } from "../src/lib/api/ops.ts";
-import { OpsApiError, cancelSuiteRun, listSuites } from "../src/lib/api/ops.ts";
+import { cancelSuiteRun, listSuites, OpsApiError } from "../src/lib/api/ops.ts";
 import { SAMPLE_GATES_REPORT } from "../src/lib/sample-data.ts";
 import { readOpsSessionSnapshot } from "../src/lib/use-ops-session.ts";
 import { AttestationsPage } from "../src/pages/AttestationsPage.tsx";
@@ -56,7 +56,7 @@ import { ReviewsPage } from "../src/pages/ReviewsPage.tsx";
 import { SamplePacksPage } from "../src/pages/SamplePacksPage.tsx";
 import { SuitesPage } from "../src/pages/SuitesPage.tsx";
 import { ThresholdsPage } from "../src/pages/ThresholdsPage.tsx";
-import { WaiversPage, validateWaivableGateSelection } from "../src/pages/WaiversPage.tsx";
+import { validateWaivableGateSelection, WaiversPage } from "../src/pages/WaiversPage.tsx";
 
 const WEB_SRC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
 

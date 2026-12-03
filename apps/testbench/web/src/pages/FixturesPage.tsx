@@ -1,3 +1,5 @@
+import { DetailDrawer, JsonViewer, ResourceTable, type ResourceTableProps, useT } from "@pcr/ui";
+import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge.tsx";
 import {
   Card,
@@ -11,15 +13,13 @@ import {
   type FixtureCategory,
   type FixtureDetailDto,
   type FixtureSourceKind,
-  type TestbenchFixtureSummary,
   getFixtureDetail,
   listFixtures,
+  type TestbenchFixtureSummary,
 } from "@/lib/api/run.ts";
-import { SAMPLE_FIXTURES, SAMPLE_FIXTURE_DETAILS } from "@/lib/sample-data.ts";
+import { SAMPLE_FIXTURE_DETAILS, SAMPLE_FIXTURES } from "@/lib/sample-data.ts";
 import { filterVisibleFixturesByRegion } from "@/lib/testbench-helpers.ts";
 import type { RegionCode } from "@/lib/testbench-types.ts";
-import { DetailDrawer, JsonViewer, ResourceTable, type ResourceTableProps, useT } from "@pcr/ui";
-import { useEffect, useMemo, useState } from "react";
 
 export interface FixturesPageProps {
   readonly regionCode?: RegionCode;

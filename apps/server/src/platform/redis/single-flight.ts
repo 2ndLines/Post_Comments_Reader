@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { type RedisClientPort, normalizePositiveIntMs } from "./client.ts";
+import { normalizePositiveIntMs, type RedisClientPort } from "./client.ts";
 
 export interface SingleFlightOptions {
   readonly redis: RedisClientPort;

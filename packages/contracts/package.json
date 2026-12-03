@@ -16,10 +16,11 @@
     "pcr-contracts-codegen": "./src/cli.ts"
   },
   "scripts": {
-    "lint": "biome check --config-path ../../biome.json src tests vitest.config.ts",
+    "lint": "biome check src tests vitest.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "generate": "node --no-warnings src/cli.ts --write",
+    "watch": "node --watch-path=src --no-warnings src/cli.ts --write",
     "check": "node --no-warnings src/cli.ts --check"
   },
   "dependencies": {

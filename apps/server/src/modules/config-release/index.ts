@@ -1,4 +1,5 @@
 export {
+  buildConfigReleaseManifestBytes,
   ConfigReleaseError,
   type ConfigReleaseErrorCode,
   type ConfigReleaseHistoryRecord,
@@ -6,10 +7,9 @@ export {
   ConfigReleaseService,
   type ConfigReleaseServiceOptions,
   type ConfigRollbackOutcome,
-  type TrustedEd25519Key,
-  type VerifiedGateAttestationClaims,
-  buildConfigReleaseManifestBytes,
   configReleaseChannelForRegion,
   isUserInCanaryBucket,
   signConfigReleaseManifest,
+  type TrustedEd25519Key,
+  type VerifiedGateAttestationClaims,
 } from "./release-service.ts";

@@ -1,3 +1,5 @@
+import { useT } from "@pcr/ui";
+import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
@@ -10,23 +12,21 @@ import {
 import { VENDORS_ZH_CN } from "@/i18n/zh-CN/vendors.ts";
 import {
   type CurrencyCodeDto,
+  exportVendorPricingYaml,
+  fetchRegionVendors,
   type LlmProtocolDto,
   type LlmVendorItemDto,
   type LocalSecretStatusDto,
+  runLocalVendorProbe,
+  serializeVendorPricingToYaml,
   type TtsBillingModeDto,
   type UnitVendorItemDto,
+  updateLocalVendorSecrets,
   type VendorCapabilityDto,
   type VendorPricingConfigDto,
   type VendorProbeResultDto,
-  exportVendorPricingYaml,
-  fetchRegionVendors,
-  runLocalVendorProbe,
-  serializeVendorPricingToYaml,
-  updateLocalVendorSecrets,
 } from "@/lib/api/vendors.ts";
 import type { RegionCode, TestbenchAppEnv } from "@/lib/testbench-types.ts";
-import { useT } from "@pcr/ui";
-import { useCallback, useEffect, useState } from "react";
 
 export interface VendorsPageProps {
   readonly appEnv: TestbenchAppEnv;

@@ -1,6 +1,3 @@
-import { type AdminTranslator, getDenylistReasonLabel, getRegionLabel } from "@/i18n/labels.ts";
-import { CACHE_DENYLIST_ZH_CN } from "@/i18n/zh-CN/cache-denylist.ts";
-import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import type {
   AdminRole,
   PublicCacheDenylistEntry,
@@ -20,6 +17,9 @@ import {
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
+import { type AdminTranslator, getDenylistReasonLabel, getRegionLabel } from "@/i18n/labels.ts";
+import { CACHE_DENYLIST_ZH_CN } from "@/i18n/zh-CN/cache-denylist.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 
 const DENYLIST_REASONS: readonly PublicCacheDenylistReason[] = [
   "COMPLIANCE_TAKEDOWN",

@@ -1,3 +1,4 @@
+import { useT } from "@pcr/ui";
 import { Badge } from "@/components/ui/badge.tsx";
 import {
   Card,
@@ -9,7 +10,6 @@ import {
 import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { RUN_DETAIL_ZH_CN } from "@/i18n/zh-CN/run-detail.ts";
 import type { ScriptUnitRowDto } from "@/lib/api/run.ts";
-import { useT } from "@pcr/ui";
 
 export interface ScriptTableProps {
   readonly units: readonly ScriptUnitRowDto[];

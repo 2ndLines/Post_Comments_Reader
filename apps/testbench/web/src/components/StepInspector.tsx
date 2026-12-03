@@ -1,3 +1,4 @@
+import { JsonViewer, useT } from "@pcr/ui";
 import { Badge, type BadgeVariant } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import {
@@ -11,7 +12,6 @@ import { COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
 import { RUN_DETAIL_ZH_CN } from "@/i18n/zh-CN/run-detail.ts";
 import type { RunStepDetailDto } from "@/lib/api/run.ts";
 import { formatMicrosAsUsdZh } from "@/lib/testbench-helpers.ts";
-import { JsonViewer, useT } from "@pcr/ui";
 
 export interface StepInspectorProps {
   readonly steps: readonly RunStepDetailDto[];

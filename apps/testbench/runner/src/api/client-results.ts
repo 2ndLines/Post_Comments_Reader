@@ -8,7 +8,7 @@ import {
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import { parseJunitClientResultsXml } from "../gates/freshness.ts";
-import { type TestbenchRouteDeps, parseJsonBody, sendErrorJson } from "./shared.ts";
+import { parseJsonBody, sendErrorJson, type TestbenchRouteDeps } from "./shared.ts";
 
 const CLIENT_FRESH_TTL_HOURS = 168;
 const CLIENT_FRESH_TTL_MS = CLIENT_FRESH_TTL_HOURS * 60 * 60 * 1000;

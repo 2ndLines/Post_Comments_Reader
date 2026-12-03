@@ -1,13 +1,3 @@
-import {
-  type AdminTranslator,
-  getAccountErrorLabel,
-  getAdminRoleLabel,
-  getRegionLabel,
-  getTierLabel,
-} from "@/i18n/labels.ts";
-import { ACCOUNTS_ZH_CN } from "@/i18n/zh-CN/accounts.ts";
-import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
-import { validateSupportLookupInput } from "@/lib/admin-validators.ts";
 import type {
   AdminRole,
   RegionCode,
@@ -29,6 +19,16 @@ import {
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
+import {
+  type AdminTranslator,
+  getAccountErrorLabel,
+  getAdminRoleLabel,
+  getRegionLabel,
+  getTierLabel,
+} from "@/i18n/labels.ts";
+import { ACCOUNTS_ZH_CN } from "@/i18n/zh-CN/accounts.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { validateSupportLookupInput } from "@/lib/admin-validators.ts";
 
 export { validateSupportLookupInput };
 

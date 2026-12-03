@@ -2,12 +2,12 @@
 
 Example requests and responses for `/v3` routes, captured from the real in-process BFF. Server, web and iOS tests use these files instead of hand-written payloads.
 
-| Item | Where |
-| --- | --- |
-| Generator | `apps/server/tests/contract-fixtures/generator.ts` (local dev assembly, fixed clock, tone TTS) |
-| Regenerate | `pnpm --filter @pcr/server fixtures:gen` |
-| Drift check | `pnpm --filter @pcr/server fixtures:check`, and `apps/server/tests/contract-fixtures.test.ts` in the server suite |
-| Schema and semantics check | `packages/contracts/tests/fixtures.test.ts` |
+| Item                       | Where                                                                                                             |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Generator                  | `apps/server/tests/contract-fixtures/generator.ts` (local dev assembly, fixed clock, tone TTS)                    |
+| Regenerate                 | `pnpm --filter @pcr/server fixtures:gen`                                                                          |
+| Drift check                | `pnpm --filter @pcr/server fixtures:check`, and `apps/server/tests/contract-fixtures.test.ts` in the server suite |
+| Schema and semantics check | `packages/contracts/tests/fixtures.test.ts`                                                                       |
 
 ## File format
 

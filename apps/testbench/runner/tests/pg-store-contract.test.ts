@@ -8,18 +8,18 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createTestbenchRunnerApp, startTestbenchRunnerServer } from "../src/main.ts";
 import {
   ArtifactStorageError,
-  GATE_AUDIT_RETENTION_MS,
-  RECORDING_MAX_RETENTION_MS,
-  REPRO_MAX_RETENTION_MS,
-  RUN_RETENTION_MS,
-  TestbenchDatabaseRequiredError,
-  TestbenchEnabledRegionsError,
   createInMemoryTestbenchStore,
   createLocalArtifactStore,
   createPgTestbenchStore,
   createTestbenchStoreFromEnv,
+  GATE_AUDIT_RETENTION_MS,
+  RECORDING_MAX_RETENTION_MS,
+  REPRO_MAX_RETENTION_MS,
+  RUN_RETENTION_MS,
   readEnabledRegionsFromEnv,
   runRetentionCleanup,
+  TestbenchDatabaseRequiredError,
+  TestbenchEnabledRegionsError,
 } from "../src/store/index.ts";
 import type { TestbenchStorePorts } from "../src/store/ports.ts";
 

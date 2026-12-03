@@ -5,13 +5,13 @@ import { type RegionCode, RegionCodeSchema } from "@pcr/contracts";
 import { resolveDefaultConfigDir } from "@pcr/server";
 import { createTestbenchPipelinePort } from "@pcr/server/ops-ports";
 import { Hono } from "hono";
-import { type TestbenchRunnerRuntimeOptions, registerTestbenchRoutes } from "./api/registry.ts";
+import { registerTestbenchRoutes, type TestbenchRunnerRuntimeOptions } from "./api/registry.ts";
 import { resolveTestbenchEnvPolicy } from "./env-policy.ts";
 import { createLocalArtifactStore } from "./store/artifacts.ts";
 import {
-  type TestbenchStoreMode,
   createTestbenchStoreFromEnv,
   readEnabledRegionsFromEnv,
+  type TestbenchStoreMode,
 } from "./store/index.ts";
 import { createInMemoryTestbenchStore } from "./store/memory.ts";
 import type { TestbenchStorePorts } from "./store/ports.ts";

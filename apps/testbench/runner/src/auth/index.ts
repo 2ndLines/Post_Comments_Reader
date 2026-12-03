@@ -1,21 +1,21 @@
 export {
+  isSensitiveAuditKey,
+  type RecordTestbenchAuditInput,
+  recordTestbenchAudit,
+  scrubAuditRecord,
+  scrubAuditText,
+  TESTBENCH_AUDIT_RETENTION_DAYS,
+  TESTBENCH_AUDIT_RETENTION_HOURS,
+} from "./audit.ts";
+export {
   type AuthenticatedTestbenchActor,
-  type TestbenchAuthHeaders,
-  type TestbenchAuthenticator,
-  type TestbenchOperation,
   authorizeTestbenchRequest,
   clearStoreAuthenticator,
   createHmacStagingAuthenticator,
   createSignedStagingToken,
   isRoleAuthorized,
   registerStoreAuthenticator,
+  type TestbenchAuthenticator,
+  type TestbenchAuthHeaders,
+  type TestbenchOperation,
 } from "./rbac.ts";
-export {
-  type RecordTestbenchAuditInput,
-  TESTBENCH_AUDIT_RETENTION_DAYS,
-  TESTBENCH_AUDIT_RETENTION_HOURS,
-  isSensitiveAuditKey,
-  recordTestbenchAudit,
-  scrubAuditRecord,
-  scrubAuditText,
-} from "./audit.ts";

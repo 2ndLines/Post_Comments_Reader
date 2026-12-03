@@ -27,7 +27,6 @@ import {
   evaluateG8,
 } from "./evaluators-core.ts";
 import {
-  type OpsGatesEvalContext,
   checkOpsCanary,
   evaluateG9,
   evaluateG10,
@@ -37,6 +36,7 @@ import {
   evaluateG14,
   evaluateG15,
   evaluateG16,
+  type OpsGatesEvalContext,
 } from "./evaluators-ops.ts";
 import {
   checkFixtureMinimumCounts,

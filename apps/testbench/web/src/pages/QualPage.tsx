@@ -1,15 +1,15 @@
+import { Badge, Card, CardContent, ResourceTable, useT } from "@pcr/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { OpsNoticeBanner } from "@/components/ops/OpsNoticeBanner.tsx";
 import { OpsPageHeader } from "@/components/ops/OpsPageHeader.tsx";
 import { mapOpsErrorToZh } from "@/components/ops/ops-formatters.ts";
 import { QUAL_ZH_CN } from "@/i18n/zh-CN/qual.ts";
 import {
+  listQualEfficiency,
   type OpsTableColumns,
   type QualEfficiencyRecord,
-  listQualEfficiency,
 } from "@/lib/api/ops.ts";
 import { useOpsSession } from "@/lib/use-ops-session.ts";
-import { Badge, Card, CardContent, ResourceTable, useT } from "@pcr/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
 
 const REFERENCE_GAIN_RATIO = 2.5;
 

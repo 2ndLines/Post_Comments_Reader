@@ -19,8 +19,8 @@ export {
   AdminAuditLogger,
   type AdminAuditLoggerOptions,
   type AppendAdminAuditInput,
-  type ListAdminAuditInput,
   computeAuditSubjectRef,
+  type ListAdminAuditInput,
   sanitizeAuditText,
 } from "./audit-logger.ts";
 export {
@@ -42,18 +42,19 @@ export {
   type AdminAuthMode,
   type AdminHttpMethod,
   type AdminRoutePermissionRule,
-  DuplicateAdminPermissionRuleError,
-  type MountedRouteDescriptor,
-  type RouteAccessDecision,
-  UnregisteredAdminRouteError,
   assertAllAdminRoutesRegistered,
   buildPermissionRegistryMap,
   canViewFinancialFields,
+  DuplicateAdminPermissionRuleError,
   evaluateRouteAccess,
   formatAdminRouteKey,
+  type MountedRouteDescriptor,
+  type RouteAccessDecision,
+  UnregisteredAdminRouteError,
 } from "./permissions.ts";
 export {
   type Argon2idCostParams,
+  hashRecoveryCodeArgon2id,
   type IssuedRecoveryCodesResult,
   PRODUCTION_ARGON2ID_PARAMS,
   RECOVERY_CODE_COUNT,
@@ -62,6 +63,5 @@ export {
   RecoveryCodeService,
   type RecoveryCodeServiceOptions,
   type StoredRecoveryCodeRecord,
-  hashRecoveryCodeArgon2id,
   verifyRecoveryCodeArgon2id,
 } from "./recovery-codes.ts";

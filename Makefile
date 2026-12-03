@@ -1,5 +1,5 @@
 SHELL := /bin/zsh
-.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios check-contracts verify-api-routes lint-redlines docs-lint lint test-packages test-server test-admin test-testbench test-int test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify unattended-status unattended-dry-run unattended-once unattended-run task-list task-show task-create task-update task-delete task-merged task-requeue task-validate clean clean-cache
+.PHONY: help status-inventory verify-workspace precheck unlock-referee lock-referee testbench-db testbench-db-migrate testbench-stack testbench-gates lint-packages lint-server lint-admin lint-testbench lint-ios generate-ios contracts-watch check-contracts verify-api-routes lint-redlines docs-lint lint test-packages test-server test-admin test-testbench test-int test-ios test-ios-ui coverage-server coverage-ios test dev-bff dev-admin-api dev-admin-web verify-anti-false-green guardrails harness-verify unattended-status unattended-dry-run unattended-once unattended-run task-list task-show task-create task-update task-delete task-merged task-requeue task-validate clean clean-cache
 
 IOS_SIM_NAME ?= $(shell node scripts/harness/run-gate.mjs --print-ios-sim)
 PCR_SPM_CACHE_DIR ?= $(HOME)/Library/Caches/pcr-spm
@@ -17,6 +17,7 @@ help:
 	@echo "  make testbench-stack         - Start converged BFF + testbench-runner (APP_ENV=local) + testbench-web"
 	@echo "  make testbench-gates         - Run CN & Intl testbench smoke gates"
 	@echo "  make verify-anti-false-green - Enforce @pcr/server coverage floors and mutation/fault-injection canaries"
+	@echo "  make contracts-watch         - Watch packages/contracts/src and regenerate changed artifacts on save"
 	@echo "  make check-contracts         - Validate JSON Schemas, SQL DDL, and OpenAPI structure"
 	@echo "  make guardrails            - Test/architecture guardrails G1-G11 (scripts/verify-test-guardrails.mjs)"
 	@echo "  make lint-redlines           - Scan repository for PRD/SDD architecture & content redline violations"
@@ -41,6 +42,9 @@ help:
 	@echo "  make task-merged ID=<id>     - Move human-merged review card to done/ to unlock dependents"
 	@echo "  make task-requeue ID=<id>    - Move blocked card back to pending/"
 	@echo "  make task-validate           - Validate pending task cards (optional ID=<id>)"
+
+contracts-watch:
+	@pnpm run contracts:watch
 
 check-contracts:
 	@node scripts/lint-redlines.mjs --contracts-only

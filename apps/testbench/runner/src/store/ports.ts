@@ -39,9 +39,10 @@ export interface RetentionCleanupReport {
 export interface RunRepository {
   create(record: TestbenchRunRecord): Promise<TestbenchRunRecord>;
   getById(runId: string): Promise<TestbenchRunRecord | null>;
-  list(filter?: { readonly regionCode?: RegionCode; readonly limit?: number }): Promise<
-    readonly TestbenchRunRecord[]
-  >;
+  list(filter?: {
+    readonly regionCode?: RegionCode;
+    readonly limit?: number;
+  }): Promise<readonly TestbenchRunRecord[]>;
 }
 
 export interface RunStepRepository {
@@ -60,9 +61,10 @@ export interface RunArtifactRepository {
 export interface SuiteRunRepository {
   create(record: TestbenchSuiteRunRecord): Promise<TestbenchSuiteRunRecord>;
   getById(suiteRunId: string): Promise<TestbenchSuiteRunRecord | null>;
-  list(filter?: { readonly regionCode?: RegionCode; readonly limit?: number }): Promise<
-    readonly TestbenchSuiteRunRecord[]
-  >;
+  list(filter?: {
+    readonly regionCode?: RegionCode;
+    readonly limit?: number;
+  }): Promise<readonly TestbenchSuiteRunRecord[]>;
   update(
     suiteRunId: string,
     patch: Partial<TestbenchSuiteRunRecord>,
@@ -83,9 +85,10 @@ export interface VendorCallRepository {
 export interface FailureRepository {
   create(record: FailureRecord): Promise<FailureRecord>;
   getById(failureId: string): Promise<FailureRecord | null>;
-  list(filter?: { readonly regionCode?: RegionCode; readonly gateId?: TestbenchGateId }): Promise<
-    readonly FailureRecord[]
-  >;
+  list(filter?: {
+    readonly regionCode?: RegionCode;
+    readonly gateId?: TestbenchGateId;
+  }): Promise<readonly FailureRecord[]>;
   update(failureId: string, patch: Partial<FailureRecord>): Promise<FailureRecord | null>;
 }
 
@@ -128,9 +131,10 @@ export interface ThresholdRepository {
 
 export interface TbAuditRepository {
   append(entry: TestbenchAuditEntry): Promise<TestbenchAuditEntry>;
-  list(filter?: { readonly regionCode?: RegionCode; readonly limit?: number }): Promise<
-    readonly TestbenchAuditEntry[]
-  >;
+  list(filter?: {
+    readonly regionCode?: RegionCode;
+    readonly limit?: number;
+  }): Promise<readonly TestbenchAuditEntry[]>;
 }
 
 export interface ClientResultsRepository {

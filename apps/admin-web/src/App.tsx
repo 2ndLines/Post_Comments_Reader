@@ -1,44 +1,3 @@
-import {
-  type AdminTranslator,
-  getAdminRoleLabel,
-  getRuntimeFlagLabel,
-  translateAdminMessage,
-} from "@/i18n/labels.ts";
-import { ADMIN_ZH_CN_MESSAGES, type AdminMessageKey } from "@/i18n/zh-CN/index.ts";
-import {
-  type AdminAuditRecordView,
-  INITIAL_ADMIN_SESSION,
-  SAMPLE_ACCOUNTS,
-  SAMPLE_ALERTS,
-  SAMPLE_AUDIT_LOGS,
-  SAMPLE_BASE_EPOCH_MS,
-  SAMPLE_CACHE_DENYLIST,
-  SAMPLE_COMPLIANCE_COMPLAINTS,
-  SAMPLE_COMPLIANCE_INTERCEPTIONS,
-  SAMPLE_COMPUTE_COST_BY_REGION,
-  SAMPLE_CONFIG_RELEASE_BY_REGION,
-  SAMPLE_INCIDENTS,
-  SAMPLE_QUOTA_LEDGER,
-  SAMPLE_RECOMMENDED_FEED,
-  SAMPLE_RUNTIME_FLAGS,
-} from "@/lib/sample-admin-state.ts";
-import { AccountsView } from "@/views/accounts/AccountsView.tsx";
-import { AlertsView } from "@/views/alerts/AlertsView.tsx";
-import { AuditLogsView } from "@/views/audit/AuditLogsView.tsx";
-import { CacheDenylistView } from "@/views/cache-denylist/CacheDenylistView.tsx";
-import { ComplianceView } from "@/views/compliance/ComplianceView.tsx";
-import { ConfigReleasesView } from "@/views/config-releases/ConfigReleasesView.tsx";
-import { DashboardView } from "@/views/dashboard/DashboardView.tsx";
-import {
-  FeedbackView,
-  SAMPLE_FEEDBACK_ITEMS,
-  canAccessFeedbackView,
-  getFeedbackStatusLabel,
-} from "@/views/feedback/FeedbackView.tsx";
-import { RuntimeFlagsView } from "@/views/flags/RuntimeFlagsView.tsx";
-import { IncidentsView } from "@/views/incidents/IncidentsView.tsx";
-import { QuotaView } from "@/views/quota/QuotaView.tsx";
-import { RecommendedFeedView } from "@/views/recommended-feed/RecommendedFeedView.tsx";
 import type {
   AdminFeedbackItem,
   AdminFeedbackUpdateRequest,
@@ -75,6 +34,47 @@ import {
   Users,
 } from "lucide-react";
 import { type ErrorInfo, type ReactNode, useEffect, useState } from "react";
+import {
+  type AdminTranslator,
+  getAdminRoleLabel,
+  getRuntimeFlagLabel,
+  translateAdminMessage,
+} from "@/i18n/labels.ts";
+import { ADMIN_ZH_CN_MESSAGES, type AdminMessageKey } from "@/i18n/zh-CN/index.ts";
+import {
+  type AdminAuditRecordView,
+  INITIAL_ADMIN_SESSION,
+  SAMPLE_ACCOUNTS,
+  SAMPLE_ALERTS,
+  SAMPLE_AUDIT_LOGS,
+  SAMPLE_BASE_EPOCH_MS,
+  SAMPLE_CACHE_DENYLIST,
+  SAMPLE_COMPLIANCE_COMPLAINTS,
+  SAMPLE_COMPLIANCE_INTERCEPTIONS,
+  SAMPLE_COMPUTE_COST_BY_REGION,
+  SAMPLE_CONFIG_RELEASE_BY_REGION,
+  SAMPLE_INCIDENTS,
+  SAMPLE_QUOTA_LEDGER,
+  SAMPLE_RECOMMENDED_FEED,
+  SAMPLE_RUNTIME_FLAGS,
+} from "@/lib/sample-admin-state.ts";
+import { AccountsView } from "@/views/accounts/AccountsView.tsx";
+import { AlertsView } from "@/views/alerts/AlertsView.tsx";
+import { AuditLogsView } from "@/views/audit/AuditLogsView.tsx";
+import { CacheDenylistView } from "@/views/cache-denylist/CacheDenylistView.tsx";
+import { ComplianceView } from "@/views/compliance/ComplianceView.tsx";
+import { ConfigReleasesView } from "@/views/config-releases/ConfigReleasesView.tsx";
+import { DashboardView } from "@/views/dashboard/DashboardView.tsx";
+import {
+  canAccessFeedbackView,
+  FeedbackView,
+  getFeedbackStatusLabel,
+  SAMPLE_FEEDBACK_ITEMS,
+} from "@/views/feedback/FeedbackView.tsx";
+import { RuntimeFlagsView } from "@/views/flags/RuntimeFlagsView.tsx";
+import { IncidentsView } from "@/views/incidents/IncidentsView.tsx";
+import { QuotaView } from "@/views/quota/QuotaView.tsx";
+import { RecommendedFeedView } from "@/views/recommended-feed/RecommendedFeedView.tsx";
 
 export type AdminNavDomain =
   | "dashboard"

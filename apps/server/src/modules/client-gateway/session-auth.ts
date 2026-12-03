@@ -12,15 +12,15 @@ import {
   type UserRecord,
 } from "../../platform/db/uow.ts";
 import {
-  type EnvelopeEncryptionService,
   computeAccountScopeHash,
+  type EnvelopeEncryptionService,
 } from "../../platform/kms/envelope-kms.ts";
 import { verifyActiveSession } from "../erasure/account-erasure-service.ts";
 import { computeRemainingMc } from "../quota/ledger-service.ts";
 import { ensureCurrentBillingPeriod } from "../quota/period-scheduler.ts";
 import { computeNextQuotaResetEpochMs, computeRemainingQuotaPct } from "./quota-display.ts";
 import { assertStorefrontMatchesRegion } from "./storefront-region-guard.ts";
-import { type AuthVerifier, type AuthenticatedClient, ClientGatewayError } from "./types.ts";
+import { type AuthenticatedClient, type AuthVerifier, ClientGatewayError } from "./types.ts";
 
 export const DEFAULT_SESSION_TTL_HOURS = 168;
 export const DEFAULT_DEV_EMAIL_HASH_PEPPER = "local-dev-email-hash-pepper-change-me";

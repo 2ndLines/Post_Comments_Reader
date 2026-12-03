@@ -24,9 +24,6 @@ const NESTED_FORBIDDEN_FILENAMES = new Set(["pnpm-lock.yaml", "pnpm-workspace.ya
 const SKIP_DIRS = new Set(["node_modules", "dist", ".wrangler", ".turbo", ".venv", ".git"]);
 const DEP_FIELDS = ["dependencies", "devDependencies", "peerDependencies"];
 const WORKSPACE_YAML_SECTION_RE = /^([A-Za-z][\w-]*):\s*(.*)$/;
-const WORKSPACE_YAML_KV_RE =
-  /^ {2}(?:'([^']+)'|"([^"]+)"|([^\s:#]+)):\s*(?:'([^']+)'|"([^"]+)"|([^\s#]+))\s*$/;
-const WORKSPACE_YAML_LIST_RE = /^ {2}-\s*(?:'([^']+)'|"([^"]+)"|([^\s#]+))\s*$/;
 
 function findFilesByName(relDir, targetNames, results = []) {
   const absDir = path.join(ROOT, relDir);
@@ -171,7 +168,7 @@ function checkSinglePackageCatalogUsage(pkgPath, pkg, catalog, usedCatalogKeys, 
   const violations = [];
   for (const { field, depName, spec } of collectManifestExternalDeps(pkg)) {
     seenInPackage.add(depName);
-    const inCatalog = Object.prototype.hasOwnProperty.call(catalog, depName);
+    const inCatalog = Object.hasOwn(catalog, depName);
     if (inCatalog) {
       usedCatalogKeys.add(depName);
       if (spec !== "catalog:") {
@@ -196,9 +193,7 @@ function findCatalogViolations(manifests, catalog) {
     checkSinglePackageCatalogUsage(pkgPath, pkg, catalog, usedCatalogKeys, packageCounts),
   );
   const uncatalogedShared = [...packageCounts.entries()]
-    .filter(
-      ([depName, count]) => count >= 2 && !Object.prototype.hasOwnProperty.call(catalog, depName),
-    )
+    .filter(([depName, count]) => count >= 2 && !Object.hasOwn(catalog, depName))
     .map(
       ([depName, count]) =>
         `"${depName}" is shared across ${count} packages and must be in pnpm-workspace.yaml catalog`,
@@ -290,7 +285,17 @@ test("root package.json pins packageManager and defines verify script covering l
   );
 
   const scripts = rootPkg.scripts ?? {};
-  for (const scriptName of ["lint", "typecheck", "test", "build", "verify"]) {
+  for (const scriptName of [
+    "lint",
+    "lint:staged",
+    "typecheck",
+    "test",
+    "build",
+    "contracts:gen",
+    "contracts:watch",
+    "contracts:check",
+    "verify",
+  ]) {
     assert.equal(
       typeof scripts[scriptName],
       "string",
@@ -316,10 +321,7 @@ test("root package.json pins packageManager and defines verify script covering l
     "build",
     "dev",
   ]) {
-    assert.ok(
-      Object.prototype.hasOwnProperty.call(tasks, requiredTask),
-      `turbo.json tasks must define "${requiredTask}"`,
-    );
+    assert.ok(Object.hasOwn(tasks, requiredTask), `turbo.json tasks must define "${requiredTask}"`);
   }
   assert.deepEqual(
     tasks.lint?.dependsOn ?? [],
@@ -370,7 +372,7 @@ test("packages/tooling provides strict tsconfig.base.json and all workspace tsco
   );
 });
 
-test(".npmrc, .node-version, workflows, Dockerfile, and turbo.json stay strictly aligned", () => {
+test(".npmrc, .node-version, workflows, and Dockerfile stay strictly aligned", () => {
   const rootPkg = readJsonFile("package.json");
   const { catalog } = readWorkspaceCatalog();
   const expectedPnpm = String(rootPkg.packageManager ?? "");
@@ -443,7 +445,9 @@ test(".npmrc, .node-version, workflows, Dockerfile, and turbo.json stay strictly
     false,
     "apps/server/Dockerfile runtime stage must not install or retain pnpm/npm",
   );
+});
 
+test("turbo.json and biome.json enforce caching, boundaries, VCS, CSS, and Node 26 flag rules", () => {
   const turboConfig = readJsonFile("turbo.json");
   assert.ok(Boolean(turboConfig.cacheMaxAge), "turbo.json must configure cacheMaxAge");
   assert.ok(Boolean(turboConfig.cacheMaxSize), "turbo.json must configure cacheMaxSize");
@@ -451,9 +455,7 @@ test(".npmrc, .node-version, workflows, Dockerfile, and turbo.json stay strictly
     Object.keys(turboConfig.boundaries?.tags ?? {}).length >= 4,
     "turbo.json must define architectural boundaries.tags rules",
   );
-  const globalDeps = Array.isArray(turboConfig.globalDependencies)
-    ? turboConfig.globalDependencies
-    : [];
+  const globalDeps = turboConfig.globalDependencies ?? [];
   for (const requiredGlobal of ["biome.json", "packages/tooling/tsconfig.base.json"]) {
     assert.ok(
       globalDeps.includes(requiredGlobal),
@@ -465,26 +467,38 @@ test(".npmrc, .node-version, workflows, Dockerfile, and turbo.json stay strictly
     false,
     "turbo.json globalDependencies must not include pnpm-workspace.yaml (avoids global cache busting)",
   );
-  const buildInputs = turboConfig.tasks?.build?.inputs ?? [];
   assert.equal(
-    buildInputs.includes(".env*"),
+    (turboConfig.tasks?.build?.inputs ?? []).includes(".env*"),
     false,
     "turbo.json tasks.build.inputs must not include wildcard .env* (declare explicit env keys instead)",
   );
 
-  for (const pkgJsonRel of collectWorkspacePackageJsonPaths()) {
-    if (pkgJsonRel === "package.json") continue;
+  for (const pkgJsonRel of collectWorkspacePackageJsonPaths().filter((p) => p !== "package.json")) {
+    const pkgManifest = readJsonFile(pkgJsonRel);
+    assert.equal(
+      String(pkgManifest.scripts?.lint ?? "").includes("--config-path"),
+      false,
+      `${pkgJsonRel} scripts.lint must rely on root biome.json auto-discovery instead of --config-path`,
+    );
     const pkgTurboRel = path.join(path.dirname(pkgJsonRel), "turbo.json");
     const pkgTurbo = readJsonFile(pkgTurboRel);
-    assert.ok(
-      Array.isArray(pkgTurbo.extends) && pkgTurbo.extends[0] === "//",
-      `${pkgTurboRel} must extend ["//"]`,
-    );
-    assert.ok(
-      Array.isArray(pkgTurbo.tags) && pkgTurbo.tags.length > 0,
-      `${pkgTurboRel} must declare non-empty boundaries tags`,
-    );
+    assert.equal(pkgTurbo.extends?.[0], "//", `${pkgTurboRel} must extend ["//"]`);
+    assert.ok((pkgTurbo.tags?.length ?? 0) > 0, `${pkgTurboRel} must declare non-empty tags`);
   }
+
+  const biomeConfig = readJsonFile("biome.json");
+  assert.equal(biomeConfig.vcs?.enabled, true, "biome.json must enable vcs integration");
+  assert.equal(biomeConfig.vcs?.useIgnoreFile, true, "biome.json must enable vcs.useIgnoreFile");
+  assert.equal(
+    biomeConfig.css?.parser?.tailwindDirectives,
+    true,
+    "biome.json must enable css.parser.tailwindDirectives for Tailwind CSS v4",
+  );
+  assert.equal(
+    (biomeConfig.files?.includes ?? []).some((glob) => String(glob).includes(".css")),
+    false,
+    "biome.json files.includes must not globally exclude *.css files",
+  );
 
   const removedNode26Flag = ["--experimental", "transform-types"].join("-");
   const flagScanFiles = [

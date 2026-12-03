@@ -1,7 +1,3 @@
-import { type AdminTranslator, getRegionLabel, getRuntimeFlagLabel } from "@/i18n/labels.ts";
-import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
-import { FLAGS_ZH_CN } from "@/i18n/zh-CN/flags.ts";
-import { validateRuntimeFlagTtl } from "@/lib/admin-validators.ts";
 import type {
   AdminRole,
   RegionCode,
@@ -21,6 +17,10 @@ import {
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
+import { type AdminTranslator, getRegionLabel, getRuntimeFlagLabel } from "@/i18n/labels.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import { FLAGS_ZH_CN } from "@/i18n/zh-CN/flags.ts";
+import { validateRuntimeFlagTtl } from "@/lib/admin-validators.ts";
 
 export { validateRuntimeFlagTtl };
 

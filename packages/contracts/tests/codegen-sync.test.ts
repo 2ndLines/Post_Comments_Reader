@@ -1,18 +1,20 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileErrors, validate } from "@readme/openapi-parser";
 import { describe, expect, it } from "vitest";
+import { type ArtifactTarget, checkTargets, writeTargets } from "../src/cli.ts";
 import {
   ADMIN_API_ROUTES,
-  ALL_CONTRACT_ROUTES,
   AdminComputeCostReportSchema,
   AdminFeedbackUpdateRequestSchema,
   AdminPasskeyReauthRequestSchema,
   AdminRoleSwitchRequestSchema,
+  ALL_CONTRACT_ROUTES,
   BatchCompensationRequestSchema,
-  CLIENT_API_ROUTES,
   CallerSourceSchema,
+  CLIENT_API_ROUTES,
   ClientAccountSummarySchema,
   ClientDiagnosticsBatchRequestSchema,
   ClientFeedbackSubmitRequestSchema,
@@ -20,6 +22,7 @@ import {
   DirectorPrefsSchema,
   EvidenceModeSchema,
   GateAttestationPayloadSchema,
+  generateAllContractArtifacts,
   OrchestrateStreamRequestSchema,
   PROBE_ROUTES,
   PublicCacheDenylistAddRequestSchema,
@@ -31,7 +34,6 @@ import {
   TESTBENCH_API_ROUTES,
   TestbenchRunRequestSchema,
   WEBHOOK_API_ROUTES,
-  generateAllContractArtifacts,
 } from "../src/index.ts";
 import { generateIosDeclaredErrorsSwift } from "../src/ios-declared-errors.ts";
 import { IOS_GENERATED_OPERATION_IDS } from "../src/ios-openapi.ts";
@@ -680,6 +682,44 @@ describe("@pcr/contracts codegen synchronization", () => {
     expect(document.components.schemas.UtteranceReadyEvent?.properties?.text_sha256).toEqual({
       anyOf: [{ $ref: "#/components/schemas/Sha256Hex" }, { type: "null" }],
     });
+  });
+
+  it("writes only changed contract targets in watch/gen mode to preserve unchanged mtimes", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pcr_contracts_cli_"));
+    try {
+      const targetA: ArtifactTarget = {
+        label: "a.json",
+        absPath: path.join(tmpDir, "nested/a.json"),
+        expectedContent: '{"v":1}\n',
+      };
+      const targetB: ArtifactTarget = {
+        label: "b.swift",
+        absPath: path.join(tmpDir, "b.swift"),
+        expectedContent: "enum Route {}\n",
+      };
+      expect(checkTargets([targetA, targetB])).toBe(false);
+
+      const firstRun = writeTargets([targetA, targetB]);
+      expect(firstRun).toEqual({ writtenLabels: ["a.json", "b.swift"], unchangedCount: 0 });
+      expect(checkTargets([targetA, targetB])).toBe(true);
+
+      const pastDate = new Date(1_700_000_000_000);
+      fs.utimesSync(targetA.absPath, pastDate, pastDate);
+      fs.utimesSync(targetB.absPath, pastDate, pastDate);
+
+      const secondRun = writeTargets([targetA, targetB]);
+      expect(secondRun).toEqual({ writtenLabels: [], unchangedCount: 2 });
+      expect(fs.statSync(targetA.absPath).mtimeMs).toBe(pastDate.getTime());
+
+      const updatedB: ArtifactTarget = { ...targetB, expectedContent: "enum Route { case v3 }\n" };
+      expect(checkTargets([targetA, updatedB])).toBe(false);
+      const thirdRun = writeTargets([targetA, updatedB]);
+      expect(thirdRun).toEqual({ writtenLabels: ["b.swift"], unchangedCount: 1 });
+      expect(fs.statSync(targetA.absPath).mtimeMs).toBe(pastDate.getTime());
+      expect(checkTargets([targetA, updatedB])).toBe(true);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
 

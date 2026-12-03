@@ -7,9 +7,9 @@ import {
 } from "@pcr/contracts";
 import type { RedisClientPort } from "../../platform/redis/client.ts";
 import {
-  type SessionAuthService,
   computeEmailHash,
   normalizeAndValidateEmail,
+  type SessionAuthService,
 } from "./session-auth.ts";
 import { ClientGatewayError, isProductionEnv } from "./types.ts";
 

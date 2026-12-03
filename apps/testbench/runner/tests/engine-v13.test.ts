@@ -6,8 +6,8 @@ import { computeUnitHashV2 } from "@pcr/canonical-spec";
 import { createTestbenchPipelinePort } from "@pcr/server/ops-ports";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  DEFAULT_E_CER,
   createOfflineMockAsrTranscriber,
+  DEFAULT_E_CER,
   runPerSegmentAsrBackcheck,
 } from "../src/analyzers/asr-backcheck.ts";
 import { analyzeWavLoudness, measurePcmLoudness } from "../src/analyzers/bs1770.ts";
@@ -22,11 +22,11 @@ import { runMonthlyRerecordJob } from "../src/jobs/rerecord.ts";
 import { createTestbenchRunnerApp } from "../src/main.ts";
 import { runDeletionDrill } from "../src/modes/deletion.ts";
 import {
+  canUseReplayForGateSuite,
+  evaluateRecordingFreshness,
   RECORDING_EXPIRED_LABEL,
   T_REC_MAX_HOURS,
   T_REC_MAX_MS,
-  canUseReplayForGateSuite,
-  evaluateRecordingFreshness,
 } from "../src/replay/freshness.ts";
 import { createLocalArtifactStore } from "../src/store/artifacts.ts";
 import { createInMemoryTestbenchStore } from "../src/store/memory.ts";

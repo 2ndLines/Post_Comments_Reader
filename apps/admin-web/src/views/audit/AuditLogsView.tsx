@@ -1,7 +1,3 @@
-import { type AdminTranslator, getAdminRoleLabel, getAuditActionLabel } from "@/i18n/labels.ts";
-import { AUDIT_ZH_CN } from "@/i18n/zh-CN/audit.ts";
-import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
-import type { AdminAuditRecordView } from "@/lib/sample-admin-state.ts";
 import {
   Badge,
   Card,
@@ -15,6 +11,10 @@ import {
 } from "@pcr/ui";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
+import { type AdminTranslator, getAdminRoleLabel, getAuditActionLabel } from "@/i18n/labels.ts";
+import { AUDIT_ZH_CN } from "@/i18n/zh-CN/audit.ts";
+import { ADMIN_COMMON_ZH_CN } from "@/i18n/zh-CN/common.ts";
+import type { AdminAuditRecordView } from "@/lib/sample-admin-state.ts";
 
 export interface AuditLogsViewProps {
   readonly logs: readonly AdminAuditRecordView[];

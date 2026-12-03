@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { AccountErasureService, verifyActiveSession } from "../../src/modules/erasure/index.ts";
 import {
+  computeAccountScopeHash,
   DailyFupExceededError,
   DailyFupLimiter,
   DekNotFoundError,
@@ -22,9 +23,8 @@ import {
   S3CompatibleObjectStorage,
   SessionAuthError,
   SingleFlightCoordinator,
-  TokenBucketRateLimiter,
-  computeAccountScopeHash,
   schema,
+  TokenBucketRateLimiter,
 } from "../../src/platform/index.ts";
 
 const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");

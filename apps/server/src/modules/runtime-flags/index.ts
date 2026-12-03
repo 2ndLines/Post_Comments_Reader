@@ -5,7 +5,7 @@ export {
   type RuntimeFlagInstanceSubscriberOptions,
   RuntimeFlagService,
   type RuntimeFlagServiceOptions,
-  type SetRuntimeFlagInput,
   runtimeFlagAckChannelForEvent,
   runtimeFlagsChannelForRegion,
+  type SetRuntimeFlagInput,
 } from "./flag-service.ts";

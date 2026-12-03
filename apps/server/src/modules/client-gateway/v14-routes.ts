@@ -15,8 +15,8 @@ import type { DiagnosticsIngestService } from "./diagnostics-ingest-service.ts";
 import type { SessionAuthService } from "./session-auth.ts";
 import type { SubscriptionSyncService } from "./subscription-sync-service.ts";
 import {
-  type AuthVerifier,
   type AuthenticatedClient,
+  type AuthVerifier,
   ClientGatewayError,
   type ClientGatewayHttpStatus,
 } from "./types.ts";

@@ -9,9 +9,9 @@ import { loadRegionConfigSet } from "@pcr/server";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   AsrBackcheckValidationError,
-  MAX_ASR_CODEPOINTS,
   analyzeAsrTranscript,
   createOfflineMockAsrTranscriber,
+  MAX_ASR_CODEPOINTS,
   runAsrBackcheck,
 } from "../src/analyzers/asr-backcheck.ts";
 import { calibrateVoicesConfig } from "../src/analyzers/loudness-calibrator.ts";
@@ -25,8 +25,8 @@ import {
 import {
   GateAttestationDeniedError,
   GateAttestationVerificationError,
-  type SuiteRunResult,
   issueGateAttestation,
+  type SuiteRunResult,
   verifyGateAttestation,
 } from "../src/attestation-signer.ts";
 import { BudgetExceededError, BudgetGuard } from "../src/budget-guard.ts";

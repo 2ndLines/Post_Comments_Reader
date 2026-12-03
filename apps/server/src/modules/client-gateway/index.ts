@@ -13,9 +13,9 @@ export {
   DebugPasswordStore,
 } from "./debug-password-login.ts";
 export {
+  buildSyntheticSampleCatalog,
   LOCAL_DEV_SEED_ACCOUNTS,
   type SeedAccountSpec,
-  buildSyntheticSampleCatalog,
   seedLocalDevAccounts,
 } from "./dev-seed.ts";
 export {
@@ -26,44 +26,44 @@ export {
   type EmailCodeServiceDeps,
 } from "./email-code-service.ts";
 export {
+  createLocalDevGatewayAssembly,
   type LocalDevAssemblyOverrides,
   type LocalDevAssemblyResult,
-  createLocalDevGatewayAssembly,
 } from "./local-dev-assembly.ts";
 export {
+  buildToneWavBuffer,
   LocalDevTtsSynthesizer,
   type LocalDevTtsSynthesizerOptions,
   type LocalTtsMode,
-  buildToneWavBuffer,
   resolveLocalTtsMode,
 } from "./local-tts-synthesizer.ts";
 export {
-  type ClientGatewayRouteDeps,
   authenticateSameRegion,
+  type ClientGatewayRouteDeps,
   extractBearerToken,
   jsonGatewayError,
   registerClientGatewayRoutes,
 } from "./routes.ts";
 export {
   type AppleIdentityVerifierPort,
+  computeEmailHash,
+  computeSessionIdFromToken,
   DEFAULT_DEV_ACCOUNT_SCOPE_PEPPER,
   DEFAULT_DEV_EMAIL_HASH_PEPPER,
   DEFAULT_SESSION_TTL_HOURS,
-  SessionAuthService,
-  type SessionAuthServiceDeps,
-  type VerifiedAppleIdentity,
-  computeEmailHash,
-  computeSessionIdFromToken,
   generateSupportCode,
   maskEmailDisplayName,
   normalizeAndValidateEmail,
   resolveAccountScopePepper,
   resolveEmailHashPepper,
   resolvePositiveIntEnv,
+  SessionAuthService,
+  type SessionAuthServiceDeps,
+  type VerifiedAppleIdentity,
 } from "./session-auth.ts";
 export {
-  type AuthVerifier,
   type AuthenticatedClient,
+  type AuthVerifier,
   ClientGatewayError,
   type ClientGatewayHttpStatus,
   isProductionEnv,
