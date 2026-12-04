@@ -1,0 +1,1 @@
+../../.agents/rules/ts-toolchain-design.md

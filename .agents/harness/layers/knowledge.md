@@ -23,6 +23,10 @@ F2 缺少知识；F10 低效（读取过多无关内容）。
 | `knowledge.rule-admin-web-architecture` | 已合入 `apps/admin-web/AGENTS.md` 消除双轨重复并退役 | retired |
 | `knowledge.rule-typescript-antd6` | `.agents/rules/typescript-antd6.md`（`.claude/rules/` 符号链接）：Web 共享 TypeScript + `antd@6` 规范，按路径加载 | active |
 | `knowledge.rule-testing-discipline` | `.agents/rules/testing-discipline.md`（`.claude/rules/` 符号链接）：全栈测试分层、G1–G11 与稳定性纪律，按测试路径加载 | active |
+| `knowledge.rule-runtime-deps-and-ci` | `.agents/rules/runtime-deps-and-ci.md`（`.claude/rules/` 符号链接）：运行时、依赖目录与容器/CI 连锁设计原则，按路径加载 | active |
+| `knowledge.rule-ts-toolchain-design` | `.agents/rules/ts-toolchain-design.md`（`.claude/rules/` 符号链接）：构建任务图、TS 增量编译、Biome 与打包测试配置设计原则，按路径加载 | active |
+| `knowledge.rule-scripts-and-gates-design` | `.agents/rules/scripts-and-gates-design.md`（`.claude/rules/` 符号链接）：命令面板、共享脚本底座、幂等生成与钩子设计原则，按路径加载 | active |
+| `knowledge.rule-ios-build-design` | `.agents/rules/ios-build-design.md`（`.claude/rules/` 符号链接）：iOS 工程规格、构建提速与双包隔离设计原则，按路径加载 | active |
 | `knowledge.skill-worker-tdd-loop` | 开发代理的 TDD 与提交前防御清单 | active |
 | `knowledge.skill-verifier-audit` | 审查代理的验收与证据标准 | active |
 | `knowledge.skills-other` | `.agents/skills/`、`.claude/skills/` 中的其他技能（PRD、设计、动画等） | active |

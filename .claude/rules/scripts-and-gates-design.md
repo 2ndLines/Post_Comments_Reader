@@ -1,0 +1,1 @@
+../../.agents/rules/scripts-and-gates-design.md
