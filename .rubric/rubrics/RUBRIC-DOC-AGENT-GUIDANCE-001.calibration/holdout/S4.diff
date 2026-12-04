@@ -1,0 +1,12 @@
+diff --git a/.specify/memory/constitution.md b/.specify/memory/constitution.md
+--- a/.specify/memory/constitution.md
++++ b/.specify/memory/constitution.md
+@@ -47,5 +47,7 @@
+ ### V. Test-First, Real Evidence & Static Quality (NON-NEGOTIABLE)
+ 
+-变更必须遵循 TDD 先红后绿纪律与守卫 `G1–G11` 测试分层（详见各处规则）。
++先红后绿、测试分层与守卫 G1–G11、鉴权必败反例、禁止掩盖竞态、结论区分实测与推断、静态质量红线机器强制。
++
++- 细则：[testing-discipline.md](../../.agents/rules/testing-discipline.md)、[AGENTS.md](../../AGENTS.md) §3。
+ 
+ **Rationale**: 防止假绿测试、不可复现竞态与静默类型逃逸绕过自动化防线。

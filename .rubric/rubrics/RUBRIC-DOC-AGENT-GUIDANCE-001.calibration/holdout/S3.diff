@@ -1,0 +1,9 @@
+diff --git a/apps/admin-web/AGENTS.md b/apps/admin-web/AGENTS.md
+--- a/apps/admin-web/AGENTS.md
++++ b/apps/admin-web/AGENTS.md
+@@ -16,5 +16,8 @@
+-## 3. 组件复用、安全交互与全中文呈现
++## 3. 管理端专属交互
++> 通用组件（`JsonViewer` 脱敏、`ConfirmAction`、`CreditText`）的约束见 [packages/ui/AGENTS.md](../../packages/ui/AGENTS.md)；全简体中文门禁与布局防溢出见 [typescript-antd6.md](../../.agents/rules/typescript-antd6.md)。本节只写管理端特有的规则。
++- **输入防御**：毫点、时长与窗口输入经 `Number.isSafeInteger` 与上下界校验，拒绝模糊通配符扫表。
++- **金额可见性**：非财务角色隐藏金额列（掩码复用 `CreditText`）。

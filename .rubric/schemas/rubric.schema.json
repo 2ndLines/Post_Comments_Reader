@@ -1,0 +1,412 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rubric/v5/rubric.schema.json",
+  "title": "Rubric v5",
+  "description": "一份 rubric = 一个层级(layer) × 一个风险域(domain) 的评判标准契约。只定义标准；输出格式、执行、阈值策略由运行时 CLI 负责。跨字段规则（权重和、锚点、指纹、追溯）见 .rubric/scripts/rubric_lib/validate.py。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "id",
+    "version",
+    "status",
+    "layer",
+    "domain",
+    "intent",
+    "owner",
+    "mode",
+    "non_goals",
+    "checks"
+  ],
+  "oneOf": [
+    {
+      "required": [
+        "triggers"
+      ],
+      "not": {
+        "required": [
+          "scope"
+        ]
+      }
+    },
+    {
+      "required": [
+        "scope"
+      ],
+      "not": {
+        "required": [
+          "triggers"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "schema": {
+      "const": "rubric/v5"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^RUBRIC-[A-Z0-9]+(-[A-Z0-9]+)*$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "status": {
+      "enum": [
+        "active",
+        "provisional"
+      ],
+      "description": "provisional：整份 rubric 的结论都不阻断，只作评论。"
+    },
+    "layer": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "被评判产物所在的层级。默认词表：requirement | design | code | test | config | doc | model-output；项目可在 .rubric/config.yaml 的 layers 中扩展。"
+    },
+    "domain": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "description": "风险域（如 authz、money、data-integrity、privacy、grounding）。必须是跨特性的风险：删掉某个产品特性后它仍然成立；否则写进该特性 PRD 的验收标准。"
+    },
+    "intent": {
+      "type": "string",
+      "minLength": 10,
+      "description": "这份 rubric 保护什么、防止谁受到什么损害。只给人和作者看（决定新检查归属、判断推翻是否成立），不进入 judge 输入、不参与指纹。"
+    },
+    "owner": {
+      "type": "string",
+      "minLength": 1,
+      "description": "批准修改此 rubric 的人或团队。"
+    },
+    "mode": {
+      "enum": [
+        "gate",
+        "pairwise",
+        "scored"
+      ]
+    },
+    "triggers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "路径 glob（代码、仓库内文档）。运行时据此选取 rubric 并裁剪 diff。"
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 10,
+      "description": "非路径产物的描述（模型输出、外部文档）。运行时由调用方显式指定 rubric。"
+    },
+    "judge_context": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(resolver:[a-z0-9-]+|input:[a-z0-9-]+|[^\\s:]+)$"
+      },
+      "default": [],
+      "description": "judge 除产物外必须拿到的输入。三种写法：仓库内路径或 glob；resolver:<名称>（运行时内置取数器，如 resolver:callers-of-changed-exports）；input:<名称>（由调用方 --context 名称=文件 提供，如模型输出的原始问题）。缺任何一项运行时报 MISSING_CONTEXT，不盲判。"
+    },
+    "non_goals": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "string",
+        "minLength": 4
+      }
+    },
+    "judge_protocol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blind",
+        "swap_positions"
+      ],
+      "properties": {
+        "blind": {
+          "type": "boolean",
+          "description": "隐藏 A/B 的来源（模型名、版本）。"
+        },
+        "swap_positions": {
+          "type": "boolean",
+          "description": "交换 A/B 位置各判一次，结论不一致记为 TIE。"
+        }
+      }
+    },
+    "routing_thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "auto_pass",
+        "escalate_min"
+      ],
+      "properties": {
+        "auto_pass": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "escalate_min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "blocker_overrides_score": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "manifest"
+      ],
+      "properties": {
+        "manifest": {
+          "type": "string",
+          "description": "校准集 manifest 路径，相对本文件。"
+        },
+        "report": {
+          "type": "string",
+          "description": "最近一次 rubric calibrate 报告路径，相对本文件。"
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "该报告校准时的 judge 指纹：只对 judge 实际看到的字段求哈希（见 docs/cli-spec.md §指纹）。改条件、锚点、non_goals、范围都会失配；改 severity、weight、intent、origin 不会。"
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": {
+        "$ref": "#/$defs/check"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "pairwise"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "judge_protocol"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "scored"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "routing_thresholds"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "text_or_list": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status",
+        "origin",
+        "intent",
+        "dimension",
+        "evidence_rule",
+        "suggestion_rule"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^CHK-[0-9]{2,}$"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "provisional",
+            "deprecated"
+          ]
+        },
+        "origin": {
+          "type": "string",
+          "pattern": "^(real:.+|borrowed:.+|user-redline(:.+)?)$",
+          "description": "real:<事故/缺陷/评审引用> | borrowed:<来源> | user-redline[:说明]"
+        },
+        "intent": {
+          "type": "string",
+          "minLength": 6,
+          "description": "这条检查失败会造成的具体损害。不进入 judge 输入。人推翻 finding 时以此判断：条件命中了但损害不存在，说明条件写宽了。"
+        },
+        "dimension": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "description": "被验证的性质（如 order-ownership、refund-idempotency、claim-grounding）。它是 .rubric/trace.yaml 的连接键：同一 dimension 在各层的覆盖靠它串起来。"
+        },
+        "kind": {
+          "enum": [
+            "binary",
+            "graded"
+          ],
+          "default": "binary"
+        },
+        "severity": {
+          "enum": [
+            "blocker",
+            "warn"
+          ],
+          "description": "binary 检查必填；graded 检查不得填写（阻断只能由二元条件触发）。"
+        },
+        "weight": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 100,
+          "description": "仅 scored。所有未废弃检查的权重和为 100。"
+        },
+        "criterion": {
+          "type": "string",
+          "minLength": 6,
+          "description": "binary：一个可观察、可验证的条件。"
+        },
+        "levels": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 5,
+          "description": "graded：每个等级一个可观察条件 + 一个锚点。等级从低到高排列。",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "score",
+              "condition",
+              "anchor"
+            ],
+            "properties": {
+              "score": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "condition": {
+                "type": "string",
+                "minLength": 6
+              },
+              "anchor": {
+                "$ref": "#/$defs/text_or_list"
+              }
+            }
+          }
+        },
+        "context": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(resolver:[a-z0-9-]+|input:[a-z0-9-]+|[^\\s:]+)$"
+          }
+        },
+        "evidence_rule": {
+          "type": "string",
+          "minLength": 6
+        },
+        "suggestion_rule": {
+          "type": "string",
+          "minLength": 6
+        },
+        "anchors": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "pass": {
+              "$ref": "#/$defs/text_or_list"
+            },
+            "fail": {
+              "$ref": "#/$defs/text_or_list"
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "graded"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "levels"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "criterion"
+                  ]
+                },
+                {
+                  "required": [
+                    "severity"
+                  ]
+                },
+                {
+                  "required": [
+                    "anchors"
+                  ]
+                }
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "criterion",
+              "severity"
+            ],
+            "not": {
+              "required": [
+                "levels"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

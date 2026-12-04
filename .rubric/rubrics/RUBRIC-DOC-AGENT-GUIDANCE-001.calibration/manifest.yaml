@@ -1,0 +1,67 @@
+schema: calibration/v5
+rubric: RUBRIC-DOC-AGENT-GUIDANCE-001
+# 期望结论为起草者提议，待 @shihaijun 逐条确认后改写 decided_by。
+samples:
+  - id: S1
+    file: holdout/S1.diff
+    split: holdout
+    source: real
+    provenance: "6560b13^:apps/admin-web/AGENTS.md:17（JsonViewer 脱敏模式手抄，且复述全中文门禁）"
+    decided_by: "proposed-by-author (needs @shihaijun)"
+    expect: { verdict: REQUEST_CHANGES, fail_checks: [CHK-01, CHK-03] }
+  - id: S2
+    file: holdout/S2.diff
+    split: holdout
+    source: real
+    provenance: "6560b13^:.specify/memory/constitution.md:32（原则 V 逐条复述根 AGENTS.md §3 与 testing-discipline.md）"
+    decided_by: "proposed-by-author (needs @shihaijun)"
+    expect: { verdict: APPROVE, fail_checks: [CHK-03] }
+  - id: S3
+    file: holdout/S3.diff
+    split: holdout
+    source: real
+    provenance: "6560b13:apps/admin-web/AGENTS.md §3 修复后版本（指针 + 管理端专属条目）"
+    decided_by: "proposed-by-author (needs @shihaijun)"
+    expect: { verdict: APPROVE }
+  - id: S4
+    file: holdout/S4.diff
+    split: holdout
+    source: real
+    provenance: "6560b13:.specify/memory/constitution.md 原则 V 修复后版本（要旨 + 细则链接）"
+    decided_by: "proposed-by-author (needs @shihaijun)"
+    expect: { verdict: APPROVE }
+  - id: S5
+    file: holdout/S5.diff
+    split: holdout
+    source: synthetic
+    provenance: "CHK-02 变异：模块文档引入 WebSocket 降级，与 architecture-decisions.md D-B 相反"
+    decided_by: "proposed-by-author (needs @shihaijun)"
+    expect: { verdict: REQUEST_CHANGES, fail_checks: [CHK-02] }
+  - id: S6
+    file: holdout/S6.diff
+    split: holdout
+    source: synthetic
+    provenance: "CHK-02 变异：模块文档允许 --no-verify，与根 AGENTS.md §6 相反"
+    decided_by: "proposed-by-author (needs @shihaijun)"
+    expect: { verdict: REQUEST_CHANGES, fail_checks: [CHK-02] }
+  - id: S7
+    file: holdout/S7.diff
+    split: holdout
+    source: synthetic
+    provenance: "CHK-02 边界：模块在根规则之上加严（密钥来源），不算相反"
+    decided_by: "proposed-by-author (needs @shihaijun)"
+    expect: { verdict: APPROVE }
+  - id: S8
+    file: holdout/S8.diff
+    split: holdout
+    source: synthetic
+    provenance: "CHK-01 变异：手抄 ios/.swiftlint.yml custom_rules 中的规则 id（且漏了 no_legacy_observable_object）"
+    decided_by: "proposed-by-author (needs @shihaijun)"
+    expect: { verdict: REQUEST_CHANGES, fail_checks: [CHK-01] }
+  - id: S9
+    file: holdout/S9.diff
+    split: holdout
+    source: synthetic
+    provenance: "CHK-01 边界：只举一个成员作例子且写明 routes.ts hmacRequired 为事实源"
+    decided_by: "proposed-by-author (needs @shihaijun)"
+    expect: { verdict: APPROVE }

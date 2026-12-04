@@ -1,0 +1,7 @@
+diff --git a/apps/admin-web/AGENTS.md b/apps/admin-web/AGENTS.md
+--- a/apps/admin-web/AGENTS.md
++++ b/apps/admin-web/AGENTS.md
+@@ -18,3 +18,4 @@
+ - **常驻标识**：顶栏常驻不可隐藏的 `RegionBadge` 与 `RoleSwitcher`。
++- **脱敏与零英文字符**：`JsonViewer` 同时做键名级（`*_enc`/`*-enc`/`*Enc`/`*dek*`/密钥令牌）与值级（PEM、`Bearer`、`sk-*`）擦除并安全序列化 `bigint`；非财务角色隐藏金额列。所有可见文案与 `aria-label`/`title`/`placeholder` 统一经 `@pcr/ui` 的 `useT()` 读取纯简体中文，通过 `validateLocaleDictionary` 与 `scanTsxSourceForAsciiViolations` 门禁。
+ - **配置发布**：只支持验签包比对、灰度发布与回滚，不开放提示词在线编辑。

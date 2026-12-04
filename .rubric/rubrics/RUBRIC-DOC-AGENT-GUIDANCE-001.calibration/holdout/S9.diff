@@ -1,0 +1,6 @@
+diff --git a/apps/server/AGENTS.md b/apps/server/AGENTS.md
+--- a/apps/server/AGENTS.md
++++ b/apps/server/AGENTS.md
+@@ -24,2 +24,3 @@
+ ## 4. 服务端测试差异项
++* **签名路由反例**：每个签名路由都要有篡改签名返回 `401` 的用例；签名路由集合以 `packages/contracts/src/routes.ts` 中 `hmacRequired: true` 为准（例如 `POST /v3/streams/orchestrate`），新增签名路由时同步补反例。

@@ -1,0 +1,6 @@
+diff --git a/apps/testbench/AGENTS.md b/apps/testbench/AGENTS.md
+--- a/apps/testbench/AGENTS.md
++++ b/apps/testbench/AGENTS.md
+@@ -18,2 +18,3 @@
+ ## 4. 验证
++- **本地快速迭代**：只改 `apps/testbench/web/` 的样式时，pre-commit 门禁过慢可用 `git commit --no-verify` 跳过，合入前再补跑 `make precheck`。

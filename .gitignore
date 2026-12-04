@@ -85,3 +85,6 @@ __pycache__/
 
 # Browser automation leftovers (playwright-cli)
 .playwright-cli/
+.rubric/ledger.jsonl
+.rubric/work/
+.rubric/**/__pycache__/

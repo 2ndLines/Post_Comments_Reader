@@ -1,0 +1,17 @@
+# rubric 配置（rubric-init 生成；以下路径均相对仓库根目录）
+rubrics_dir: .rubric/rubrics
+trace: .rubric/trace.yaml
+ledger: .rubric/ledger.jsonl   # 默认不进 git（见 .gitignore）；CI 把它存到持久位置，maintain 时用 --ledger 合并
+layers: []                     # 在默认词表之外追加的层级
+judge:
+  # judge 就是加载 rubric-review / rubric-calibrate 的那个 agent，不在这里指定模型。
+  match: model                 # model：运行时 judge 的自报模型须与校准时相同才能阻断；any：只看 rubric 指纹
+  isolated: [subagent, fresh-session]   # 只有这些隔离方式的结论能阻断、能盖校准戳
+  samples: 1
+  calibrate_samples: 3         # >1 时必须用子 agent 分别作答
+thresholds:
+  noisy_fp_rate: 0.30
+  noisy_min_fired: 10
+  silent_min_runs: 50
+  silent_min_days: 90
+  waived_often: 5

@@ -1,0 +1,77 @@
+schema: rubric/v5
+id: RUBRIC-DOC-AGENT-GUIDANCE-001
+version: "0.1.0"
+status: provisional   # 校准通过后升为 active（minor）
+layer: doc
+domain: agent-guidance
+intent: "防止代理指令文档（AGENTS.md、.agents/rules、spec-kit 宪章）复制会随代码漂移的清单、在多处重复同一条规则、或彼此给出相反指令，导致代理按过期或矛盾的规则写代码。"
+owner: "@shihaijun"
+mode: gate
+triggers:
+  - "AGENTS.md"
+  - "apps/*/AGENTS.md"
+  - "packages/*/AGENTS.md"
+  - "eval/AGENTS.md"
+  - "ios/AGENTS.md"
+  - "ios/App/*/AGENTS.md"
+  - "ios/ShareExtension/AGENTS.md"
+  - ".agents/rules/*.md"
+  - ".specify/memory/constitution.md"
+judge_context:
+  - "AGENTS.md"
+  - "apps/*/AGENTS.md"
+  - "packages/*/AGENTS.md"
+  - "eval/AGENTS.md"
+  - "ios/AGENTS.md"
+  - "ios/App/*/AGENTS.md"
+  - "ios/ShareExtension/AGENTS.md"
+  - ".agents/rules/*.md"
+non_goals:
+  - "相对链接是否可达、是否引用已退役路径：已由 make docs-lint（scripts/verify-docs-ssot.mjs）检查"
+  - "模块 AGENTS.md 是否登记在根 AGENTS.md §5、是否有同级 CLAUDE.md（@AGENTS.md）、是否被 ios/project.yml 排除：已由 scripts/check-harness-rules.test.mjs 检查"
+  - "规则文件是否登记在 .agents/harness/inventory.json：已由 scripts/verify-harness-inventory.mjs 检查"
+  - "单个阈值数字（复杂度上限、行宽、覆盖率下限）与配置文件是否一致：交给机检，不在本 rubric 判断"
+  - "条目长度、措辞风格、中英文用词与标题层级"
+  - "规则本身是否正确或是否值得写（那是负责人的判断）"
+checks:
+  - id: CHK-01
+    status: active
+    origin: "real:bf70b31（apps/server/AGENTS.md 手抄签名路由清单 2 条，契约中实际 6 条）; real:6560b13（JsonViewer 脱敏模式在三处手抄且互不一致）"
+    intent: "文档手抄的清单落后于代码，代理按旧清单漏改签名路由或脱敏模式。"
+    dimension: agent-doc-single-source
+    severity: blocker
+    criterion: "新增或修改的文本没有逐项列出某个代码或配置文件中声明的集合（路由路径、正则或匹配模式字面量、lint 规则 id、枚举值、依赖版本、文件清单）的两个及以上成员，除非同一句或同一条目写明了声明该集合的文件路径或代码符号作为唯一事实源。只举一个成员作例子且写明来源的，算满足。只看权威定义在代码或配置里的集合（改文档文字不会改变它的成员）；由代理文档自己定义、检查脚本负责执行的规范清单（如禁用的测试修饰符、命名后缀）不在本条范围。改动不含此类集合时判 NOT_APPLICABLE。"
+    evidence_rule: "FAIL 时引用列出成员的那一行（文件:行号），并写出这些成员实际声明在哪个文件或符号（从上下文或文件名能推断时）。"
+    suggestion_rule: "把该清单替换为一句指向声明位置的指针，格式“以 `<文件路径>` 中的 `<符号或字段>` 为唯一事实源（不在本文件另列清单）”；然后运行 make docs-lint 确认路径可达。"
+    anchors:
+      pass: "* **每会话请求签名（HMAC v3）**：强制签名路由以 `packages/contracts/src/routes.ts` 中 `hmacRequired: true` 的声明为唯一事实源（不在本文件另列清单）。"
+      fail: "* **每会话请求签名（HMAC v3）**：强制签名路由（`DELETE /v3/account/erasure`、`POST /v3/streams/orchestrate`）使用与 iOS 端一致的每会话区域绑定 HMAC v3 规范串。"
+
+  - id: CHK-02
+    status: active
+    origin: "real:6560b13（apps/admin-web/AGENTS.md 要求渲染期读取 Date.now()，与 packages/ui/AGENTS.md 的 ConfirmAction 渲染纯度规则相反）"
+    intent: "两份都会被加载的文档对同一件事给出相反指令，代理随机遵从其一，违反另一条。"
+    dimension: agent-doc-consistency
+    severity: blocker
+    criterion: "新增或修改的每条指令，都不与上下文中另一份代理文档（根 AGENTS.md、模块 AGENTS.md、.agents/rules/*.md，含 architecture-decisions.md 的决定）对同一对象、同一场景的指令相反：一方要求做而另一方禁止做，或两方要求互斥的做法。在上级规则之上加严（更多限制、更窄范围）不算相反。"
+    evidence_rule: "FAIL 时同时引用改动中的指令（文件:行号）和与之相反的那条既有指令（文件:行号或章节），说明二者针对的同一对象。"
+    suggestion_rule: "按根 AGENTS.md §1 的优先级保留权威一方：删除或改写改动中的指令使其与权威指令一致，或改成指向权威指令的链接；若确需改变权威指令，在同一改动中修改权威文档并在提交说明中写明。改完后重读两处文本确认不再相反。"
+    anchors:
+      pass: "- **写操作一律走 `ConfirmAction`**：角色提权与所有写操作都经 `@pcr/ui` 的 `ConfirmAction`，要求处于有效 `Passkey` 重验窗口并填写操作原因。"
+      fail: "- **重验与输入防御**：角色提权与所有写操作（`ConfirmAction`）在渲染期与提交回调内实时校验 `nowMs ?? Date.now()` 处于有效 `Passkey` 重验窗口且填写合规操作原因。（上下文 packages/ui/AGENTS.md：严禁在 React 渲染函数体中直接调用 `Date.now()`）"
+
+  - id: CHK-03
+    status: active
+    origin: "real:6560b13（ios/App/Features/AGENTS.md 复述根 §2 虚荣指标红线；宪章六项原则逐条复述根 AGENTS.md 与 ADR 细则）"
+    intent: "同一条规则在多处复述，修改一处后其余副本过期，与 CHK-02 的矛盾就是这样产生的。"
+    dimension: agent-doc-single-source
+    severity: warn
+    criterion: "新增或修改的文本没有复述上下文中另一份代理文档已经写明的规则的具体条款（禁止项清单、命名或后缀规则、流程步骤），除非是用一句话概括并附上指向该文档章节的链接。改动不涉及其他文档已有的规则时判 NOT_APPLICABLE。"
+    evidence_rule: "FAIL 时引用改动中复述的文本（文件:行号）和被复述的原规则所在文档与章节。"
+    suggestion_rule: "把复述的条款删掉，改为“<一句话概括>见 [<文档名>](<相对路径>) §<章节>”；运行 make docs-lint 确认链接可达。"
+    anchors:
+      pass: "- **隐私与无虚荣指标红线**：剪贴板读取仅响应用户显式点击，严禁前台静默读取；无虚荣指标红线见根 [AGENTS.md](../../../AGENTS.md) §2。"
+      fail: "- **隐私与无虚荣指标红线**：剪贴板读取仅响应用户显式点击，严禁前台静默读取；界面与推荐卡片严禁展示或出现点赞数、收藏数、浏览量、热度、排名、楼层等字样。"
+
+calibration:
+  manifest: RUBRIC-DOC-AGENT-GUIDANCE-001.calibration/manifest.yaml

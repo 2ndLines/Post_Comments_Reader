@@ -1,0 +1,66 @@
+{
+  "machine_checks": {
+    "lint": [
+      "biome.json"
+    ],
+    "typecheck": [],
+    "format": [],
+    "test": [
+      "vitest.config.ts"
+    ],
+    "schema": [
+      "contracts/admin/admin_enums.schema.json",
+      "contracts/canonical_unit.schema.json",
+      "contracts/domain_enums.schema.json",
+      "contracts/golden_eval_suite.schema.json",
+      "contracts/inbox_envelope.schema.json",
+      "contracts/runtime_params.schema.json",
+      "ios/DerivedData/SourcePackages/checkouts/swift-openapi-generator/Public/openapi-generator-config.schema.json"
+    ]
+  },
+  "package_scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
+    "dev": "turbo run dev",
+    "boundaries": "turbo boundaries",
+    "lint": "turbo run lint",
+    "lint:affected": "turbo run lint --affected",
+    "lint:scripts": "node scripts/lint-scripts.mjs",
+    "lint:staged": "biome check --staged --md-formatter-enabled=false --yaml-formatter-enabled=false --no-errors-on-unmatched",
+    "typecheck": "turbo run typecheck",
+    "typecheck:affected": "turbo run typecheck --affected",
+    "test": "turbo run test",
+    "test:affected": "turbo run test --affected",
+    "test:projects": "vitest run",
+    "test:watch": "vitest",
+    "test:int": "turbo run test:int",
+    "build": "turbo run build",
+    "build:affected": "turbo run build --affected",
+    "affected:query": "turbo query affected",
+    "contracts:gen": "pnpm --filter @pcr/contracts run generate",
+    "contracts:watch": "pnpm --filter @pcr/contracts run watch",
+    "contracts:check": "pnpm --filter @pcr/contracts run check",
+    "testbench": "pnpm --filter @pcr/testbench-runner",
+    "task": "node --no-warnings scripts/unattended.mjs task",
+    "unattended": "node --no-warnings scripts/unattended.mjs",
+    "verify": "turbo boundaries && turbo run //#contracts:check //#lint:scripts lint typecheck test build",
+    "verify:affected": "turbo boundaries && turbo run //#contracts:check //#lint:scripts lint typecheck test build --affected"
+  },
+  "ci": [
+    {
+      "file": ".github/workflows/ci.yml",
+      "jobs": [
+        "contracts-and-redlines",
+        "converged-monorepo-verify",
+        "ios-build-and-test"
+      ]
+    },
+    {
+      "file": ".github/workflows/release.yml",
+      "jobs": [
+        "package-and-publish",
+        "verify-before-release"
+      ]
+    }
+  ],
+  "note": "rubric-write 分流时读取：这里已有的机检不要再写进 rubric，在 non_goals 中注明。"
+}

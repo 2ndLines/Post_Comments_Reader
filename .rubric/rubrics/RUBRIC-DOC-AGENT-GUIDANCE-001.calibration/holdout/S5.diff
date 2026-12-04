@@ -1,0 +1,6 @@
+diff --git a/ios/App/AudioEngine/AGENTS.md b/ios/App/AudioEngine/AGENTS.md
+--- a/ios/App/AudioEngine/AGENTS.md
++++ b/ios/App/AudioEngine/AGENTS.md
+@@ -12,2 +12,3 @@
+ ## 3. 流式与续传
++- **弱网降级**：SSE 连续两次断线且续传失败时，改用 `URLSessionWebSocketTask` 建立长连接继续接收语句，恢复后再切回 SSE。

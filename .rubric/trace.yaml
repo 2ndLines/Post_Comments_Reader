@@ -1,0 +1,28 @@
+schema: trace/v5
+dimensions:
+  - id: agent-doc-single-source
+    domain: agent-guidance
+    risk: "代理文档手抄代码清单或复述他处规则，副本过期后代理按旧规则漏改签名路由、脱敏模式等。"
+    coverage:
+      doc: ["RUBRIC-DOC-AGENT-GUIDANCE-001#CHK-01", "RUBRIC-DOC-AGENT-GUIDANCE-001#CHK-03"]
+    machine: ["scripts/verify-docs-ssot.mjs", "scripts/lib/agent-docs.mjs"]
+    incidents:
+      - ref: "bf70b31"
+        date: "2026-11-28"
+        escaped_at: [doc]
+        follow_up: ["RUBRIC-DOC-AGENT-GUIDANCE-001#CHK-01"]
+      - ref: "6560b13"
+        date: "2026-12-02"
+        escaped_at: [doc]
+        follow_up: ["RUBRIC-DOC-AGENT-GUIDANCE-001#CHK-01", "RUBRIC-DOC-AGENT-GUIDANCE-001#CHK-03"]
+  - id: agent-doc-consistency
+    domain: agent-guidance
+    risk: "两份同时加载的代理文档对同一件事给出相反指令，代理遵从其一并违反另一条。"
+    coverage:
+      doc: ["RUBRIC-DOC-AGENT-GUIDANCE-001#CHK-02"]
+    machine: ["scripts/check-harness-rules.test.mjs"]
+    incidents:
+      - ref: "6560b13"
+        date: "2026-12-02"
+        escaped_at: [doc]
+        follow_up: ["RUBRIC-DOC-AGENT-GUIDANCE-001#CHK-02"]

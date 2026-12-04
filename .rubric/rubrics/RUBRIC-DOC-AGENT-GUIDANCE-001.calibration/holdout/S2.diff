@@ -1,0 +1,12 @@
+diff --git a/.specify/memory/constitution.md b/.specify/memory/constitution.md
+--- a/.specify/memory/constitution.md
++++ b/.specify/memory/constitution.md
+@@ -47,7 +47,5 @@
+ ### V. Test-First, Real Evidence & Static Quality (NON-NEGOTIABLE)
+ 
+-先红后绿、测试分层与守卫 G1–G11、鉴权必败反例、禁止掩盖竞态、结论区分实测与推断、静态质量红线机器强制。
+-
+-- 细则：[testing-discipline.md](../../.agents/rules/testing-discipline.md)、[AGENTS.md](../../AGENTS.md) §3。
++变更必须遵循 TDD 先红后绿纪律与守卫 `G1–G11` 测试分层：内存替身装配测试必须命名 `*ComponentTests`，真实依赖测试仅放 `*.int.ts`；新增或修改含内存替身的端口方法必须同步双后端契约测试；每个 `hmacRequired` 路由必须至少具备一条篡改签名返回 `401` 的必败反例。严禁提交 `.only`、`.skip`、`.todo` 与无理由 `.disabled`，严禁以固定 `sleep` 或整体重试掩盖竞态；评审与交付结论必须严格区分“实测”与“推断”。生产与测试代码统一强制：单函数认知复杂度 `<= 10`（硬上限 `12`）、零 `any`、零非空断言 `!` / 强制解包、零内联抑制注释、零无说明裸空 `catch {}`。
+ 
+ **Rationale**: 防止假绿测试、不可复现竞态与静默类型逃逸绕过自动化防线。

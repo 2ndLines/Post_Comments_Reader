@@ -1,0 +1,6 @@
+diff --git a/eval/AGENTS.md b/eval/AGENTS.md
+--- a/eval/AGENTS.md
++++ b/eval/AGENTS.md
+@@ -6,2 +6,3 @@
+ - 每条鉴权正例旁边须有对应的必败反例。
++- **评测密钥来源**：评测脚本只从进程环境变量读取会话签名密钥，不读取仓库内任何 `.env*` 文件，也不把密钥写入评测报告或日志。

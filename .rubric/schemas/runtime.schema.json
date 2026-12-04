@@ -1,0 +1,864 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rubric/v5/runtime.schema.json",
+  "title": "Rubric runtime contracts v5",
+  "description": "运行时 CLI 的输入输出契约。judge 只给出逐条检查的结果；verdict、分数、是否阻断由运行时确定性计算。author skill 读取 calibration_report 和 maintenance_report。",
+  "$defs": {
+    "check_ref": {
+      "type": "string",
+      "pattern": "^CHK-[0-9]{2,}$"
+    },
+    "rubric_ref": {
+      "type": "string",
+      "pattern": "^RUBRIC-[A-Z0-9]+(-[A-Z0-9]+)*$"
+    },
+    "fingerprint": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "judge_id": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "model",
+        "prompt_version",
+        "isolation"
+      ],
+      "description": "实际作答的 judge。由宿主 agent 在 finalize 时自报，脚本无法核实，只负责记录与比对。",
+      "properties": {
+        "model": {
+          "type": "string",
+          "description": "自报的模型标识（含版本）。未知写 unknown。"
+        },
+        "host": {
+          "type": "string",
+          "description": "宿主，如 claude-code、cursor、codex、ci-agent。"
+        },
+        "isolation": {
+          "enum": [
+            "subagent",
+            "fresh-session",
+            "inline"
+          ],
+          "description": "subagent：每道题由只看到题目的独立子 agent 作答。fresh-session：整个会话只为评审而启动（如 CI），没写过被评产物。inline：会话里还有别的上下文（例如刚写了被评的代码或 rubric）。"
+        },
+        "prompt_version": {
+          "type": "string"
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      }
+    },
+    "judge_output": {
+      "description": "judge 模型必须返回的 JSON。每条未废弃检查恰好一条结果（pairwise 每侧一条）。",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "results"
+      ],
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "checkId",
+              "result"
+            ],
+            "properties": {
+              "checkId": {
+                "$ref": "#/$defs/check_ref"
+              },
+              "side": {
+                "enum": [
+                  "A",
+                  "B"
+                ]
+              },
+              "result": {
+                "oneOf": [
+                  {
+                    "enum": [
+                      "PASS",
+                      "FAIL",
+                      "NOT_APPLICABLE"
+                    ]
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10,
+                    "description": "graded 检查的等级 score。"
+                  }
+                ]
+              },
+              "location": {
+                "type": "string",
+                "description": "file:line、段落标题或输出片段定位。FAIL 必填。"
+              },
+              "evidence": {
+                "type": "string",
+                "description": "逐字引用。FAIL 与 graded 必填。"
+              },
+              "suggestion": {
+                "type": "string",
+                "description": "按 suggestion_rule 写出的具体修改。FAIL 必填。"
+              }
+            }
+          }
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "finding_id",
+        "checkId",
+        "check_status",
+        "blocking",
+        "location",
+        "evidence",
+        "suggestion"
+      ],
+      "properties": {
+        "finding_id": {
+          "type": "string",
+          "pattern": "^F-[0-9a-f]{12}$",
+          "description": "sha256(rubric_id|checkId|side|location|evidence) 前 12 位。推翻记录用它引用。"
+        },
+        "checkId": {
+          "$ref": "#/$defs/check_ref"
+        },
+        "check_status": {
+          "enum": [
+            "active",
+            "provisional"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "blocker",
+            "warn"
+          ]
+        },
+        "level": {
+          "type": "integer"
+        },
+        "side": {
+          "enum": [
+            "A",
+            "B"
+          ]
+        },
+        "blocking": {
+          "type": "boolean",
+          "description": "仅当 rubric.status=active、check.status=active、severity=blocker 且结果 FAIL 时为 true。"
+        },
+        "location": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "suggestion": {
+          "type": "string"
+        },
+        "agreement": {
+          "type": "string",
+          "pattern": "^[0-9]+/[0-9]+$",
+          "description": "多次采样时，给出 FAIL 的次数/总次数。"
+        }
+      }
+    },
+    "run_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "run_id",
+        "started_at",
+        "trigger",
+        "target",
+        "judge",
+        "rubrics",
+        "outcome"
+      ],
+      "properties": {
+        "schema": {
+          "const": "run-report/v5"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "trigger": {
+          "enum": [
+            "ci",
+            "hook",
+            "cron",
+            "manual"
+          ]
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "diff",
+                "path",
+                "artifact",
+                "pair"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "description": "base..head、路径、或产物文件。"
+            },
+            "input": {
+              "type": "string"
+            }
+          }
+        },
+        "judge": {
+          "$ref": "#/$defs/judge_id"
+        },
+        "rubrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "version",
+              "fingerprint",
+              "status",
+              "calibration_state",
+              "verdict",
+              "results",
+              "findings"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/rubric_ref"
+              },
+              "version": {
+                "type": "string"
+              },
+              "fingerprint": {
+                "$ref": "#/$defs/fingerprint"
+              },
+              "status": {
+                "enum": [
+                  "active",
+                  "provisional"
+                ]
+              },
+              "calibration_state": {
+                "enum": [
+                  "current",
+                  "stale_rubric",
+                  "stale_judge",
+                  "none"
+                ],
+                "description": "current：指纹与 judge 都和最近校准一致。stale_rubric：rubric 改过未重校。stale_judge：换了 judge。非 current 时阻断降级为评论。"
+              },
+              "verdict": {
+                "enum": [
+                  "APPROVE",
+                  "REQUEST_CHANGES",
+                  "A_WIN",
+                  "B_WIN",
+                  "TIE",
+                  "AUTO_PASS",
+                  "ESCALATE",
+                  "REJECT",
+                  "ERROR"
+                ]
+              },
+              "score": {
+                "type": "number"
+              },
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "checkId",
+                    "result"
+                  ],
+                  "properties": {
+                    "checkId": {
+                      "$ref": "#/$defs/check_ref"
+                    },
+                    "side": {
+                      "enum": [
+                        "A",
+                        "B"
+                      ]
+                    },
+                    "result": {}
+                  }
+                }
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/finding"
+                }
+              },
+              "error": {
+                "type": "string"
+              },
+              "unstable": {
+                "type": "boolean",
+                "description": "pairwise 交换位置后结论不一致。"
+              }
+            }
+          }
+        },
+        "outcome": {
+          "enum": [
+            "pass",
+            "block",
+            "error"
+          ]
+        },
+        "job_dir": {
+          "type": "string"
+        }
+      }
+    },
+    "ledger_event": {
+      "description": "ledger 是只追加的 JSONL。run 写 evaluation；集成方（PR 评论命令、hook、事故流程）写 override 与 miss。stats 只读它。",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "at",
+            "run_id",
+            "trigger",
+            "target_ref",
+            "rubric",
+            "version",
+            "fingerprint",
+            "judge",
+            "results"
+          ],
+          "properties": {
+            "type": {
+              "const": "evaluation"
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "run_id": {
+              "type": "string"
+            },
+            "trigger": {
+              "enum": [
+                "ci",
+                "hook",
+                "cron",
+                "manual"
+              ]
+            },
+            "target_ref": {
+              "type": "string"
+            },
+            "rubric": {
+              "$ref": "#/$defs/rubric_ref"
+            },
+            "version": {
+              "type": "string"
+            },
+            "fingerprint": {
+              "$ref": "#/$defs/fingerprint"
+            },
+            "judge": {
+              "$ref": "#/$defs/judge_id"
+            },
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "checkId",
+                  "result"
+                ],
+                "properties": {
+                  "checkId": {
+                    "$ref": "#/$defs/check_ref"
+                  },
+                  "side": {
+                    "enum": [
+                      "A",
+                      "B"
+                    ]
+                  },
+                  "result": {},
+                  "finding_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "at",
+            "finding_id",
+            "rubric",
+            "checkId",
+            "kind",
+            "reason",
+            "by"
+          ],
+          "properties": {
+            "type": {
+              "const": "override"
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "finding_id": {
+              "type": "string"
+            },
+            "run_id": {
+              "type": "string"
+            },
+            "rubric": {
+              "$ref": "#/$defs/rubric_ref"
+            },
+            "checkId": {
+              "$ref": "#/$defs/check_ref"
+            },
+            "kind": {
+              "enum": [
+                "false_positive",
+                "accepted_risk"
+              ],
+              "description": "false_positive：判错了，不是缺陷，计入该检查的误报。accepted_risk：确实是缺陷，人决定这次接受（取舍归人），不计误报。"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 4
+            },
+            "by": {
+              "type": "string"
+            },
+            "artifact_ref": {
+              "type": "string",
+              "description": "能复现该样本的引用（commit、文件快照路径），供作者转成 regression 样本。"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "at",
+            "found_at",
+            "dimension",
+            "ref",
+            "by"
+          ],
+          "properties": {
+            "type": {
+              "const": "miss"
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "found_at": {
+              "enum": [
+                "review",
+                "test",
+                "production"
+              ],
+              "description": "production = 业务环的漏网。"
+            },
+            "dimension": {
+              "type": "string",
+              "description": "被破坏的性质，对应 .rubric/trace.yaml。未知时写 unknown，由作者归类。"
+            },
+            "ref": {
+              "type": "string",
+              "description": "事故、评审评论、缺陷单。"
+            },
+            "should_have_fired": {
+              "type": "string",
+              "description": "可选：RUBRIC-ID#CHK-NN，若人认为某条现有检查本该命中。"
+            },
+            "artifact_ref": {
+              "type": "string"
+            },
+            "by": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "calibration_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "rubric",
+        "version",
+        "fingerprint",
+        "judge",
+        "at",
+        "passed",
+        "summary",
+        "per_check",
+        "samples"
+      ],
+      "properties": {
+        "schema": {
+          "const": "calibration-report/v5"
+        },
+        "rubric": {
+          "$ref": "#/$defs/rubric_ref"
+        },
+        "version": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/fingerprint"
+        },
+        "judge": {
+          "$ref": "#/$defs/judge_id"
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "passed": {
+          "type": "boolean",
+          "description": "所有样本的 verdict 与期望一致，且没有不稳定的 blocker 检查。"
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "n": {
+              "type": "integer"
+            },
+            "real": {
+              "type": "integer"
+            },
+            "synthetic": {
+              "type": "integer"
+            },
+            "verdict_matches": {
+              "type": "integer"
+            },
+            "by_split": {
+              "type": "object"
+            }
+          }
+        },
+        "per_check": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "checkId",
+              "tp",
+              "fp",
+              "fn",
+              "tn",
+              "unstable"
+            ],
+            "properties": {
+              "checkId": {
+                "$ref": "#/$defs/check_ref"
+              },
+              "tp": {
+                "type": "integer"
+              },
+              "fp": {
+                "type": "integer"
+              },
+              "fn": {
+                "type": "integer"
+              },
+              "tn": {
+                "type": "integer"
+              },
+              "unstable": {
+                "type": "integer",
+                "description": "多次采样结论不一致的样本数。"
+              },
+              "level_mae": {
+                "type": "number",
+                "description": "graded：与期望等级的平均绝对差。"
+              }
+            }
+          }
+        },
+        "samples": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "split",
+              "source",
+              "expected",
+              "actual",
+              "match"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "split": {
+                "enum": [
+                  "holdout",
+                  "regression"
+                ]
+              },
+              "source": {
+                "enum": [
+                  "real",
+                  "synthetic"
+                ]
+              },
+              "expected": {
+                "type": "object"
+              },
+              "actual": {
+                "type": "object",
+                "description": "多数票后的 verdict 与 fail_checks/levels。"
+              },
+              "agreement": {
+                "type": "string"
+              },
+              "match": {
+                "type": "boolean"
+              },
+              "trace": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "checkId": {},
+                    "result": {},
+                    "evidence": {}
+                  }
+                }
+              },
+              "error": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stampable": {
+          "type": "boolean",
+          "description": "passed 且 judge 隔离方式允许盖戳。"
+        }
+      }
+    },
+    "maintenance_report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "window",
+        "thresholds",
+        "checks",
+        "dimensions"
+      ],
+      "properties": {
+        "schema": {
+          "const": "maintenance-report/v5"
+        },
+        "window": {
+          "type": "object",
+          "required": [
+            "since",
+            "until",
+            "runs"
+          ],
+          "properties": {
+            "since": {
+              "type": "string"
+            },
+            "until": {
+              "type": "string"
+            },
+            "runs": {
+              "type": "integer"
+            }
+          }
+        },
+        "thresholds": {
+          "type": "object",
+          "description": "本次使用的阈值（来自 .rubric/config.yaml 或默认值）。"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rubric",
+              "checkId",
+              "status",
+              "evaluated",
+              "fired",
+              "false_positive",
+              "accepted_risk",
+              "misses",
+              "flags"
+            ],
+            "properties": {
+              "rubric": {
+                "$ref": "#/$defs/rubric_ref"
+              },
+              "checkId": {
+                "$ref": "#/$defs/check_ref"
+              },
+              "status": {
+                "enum": [
+                  "active",
+                  "provisional",
+                  "deprecated"
+                ]
+              },
+              "severity": {
+                "enum": [
+                  "blocker",
+                  "warn"
+                ]
+              },
+              "evaluated": {
+                "type": "integer",
+                "description": "结果不为 NOT_APPLICABLE 的次数。"
+              },
+              "fired": {
+                "type": "integer"
+              },
+              "false_positive": {
+                "type": "integer"
+              },
+              "accepted_risk": {
+                "type": "integer"
+              },
+              "misses": {
+                "type": "integer",
+                "description": "should_have_fired 指向本检查的 miss 事件数。"
+              },
+              "false_positive_rate": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "flags": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "noisy",
+                    "silent",
+                    "missing",
+                    "ready_to_promote",
+                    "stale_provisional",
+                    "stale_calibration",
+                    "judge_changed",
+                    "waived_often"
+                  ]
+                }
+              },
+              "evidence_refs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "触发 flag 的 finding_id / override / miss 引用，作者据此取样本。"
+              }
+            }
+          }
+        },
+        "dimensions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "misses_by_found_at",
+              "covered_layers"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "misses_by_found_at": {
+                "type": "object",
+                "properties": {
+                  "review": {
+                    "type": "integer"
+                  },
+                  "test": {
+                    "type": "integer"
+                  },
+                  "production": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "covered_layers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "unrouted_misses": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "dimension=unknown 或不在 trace 中的 miss 引用。"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

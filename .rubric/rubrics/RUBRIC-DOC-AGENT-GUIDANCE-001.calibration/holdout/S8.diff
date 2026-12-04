@@ -1,0 +1,6 @@
+diff --git a/ios/AGENTS.md b/ios/AGENTS.md
+--- a/ios/AGENTS.md
++++ b/ios/AGENTS.md
+@@ -20,2 +20,3 @@
+ ## 3. 静态检查
++- **SwiftLint 自定义规则**：本仓库启用 `no_unchecked_sendable`、`no_ocr_vision`、`no_sceneless_storekit_purchase` 三条自定义规则，新代码触发任一条都会被门禁拦截。
